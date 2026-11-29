@@ -2196,6 +2196,8 @@ export interface TeacherRow {
   payout_handle: string | null;
   /** The teacher's own room (Zoom, Meet, Teams…) — what their Enter button opens. */
   meeting_url?: string | null;
+  /** Their second room (Meet beside Zoom, say): the Enter button offers both. */
+  meeting_url_2?: string | null;
   /** The first instant this teacher had a link: punctuality is measured from here on. */
   join_tracking_since?: string | null;
   is_active: boolean;
@@ -2257,6 +2259,7 @@ export interface TeacherInput {
   payout_method?: PayoutMethod | null;
   payout_handle?: string | null;
   meeting_url?: string | null;
+  meeting_url_2?: string | null;
   /** The WHOLE set of levels this teacher takes; [] clears it. */
   level_ids?: string[];
   create_login?: boolean;
@@ -4246,8 +4249,145 @@ export interface PendingSession {
   followed_by_name?: string | null;
   /** The lesson teacher's meeting link — what their Enter button opens. null = none set yet. */
   meeting_url?: string | null;
+  /** The teacher's second room; the Enter button offers both when set. */
+  meeting_url_2?: string | null;
   /** When the lesson's teacher first pressed Enter on it. null = not yet. */
   teacher_joined_at?: string | null;
+  /** A substitute took this lesson: who they replaced, and why. null on the teacher's own lesson. */
+  original_teacher_id?: string | null;
+  original_teacher_name?: string | null;
+  substitute_kind?: SubstituteKind | null;
+}
+
+/** Why a substitute covers a lesson: backup (احتياطي) or leave cover (تغطية إجازة). */
+export type SubstituteKind = "BACKUP" | "LEAVE";
+
+/**
+ * POST /api/sessions/{id}/substitute — another teacher takes this one lesson (office only). The
+ * lesson becomes theirs (their day, their pay at the kind's rate); `teacher_id: null` hands it back.
+ */
+export function setSessionSubstitute(
+  sessionId: string,
+  input: { teacher_id: string | null; kind?: SubstituteKind | null },
+): Promise<{
+  session: {
+    id: string;
+    teacher_id: string;
+    teacher_name: string | null;
+    original_teacher_id: string | null;
+    original_teacher_name: string | null;
+    substitute_kind: SubstituteKind | null;
+  };
+  warnings: SchedulingWarning[];
+}> {
+  return apiFetch(`/api/sessions/${sessionId}/substitute`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export interface SubstituteSettings {
+  /** Hourly rate per kind, minor units; null = the substitute's own rate. */
+  backup_rate_minor: number | null;
+  leave_rate_minor: number | null;
+  /** Every Saturday 10:00, each substitute gets last week's statement on WhatsApp. */
+  weekly_whatsapp: boolean;
+  /** The currency the rates are in (the teachers'). */
+  currency: string | null;
+}
+
+export function getSubstituteSettings(): Promise<SubstituteSettings> {
+  return apiFetch("/api/substitutes/settings");
+}
+
+export function updateSubstituteSettings(input: {
+  backup_rate_minor: number | null;
+  leave_rate_minor: number | null;
+  weekly_whatsapp: boolean;
+}): Promise<SubstituteSettings> {
+  return apiFetch("/api/substitutes/settings", { method: "PUT", body: JSON.stringify(input) });
+}
+
+export interface SubstituteKindTotals {
+  lessons: number;
+  minutes: number;
+  amount_minor: number;
+}
+
+export interface SubstituteReport {
+  from: string;
+  to: string;
+  teachers: {
+    teacher_id: string;
+    teacher_name: string;
+    currency: string;
+    backup: SubstituteKindTotals;
+    leave: SubstituteKindTotals;
+    total_minor: number;
+    /** Substitute lessons in the range still waiting to be marked. */
+    pending: number;
+  }[];
+  lessons: {
+    id: string;
+    scheduled_at_utc: string;
+    duration_minutes: number;
+    status: SessionStatus;
+    substitute_kind: SubstituteKind;
+    teacher_id: string;
+    teacher_name: string;
+    original_teacher_name: string | null;
+    student_name: string | null;
+    currency: string;
+    /** null while the lesson does not pay (still to mark, cancelled). */
+    pay_minor: number | null;
+  }[];
+}
+
+/** GET /api/substitutes/report — the substitutes' statement over [from, to] (local dates). No range = this week. */
+export function getSubstituteReport(range?: { from: string; to: string }): Promise<SubstituteReport> {
+  const qs = range ? `?${new URLSearchParams(range).toString()}` : "";
+  return apiFetch(`/api/substitutes/report${qs}`);
+}
+
+/** A lesson the student excused, its new time still to be agreed (GET /api/sessions/awaiting-time). */
+export interface AwaitingTimeSession {
+  id: string;
+  student_id: string;
+  teacher_id: string;
+  scheduled_at_utc: string;
+  duration_minutes: number;
+  status_reason: string | null;
+  awaiting_time_since: string;
+  student_name: string | null;
+  teacher_name: string | null;
+}
+
+export function listAwaitingTime(): Promise<{ sessions: AwaitingTimeSession[]; total: number }> {
+  return apiFetch("/api/sessions/awaiting-time");
+}
+
+/** POST /api/sessions/{id}/postpone — stop the lesson now (no reminder); its time is picked later. */
+export function postponeSession(sessionId: string, reason?: string): Promise<{ sessionId: string }> {
+  return apiFetch(`/api/sessions/${sessionId}/postpone`, {
+    method: "POST",
+    body: JSON.stringify(reason ? { reason } : {}),
+  });
+}
+
+/** POST /api/sessions/{id}/pick-time — the agreed time for a lesson waiting for one. */
+export function pickSessionTime(
+  sessionId: string,
+  input: { local_datetime: string; timezone?: string; duration_minutes?: number },
+): Promise<{ sessionId: string; originalSessionId: string; warnings: SchedulingWarning[] }> {
+  return apiFetch(`/api/sessions/${sessionId}/pick-time`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+/** POST /api/sessions/{id}/postpone/undo — back to its own time, as if never postponed. */
+export function undoPostponeSession(sessionId: string): Promise<{ sessionId: string }> {
+  return apiFetch(`/api/sessions/${sessionId}/postpone/undo`, { method: "POST" });
 }
 
 /** The lesson's follow state as the follow endpoint returns it. */

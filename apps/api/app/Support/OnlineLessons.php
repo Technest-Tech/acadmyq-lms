@@ -30,6 +30,6 @@ final class OnlineLessons
 
         return DB::table('class_groups')->where('academy_id', $academyId)->where('status', 'ACTIVE')->where('mode', 'ONLINE')->exists()
             || DB::table('teachers')->where('academy_id', $academyId)->where('is_active', true)->whereNull('deleted_at')
-                ->whereRaw("btrim(coalesce(meeting_url, '')) <> ''")->exists();
+                ->whereRaw("btrim(coalesce(meeting_url, '') || coalesce(meeting_url_2, '')) <> ''")->exists();
     }
 }

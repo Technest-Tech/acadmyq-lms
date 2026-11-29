@@ -24,6 +24,20 @@ const CLOSED = new Set<SessionStatus>([
 
 export type EnterState = "closed" | "early" | "open" | "ended";
 
+/** The room's provider, read off its link — what the button says when a teacher has two rooms. */
+export function roomProvider(url: string): "Zoom" | "Meet" | "Teams" | null {
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+  if (host.includes("zoom")) return "Zoom";
+  if (host === "meet.google.com" || host.endsWith(".meet.google.com")) return "Meet";
+  if (host.includes("teams.microsoft") || host.includes("teams.live")) return "Teams";
+  return null;
+}
+
 interface LessonTiming {
   scheduled_at_utc: string;
   duration_minutes: number;
@@ -66,6 +80,7 @@ export function useNow(intervalMs = 30_000): number {
 export function EnterLessonButton({
   lesson,
   meetingUrl,
+  meetingUrl2,
   now,
   onEntered,
   earlyHorizonMinutes,
@@ -73,6 +88,8 @@ export function EnterLessonButton({
 }: {
   lesson: LessonTiming & { id: string };
   meetingUrl: string | null | undefined;
+  /** The teacher's second room (Meet beside Zoom, say): both are offered, either press counts. */
+  meetingUrl2?: string | null;
   now: number;
   onEntered?: (joinedAt: string) => void;
   /**
@@ -96,7 +113,9 @@ export function EnterLessonButton({
     return null;
   }
 
-  if (!meetingUrl) {
+  const links = [meetingUrl, meetingUrl2].filter((u): u is string => !!u && u.trim() !== "");
+
+  if (links.length === 0) {
     return (
       <Button
         type="button"
@@ -134,12 +153,13 @@ export function EnterLessonButton({
     );
   }
 
-  return (
+  const enter = (url: string, index: number) => (
     <a
-      href={meetingUrl}
+      key={url + index}
+      href={url}
       target="_blank"
       rel="noopener noreferrer"
-      data-testid="row-enter"
+      data-testid={index === 0 ? "row-enter" : "row-enter-2"}
       title={t("liveHint")}
       className={cn(
         buttonVariants({ size: "xs" }),
@@ -158,9 +178,15 @@ export function EnterLessonButton({
         <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75" />
         <span className="relative inline-flex size-1.5 rounded-full bg-white" />
       </span>
-      {t("action")}
+      {links.length > 1
+        ? t("actionRoom", { room: roomProvider(url) ?? t("roomNumber", { n: index + 1 }) })
+        : t("action")}
     </a>
   );
+
+  if (links.length === 1) return enter(links[0]!, 0);
+
+  return <span className="inline-flex flex-wrap items-center gap-1.5">{links.map(enter)}</span>;
 }
 
 /** "Entered 16:02" — when the lesson's teacher first pressed Enter, for anyone reading the row. */

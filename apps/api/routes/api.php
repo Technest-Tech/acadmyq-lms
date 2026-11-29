@@ -138,6 +138,8 @@ use App\Http\Controllers\Scheduling\ScheduleController;
 use App\Http\Controllers\Scheduling\SessionController;
 use App\Http\Controllers\Scheduling\SessionFollowUpController;
 use App\Http\Controllers\Scheduling\SessionJoinController;
+use App\Http\Controllers\Scheduling\SessionPostponeController;
+use App\Http\Controllers\Scheduling\SessionSubstituteController;
 use App\Http\Controllers\Scheduling\SupervisionStatsController;
 use App\Http\Controllers\Scheduling\TeacherPunctualityController;
 use App\Http\Controllers\SessionReportController;
@@ -989,6 +991,13 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
 
     Route::post('/sessions', [SessionController::class, 'store']);
     Route::post('/sessions/{id}/reschedule', [SessionController::class, 'reschedule']);
+    // Excused, the new time agreed later: the lesson stops now (no reminder, no alert), the time
+    // is picked from the "waiting for a time" list — or the lesson goes back where it was.
+    Route::post('/sessions/{id}/postpone', [SessionPostponeController::class, 'postpone'])->whereUuid('id');
+    Route::post('/sessions/{id}/pick-time', [SessionPostponeController::class, 'pickTime'])->whereUuid('id');
+    Route::post('/sessions/{id}/postpone/undo', [SessionPostponeController::class, 'undo'])->whereUuid('id');
+    // Another teacher covers this one private lesson (backup / leave cover), paid at that kind's rate.
+    Route::post('/sessions/{id}/substitute', [SessionSubstituteController::class, 'set'])->whereUuid('id');
     Route::post('/sessions/{id}/cancel', [SessionController::class, 'cancel']);
     // Take a lesson off the books (session.delete): money reversed, the row kept hidden.
     Route::post('/sessions/bulk-delete', [SessionController::class, 'bulkDestroy']);
@@ -1369,6 +1378,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::get('/sessions/day', [SessionController::class, 'day']);
     // Count of today's SCHEDULED sessions for the sidebar Attendance badge; before /{id}.
     Route::get('/sessions/day/count', [SessionController::class, 'dayCount']);
+    Route::get('/sessions/awaiting-time', [SessionPostponeController::class, 'index']);
     Route::get('/sessions/{id}', [SessionController::class, 'show']);
     Route::get('/sessions/{id}/duration-preview', [SessionController::class, 'durationPreview']);
     Route::patch('/sessions/{id}/duration', [SessionController::class, 'updateDuration']);
@@ -1598,6 +1608,10 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::post('/payouts/{id}/reprice', [PayoutController::class, 'reprice']);
         Route::post('/payouts/{id}/carry-reprice', [PayoutController::class, 'carryReprice']);
         Route::get('/reports/profit-summary', [PayoutController::class, 'profitSummary']);
+        // Substitutes on private lessons: the two hourly rates + weekly WhatsApp, and the week's statement.
+        Route::get('/substitutes/settings', [SessionSubstituteController::class, 'settings']);
+        Route::put('/substitutes/settings', [SessionSubstituteController::class, 'updateSettings']);
+        Route::get('/substitutes/report', [SessionSubstituteController::class, 'report']);
 
         // Teacher quality + Discounts & Awards — payroll's two management surfaces, so they sit
         // under the SAME plan gate as the statements they move money on. RBAC splits by page:

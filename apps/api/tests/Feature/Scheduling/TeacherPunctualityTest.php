@@ -252,3 +252,36 @@ it('is for people who can read teachers; a teacher is refused', function () {
     $this->getJson("/api/teachers/{$this->teacher}/punctuality?from=2026-09-30&to=2026-09-01")->assertStatus(422);
     $this->getJson('/api/teachers/'.Str::uuid().'/punctuality?from=2026-09-01&to=2026-09-30')->assertNotFound();
 });
+
+// ── A second room (أنا مسلم, support request #1: "a Meet link and a Zoom link per teacher") ──
+
+it('keeps a second link beside the first, returns both on the rows, and either one lets the teacher in', function () {
+    Sanctum::actingAs($this->owner);
+    $this->patchJson("/api/teachers/{$this->teacher}", ['meeting_url_2' => 'javascript:alert(1)'])->assertStatus(422);
+    $this->patchJson("/api/teachers/{$this->teacher}", ['meeting_url_2' => ' https://meet.google.com/abc-defg-hij '])
+        ->assertOk()->assertJsonPath('changed', ['meeting_url_2']);
+
+    Sanctum::actingAs($this->teacherUser);
+    $row = collect($this->getJson('/api/sessions/day?from=2026-09-26T00:00:00Z&to=2026-09-27T00:00:00Z')->assertOk()->json('sessions'))
+        ->firstWhere('id', $this->soon);
+    expect($row['meeting_url'])->toBe('https://zoom.us/j/111')
+        ->and($row['meeting_url_2'])->toBe('https://meet.google.com/abc-defg-hij');
+
+    // Only the second room left: Enter still works and is still recorded.
+    Sanctum::actingAs($this->owner);
+    $this->patchJson("/api/teachers/{$this->teacher}", ['meeting_url' => ''])->assertOk();
+    Sanctum::actingAs($this->teacherUser);
+    enterLesson($this->soon)->assertCreated();
+
+    $this->enterAcademyAsSuperAdmin($this->academy);
+    expect(DB::table('session_joins')->where('session_id', $this->soon)->count())->toBe(1);
+});
+
+it('starts the punctuality clock when the first link a teacher gets is the second one', function () {
+    $fresh = $this->createTeacher($this->academy, ['full_name' => 'Second Only']);
+    Sanctum::actingAs($this->owner);
+    $this->patchJson("/api/teachers/{$fresh}", ['meeting_url_2' => 'https://meet.google.com/xyz'])->assertOk();
+
+    $this->enterAcademyAsSuperAdmin($this->academy);
+    expect(DB::table('teachers')->where('id', $fresh)->value('join_tracking_since'))->not->toBeNull();
+});

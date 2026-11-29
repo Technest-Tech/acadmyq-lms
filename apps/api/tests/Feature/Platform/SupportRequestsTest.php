@@ -229,3 +229,26 @@ it('logs a fix from the command line', function () {
     expect(Artisan::call('support:log', ['academy' => 'Nobody', 'title' => 'x']))->toBe(1);
     expect(Artisan::call('support:log', ['academy' => 'Support Academy', 'title' => 'x', '--status' => 'MAYBE']))->toBe(1);
 });
+
+it('replies to an academy\'s own request from the command line, moving it with the reply', function () {
+    $raised = ($this->raise)();
+    $file = tempnam(sys_get_temp_dir(), 'reply');
+    file_put_contents($file, "Fixed.\nOpen the bill and mark it paid.");
+
+    expect(Artisan::call('support:reply', [
+        'academy' => 'Support Academy', 'number' => $raised['number'], '--body-file' => $file, '--status' => 'DONE',
+    ]))->toBe(0);
+    @unlink($file);
+
+    Sanctum::actingAs($this->owner);
+    $this->getJson('/api/support/summary')->assertJsonPath('unread', 1);
+    $detail = $this->getJson("/api/support/requests/{$raised['id']}")->assertOk();
+    expect($detail->json('request.status'))->toBe('DONE')
+        ->and($detail->json('messages.0.body'))->toBe("Fixed.\nOpen the bill and mark it paid.")
+        ->and($detail->json('messages.0.side'))->toBe('ADMIN')
+        ->and($detail->json('messages.0.author'))->toBeNull() // the academy reads "the support team"
+        ->and($detail->json('messages.0.statusTo'))->toBe('DONE');
+
+    expect(Artisan::call('support:reply', ['academy' => 'Support Academy', 'number' => 99, 'body' => 'x']))->toBe(1);
+    expect(Artisan::call('support:reply', ['academy' => 'Support Academy', 'number' => $raised['number'], 'body' => 'x', '--status' => 'MAYBE']))->toBe(1);
+});

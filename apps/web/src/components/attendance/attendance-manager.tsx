@@ -12,6 +12,7 @@ import {
   ClipboardCheck,
   Clock,
   FileSpreadsheet,
+  Hourglass,
   Loader2,
   MessageCircle,
   RotateCcw,
@@ -20,6 +21,7 @@ import {
   Trash2,
   Undo2,
   UserCheck,
+  UserRoundCog,
   Users,
   UserX,
   X,
@@ -48,6 +50,8 @@ import {
   useOverdueLessons,
 } from "@/components/attendance/overdue-lessons";
 import { RescheduleModal } from "@/components/attendance/reschedule-modal";
+import { SubstituteChip, SubstituteModal } from "@/components/attendance/substitute-modal";
+import { AwaitingTimeBoard, useAwaitingTime } from "@/components/attendance/awaiting-time-lessons";
 import { AdminNoteButton } from "@/components/attendance/admin-note-button";
 import { RevertOutcomeDialog } from "@/components/attendance/revert-outcome-dialog";
 import { StatusBadge } from "@/components/attendance/status-badge";
@@ -91,7 +95,7 @@ function isRangeMode(v: string | null): v is RangeMode {
 }
 
 /** Which of the page's two worklists is open: the picked period, or the held-up backlog. */
-type Section = "period" | "overdue";
+type Section = "period" | "overdue" | "awaiting";
 
 /** Today on the academy's clock, whatever the device is set to. */
 function todayStr(): string {
@@ -208,6 +212,9 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
   // Undo a recorded outcome, putting the lesson back to pending — which is also what makes it
   // reschedulable again, so the two actions sit side by side on the row.
   const canRevert = can("session.revert_attendance");
+  // Hand one lesson to another teacher (backup / leave cover): the office only, on a lesson still
+  // to be marked or already held — the API refuses a cancelled one.
+  const canSubstitute = can("session.cancel") && !isTeacher;
   // Owners and teachers alike may log a one-off class the timetable never produced; the API
   // confines a teacher to their own roster.
   const canCreateClass = can("session.create");
@@ -274,6 +281,7 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Selected>(null);
   const [rescheduling, setRescheduling] = useState<DaySession | null>(null);
+  const [substituting, setSubstituting] = useState<DaySession | null>(null);
   const [reverting, setReverting] = useState<DaySession | null>(null);
   // The office's notes saved on this page, over what the list loaded (null = cleared).
   const [noteOverrides, setNoteOverrides] = useState<Record<string, string | null>>({});
@@ -339,6 +347,8 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
   // to the period on screen: the whole point is that they were left behind by it. Read on both
   // tabs, because the hero and the tab badge carry its count wherever the user is.
   const overdue = useOverdueLessons(0, mine);
+  // Lessons excused before their make-up time was agreed: stopped, waiting for a time.
+  const awaiting = useAwaitingTime(true);
   const [section, setSection] = useState<Section>("period");
   // Kept here rather than in the board, so a trip to the period tab and back keeps the chase.
   const [overdueFilters, setOverdueFilters] = useState<OverdueFilters>(EMPTY_OVERDUE_FILTERS);
@@ -358,6 +368,7 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
     // ?view=overdue opens straight on the held-up tab (the dashboard's urgent card links there).
     // A session link always lands on the period, where that lesson's row is.
     if (!sid && params.get("view") === "overdue") setSection("overdue");
+    if (!sid && params.get("view") === "awaiting") setSection("awaiting");
     if (linkedDate) setDate(linkedDate);
     // A link to one session always lands on that session's own day: opening a whole month
     // around it would bury the row the link is about.
@@ -373,7 +384,7 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
     const qs = new URLSearchParams();
     if (date !== todayStr()) qs.set("date", date);
     if (range !== "day") qs.set("range", range);
-    if (section === "overdue") qs.set("view", "overdue");
+    if (section === "overdue" || section === "awaiting") qs.set("view", section);
     const query = qs.toString();
     window.history.replaceState(null, "", query ? `/attendance?${query}` : "/attendance");
   }, [date, range, section]);
@@ -705,6 +716,33 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
               </span>
             )}
           </button>
+          {/* Only once something waits: most days nothing does, and the page stays two tabs. */}
+          {(awaiting.total > 0 || section === "awaiting") && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={section === "awaiting"}
+              data-testid="section-awaiting"
+              onClick={() => setSection("awaiting")}
+              className={cn(
+                "inline-flex flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors sm:px-4",
+                section === "awaiting"
+                  ? "bg-background text-amber-700 shadow-sm ring-1 ring-amber-300 dark:text-amber-300 dark:ring-amber-900/60"
+                  : "text-amber-700 hover:text-amber-800 dark:text-amber-300",
+              )}
+            >
+              <Hourglass className="size-4" aria-hidden />
+              {t("section.awaiting")}
+              {awaiting.total > 0 && (
+                <span
+                  data-testid="section-awaiting-count"
+                  className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-bold tabular-nums text-white"
+                >
+                  {awaiting.total.toLocaleString()}
+                </span>
+              )}
+            </button>
+          )}
         </div>
         {canCreateClass && (
           <Button
@@ -722,7 +760,16 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
 
       {error && <AlertBanner variant="error" message={error} onDismiss={() => setError(null)} />}
 
-      {section === "overdue" ? (
+      {section === "awaiting" ? (
+        <AwaitingTimeBoard
+          state={awaiting}
+          onChanged={() => {
+            void load();
+            overdue.reload();
+          }}
+          onError={setError}
+        />
+      ) : section === "overdue" ? (
         <OverdueLessonsBoard
           state={overdue}
           filters={overdueFilters}
@@ -1253,7 +1300,10 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
                                 {/* Teacher (owner only) */}
                                 {!isTeacher && (
                                   <td className="text-muted-foreground px-5 py-3.5">
-                                    {s.teacher_name ?? "—"}
+                                    <div className="flex flex-col items-start gap-1">
+                                      <span>{s.teacher_name ?? "—"}</span>
+                                      <SubstituteChip session={s} />
+                                    </div>
                                   </td>
                                 )}
 
@@ -1335,6 +1385,7 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
                                       <EnterLessonButton
                                         lesson={{ ...s, status: displayStatus }}
                                         meetingUrl={s.meeting_url}
+                                        meetingUrl2={s.meeting_url_2}
                                         now={now}
                                         earlyHorizonMinutes={ENTER_EARLY_HORIZON_MINUTES}
                                       />
@@ -1362,6 +1413,22 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
                                       >
                                         <RotateCcw className="size-3.5" />
                                         {tSched("actions.reschedule")}
+                                      </Button>
+                                    )}
+                                    {canSubstitute && (displayStatus === "SCHEDULED" || displayStatus === "ATTENDED") && !isTrial && (
+                                      <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="outline"
+                                        data-testid="row-substitute"
+                                        className="gap-1.5"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setSubstituting(s);
+                                        }}
+                                      >
+                                        <UserRoundCog className="size-3.5" />
+                                        {t("substitute.action")}
                                       </Button>
                                     )}
                                     {/* The lesson didn't happen after all: put it back to pending,
@@ -1484,6 +1551,11 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
                                   {" · "}
                                   {s.duration_minutes} {t("min")}
                                 </p>
+                                {s.substitute_kind && (
+                                  <div className="mt-1">
+                                    <SubstituteChip session={s} />
+                                  </div>
+                                )}
                                 {reasonOf(s) && (
                                   <p
                                     className="text-muted-foreground mt-1 text-xs leading-relaxed"
@@ -1544,6 +1616,7 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
                                 <EnterLessonButton
                                   lesson={{ ...s, status: displayStatus }}
                                   meetingUrl={s.meeting_url}
+                                  meetingUrl2={s.meeting_url_2}
                                   now={now}
                                   earlyHorizonMinutes={ENTER_EARLY_HORIZON_MINUTES}
                                 />
@@ -1571,6 +1644,22 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
                                 >
                                   <RotateCcw className="size-3.5" />
                                   {tSched("actions.reschedule")}
+                                </Button>
+                              )}
+                              {canSubstitute && (displayStatus === "SCHEDULED" || displayStatus === "ATTENDED") && !isTrial && (
+                                <Button
+                                  type="button"
+                                  size="xs"
+                                  variant="outline"
+                                  data-testid="row-substitute"
+                                  className="gap-1.5"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setSubstituting(s);
+                                  }}
+                                >
+                                  <UserRoundCog className="size-3.5" />
+                                  {t("substitute.action")}
                                 </Button>
                               )}
                               {canRevert &&
@@ -1681,6 +1770,19 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
           void load();
           // A reschedule retires the overdue occurrence and mints a future one.
           overdue.reload();
+          // …or, with no time yet, puts it on "Waiting for a time".
+          awaiting.reload();
+        }}
+      />
+
+      <SubstituteModal
+        session={substituting}
+        teachers={teachers}
+        open={substituting !== null}
+        onClose={() => setSubstituting(null)}
+        onDone={() => {
+          setSubstituting(null);
+          void load();
         }}
       />
 

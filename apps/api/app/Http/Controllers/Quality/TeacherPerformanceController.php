@@ -58,7 +58,7 @@ final class TeacherPerformanceController extends Controller
                 }
             })
             ->orderBy('full_name')
-            ->get(['id', 'full_name', 'is_active', 'deleted_at', 'meeting_url']);
+            ->get(['id', 'full_name', 'is_active', 'deleted_at', 'meeting_url', 'meeting_url_2']);
 
         $blank = TeacherPerformance::blank($settings);
         $list = [];
@@ -467,7 +467,7 @@ final class TeacherPerformanceController extends Controller
     private function findTeacher(string $id): object
     {
         $teacher = ! Str::isUuid($id) ? null : DB::table('teachers')->where('id', $id)
-            ->first(['id', 'full_name', 'is_active', 'deleted_at', 'meeting_url']);
+            ->first(['id', 'full_name', 'is_active', 'deleted_at', 'meeting_url', 'meeting_url_2']);
         if ($teacher === null) {
             abort(404, 'Teacher not found.');
         }
@@ -618,7 +618,7 @@ final class TeacherPerformanceController extends Controller
             'id' => (string) $te->id,
             'name' => $te->full_name,
             'is_active' => (bool) $te->is_active && $te->deleted_at === null,
-            'has_meeting_url' => $te->meeting_url !== null && $te->meeting_url !== '',
+            'has_meeting_url' => ($te->meeting_url ?? '') !== '' || ($te->meeting_url_2 ?? '') !== '',
         ];
     }
 

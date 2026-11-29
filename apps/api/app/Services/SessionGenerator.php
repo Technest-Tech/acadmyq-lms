@@ -299,6 +299,9 @@ final class SessionGenerator
             ->where('schedule_id', $scheduleId)
             ->where('status', 'SCHEDULED')
             ->whereNull('original_session_id')
+            // A substitute put on this one lesson stays: realigning would hand it back to the
+            // timetable's teacher (and deleting it would lose who covers it).
+            ->whereNull('original_teacher_id')
             ->where('scheduled_at_utc', '>=', $nowUtc->format('Y-m-d H:i:sP'))
             // Bound to the window by the occurrence's LOCAL date (every schedule-derived row has
             // one); rows outside the window are reconciled by a later run, never deleted here.
@@ -325,6 +328,7 @@ final class SessionGenerator
             ->where('schedule_id', $scheduleId)
             ->where('status', 'SCHEDULED')
             ->whereNull('original_session_id')
+            ->whereNull('original_teacher_id')
             ->whereNull('hidden_at')
             ->where('occurrence_local_date', '>=', $fromDate)
             ->where('occurrence_local_date', '<', $beforeDate)

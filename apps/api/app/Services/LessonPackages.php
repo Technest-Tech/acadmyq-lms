@@ -133,7 +133,8 @@ final class LessonPackages
         $scheduleTeacher = isset($session->schedule_id) && $session->schedule_id !== null
             ? DB::table('schedules')->where('id', $session->schedule_id)->value('teacher_id')
             : null;
-        $teacher = $scheduleTeacher ?? ($session->teacher_id ?? null);
+        // A substitute's lesson is still the replaced teacher's subject (sessions.original_teacher_id).
+        $teacher = $scheduleTeacher ?? ($session->original_teacher_id ?? null) ?? ($session->teacher_id ?? null);
 
         return $teacher !== null ? (string) $teacher : null;
     }

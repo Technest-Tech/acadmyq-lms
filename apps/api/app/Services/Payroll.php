@@ -11,6 +11,7 @@ use App\Support\Audit;
 use App\Support\AuthContext;
 use App\Support\CentreBooks;
 use App\Support\Entitlement;
+use App\Support\Substitutes;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -1119,7 +1120,7 @@ final class Payroll implements PayoutHook
         $lines = DB::table('payout_line_items as li')
             ->join('sessions as se', 'se.id', '=', 'li.session_id')
             ->where('li.payout_id', $payoutId)
-            ->get(['li.id', 'li.amount_minor', 'se.id as session_id', 'se.student_id', 'se.duration_minutes', 'se.status', 'se.bill_override', 'se.teacher_override', 'se.teacher_pay_share_bp',
+            ->get(['li.id', 'li.amount_minor', 'se.id as session_id', 'se.student_id', 'se.duration_minutes', 'se.status', 'se.bill_override', 'se.teacher_override', 'se.teacher_pay_share_bp', 'se.substitute_kind',
                 // Undone on a sealed statement and marked again: its pay now lives on the later line.
                 DB::raw('exists (select 1 from payout_line_items later where later.session_id = li.session_id and later.created_at > li.created_at) as paid_later')]);
 
@@ -1133,6 +1134,7 @@ final class Payroll implements PayoutHook
                     'student_id' => $line->student_id,
                     'duration_minutes' => $line->duration_minutes,
                     'teacher_pay_share_bp' => $line->teacher_pay_share_bp,
+                    'substitute_kind' => $line->substitute_kind,
                 ])
                 : 0;
             $delta = $fresh - (int) $line->amount_minor;
@@ -1293,7 +1295,15 @@ final class Payroll implements PayoutHook
             $studentId ??= $row?->student_id;
         }
 
-        $full = $this->lessonPayMinor(
+        // A substitute's lesson pays by why they covered it, when the academy set that kind's rate
+        // ({@see Substitutes}); otherwise their own rate, like any lesson of theirs. Read whole from
+        // the row when the caller's object does not carry it.
+        $kind = property_exists($session, 'substitute_kind')
+            ? $session->substitute_kind
+            : (DB::table('sessions')->where('id', $session->id)->first()?->substitute_kind ?? null);
+        $substitute = Substitutes::lessonPayMinor((string) $teacher->academy_id, $kind !== null ? (string) $kind : null, (int) ($durationMinutes ?? 0), (string) ($teacher->currency ?? ''));
+
+        $full = $substitute ?? $this->lessonPayMinor(
             $teacher,
             $studentId !== null ? (string) $studentId : null,
             (int) ($durationMinutes ?? 0),

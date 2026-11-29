@@ -70,7 +70,7 @@ export function MyLessonsToday({ groups = false }: { groups?: boolean }) {
   if (lessons === null || lessons.length + groupLessons.length === 0) return null;
 
   // One link per teacher, so every row carries the same one — or none.
-  const noLink = lessons.length > 0 && lessons.every((l) => !l.meeting_url);
+  const noLink = lessons.length > 0 && lessons.every((l) => !l.meeting_url && !l.meeting_url_2);
 
   return (
     <section
@@ -144,6 +144,7 @@ export function MyLessonsToday({ groups = false }: { groups?: boolean }) {
                 <EnterLessonButton
                   lesson={l}
                   meetingUrl={l.meeting_url}
+                  meetingUrl2={l.meeting_url_2}
                   now={now}
                   onEntered={(at) => setEntered((m) => ({ ...m, [l.id]: at }))}
                 />

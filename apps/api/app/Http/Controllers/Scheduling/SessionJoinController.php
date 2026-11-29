@@ -73,7 +73,9 @@ final class SessionJoinController extends Controller
             ]);
         }
 
-        $url = DB::table('teachers')->where('id', $teacherId)->value('meeting_url');
+        // Either of the teacher's rooms counts (the second one: Meet beside Zoom, say).
+        $links = DB::table('teachers')->where('id', $teacherId)->first(['meeting_url', 'meeting_url_2']);
+        $url = ($links->meeting_url ?? null) ?: ($links->meeting_url_2 ?? null);
         if ($url === null || $url === '') {
             throw ValidationException::withMessages([
                 'session' => ['You have no meeting link yet — ask the academy to add one. / لا يوجد رابط اجتماع لك بعد — اطلب من الأكاديمية إضافته.'],

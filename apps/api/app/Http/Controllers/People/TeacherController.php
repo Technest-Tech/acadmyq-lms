@@ -109,7 +109,7 @@ final class TeacherController extends Controller
         $query = DB::table('teachers')->select([
             'id', 'user_id', 'full_name', 'phone', 'specialization',
             'session_rate_minor', 'pay_type', 'fixed_salary_minor', 'currency', 'lesson40_minor', 'timezone', 'availability',
-            'payout_method', 'payout_handle', 'meeting_url',
+            'payout_method', 'payout_handle', 'meeting_url', 'meeting_url_2',
             'is_active', 'deleted_at', 'created_at',
         ]);
         // The levels each teacher takes, in the academy's order (the roster's chips).
@@ -172,6 +172,7 @@ final class TeacherController extends Controller
         $this->guardLesson40($data, $academyId);
         $payout = $this->resolvePayout($data, null) ?? ['payout_method' => null, 'payout_handle' => null];
         $meetingUrl = $this->cleanMeetingUrl($data['meeting_url'] ?? null);
+        $meetingUrl2 = $this->cleanMeetingUrl($data['meeting_url_2'] ?? null);
 
         $teacherId = (string) Str::uuid();
         $userId = null;
@@ -206,8 +207,9 @@ final class TeacherController extends Controller
             'payout_method' => $payout['payout_method'],
             'payout_handle' => $payout['payout_handle'],
             'meeting_url' => $meetingUrl,
+            'meeting_url_2' => $meetingUrl2,
             // Explicit offset: a naive Carbon bind lands hours off in a timestamptz.
-            'join_tracking_since' => $meetingUrl !== null ? now()->toIso8601String() : null,
+            'join_tracking_since' => ($meetingUrl ?? $meetingUrl2) !== null ? now()->toIso8601String() : null,
             'is_active' => true,
         ]);
 
@@ -441,10 +443,13 @@ final class TeacherController extends Controller
         if (array_key_exists('meeting_url', $data)) {
             $data['meeting_url'] = $this->cleanMeetingUrl($data['meeting_url']);
         }
+        if (array_key_exists('meeting_url_2', $data)) {
+            $data['meeting_url_2'] = $this->cleanMeetingUrl($data['meeting_url_2']);
+        }
 
         $before = [];
         $after = [];
-        foreach (['full_name', 'phone', 'specialization', 'session_rate_minor', 'pay_type', 'fixed_salary_minor', 'lesson40_minor', 'currency', 'timezone', 'meeting_url'] as $col) {
+        foreach (['full_name', 'phone', 'specialization', 'session_rate_minor', 'pay_type', 'fixed_salary_minor', 'lesson40_minor', 'currency', 'timezone', 'meeting_url', 'meeting_url_2'] as $col) {
             if (array_key_exists($col, $data) && (string) $data[$col] !== (string) $existing->{$col}) {
                 $before[$col] = $existing->{$col};
                 $after[$col] = $data[$col];
@@ -503,7 +508,7 @@ final class TeacherController extends Controller
         // The first link this teacher ever gets starts the punctuality clock. A later change or
         // removal leaves it alone — see the 2026_09_26 teacher_meeting_links migration.
         $extra = ['updated_at' => now()];
-        if (($after['meeting_url'] ?? null) !== null && $existing->join_tracking_since === null) {
+        if ((($after['meeting_url'] ?? null) !== null || ($after['meeting_url_2'] ?? null) !== null) && $existing->join_tracking_since === null) {
             $extra['join_tracking_since'] = now()->toIso8601String();
         }
 
@@ -885,6 +890,8 @@ final class TeacherController extends Controller
             'payout_handle' => ['sometimes', 'nullable', 'string', 'max:255'],
             // Any provider's room — Zoom, Meet, Teams… — as long as a browser can open it.
             'meeting_url' => ['sometimes', 'nullable', 'string', 'max:2048', 'url:http,https'],
+            // A second room (Meet beside Zoom, say): the Enter button offers both.
+            'meeting_url_2' => ['sometimes', 'nullable', 'string', 'max:2048', 'url:http,https'],
             // The levels this teacher takes — the WHOLE set; [] clears it.
             'level_ids' => ['sometimes', 'nullable', 'array', 'max:100'],
             'level_ids.*' => ['uuid', 'distinct'],

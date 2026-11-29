@@ -1846,6 +1846,8 @@
       "searchSpecialization": "Search specialization…",
       "meetingUrl": "Meeting link",
       "meetingUrlPlaceholder": "https://zoom.us/j/… or https://meet.google.com/…",
+      "meetingUrl2": "Second meeting link",
+      "meetingUrl2Placeholder": "Another room (optional) — say Google Meet beside Zoom",
       "meetingUrlHint": "Zoom, Google Meet or any room link. The teacher's Enter button on each lesson opens it, and the time they press it is recorded.",
       "rate": "Hourly rate",
       "currency": "Currency",
@@ -4594,6 +4596,8 @@
     },
     "enter": {
       "action": "Enter",
+      "actionRoom": "Enter {room}",
+      "roomNumber": "link {n}",
       "opensAt": "Opens {time}",
       "hint": "The Enter button opens {minutes} minutes before the lesson starts.",
       "liveHint": "Open your meeting room — the time you enter is recorded.",
@@ -4812,7 +4816,50 @@
     "section": {
       "label": "Attendance view",
       "period": "Period attendance",
-      "overdue": "Held-up lessons"
+      "overdue": "Held-up lessons",
+      "awaiting": "Waiting for a time"
+    },
+    "later": {
+      "hint": "Student excused, new time not agreed yet? Stop the lesson now (no reminder) and pick its time later.",
+      "action": "Postpone — time later"
+    },
+    "substitute": {
+      "action": "Substitute",
+      "title": "A substitute for this lesson",
+      "hint": "The lesson moves to the substitute instead of {name}: it shows on their day, they enter and mark it, and it pays them at the substitute rate.",
+      "teacher": "Substitute teacher",
+      "pickTeacher": "Pick a teacher",
+      "kind": "Why",
+      "kinds": {
+        "BACKUP": "Backup",
+        "LEAVE": "Leave cover"
+      },
+      "kindHints": {
+        "BACKUP": "The teacher missed the lesson",
+        "LEAVE": "The teacher is on leave or paused"
+      },
+      "payHint": "Each kind's hourly rate is set in Payroll → Substitutes → Settings. None set = the substitute's own rate.",
+      "handBack": "Hand back to {name}",
+      "cancel": "Cancel",
+      "save": "Save",
+      "ok": "OK",
+      "savedWithWarnings": "Saved — but note:",
+      "chip": "Covering {name} · {kind}"
+    },
+    "awaiting": {
+      "title": "Lessons waiting for a time",
+      "hint": "The student excused themselves and the new time isn't agreed yet. The lesson is stopped (no reminder, no alert); press \"Pick time\" once it is.",
+      "empty": "No lessons are waiting for a time.",
+      "was": "was {when}",
+      "min": "min",
+      "putBack": "Back to its time",
+      "pick": "Pick time",
+      "pickTitle": "The new time",
+      "newTime": "New time",
+      "pickSave": "Save time",
+      "cancel": "Cancel",
+      "ok": "OK",
+      "pickedWithWarnings": "Time set — but note:"
     },
     "overdueBoard": {
       "subtitle": "These lessons ended over {hours} hours ago and nobody has recorded what happened. They stay here, whatever date they were on, until someone does.",
@@ -4919,6 +4966,33 @@
     "empty": "This report is empty."
   },
   "payroll": {
+    "substitutes": {
+      "title": "Substitute lessons",
+      "hint": "Who covered others' lessons in the week (Saturday → Friday).",
+      "prevWeek": "Previous week",
+      "nextWeek": "Next week",
+      "week": "{from} → {to}",
+      "settings": "Settings",
+      "empty": "No substitute lessons this week.",
+      "teacher": "Substitute",
+      "backup": "Backup",
+      "leave": "Leave cover",
+      "total": "Total due",
+      "pending": "{count, plural, one {# lesson not marked yet} other {# lessons not marked yet}}",
+      "lessonsHours": "{count, plural, one {# lesson} other {# lessons}} · {hours}",
+      "settingsTitle": "Substitute settings",
+      "ratesHint": "The hourly rate for each kind of cover. Leave it empty to pay the substitute their usual rate.",
+      "rate": {
+        "backup": "Backup hourly rate ({currency})",
+        "leave": "Leave cover hourly rate ({currency})"
+      },
+      "ratePlaceholder": "The teacher's own rate",
+      "weekly": "Send each substitute their statement on WhatsApp every Saturday at 10:00",
+      "weeklyHint": "For the week just ended (Saturday to Friday): backup hours, leave-cover hours, each kind's total and the grand total.",
+      "invalidRate": "Type the rate as a number, or leave it empty.",
+      "cancel": "Cancel",
+      "save": "Save"
+    },
     "title": "Payroll",
     "subtitle": "Teacher payouts by period — paid per delivered session.",
     "subtitleTeacher": "Your payout statements by period.",

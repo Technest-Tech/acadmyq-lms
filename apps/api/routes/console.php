@@ -15,6 +15,7 @@ use App\Jobs\OpenFixedSalaryPayoutsJob;
 use App\Jobs\PrepaidMonthlyBillingJob;
 use App\Jobs\PurgeExpiredRecordingsJob;
 use App\Jobs\RollSessionWindowJob;
+use App\Jobs\SendSubstituteWeeklyStatementsJob;
 use App\Support\JobRuns;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -134,6 +135,13 @@ Schedule::job(new AccountsDailyJob)->dailyAt('09:00')->name('accounts-daily')->w
 | academies billing after the lessons are read and left alone.
 */
 Schedule::job(new PrepaidMonthlyBillingJob)->dailyAt('06:00')->name('prepaid-monthly-billing')->withoutOverlapping();
+
+/*
+| Substitutes' weekly statement (أنا مسلم, 2026-11-25): every Saturday from 10:00 academy time, each
+| substitute gets last week's (Saturday → Friday) on WhatsApp, where the academy switched it on.
+| Hourly, so one line serves every academy clock; the send log's dedupe key sends each one once.
+*/
+Schedule::job(new SendSubstituteWeeklyStatementsJob)->hourly()->name('substitute-weekly-statements')->withoutOverlapping();
 
 Schedule::job(new MonthlyStudentBillingJob)->monthlyOn(3, '08:00')->name('type1-student-billing')->withoutOverlapping();
 Schedule::job(new MonthlyStudentBillingJob)->monthlyOn(4, '08:00')->name('type1-student-billing-retry-1')->withoutOverlapping();

@@ -280,6 +280,7 @@ final class AcademyExport
             self::col('payout_method', 'Payout method', 'طريقة الصرف', width: 14),
             self::col('payout_handle', 'Payout account', 'حساب الصرف', width: 20),
             self::col('meeting_url', 'Meeting link', 'رابط الحصة', width: 30),
+            self::col('meeting_url_2', 'Second meeting link', 'رابط الحصة الثاني', width: 30),
             self::col('timezone', 'Timezone', 'المنطقة الزمنية', width: 18),
             self::col('created_on', 'Added on', 'تاريخ الإضافة', 'date', width: 14),
             self::col('is_active', 'Active', 'نشط', 'bool', width: 10),
@@ -291,7 +292,7 @@ final class AcademyExport
             ->select([
                 't.full_name', 't.phone', 'u.email', 't.specialization', 't.pay_type',
                 't.session_rate_minor as hourly_rate', 't.fixed_salary_minor as fixed_salary', 't.currency',
-                't.payout_method', 't.payout_handle', 't.meeting_url', 't.timezone',
+                't.payout_method', 't.payout_handle', 't.meeting_url', 't.meeting_url_2', 't.timezone',
                 DB::raw('(t.is_active and t.deleted_at is null) as is_active'),
             ])
             ->selectRaw($this->localDate('t.created_at').' as created_on', [$this->timezone])

@@ -105,7 +105,18 @@ final class SessionController extends Controller
             ->leftJoinSub($first, 'sj', function ($join) {
                 $join->on('sj.session_id', '=', 'se.id')->on('sj.teacher_id', '=', 'se.teacher_id');
             })
-            ->addSelect(['te.meeting_url', 'sj.joined_at as teacher_joined_at']);
+            ->addSelect(['te.meeting_url', 'te.meeting_url_2', 'sj.joined_at as teacher_joined_at']);
+    }
+
+    /**
+     * Join who a substitute replaced on the lesson and why (backup / leave cover), so the row can
+     * say "بديل عن …". All null on a lesson its own teacher takes.
+     */
+    private function joinSubstitute(Builder $query): Builder
+    {
+        return $query
+            ->leftJoin('teachers as sub_ot', 'sub_ot.id', '=', 'se.original_teacher_id')
+            ->addSelect(['se.original_teacher_id', 'sub_ot.full_name as original_teacher_name', 'se.substitute_kind']);
     }
 
     /**
@@ -312,6 +323,9 @@ final class SessionController extends Controller
             'status' => 'SCHEDULED',
             'original_session_id' => $sessionId,
             'course' => $session->course ?? null,
+            // A substitute on the lesson goes with it to its new time.
+            'original_teacher_id' => $session->original_teacher_id ?? null,
+            'substitute_kind' => $session->substitute_kind ?? null,
         ]);
 
         Audit::log('session.rescheduled', 'session', $sessionId, $academyId, $this->ctx()->userId, $this->ctx()->role,
@@ -742,6 +756,7 @@ final class SessionController extends Controller
             ->orderBy('se.scheduled_at_utc')->orderBy('se.id');
         $this->joinFirstFollowUp($query);
         $this->joinTeacherEntry($query);
+        $this->joinSubstitute($query);
 
         if ($this->ctx()->role === 'TEACHER') {
             $ownTeacherId = $this->callerTeacherId();
@@ -902,6 +917,7 @@ final class SessionController extends Controller
             ->orderBy('se.scheduled_at_utc')->orderBy('se.id');
         $this->joinFirstFollowUp($query);
         $this->joinTeacherEntry($query);
+        $this->joinSubstitute($query);
         $this->joinDoneBy($query);
 
         if (! empty($data['teacher_id'])) {

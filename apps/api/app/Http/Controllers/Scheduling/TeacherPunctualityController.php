@@ -51,7 +51,7 @@ final class TeacherPunctualityController extends Controller
             'late_minutes' => ['sometimes', 'integer', 'min:0', 'max:240'],
         ]);
 
-        $teacher = DB::table('teachers')->where('id', $teacherId)->first(['id', 'meeting_url', 'join_tracking_since']);
+        $teacher = DB::table('teachers')->where('id', $teacherId)->first(['id', 'meeting_url', 'meeting_url_2', 'join_tracking_since']);
         if ($teacher === null) {
             abort(404, 'Teacher not found.');
         }
@@ -138,7 +138,7 @@ final class TeacherPunctualityController extends Controller
             'window' => ['from' => $data['from'], 'to' => $data['to'], 'timezone' => $tz],
             'late_minutes' => $lateMinutes,
             'opens_minutes_before' => SessionJoinController::OPENS_MINUTES_BEFORE_START,
-            'has_meeting_url' => $teacher->meeting_url !== null && $teacher->meeting_url !== '',
+            'has_meeting_url' => ($teacher->meeting_url ?? '') !== '' || ($teacher->meeting_url_2 ?? '') !== '',
             'tracking_since' => $since?->toIso8601String(),
             'totals' => $totals + [
                 'measured' => $measured,

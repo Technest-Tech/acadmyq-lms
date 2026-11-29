@@ -17,6 +17,7 @@ use App\Jobs\OpenFixedSalaryPayoutsJob;
 use App\Jobs\PrepaidMonthlyBillingJob;
 use App\Jobs\PurgeExpiredRecordingsJob;
 use App\Jobs\RollSessionWindowJob;
+use App\Jobs\SendSubstituteWeeklyStatementsJob;
 use App\Services\Whatsapp\GatewayAdminClient;
 use Cron\CronExpression;
 use Illuminate\Support\Carbon;
@@ -51,6 +52,7 @@ final class SystemHealth
         'expire-academy-trials' => ExpireAcademyTrialsJob::class,
         'accounts-daily' => AccountsDailyJob::class,
         'prepaid-monthly-billing' => PrepaidMonthlyBillingJob::class,
+        'substitute-weekly-statements' => SendSubstituteWeeklyStatementsJob::class,
         'type1-student-billing' => MonthlyStudentBillingJob::class,
         'type1-student-billing-retry-1' => MonthlyStudentBillingJob::class,
         'type1-student-billing-retry-2' => MonthlyStudentBillingJob::class,

@@ -165,6 +165,7 @@ export function TeacherDetail({
   const [payoutMethod, setPayoutMethod] = useState<PayoutMethod>("INSTAPAY");
   const [payoutHandle, setPayoutHandle] = useState("");
   const [meetingUrl, setMeetingUrl] = useState("");
+  const [meetingUrl2, setMeetingUrl2] = useState("");
   const [availability, setAvailability] = useState<AvailabilityWindow[]>([]);
   const [levelIds, setLevelIds] = useState<string[]>([]);
   const [specs, setSpecs] = useState<Specialization[]>([]);
@@ -208,6 +209,7 @@ export function TeacherDetail({
     setPayoutMethod(res.teacher.payout_method ?? "INSTAPAY");
     setPayoutHandle(res.teacher.payout_handle ?? "");
     setMeetingUrl(res.teacher.meeting_url ?? "");
+    setMeetingUrl2(res.teacher.meeting_url_2 ?? "");
     setAvailability(res.teacher.availability ?? []);
     setLevelIds((res.teacher.levels ?? []).map((l) => l.id));
   }, [teacherId]);
@@ -244,6 +246,7 @@ export function TeacherDetail({
         payout_method: payoutHandle.trim() ? payoutMethod : null,
         // Emptying the field removes the link (the teacher's Enter button goes grey).
         meeting_url: meetingUrl.trim() || null,
+        meeting_url_2: meetingUrl2.trim() || null,
         availability,
         ...(levelsOn ? { level_ids: levelIds } : {}),
       });
@@ -418,6 +421,21 @@ export function TeacherDetail({
                     disabled={!canEdit}
                     onChange={(e) => setMeetingUrl(e.target.value)}
                     data-testid="meeting-url"
+                  />
+                </div>
+                <div className="relative">
+                  <Video className="text-muted-foreground pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2" />
+                  <input
+                    dir="ltr"
+                    type="url"
+                    inputMode="url"
+                    aria-label={t("form.meetingUrl2")}
+                    className={cn(inputBase, "py-2.5 ps-10 pe-3.5")}
+                    placeholder={t("form.meetingUrl2Placeholder")}
+                    value={meetingUrl2}
+                    disabled={!canEdit}
+                    onChange={(e) => setMeetingUrl2(e.target.value)}
+                    data-testid="meeting-url-2"
                   />
                 </div>
                 <p className="text-muted-foreground text-[11px]">{t("form.meetingUrlHint")}</p>

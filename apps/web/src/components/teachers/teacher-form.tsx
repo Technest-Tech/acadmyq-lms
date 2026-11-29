@@ -97,6 +97,7 @@ export function TeacherForm({
   const [pay, setPay] = useState<PayDraft>(EMPTY_PAY_DRAFT);
   const lesson40 = useLesson40Price();
   const [meetingUrl, setMeetingUrl] = useState("");
+  const [meetingUrl2, setMeetingUrl2] = useState("");
   const [createLogin, setCreateLogin] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -135,6 +136,7 @@ export function TeacherForm({
         specialization: specialization || null,
         ...(canPay ? payDraftToInput(pay, { lesson40 }) : { pay_type: "HOURLY", session_rate_minor: 0 }),
         meeting_url: meetingUrl.trim() || null,
+        meeting_url_2: meetingUrl2.trim() || null,
         availability,
         ...(levelsOn && levelIds.length > 0 ? { level_ids: levelIds } : {}),
         create_login: canCreateLogin && createLogin,
@@ -243,6 +245,20 @@ export function TeacherForm({
               value={meetingUrl}
               onChange={(e) => setMeetingUrl(e.target.value)}
               data-testid="meeting-url"
+            />
+          </div>
+          <div className="relative">
+            <Video className="pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              dir="ltr"
+              type="url"
+              inputMode="url"
+              aria-label={t("form.meetingUrl2")}
+              className={cn(inputBase, "py-2.5 ps-10 pe-3.5")}
+              placeholder={t("form.meetingUrl2Placeholder")}
+              value={meetingUrl2}
+              onChange={(e) => setMeetingUrl2(e.target.value)}
+              data-testid="meeting-url-2"
             />
           </div>
           <p className="text-[11px] text-muted-foreground">{t("form.meetingUrlHint")}</p>

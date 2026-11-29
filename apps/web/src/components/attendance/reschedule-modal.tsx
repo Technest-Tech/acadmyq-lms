@@ -1,7 +1,7 @@
 "use client";
 
 import { academyTimeZone } from "@/lib/academy-clock";
-import { CalendarClock, Clock, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
+import { CalendarClock, Clock, Hourglass, Loader2, RotateCcw, TriangleAlert } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import {
@@ -15,6 +15,7 @@ import { Modal } from "@/components/ui/modal";
 import {
   ApiError,
   type DaySession,
+  postponeSession,
   rescheduleSession,
   type SchedulingWarning,
 } from "@/lib/api";
@@ -74,6 +75,23 @@ export function RescheduleModal({
   const currentDay = dayLongLabel(dateInTz(session.scheduled_at_utc, tz), locale);
   const currentTime = timeInTz(session.scheduled_at_utc, tz, locale);
   const unchanged = when === toLocalInput(session.scheduled_at_utc, tz);
+
+  // The student excused themselves but the make-up time is not agreed yet: stop the lesson now
+  // (no reminder, out of "not marked") and pick its time later from "Waiting for a time".
+  async function postpone() {
+    if (!session || busy || done) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await postponeSession(session.id, reason || undefined);
+      setDone(true);
+      onDone();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function submit() {
     if (!session || busy || done) return;
@@ -197,6 +215,23 @@ export function RescheduleModal({
             onChange={(e) => setReason(e.target.value)}
           />
         </label>
+
+        {!done && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-dashed px-3 py-2.5">
+            <Hourglass className="text-muted-foreground size-4 shrink-0" aria-hidden />
+            <p className="text-muted-foreground min-w-0 flex-1 text-xs">{t("later.hint")}</p>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-testid="reschedule-later"
+              disabled={busy}
+              onClick={() => void postpone()}
+            >
+              {t("later.action")}
+            </Button>
+          </div>
+        )}
 
         {error && (
           <p

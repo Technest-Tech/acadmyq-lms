@@ -21,6 +21,8 @@ import { useAuth } from "@/components/auth-provider";
 import { PayoutDetailModal } from "@/components/payroll/payout-detail-modal";
 import { PayoutTransferCell, transferState } from "@/components/payroll/payout-transfer-cell";
 import { SalaryRewardButton } from "@/components/payroll/salary-reward-button";
+import { SubstitutesPanel } from "@/components/payroll/substitutes-panel";
+import { academyToday } from "@/lib/academy-clock";
 import {
   TeacherRangeLessonsModal,
   type TeacherRangeTarget,
@@ -977,6 +979,8 @@ export function PayrollScreen() {
             onOpenStatement={setSelectedId}
             onMutated={refreshAll}
           />
+          {/* Who covered whose lessons this week, and what each kind paid them. */}
+          <SubstitutesPanel canEdit={can("payout.adjust")} today={academyToday()} />
         </>
       )}
 

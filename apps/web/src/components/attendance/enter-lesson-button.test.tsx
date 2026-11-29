@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import enMessages from "../../../messages/en.json";
-import { EnterLessonButton, enterState } from "./enter-lesson-button";
+import { EnterLessonButton, enterState, roomProvider } from "./enter-lesson-button";
 
 // The teacher's Enter button: grey until ten minutes before the lesson, a real link to their room
 // while it is on, gone once it has ended — and every press is reported to the API.
@@ -118,5 +118,57 @@ describe("EnterLessonButton horizon", () => {
       ),
     );
     expect(screen.queryByTestId("row-enter-early")).not.toBeInTheDocument();
+  });
+});
+
+// أنا مسلم, support request #1: a Meet link and a Zoom link per teacher — both offered, either counts.
+describe("EnterLessonButton with two rooms", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.enterSession).mockResolvedValue({
+      url: "https://zoom.us/j/111",
+      joined_at: "2026-09-26T13:02:00+00:00",
+      first_joined_at: "2026-09-26T13:02:00+00:00",
+    });
+  });
+
+  it("names each room by its provider", () => {
+    expect(roomProvider("https://us02web.zoom.us/j/1")).toBe("Zoom");
+    expect(roomProvider("https://meet.google.com/abc")).toBe("Meet");
+    expect(roomProvider("https://teams.microsoft.com/l/x")).toBe("Teams");
+    expect(roomProvider("https://example.com/room")).toBeNull();
+    expect(roomProvider("not a link")).toBeNull();
+  });
+
+  it("offers both rooms, and a press on either is recorded", async () => {
+    render(
+      wrap(
+        <EnterLessonButton
+          lesson={lesson}
+          meetingUrl="https://zoom.us/j/111"
+          meetingUrl2="https://meet.google.com/abc"
+          now={START}
+        />,
+      ),
+    );
+
+    const zoom = screen.getByTestId("row-enter");
+    const meet = screen.getByTestId("row-enter-2");
+    expect(zoom).toHaveAttribute("href", "https://zoom.us/j/111");
+    expect(zoom).toHaveTextContent("Enter Zoom");
+    expect(meet).toHaveAttribute("href", "https://meet.google.com/abc");
+    expect(meet).toHaveTextContent("Enter Meet");
+
+    fireEvent.click(meet);
+    await waitFor(() => expect(api.enterSession).toHaveBeenCalledWith("s1"));
+  });
+
+  it("uses the second room alone when the first is empty", () => {
+    render(wrap(<EnterLessonButton lesson={lesson} meetingUrl={null} meetingUrl2="https://meet.google.com/abc" now={START} />));
+
+    const only = screen.getByTestId("row-enter");
+    expect(only).toHaveAttribute("href", "https://meet.google.com/abc");
+    expect(only).toHaveTextContent(/^Enter$/);
+    expect(screen.queryByTestId("row-enter-2")).toBeNull();
   });
 });
