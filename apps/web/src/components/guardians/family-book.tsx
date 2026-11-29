@@ -24,6 +24,35 @@ import { cn } from "@/lib/utils";
 
 const PAGE_SIZE = 12;
 
+/**
+ * Where the desk was on the board, kept for the visit (sessionStorage): the search, the order, how
+ * far "show more" went and the family opened. Coming back from a family lands on that family, not
+ * on the first twelve (Lingo 2026-11-29: "لما اكون عند ولي امر مش يرجعني تاني من الاول").
+ */
+const PLACE_KEY = "guardians.book.place";
+/** The API's largest page (100) that is a whole number of board pages: a restore asks in these. */
+const RESTORE_CHUNK = 96;
+
+type Place = { filterKey: string; search: string; sort: SortKey; pages: number; opened: string | null };
+
+function readPlace(): Place | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(PLACE_KEY);
+    return raw ? (JSON.parse(raw) as Place) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePlace(place: Place): void {
+  try {
+    window.sessionStorage.setItem(PLACE_KEY, JSON.stringify(place));
+  } catch {
+    // Storage refused (a private window): the board simply starts over.
+  }
+}
+
 type SortKey = "name" | "children" | "created";
 
 const SORTS: Record<SortKey, string> = {
@@ -249,13 +278,23 @@ export function FamilyBook({
   const router = useRouter();
   const { can } = useAuth();
 
+  const filterKey = JSON.stringify(filter);
+  // The place left on this board — only for the same segment, or it would be another list.
+  const [saved] = useState(() => {
+    const place = readPlace();
+    return place && place.filterKey === filterKey ? place : null;
+  });
+
   const [rows, setRows] = useState<GuardianRow[]>([]);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
-  const [sort, setSort] = useState<SortKey>("name");
-  const [search, setSearch] = useState("");
-  const [term, setTerm] = useState("");
+  const [page, setPage] = useState(saved?.pages ?? 1);
+  const [sort, setSort] = useState<SortKey>(saved?.sort ?? "name");
+  const [search, setSearch] = useState(saved?.search ?? "");
+  const [term, setTerm] = useState((saved?.search ?? "").trim());
   const [loading, setLoading] = useState(true);
+  // Back from a family: the first load brings every page shown before, then the family scrolls in.
+  const restoring = useRef((saved?.pages ?? 1) > 1);
+  const scrollTo = useRef<string | null>(saved?.opened ?? null);
 
   // Debounce typing, so a six-letter name is one query and not six.
   useEffect(() => {
@@ -268,7 +307,6 @@ export function FamilyBook({
   // fired for "page 4 of the new filter", throwing away a request and a page of results before
   // the reset landed. React re-renders immediately on a set during render, so nothing sees the
   // stale page.
-  const filterKey = JSON.stringify(filter);
   const askedFor = `${filterKey}|${term}|${sort}|${refreshToken}`;
   const lastAsked = useRef(askedFor);
   if (lastAsked.current !== askedFor) {
@@ -283,13 +321,21 @@ export function FamilyBook({
     const ticket = ++requestRef.current;
     setLoading(true);
     try {
-      const res = await listGuardians({
-        page,
-        pageSize: PAGE_SIZE,
-        search: term || undefined,
-        sort: SORTS[sort],
-        filter,
-      });
+      const ask = { search: term || undefined, sort: SORTS[sort], filter };
+      if (restoring.current && page > 1) {
+        // Every page shown before, in as few requests as the API allows, then on as usual.
+        const want = page * PAGE_SIZE;
+        const asks = [];
+        for (let k = 1; (k - 1) * RESTORE_CHUNK < want; k++) asks.push(listGuardians({ ...ask, page: k, pageSize: RESTORE_CHUNK }));
+        const parts = await Promise.all(asks);
+        if (ticket !== requestRef.current) return;
+        restoring.current = false;
+        setRows(parts.flatMap((part) => part.rows).slice(0, want));
+        setTotal(parts[0]?.total ?? 0);
+        return;
+      }
+      restoring.current = false;
+      const res = await listGuardians({ ...ask, page, pageSize: PAGE_SIZE });
       if (ticket !== requestRef.current) return;
       // Page one replaces; every page after it appends, because the pager is "show more".
       setRows((prev) => (page === 1 ? res.rows : [...prev, ...res.rows]));
@@ -309,6 +355,28 @@ export function FamilyBook({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Keep the place as it moves; the family opened is added on the way out.
+  useEffect(() => {
+    writePlace({ filterKey, search, sort, pages: page, opened: null });
+  }, [filterKey, search, sort, page]);
+
+  // Back on the board: the family opened last comes into view, once.
+  useEffect(() => {
+    const id = scrollTo.current;
+    if (id === null || loading) return;
+    scrollTo.current = null;
+    const card = document.querySelector<HTMLElement>(`[data-family="${CSS.escape(id)}"]`);
+    if (card) {
+      card.scrollIntoView({ block: "center" });
+      card.focus({ preventScroll: true });
+    }
+  }, [rows, loading]);
+
+  function openFamily(id: string) {
+    writePlace({ filterKey, search, sort, pages: page, opened: id });
+    router.push(`/guardians/${id}`);
+  }
 
   const hasMore = rows.length < total;
 
@@ -422,7 +490,7 @@ export function FamilyBook({
                 <FamilyCard
                   key={row.id}
                   row={row}
-                  onOpen={() => router.push(`/guardians/${row.id}`)}
+                  onOpen={() => openFamily(row.id)}
                 />
               ))}
             </div>

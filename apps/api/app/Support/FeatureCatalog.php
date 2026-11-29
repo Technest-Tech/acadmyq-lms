@@ -50,6 +50,7 @@ final class FeatureCatalog
         'payroll_by_group' => 'Salary by group — a teacher\'s salary lessons read group by group (and student by student), not as one list by date',
         'lesson40_price' => 'A fixed 40-minute price — an hourly teacher may carry their own price for a 40-minute lesson, paid instead of two thirds of the hour',
         'group_pay_backdate' => 'Group pay on past lessons — changing what a group pays its teacher asks whether the lessons already paid follow the new price too, or only the lessons from now',
+        'salary_rewards' => 'Rewards from the salary table — a "+" beside each teacher\'s rewards adds a reward or deduction to the salary being built, with no month to pick',
         'modern_look' => 'Modern look — the new workspace design (cards, sidebar, slim dashboard) in the academy\'s own colours',
         'courses_art' => 'Courses & curricula theme — the modern look in ocean blue and coral, no ornaments, and a books-and-course banner picture (switches the modern look on with it)',
         'video.conferencing' => 'Video classroom (self-hosted rooms & recordings)',
@@ -198,6 +199,7 @@ final class FeatureCatalog
             'payroll_by_group',
             'lesson40_price',
             'group_pay_backdate',
+            'salary_rewards',
             'modern_look',
             'courses_art',
         ],
@@ -247,6 +249,8 @@ final class FeatureCatalog
         // A group's new teacher price may reach the lessons already paid, when the office says so
         // (Lingo, 2026-11-26) — kept to that client like the two above.
         'group_pay_backdate',
+        // Rewards added from the salary row, to the salary being built (Lingo, 2026-11-29).
+        'salary_rewards',
     ];
 
     /**

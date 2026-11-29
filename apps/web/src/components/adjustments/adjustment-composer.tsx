@@ -27,19 +27,27 @@ const YEARS = Array.from({ length: 3 }, (_, i) => new Date().getFullYear() - i);
  * existing statement, so a teacher who has taught nothing this month can still be rewarded — the
  * API opens their statement on demand. That is the whole reason this form exists separately: a
  * student's thank-you shouldn't be un-payable because payroll hasn't accrued yet.
+ *
+ * Opened from a salary row (`salaryWindow`, `salary_rewards`) it asks no month: the reward goes
+ * with the salary being built, the window that holds today (Lingo 2026-11-29: "مش عاوزه اربطها
+ * بشهر معين … تكون مرتبطة بالقبض أو الراتب القادم"). The API files it on this month's statement,
+ * and a window reads a reward by the day it was recorded.
  */
 export function AdjustmentComposer({
   open,
   teachers,
   presetType,
   presetTeacherId,
+  salaryWindow,
   onClose,
   onCreated,
 }: {
   open: boolean;
-  teachers: TeacherRow[];
+  teachers: Pick<TeacherRow, "id" | "full_name" | "currency">[];
   presetType?: AdjustmentType;
   presetTeacherId?: string | null;
+  /** The salary window this is added to, from its row: no month to pick. */
+  salaryWindow?: { from: string; to: string };
   onClose: () => void;
   onCreated: (type: AdjustmentType) => void;
 }) {
@@ -87,8 +95,8 @@ export function AdjustmentComposer({
         amount_minor: amountMinor,
         reason: reason.trim(),
         details: details.trim() || null,
-        period_year: year,
-        period_month: month,
+        // With a salary: no month, so the API files it on this month's statement.
+        ...(salaryWindow ? {} : { period_year: year, period_month: month }),
       });
       onCreated(type);
       onClose();
@@ -203,6 +211,13 @@ export function AdjustmentComposer({
             </div>
           </Field>
 
+          {salaryWindow ? (
+            <Field label={t("composer.salary")}>
+              <p className="bg-muted/40 rounded-xl border px-3 py-2 text-sm tabular-nums" data-testid="adjustment-salary-window">
+                {t("composer.salaryWindow", { from: dayMonth(salaryWindow.from), to: dayMonth(salaryWindow.to) })}
+              </p>
+            </Field>
+          ) : (
           <Field label={t("composer.period")}>
             <div className="flex gap-2">
               <select
@@ -231,6 +246,7 @@ export function AdjustmentComposer({
               </select>
             </div>
           </Field>
+          )}
         </div>
 
         <Field label={t("composer.reason")}>
@@ -259,6 +275,11 @@ export function AdjustmentComposer({
       </div>
     </Modal>
   );
+}
+
+/** "2026-11-21" → "21/11/2026", the way the payroll window reads. */
+function dayMonth(iso: string): string {
+  return iso.split("-").reverse().join("/");
 }
 
 function Field({

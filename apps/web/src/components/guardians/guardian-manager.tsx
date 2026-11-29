@@ -47,6 +47,18 @@ const SEGMENT_FILTERS: Record<SegmentKey, Record<string, string>> = {
 
 type View = "board" | "table";
 
+/** The segment and the view, kept for the visit so a family opened and left lands back on them. */
+const VIEW_KEY = "guardians.view";
+
+function readView(): { segment?: SegmentKey; view?: View } {
+  if (typeof window === "undefined") return {};
+  try {
+    return JSON.parse(window.sessionStorage.getItem(VIEW_KEY) ?? "{}") as { segment?: SegmentKey; view?: View };
+  } catch {
+    return {};
+  }
+}
+
 export function GuardianManager() {
   const t = useTranslations("guardians");
   const router = useRouter();
@@ -55,9 +67,17 @@ export function GuardianManager() {
   const [creating, setCreating] = useState(false);
   const [refreshToken, setRefreshToken] = useState(0);
   const [stats, setStats] = useState<Stats | null>(null);
-  const [segment, setSegment] = useState<SegmentKey>("total");
-  const [view, setView] = useState<View>("board");
+  const [segment, setSegment] = useState<SegmentKey>(() => readView().segment ?? "total");
+  const [view, setView] = useState<View>(() => readView().view ?? "board");
   const [presetToken, setPresetToken] = useState(0);
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(VIEW_KEY, JSON.stringify({ segment, view }));
+    } catch {
+      // Storage refused: the page opens on the whole book, as before.
+    }
+  }, [segment, view]);
 
   function refresh() {
     setRefreshToken((n) => n + 1);

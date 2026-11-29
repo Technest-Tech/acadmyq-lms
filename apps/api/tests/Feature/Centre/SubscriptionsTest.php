@@ -726,10 +726,51 @@ it('feeds the centre dashboard, the parent portal, the family card, the suspend 
     $row = array_combine($keys, $sheet['rows'][0]);
     expect($row)->toMatchArray(['student' => 'Hassan', 'lessons_sold' => 8, 'lessons_used' => 1, 'course' => 'English', 'status' => 'OPEN']);
 
-    // Letting the charge go from the family card ends the block where it stands.
+    // Letting the charge go from the family card with nothing paid on it ends the block where it stands.
     $lineId = ($this->sub)($id)->invoice_line_id;
     $this->postJson("/api/accounting/family/{$this->guardian}/charges/{$lineId}/cancel", ['reason' => 'left'])->assertOk();
     expect(($this->sub)($id)->status)->toBe('CLOSED')->and(($this->balance)())->toBe(['due' => 0, 'credit' => 0]);
+});
+
+it('waives what is left of a block from the family card and keeps it running; a top-up owes only its own lessons', function () {
+    // Lingo 2026-11-27: 475 left on a block 3,800 paid; letting it go closed the block at 3 of 18
+    // lessons and asked for a refund of the 15 left.
+    $id = ($this->sell)()->assertCreated()->json('subscription.id');
+    ($this->pay)(($this->sub)($id)->invoice_id, 60000);
+    ($this->attend)('2026-06-02 15:00:00');
+
+    Sanctum::actingAs($this->owner);
+    $lineId = ($this->sub)($id)->invoice_line_id;
+    $this->postJson("/api/accounting/family/{$this->guardian}/charges/{$lineId}/cancel", ['reason' => 'agreed'])
+        ->assertOk()->assertJsonPath('cancelled.cancelled_minor', 20000);
+    $sub = ($this->sub)($id);
+    expect($sub->status)->toBe('OPEN')->and($sub->closed_reason)->toBeNull()->and($sub->settlement)->toBeNull()
+        ->and(($this->balance)())->toBe(['due' => 0, 'credit' => 0]);
+
+    // Lessons go on counting on it.
+    ($this->attend)('2026-06-04 15:00:00');
+    expect(($this->used)($id))->toBe(2)->and(($this->outside)())->toBe(0);
+
+    // Two more lessons: the 200 let go stays let go, the 200 added is owed — and can be let go in turn.
+    Sanctum::actingAs($this->owner);
+    $this->patchJson("/api/subscriptions/{$id}", ['lessons_sold' => 10])->assertOk();
+    expect((int) ($this->line)($id)->amount_minor)->toBe(80000)
+        ->and(($this->balance)())->toBe(['due' => 20000, 'credit' => 0]);
+    $this->postJson("/api/accounting/family/{$this->guardian}/charges/{$lineId}/cancel")
+        ->assertOk()->assertJsonPath('cancelled.cancelled_minor', 20000);
+    expect((int) ($this->line)($id)->cancelled_minor)->toBe(40000)
+        ->and(($this->sub)($id)->status)->toBe('OPEN')
+        ->and(($this->balance)())->toBe(['due' => 0, 'credit' => 0]);
+});
+
+it('still ends the block when the family is suspended and its dues are let go with it', function () {
+    $id = ($this->sell)()->assertCreated()->json('subscription.id');
+    ($this->attend)('2026-06-02 15:00:00');
+    $lineId = ($this->sub)($id)->invoice_line_id;
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/guardians/{$this->guardian}/suspend", ['cancel_line_ids' => [$lineId]])->assertOk();
+    expect(($this->sub)($id)->status)->toBe('CLOSED')->and(($this->sub)($id)->closed_reason)->toBe('CHARGE_CANCELLED');
 });
 
 it('sells a subscription with the student on POST /students, in the same unit — exclusive with a package', function () {

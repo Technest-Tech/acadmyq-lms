@@ -724,7 +724,8 @@ final class FamilyAccountController extends Controller
     /**
      * POST /api/accounting/family/{guardianId}/charges/{lineId}/cancel { reason? } — let go of what
      * is still owed on one of the family's charges ({@see ChargeCancellation}): it was billed ahead
-     * and the child is not coming. What was paid stays paid.
+     * and the child is not coming. What was paid stays paid. A centre's subscription something was
+     * paid on keeps running: the desk closes it from its card when the child stops.
      */
     public function cancelCharge(Request $request, string $guardianId, string $lineId): JsonResponse
     {
@@ -739,7 +740,7 @@ final class FamilyAccountController extends Controller
             abort(404, 'Charge not found.');
         }
         $ctx = app(AuthContext::class);
-        $done = app(ChargeCancellation::class)->cancel($this->academyId(), $lineId, $reason !== null ? trim($reason) : null, $ctx->userId, $ctx->role);
+        $done = app(ChargeCancellation::class)->cancel($this->academyId(), $lineId, $reason !== null ? trim($reason) : null, $ctx->userId, $ctx->role, keepsPaidSubscription: true);
 
         return response()->json(['cancelled' => $done]);
     }

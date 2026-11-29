@@ -5075,7 +5075,8 @@
       "DONE": "Transferred"
     },
     "rangeBlockGroup": "Group",
-    "rangeBlockPrivate": "Private lessons"
+    "rangeBlockPrivate": "Private lessons",
+    "salaryRewardAdd": "Add a reward or deduction to {name}’s salary"
   },
   "audit": {
     "title": "Audit Log",
@@ -5185,7 +5186,8 @@
       "course_students": "Course-only students — a student may join on a group or course alone, with no private lessons, and a finished course turns its students into former students in one go",
       "payroll_by_group": "Salary by group — a teacher's salary lessons read group by group (and private student by student), not as one list by date",
       "lesson40_price": "A fixed 40-minute price — an hourly teacher may carry their own price for a 40-minute lesson instead of two thirds of the hour",
-      "group_pay_backdate": "Group pay on past lessons — changing what a group pays its teacher asks: new lessons only, or the lessons already paid too"
+      "group_pay_backdate": "Group pay on past lessons — changing what a group pays its teacher asks: new lessons only, or the lessons already paid too",
+      "salary_rewards": "Rewards from the salary table — a “+” beside each teacher’s rewards adds to the salary being built, with no month to pick"
     }
   },
   "adminDashboard": {
@@ -10029,6 +10031,8 @@
       "pickTeacher": "Choose a teacher…",
       "amount": "Amount",
       "period": "Month",
+      "salary": "With the salary",
+      "salaryWindow": "Goes on the salary for {from} → {to}, not tied to a month.",
       "month": "Month",
       "year": "Year",
       "reason": "Reason",
@@ -11786,6 +11790,7 @@
       "discountFailed": "Couldn’t save the discount.",
       "cancelCharge": "Cancel due",
       "cancelChargeHint": "The unpaid part is no longer owed; anything paid stays paid. A private subscription’s bill ends the subscription with it.",
+      "cancelChargeHintSubscription": "The unpaid part is no longer owed; anything paid stays paid. The subscription carries on — close it from its card to end it.",
       "cancelChargeReason": "Reason (optional) — e.g. not continuing",
       "cancelChargeConfirm": "Cancel {amount}",
       "chargeCancelled": "{amount} cancelled.",

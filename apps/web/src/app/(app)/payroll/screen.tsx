@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { PayoutDetailModal } from "@/components/payroll/payout-detail-modal";
 import { PayoutTransferCell, transferState } from "@/components/payroll/payout-transfer-cell";
+import { SalaryRewardButton } from "@/components/payroll/salary-reward-button";
 import {
   TeacherRangeLessonsModal,
   type TeacherRangeTarget,
@@ -587,8 +588,9 @@ function TeacherSalaries({
                       </div>
                       <div className="min-w-0">
                         <dt className="text-muted-foreground">{t("rangeRewards")}</dt>
-                        <dd className="mt-0.5 font-medium break-words text-emerald-600 tabular-nums dark:text-emerald-400">
+                        <dd className="mt-0.5 flex items-center gap-1.5 font-medium break-words text-emerald-600 tabular-nums dark:text-emerald-400">
                           {row.rewards_minor > 0 ? fmt(row.rewards_minor) : "—"}
+                          <SalaryRewardButton row={row} window={dates} onAdded={onMutated} />
                         </dd>
                       </div>
                       <div className="min-w-0">
@@ -712,7 +714,10 @@ function TeacherSalaries({
                           {fmt(row.lessons_minor)}
                         </td>
                         <td rowSpan={span} className={cn(CELL, "text-end text-emerald-600 tabular-nums dark:text-emerald-400")}>
-                          {row.rewards_minor > 0 ? fmt(row.rewards_minor) : "—"}
+                          <span className="inline-flex items-center justify-end gap-1.5">
+                            {row.rewards_minor > 0 ? fmt(row.rewards_minor) : "—"}
+                            <SalaryRewardButton row={row} window={dates} onAdded={onMutated} />
+                          </span>
                         </td>
                         <td rowSpan={span} className={cn(CELL, "text-end text-red-600 tabular-nums dark:text-red-400")}>
                           {row.deductions_minor > 0 ? fmt(row.deductions_minor) : "—"}

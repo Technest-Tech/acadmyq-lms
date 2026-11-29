@@ -458,7 +458,8 @@ function FamilyAccounts({ guardianId }: { guardianId: string }) {
                 </div>
                 {cancellingCharge === c.id && (
                   <div className="bg-muted/30 basis-full space-y-2 rounded-lg border p-2 text-xs" data-testid={`charge-cancel-form-${c.id}`}>
-                    <p className="text-muted-foreground">{t("family.cancelChargeHint")}</p>
+                    {/* A centre's subscription something was paid on runs on: only its money moves (Lingo 2026-11-27). */}
+                    <p className="text-muted-foreground">{t(c.subscription_id && c.paid_minor > 0 ? "family.cancelChargeHintSubscription" : "family.cancelChargeHint")}</p>
                     <input
                       className={fieldClass}
                       value={cancelReason}

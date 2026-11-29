@@ -59,6 +59,15 @@ export function useGroupPayBackdate(): boolean {
   return session?.capabilities?.includes("group_pay_backdate") ?? false;
 }
 
+/**
+ * A reward or deduction added from the salary table's row, to the salary being built, with no
+ * month to pick (`salary_rewards`, Lingo 2026-11-29). Strict: only a session that lists it.
+ */
+export function useSalaryRewards(): boolean {
+  const { session } = useAuth();
+  return session?.capabilities?.includes("salary_rewards") ?? false;
+}
+
 export function useCapability(capability: string): boolean {
   const { session } = useAuth();
   return (

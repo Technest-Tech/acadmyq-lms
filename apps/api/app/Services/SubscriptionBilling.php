@@ -72,6 +72,8 @@ final class SubscriptionBilling
                 $this->discounts->apply((string) $sub->academy_id, (string) $sub->student_id, PayerDiscounts::SCOPE_PRIVATE, null, (int) $sub->price_minor, (string) $line->session_date, $sub->teacher_id !== null ? (string) $sub->teacher_id : null),
                 array_flip(['amount_minor', 'list_amount_minor', 'discount_minor', 'discount_label']),
             );
+            // What the desk let go of this block stays let go: a top-up adds its own lessons only.
+            $fields['amount_minor'] = max(0, (int) $fields['amount_minor'] - (int) ($line->cancelled_minor ?? 0));
         }
         $paidBefore = $this->allocatedTo((string) $line->id);
         $total = (int) DB::table('invoice_line_items')->where('invoice_id', $invoice->id)->where('id', '<>', $line->id)->sum('amount_minor') + (int) ($fields['amount_minor'] ?? $line->amount_minor);

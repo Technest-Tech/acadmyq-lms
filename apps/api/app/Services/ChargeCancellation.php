@@ -27,6 +27,12 @@ use Illuminate\Validation\ValidationException;
  * and the subscription ends so no later lesson draws on a block nobody pays for — cancelled when
  * none of it was used (its bill voided outright if nothing was paid), else closed where it stands
  * and never renewed. The lessons it already gave stay given.
+ *
+ * A centre's subscription ({@see CentreSubscriptions}) something was paid on is the exception
+ * when the family card lets the rest go: that is a waiver, not a family stopping, so the block
+ * runs on and closing it stays the card's own «إغلاق» (Lingo 2026-11-27: waiving the last 475 of
+ * a 4,275 block that was 3,800 paid closed it at 3 of 18 lessons, and asked for a refund of the
+ * 15 left). Nothing paid on it, or the family suspended: it ends as above.
  */
 final class ChargeCancellation
 {
@@ -97,17 +103,18 @@ final class ChargeCancellation
 
     /**
      * Cancel what is still owed on a charge (and, for a private subscription's bill, on the whole
-     * bill — see the class note).
+     * bill — see the class note). `$keepsPaidSubscription` (the family card): a centre's
+     * subscription something was paid on keeps running, only its money moves.
      *
      * @return array{lines:int, cancelled_minor:int, currency:string}
      */
-    public function cancel(string $academyId, string $lineId, ?string $reason, ?string $userId, ?string $role): array
+    public function cancel(string $academyId, string $lineId, ?string $reason, ?string $userId, ?string $role, bool $keepsPaidSubscription = false): array
     {
         if (! self::canCancelCharge($academyId)) {
             throw ValidationException::withMessages(['charge' => ['Cancelling a charge needs the accounts. / إلغاء المستحق يتطلب تفعيل الحسابات.']]);
         }
 
-        return DB::transaction(function () use ($academyId, $lineId, $reason, $userId, $role): array {
+        return DB::transaction(function () use ($academyId, $lineId, $reason, $userId, $role, $keepsPaidSubscription): array {
             $line = DB::table('invoice_line_items as li')
                 ->join('invoices as i', 'i.id', '=', 'li.invoice_id')
                 ->where('i.academy_id', $academyId)
@@ -123,7 +130,8 @@ final class ChargeCancellation
             DB::table('invoices')->where('id', $invoiceId)->lockForUpdate()->first();
 
             $package = DB::table('lesson_packages')->where('invoice_id', $invoiceId)->first();
-            $owed = $this->linesQuery($academyId)
+            // A line let go before and owing again (a centre block topped up since) can go again.
+            $owed = $this->linesQuery($academyId, includeLetGo: true)
                 ->where('li.invoice_id', $invoiceId)
                 ->when($package === null, fn ($q) => $q->where('li.id', $lineId))
                 ->get();
@@ -145,6 +153,10 @@ final class ChargeCancellation
             // A centre subscription whose charge is let go stops the same way: cancelled if nothing was
             // counted on it (its bill voided), else closed where it stands — its lessons stay counted.
             $subscription = DB::table('centre_subscriptions')->where('invoice_line_id', $lineId)->whereIn('status', ['OPEN', 'FINISHED'])->first();
+            if ($subscription !== null && $keepsPaidSubscription
+                && (int) DB::table('receipt_allocations')->where('invoice_line_id', $lineId)->sum('amount_minor') > 0) {
+                $subscription = null; // a waiver: the block runs on
+            }
             if ($subscription !== null) {
                 $this->endSubscription($subscription, $userId, $role);
                 if (DB::table('invoices')->where('id', $invoiceId)->value('status') === 'VOID') {
