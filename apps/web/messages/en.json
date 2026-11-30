@@ -5305,7 +5305,8 @@
       "payroll_by_group": "Salary by group — a teacher's salary lessons read group by group (and private student by student), not as one list by date",
       "lesson40_price": "A fixed 40-minute price — an hourly teacher may carry their own price for a 40-minute lesson instead of two thirds of the hour",
       "group_pay_backdate": "Group pay on past lessons — changing what a group pays its teacher asks: new lessons only, or the lessons already paid too",
-      "salary_rewards": "Rewards from the salary table — a “+” beside each teacher’s rewards adds to the salary being built, with no month to pick"
+      "salary_rewards": "Rewards from the salary table — a “+” beside each teacher’s rewards adds to the salary being built, with no month to pick",
+      "profit_draws": "Draws from the profit (owner only) — the owner takes money out of an account against a month's profit, not as an expense, and reads the month: income, expenses, profit and how it was spent"
     }
   },
   "adminDashboard": {
@@ -12032,7 +12033,8 @@
         "TRANSFER_IN": "Transfer in",
         "TRANSFER_OUT": "Transfer out",
         "CLOSING": "Day closed",
-        "ADJUSTMENT": "Balance adjustment"
+        "ADJUSTMENT": "Balance adjustment",
+        "PROFIT_DRAW": "Draw from the profit"
       },
       "closingLine": "Books {expected} · counted {counted}",
       "details": "Account details",
@@ -12210,7 +12212,8 @@
           "accounts": "Accounts",
           "receipts": "Receipts",
           "expenses": "Expenses",
-          "discounts": "Discount presets"
+          "discounts": "Discount presets",
+          "profits": "Profit draws"
         }
       },
       "reports": {
@@ -12345,6 +12348,74 @@
       "saved": "Payment methods saved.",
       "atLeastOne": "Pick at least one method.",
       "save": "Save"
+    },
+    "profit": {
+      "title": "Draws from the profit",
+      "hint": "Yours alone — nobody else in the academy sees it. Income minus expenses is the profit; below it, how the profit was spent.",
+      "loadFailed": "Could not load the month.",
+      "prevMonth": "Previous month",
+      "nextMonth": "Next month",
+      "income": "Income",
+      "incomeHint": "Collected in the month",
+      "expenses": "Expenses",
+      "expensesHint": "Everything spent in the month",
+      "profit": "Net profit",
+      "margin": "Profit margin {percent}%",
+      "noMargin": "No income this month",
+      "drawn": "Drawn from the profit",
+      "left": "Profit left",
+      "byCategory": "Expenses by category",
+      "noExpenses": "No expenses this month.",
+      "howSpent": "How the month's profit was spent",
+      "noDraws": "Nothing drawn from this month's profit yet.",
+      "add": "Draw from the profit",
+      "newTitle": "Draw from the profit",
+      "editTitle": "Edit {number}",
+      "account": "From account",
+      "date": "Date",
+      "profitMonth": "From the profit of",
+      "purpose": "What it was for",
+      "purposeHint": "e.g. personal, medical, charity",
+      "description": "Note",
+      "save": "Save",
+      "saved": "Saved.",
+      "recorded": "{number} recorded.",
+      "edit": "Edit",
+      "void": "Void",
+      "voidTitle": "Void {number}",
+      "voidWarning": "The amount goes back to the account's balance. The reason is kept.",
+      "voidReason": "Reason",
+      "voidConfirm": "Void the draw",
+      "voided": "Voided.",
+      "noAccounts": "Open an account in the treasury first — a draw comes out of an account.",
+      "notExpense": "Not an expense: it leaves the account's balance, and comes out of the profit once worked out.",
+      "fromAccount": "from {account}",
+      "count": "{count, plural, one {once} other {# times}}",
+      "report": {
+        "open": "Month report",
+        "title": "{month} report",
+        "back": "Back",
+        "print": "Print / PDF",
+        "income": "Income",
+        "incomeRow": "Net income — collected in the month",
+        "expenses": "Expenses",
+        "expensesTotal": "Total expenses",
+        "profit": "Profit",
+        "profitRow": "Net profit (income − expenses)",
+        "marginRow": "Profit margin",
+        "spent": "How the month's profit was spent",
+        "drawnTotal": "Total drawn from the profit",
+        "leftRow": "Profit left",
+        "details": "Details",
+        "colDate": "Date",
+        "colPurpose": "What for",
+        "colAccount": "From account",
+        "colAmount": "Amount",
+        "colSection": "Section",
+        "colItem": "Item",
+        "prepared": "Prepared {date} · for the academy owner only",
+        "none": "—"
+      }
     }
   },
   "doneBy": {

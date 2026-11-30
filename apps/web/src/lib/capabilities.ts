@@ -68,6 +68,15 @@ export function useSalaryRewards(): boolean {
   return session?.capabilities?.includes("salary_rewards") ?? false;
 }
 
+/**
+ * صرف من الأرباح — the owner's draws and her month's report (`profit_draws`, Lingo 2026-11-30).
+ * The academy's owner alone, whatever a role was handed: "لا بتبان للحسابات ولا … لأي حد".
+ */
+export function useProfitDraws(): boolean {
+  const { session } = useAuth();
+  return session?.role === "ACADEMY_OWNER" && (session.capabilities?.includes("profit_draws") ?? false);
+}
+
 export function useCapability(capability: string): boolean {
   const { session } = useAuth();
   return (

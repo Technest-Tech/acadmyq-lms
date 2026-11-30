@@ -146,7 +146,8 @@ export function TreasuryAccountScreen({ accountId }: { accountId: string }) {
     const expenses = entries.filter((e) => e.kind === "EXPENSE").reverse();
     const counted = (e: LedgerEntry) => e.kind === "CLOSING" || e.kind === "ADJUSTMENT";
     const movesIn = entries.filter((e) => e.kind === "TRANSFER_IN" || (counted(e) && e.in_minor > 0)).reverse();
-    const movesOut = entries.filter((e) => e.kind === "TRANSFER_OUT" || (counted(e) && e.out_minor > 0)).reverse();
+    // The owner's draws from the profit leave the account too — not spending, so not with the expenses.
+    const movesOut = entries.filter((e) => e.kind === "TRANSFER_OUT" || e.kind === "PROFIT_DRAW" || (counted(e) && e.out_minor > 0)).reverse();
     return {
       receipts,
       expenses,
@@ -521,6 +522,9 @@ function useEntryTitle() {
         return e.in_minor > 0 ? t("treasury.account.countOver") : e.out_minor > 0 ? t("treasury.account.countShort") : t("treasury.entry.CLOSING");
       case "ADJUSTMENT":
         return e.in_minor > 0 ? t("treasury.account.adjustUp") : t("treasury.account.adjustDown");
+      case "PROFIT_DRAW":
+        // What it was for reaches the owner alone; anyone else reads the line and its amount.
+        return e.party ? `${t("treasury.entry.PROFIT_DRAW")} — ${e.party}` : t("treasury.entry.PROFIT_DRAW");
     }
   };
 }
@@ -693,6 +697,11 @@ function EntryDetailModal({
   if (adjustment) {
     rows.push([t("treasury.expected"), money(e.expected_minor ?? 0)], [t("treasury.account.actual"), money(e.actual_minor ?? 0)]);
     if (e.description) rows.push([t("treasury.account.reason"), e.description]);
+  }
+  if (e.kind === "PROFIT_DRAW") {
+    if (e.label) rows.push(["#", e.label]);
+    if (e.party) rows.push([t("profit.purpose"), e.party]);
+    if (e.description) rows.push([t("profit.description"), e.description]);
   }
   if (e.by) rows.push([t("treasury.account.by"), e.by]);
 

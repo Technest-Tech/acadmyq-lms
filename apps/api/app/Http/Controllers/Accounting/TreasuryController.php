@@ -261,7 +261,7 @@ final class TreasuryController extends Controller
         $data = $request->validate(['from' => ['sometimes', 'nullable', 'date_format:Y-m-d'], 'to' => ['sometimes', 'nullable', 'date_format:Y-m-d']]);
         $to = $data['to'] ?? $today;
         $from = $data['from'] ?? Carbon::parse($to)->subDays(30)->format('Y-m-d');
-        $ledger = $this->treasury->ledger($account, $from, $to);
+        $ledger = $this->treasury->ledger($account, $from, $to, ProfitController::seesDraws());
 
         // A salary still moves the balance, but who was paid and for which month is payroll's business.
         if (! Gate::allows('payout.read')) {

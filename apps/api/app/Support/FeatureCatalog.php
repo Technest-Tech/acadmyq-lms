@@ -51,6 +51,7 @@ final class FeatureCatalog
         'lesson40_price' => 'A fixed 40-minute price — an hourly teacher may carry their own price for a 40-minute lesson, paid instead of two thirds of the hour',
         'group_pay_backdate' => 'Group pay on past lessons — changing what a group pays its teacher asks whether the lessons already paid follow the new price too, or only the lessons from now',
         'salary_rewards' => 'Rewards from the salary table — a "+" beside each teacher\'s rewards adds a reward or deduction to the salary being built, with no month to pick',
+        'profit_draws' => 'Draws from the profit (owner only) — the owner takes money out of an account against a month\'s profit, not as an expense, and reads the month: income, expenses, profit and how it was spent',
         'modern_look' => 'Modern look — the new workspace design (cards, sidebar, slim dashboard) in the academy\'s own colours',
         'courses_art' => 'Courses & curricula theme — the modern look in ocean blue and coral, no ornaments, and a books-and-course banner picture (switches the modern look on with it)',
         'video.conferencing' => 'Video classroom (self-hosted rooms & recordings)',
@@ -200,6 +201,7 @@ final class FeatureCatalog
             'lesson40_price',
             'group_pay_backdate',
             'salary_rewards',
+            'profit_draws',
             'modern_look',
             'courses_art',
         ],
@@ -251,6 +253,8 @@ final class FeatureCatalog
         'group_pay_backdate',
         // Rewards added from the salary row, to the salary being built (Lingo, 2026-11-29).
         'salary_rewards',
+        // The owner's draws from the profit and her month's report, seen by her alone (Lingo, 2026-11-30).
+        'profit_draws',
     ];
 
     /**

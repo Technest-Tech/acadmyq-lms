@@ -11,6 +11,7 @@ use App\Http\Controllers\AcademyWhatsAppController;
 use App\Http\Controllers\Accounting\AccountingController;
 use App\Http\Controllers\Accounting\DiscountPresetController;
 use App\Http\Controllers\Accounting\FamilyAccountController;
+use App\Http\Controllers\Accounting\ProfitController;
 use App\Http\Controllers\Accounting\ReceiptController;
 use App\Http\Controllers\Accounting\RenewalPolicyController;
 use App\Http\Controllers\Accounting\SettlementController;
@@ -1531,6 +1532,11 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
             Route::post('/expense-categories', [TreasuryController::class, 'storeCategory']);
             Route::patch('/expense-categories/{id}', [TreasuryController::class, 'updateCategory'])->whereUuid('id');
             Route::get('/accounting/income-expenses', [TreasuryController::class, 'incomeExpenses']);
+            // صرف من الأرباح — the owner's month and her draws (`profit_draws`, owner only).
+            Route::get('/accounting/profit', [ProfitController::class, 'show']);
+            Route::post('/accounting/profit-draws', [ProfitController::class, 'store']);
+            Route::patch('/accounting/profit-draws/{id}', [ProfitController::class, 'update'])->whereUuid('id');
+            Route::post('/accounting/profit-draws/{id}/void', [ProfitController::class, 'void'])->whereUuid('id');
         });
 
         // Lesson packages (docs/lesson-packages) — the hour-based billing mode that replaces the

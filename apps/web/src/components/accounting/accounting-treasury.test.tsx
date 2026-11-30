@@ -239,6 +239,33 @@ describe("Treasury account page", () => {
     await waitFor(() => expect(api.voidExpense).toHaveBeenCalledWith("e1", "Paid twice"));
   });
 
+  it("files the owner's draw from the profit under what left the account, never with the expenses (Lingo 2026-11-30)", async () => {
+    api.getTreasury.mockResolvedValue(treasury());
+    const withDraw = (party: string | null) =>
+      ledger({
+        entries: [
+          ...ledger().entries,
+          { kind: "PROFIT_DRAW", id: "p1", date: "2026-06-06", label: party ? "D-000001" : null, party, description: null, by: null, in_minor: 0, out_minor: 8000, balance_minor: 37000 },
+        ],
+        closing_minor: 37000,
+      });
+
+    // Anyone but the owner: the line and its amount, nothing of what it was for.
+    api.getAccountLedger.mockResolvedValue(withDraw(null));
+    const first = render(withAuth(owner(), <TreasuryAccountScreen accountId="a1" />));
+    const outSide = await screen.findByTestId("account-out");
+    expect(within(outSide).getByTestId("entry-p1").textContent).toContain(ar.treasury.entry.PROFIT_DRAW);
+    expect(within(outSide).getByTestId("entry-p1").textContent).toContain(egp(8000));
+    // Not spending: the spent total stays the expenses'.
+    expect(screen.getByTestId("account-spent").textContent).toContain(egp(15000));
+    first.unmount();
+
+    // The owner reads what it was for.
+    api.getAccountLedger.mockResolvedValue(withDraw("Surg"));
+    render(withAuth(owner(), <TreasuryAccountScreen accountId="a1" />));
+    expect((await screen.findByTestId("entry-p1")).textContent).toContain("Surg");
+  });
+
   it("calls a later period's first figure the balance brought forward, and asks for last month", async () => {
     api.getTreasury.mockResolvedValue(treasury());
     api.getAccountLedger.mockResolvedValue(ledger({ from: "2026-06-10", opening_minor: 70000 }));

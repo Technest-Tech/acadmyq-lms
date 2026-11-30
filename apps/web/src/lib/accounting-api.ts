@@ -915,7 +915,8 @@ export interface TreasuryState {
 }
 
 export interface LedgerEntry {
-  kind: "RECEIPT" | "EXPENSE" | "TRANSFER_IN" | "TRANSFER_OUT" | "CLOSING" | "ADJUSTMENT";
+  /** PROFIT_DRAW: the owner's draw from the profit — for anyone but the owner, the amount alone. */
+  kind: "RECEIPT" | "EXPENSE" | "TRANSFER_IN" | "TRANSFER_OUT" | "CLOSING" | "ADJUSTMENT" | "PROFIT_DRAW";
   id: string;
   date: string;
   label: string | null;
@@ -1109,6 +1110,68 @@ export function createExpenseCategory(name: string): Promise<{ id: string }> {
 
 export function updateExpenseCategory(id: string, patch: { name?: string; is_active?: boolean }): Promise<{ ok: boolean }> {
   return apiFetch(`/api/expense-categories/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
+}
+
+// ── صرف من الأرباح (owner only, `profit_draws`) ──────────────────────────────
+
+export interface ProfitDraw {
+  id: string;
+  number: string;
+  drawn_on: string;
+  /** Y-m: the month whose profit it comes out of. */
+  profit_month: string;
+  amount_minor: number;
+  currency: string;
+  cash_account_id: string;
+  account: string;
+  purpose: string;
+  description: string | null;
+  by: string | null;
+}
+
+export interface ProfitMonth {
+  month: string;
+  today: string;
+  currencies: {
+    currency: string;
+    income_minor: number;
+    expenses_minor: number;
+    profit_minor: number;
+    /** The profit's share of the income; null when nothing came in. */
+    margin_percent: number | null;
+    drawn_minor: number;
+    left_minor: number;
+  }[];
+  categories: { name: string; currency: string; amount_minor: number; count: number }[];
+  draws: ProfitDraw[];
+  purposes: { purpose: string; currency: string; amount_minor: number; count: number }[];
+  known_purposes: string[];
+  accounts: { id: string; name: string; kind: string; currency: string }[];
+}
+
+export function getProfitMonth(month?: string): Promise<ProfitMonth> {
+  return apiFetch(`/api/accounting/profit${query({ month })}`);
+}
+
+export interface ProfitDrawInput {
+  cash_account_id: string;
+  amount_minor: number;
+  drawn_on?: string;
+  profit_month?: string;
+  purpose: string;
+  description?: string | null;
+}
+
+export function createProfitDraw(input: ProfitDrawInput): Promise<{ id: string; number: string }> {
+  return apiFetch(`/api/accounting/profit-draws`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateProfitDraw(id: string, patch: Partial<Omit<ProfitDrawInput, "cash_account_id">>): Promise<{ ok: boolean; changed: string[] }> {
+  return apiFetch(`/api/accounting/profit-draws/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
+}
+
+export function voidProfitDraw(id: string, reason: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/accounting/profit-draws/${id}/void`, { method: "POST", body: JSON.stringify({ reason }) });
 }
 
 export function getIncomeExpenses(year?: number): Promise<{ year: number; months: ({ month: string } & IncomeMonth)[]; categories: { name: string; currency: string; amount_minor: number }[]; sees_salaries: boolean }> {

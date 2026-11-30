@@ -15,6 +15,7 @@ use Illuminate\Validation\ValidationException;
  * opening balance; from then on
  *
  *   balance(day) = opening + receipts in − expenses out + transfers in − transfers out
+ *                  − the owner's draws from the profit (profit_draws, not an expense)
  *                  + every closing difference (counted − expected) up to that day
  *                  + every balance adjustment (actual − books, the day left open) up to that day
  *
@@ -129,9 +130,12 @@ final class Treasury
      * Every movement of an account between two days, oldest first, with the running balance —
      * and the balance brought forward from before `$from`.
      *
+     * The owner's draws from the profit are only the owner's to read (`$seesDraws`): anyone else
+     * sees each as one line with its amount — the balance has to add up — and nothing else.
+     *
      * @return array{opening_minor: int, entries: list<array<string, mixed>>, closing_minor: int}
      */
-    public function ledger(object $account, string $from, string $to): array
+    public function ledger(object $account, string $from, string $to, bool $seesDraws = false): array
     {
         $opening = Carbon::parse($account->opening_on)->format('Y-m-d');
         $from = max($from, $opening);
@@ -184,6 +188,14 @@ final class Treasury
                 'label' => $a->by, 'by' => $a->by, 'description' => $a->reason, 'expected_minor' => (int) $a->expected_minor, 'actual_minor' => (int) $a->actual_minor,
                 'in_minor' => max(0, $diff), 'out_minor' => max(0, -$diff)];
         }
+        foreach (DB::table('profit_draws as d')->leftJoin('users as u', 'u.id', '=', 'd.created_by')->where('d.cash_account_id', $id)->whereNull('d.voided_at')
+            ->whereBetween('d.drawn_on', [$from, $to])
+            ->get(['d.id', 'd.number', 'd.drawn_on', 'd.created_at', 'd.amount_minor', 'd.purpose', 'd.description', 'u.full_name as by']) as $d) {
+            $entries[] = ['kind' => 'PROFIT_DRAW', 'id' => (string) $d->id, 'date' => Carbon::parse($d->drawn_on)->format('Y-m-d'), 'at' => (string) $d->created_at,
+                'label' => $seesDraws ? (string) $d->number : null, 'party' => $seesDraws ? (string) $d->purpose : null,
+                'description' => $seesDraws ? $d->description : null, 'by' => $seesDraws ? $d->by : null,
+                'in_minor' => 0, 'out_minor' => (int) $d->amount_minor];
+        }
         usort($entries, fn ($a, $b) => [$a['date'], $a['at']] <=> [$b['date'], $b['at']]);
 
         $running = $broughtForward;
@@ -209,7 +221,8 @@ final class Treasury
             || DB::table('expenses')->where('cash_account_id', $accountId)->exists()
             || DB::table('cash_transfers')->where(fn ($q) => $q->where('from_account_id', $accountId)->orWhere('to_account_id', $accountId))->exists()
             || DB::table('cash_closings')->where('cash_account_id', $accountId)->exists()
-            || DB::table('cash_adjustments')->where('cash_account_id', $accountId)->exists();
+            || DB::table('cash_adjustments')->where('cash_account_id', $accountId)->exists()
+            || DB::table('profit_draws')->where('cash_account_id', $accountId)->exists();
     }
 
     /** The first day something live is filed under the account itself (its opening day may not pass it), or null. */
@@ -220,6 +233,7 @@ final class Treasury
             DB::table('expenses')->where('cash_account_id', $accountId)->whereNull('voided_at')->min('spent_on'),
             DB::table('cash_transfers')->whereNull('voided_at')->where(fn ($q) => $q->where('from_account_id', $accountId)->orWhere('to_account_id', $accountId))->min('transferred_on'),
             DB::table('cash_adjustments')->where('cash_account_id', $accountId)->whereNull('voided_at')->min('adjusted_on'),
+            DB::table('profit_draws')->where('cash_account_id', $accountId)->whereNull('voided_at')->min('drawn_on'),
         ]);
 
         return $days === [] ? null : Carbon::parse(min(array_map(fn ($d) => Carbon::parse($d)->format('Y-m-d'), $days)))->format('Y-m-d');
@@ -258,7 +272,8 @@ final class Treasury
     private function movementSums(string $accountId, string $from, string $to): array
     {
         $in = (int) $this->receiptsQuery($accountId)->whereBetween('r.received_on', [$from, $to])->sum('r.amount_minor');
-        $out = (int) DB::table('expenses')->where('cash_account_id', $accountId)->whereNull('voided_at')->whereBetween('spent_on', [$from, $to])->sum('amount_minor');
+        $out = (int) DB::table('expenses')->where('cash_account_id', $accountId)->whereNull('voided_at')->whereBetween('spent_on', [$from, $to])->sum('amount_minor')
+            + (int) DB::table('profit_draws')->where('cash_account_id', $accountId)->whereNull('voided_at')->whereBetween('drawn_on', [$from, $to])->sum('amount_minor');
         $tin = (int) DB::table('cash_transfers')->where('to_account_id', $accountId)->whereNull('voided_at')->whereBetween('transferred_on', [$from, $to])->sum('amount_minor');
         $tout = (int) DB::table('cash_transfers')->where('from_account_id', $accountId)->whereNull('voided_at')->whereBetween('transferred_on', [$from, $to])->sum('amount_minor');
         $adjust = (int) DB::table('cash_closings')->where('cash_account_id', $accountId)->whereBetween('day', [$from, $to])->sum('difference_minor')

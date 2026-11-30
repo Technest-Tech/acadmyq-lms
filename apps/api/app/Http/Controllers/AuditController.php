@@ -96,6 +96,8 @@ final class AuditController extends Controller
         $base = DB::table('audit_log as al')
             ->leftJoin('users as u', 'u.id', '=', 'al.actor_user_id')
             ->when($depthLimited, fn ($q) => $q->where('al.created_at', '>=', now()->subDays(self::DEPTH_DAYS)))
+            // The owner's draws from the profit are hers alone (ProfitController): not in anyone else's log.
+            ->when($ctx->role !== 'ACADEMY_OWNER', fn ($q) => $q->whereRaw("al.entity_type is distinct from 'profit_draw'"))
             ->when($filters['actor'] ?? null, fn ($q, $v) => $q->where('al.actor_user_id', $v))
             ->when($filters['action'] ?? null, fn ($q, $v) => $q->where('al.action', $v))
             ->when($filters['entity'] ?? null, fn ($q, $v) => $q->where('al.entity_type', $v))
