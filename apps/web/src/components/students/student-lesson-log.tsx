@@ -16,7 +16,7 @@ import {
   timeInTz,
   todayInTz,
 } from "@/components/scheduling/calendar/utils";
-import { LessonLogActions } from "@/components/packages/lesson-edit-modal";
+import { LessonLogActions, lessonMoves } from "@/components/packages/lesson-edit-modal";
 import { AlertBanner } from "@/components/ui/alert";
 import {
   ApiError,
@@ -167,7 +167,13 @@ function PackageLog({ packages }: { packages: LessonPackageRow[] }) {
       ) : (
         <ol className="bg-card divide-y overflow-hidden rounded-2xl border shadow-sm" data-testid="lesson-log-list">
           {log.lessons.map((lesson, i) => (
-            <LessonRow key={lesson.id} lesson={lesson} n={i + 1} tz={tz} action={<LessonLogActions lesson={lesson} onChanged={changed} />} />
+            <LessonRow
+              key={lesson.id}
+              lesson={lesson}
+              n={i + 1}
+              tz={tz}
+              action={<LessonLogActions lesson={lesson} onChanged={changed} moves={lessonMoves(log.move, lesson.id)} />}
+            />
           ))}
           {log.unscheduled > 0 && (
             <li

@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import arMessages from "../../../messages/ar.json";
 import { makeSession, withAuth } from "@/test/auth";
-import type { LessonCountingEffect, LessonEffectBlock, PackageLesson } from "@/lib/api";
-import { LessonDeleteModal, LessonEditModal, LessonLogActions } from "./lesson-edit-modal";
+import type { LessonCountingEffect, LessonEffectBlock, LessonMoveBlock, LessonMoveEffect, PackageLesson } from "@/lib/api";
+import { LessonDeleteModal, LessonEditModal, LessonLogActions, LessonMoveModal, lessonMoves } from "./lesson-edit-modal";
 
 /**
  * A lesson in a package's log, corrected or deleted, on old blocks too (Ahmed 2026-11-26): the
@@ -15,6 +15,8 @@ const previewLessonCounting = vi.fn();
 const setLessonCounting = vi.fn();
 const previewPackageLessonDelete = vi.fn();
 const deletePackageLesson = vi.fn();
+const previewLessonMove = vi.fn();
+const moveLesson = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -22,6 +24,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   setLessonCounting: (...a: unknown[]) => setLessonCounting(...a),
   previewPackageLessonDelete: (...a: unknown[]) => previewPackageLessonDelete(...a),
   deletePackageLesson: (...a: unknown[]) => deletePackageLesson(...a),
+  previewLessonMove: (...a: unknown[]) => previewLessonMove(...a),
+  moveLesson: (...a: unknown[]) => moveLesson(...a),
 }));
 
 const ar = arMessages.packages.lessonEdit;
@@ -217,5 +221,104 @@ describe("LessonLogActions", () => {
   it("still shows how a cancellation stands", () => {
     render(withAuth(manager(), <LessonLogActions lesson={lesson({ status: "CANCELLED_BY_STUDENT", counts: true, teacher_pay_percent: 25 })} onChanged={() => {}} />));
     expect(screen.getByTestId("lesson-counting-se1").textContent).toContain(arCounting.chipCounts);
+  });
+});
+
+/**
+ * A lesson moved across the line between two packages (Alrayan 2026-11-30: an old package of 9
+ * that should be 8): the blocks that change are shown first, then it is confirmed twice.
+ */
+const arMove = arMessages.packages.lessonMove;
+
+function moveBlock(n: number, over: Partial<LessonMoveBlock> = {}): LessonMoveBlock {
+  return {
+    id: `p${n}`,
+    sequence_no: n,
+    label: "9 × 40",
+    label_after: "9 × 40",
+    lessons_before: 9,
+    lessons_after: 9,
+    used_before: 9,
+    used_after: 9,
+    status_before: "COMPLETED",
+    status_after: "COMPLETED",
+    took: 0,
+    took_from: null,
+    sent: 0,
+    sent_to: null,
+    bill_voided: null,
+    stays_closed: null,
+    ...over,
+  };
+}
+
+function moveEffect(over: Partial<LessonMoveEffect> = {}): LessonMoveEffect {
+  return {
+    blocker: null,
+    direction: "next",
+    lessons: 1,
+    from: { id: "p1", sequence_no: 1, label: "9 × 40", status: "COMPLETED" },
+    to: { id: "p2", sequence_no: 2, label: "9 × 40", status: "ACTIVE" },
+    blocks: [
+      moveBlock(1, { label_after: "8 × 40", lessons_after: 8, used_after: 8, sent: 1, sent_to: 2 }),
+      moveBlock(2, { status_before: "ACTIVE", status_after: "ACTIVE", used_before: 2, used_after: 3, took: 1, took_from: 1 }),
+    ],
+    next_same_size: { sequence_no: 2, lessons: 9 },
+    ...over,
+  };
+}
+
+describe("LessonMoveModal", () => {
+  beforeEach(() => {
+    previewLessonMove.mockReset();
+    moveLesson.mockReset();
+    previewLessonMove.mockResolvedValue(moveEffect());
+    moveLesson.mockResolvedValue({ ok: true, ...moveEffect() });
+  });
+
+  it("shows the old package getting smaller and the new one taking the lesson, then moves after the second yes", async () => {
+    const user = userEvent.setup();
+    const onMoved = vi.fn();
+    render(withAuth(manager(), <LessonMoveModal lesson={lesson()} option={{ direction: "next", to: 2 }} onClose={() => {}} onMoved={onMoved} />));
+
+    const blocks = await screen.findByTestId("lesson-move-blocks");
+    expect(previewLessonMove).toHaveBeenCalledWith("se1", "next");
+    expect(blocks.children).toHaveLength(2);
+    expect(screen.getByTestId("lesson-move-block-1").textContent).toContain("8 × 40");
+    // #2 was renewed at the same wrong size: the office is told.
+    expect(screen.getByTestId("lesson-move-same-size")).toBeInTheDocument();
+    // The move button is not a red one.
+    expect(screen.getByTestId("lesson-step-confirm").className).toMatch(/(^| )bg-primary( |$)/);
+
+    await user.click(screen.getByTestId("lesson-step-confirm"));
+    expect(screen.getByTestId("lesson-final-warning").textContent).toContain(arMove.finalWarning);
+    expect(moveLesson).not.toHaveBeenCalled();
+
+    await user.click(screen.getByTestId("lesson-step-final"));
+    await waitFor(() => expect(moveLesson).toHaveBeenCalledWith("se1", "next"));
+    expect(onMoved).toHaveBeenCalledWith(arMove.moved);
+  });
+
+  it("says why it cannot move and will not go on", async () => {
+    previewLessonMove.mockResolvedValue(moveEffect({ blocker: "NO_NEXT_BLOCK", blocks: [], next_same_size: null }));
+    render(withAuth(manager(), <LessonMoveModal lesson={lesson()} option={{ direction: "next", to: 2 }} onClose={() => {}} onMoved={() => {}} />));
+
+    expect(await screen.findByTestId("lesson-move-blocker")).toHaveTextContent(arMove.blocker.NO_NEXT_BLOCK);
+    expect(screen.getByTestId("lesson-step-confirm")).toBeDisabled();
+  });
+});
+
+describe("lessonMoves", () => {
+  it("puts the move on the lesson at the package's edge only, to whoever manages packages", () => {
+    const move = { next: { session_id: "se1", to: 2 }, previous: null };
+    expect(lessonMoves(move, "se1")).toEqual([{ direction: "next", to: 2 }]);
+    expect(lessonMoves(move, "se2")).toEqual([]);
+    expect(lessonMoves(undefined, "se1")).toEqual([]);
+
+    const { rerender } = render(withAuth(manager(), <LessonLogActions lesson={lesson()} onChanged={() => {}} moves={lessonMoves(move, "se1")} />));
+    expect(screen.getByTestId("lesson-move-next-se1").textContent).toMatch(/2|٢/);
+
+    rerender(withAuth(makeSession("ACADEMY_OWNER", { permissions: ["package.read"] }), <LessonLogActions lesson={lesson()} onChanged={() => {}} moves={lessonMoves(move, "se1")} />));
+    expect(screen.queryByTestId("lesson-move-next-se1")).not.toBeInTheDocument();
   });
 });

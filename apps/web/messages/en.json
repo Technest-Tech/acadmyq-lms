@@ -4561,6 +4561,42 @@
       "cancelled": "cancelled",
       "completes": "finishes and renews",
       "billVoided": "its bill ({amount}) is voided"
+    },
+    "lessonMove": {
+      "toNext": "Move to #{n}",
+      "toPrevious": "Back to #{n}",
+      "titleNext": "Move the lesson to package #{n}",
+      "titlePrevious": "Move the lesson back to package #{n}",
+      "confirmNext": "This is the last lesson of package #{from}. Moving it makes #{from} one lesson smaller, and the lesson counts on #{to} instead.",
+      "confirmPrevious": "This is the first lesson of this package. Moving it makes #{to} one lesson bigger, and this package has one more lesson left.",
+      "move": "Move",
+      "finalWarning": "Every package of this student after it is worked out again, the due and new ones too. The price and the teacher's salary stay as they are.",
+      "finalMove": "Yes, move it",
+      "moved": "Done: the lesson was moved and the packages worked out again.",
+      "size": "{before} → {after} lessons",
+      "label": "label: {after}",
+      "used": "used {before} → {after} of {total}",
+      "took": "takes {count, plural, one {a lesson} other {# lessons}} from #{from}",
+      "sent": "passes {count, plural, one {a lesson} other {# lessons}} on to #{to}",
+      "sameSize": "Package #{n} is also written as {lessons} lessons. If that is wrong too, fix it with “Edit package”.",
+      "priceStays": "The price, the bill and the teacher's salary do not change.",
+      "blocker": {
+        "NOT_COUNTED": "This lesson is not on any package.",
+        "NOT_IN_LESSONS": "Moving is only for packages counted in lessons.",
+        "NOT_FINISHED": "Only a finished package passes its last lesson on.",
+        "NOT_LAST": "Only the last lesson of a package can move to the next one.",
+        "NOT_FIRST": "Only the first lesson of a package can move back.",
+        "NOT_FULL": "A finished package on the way has unused lessons, so this can't be worked out by itself.",
+        "TOO_SMALL": "A package keeps at least one lesson.",
+        "NO_NEXT_BLOCK": "There is no running package after it to take the lesson. Open the next package first.",
+        "NO_PREVIOUS_BLOCK": "There is no package before this one.",
+        "PREVIOUS_NOT_FINISHED": "The package before did not finish by its lessons.",
+        "NEXT_BLOCK_FULL": "The running package has no room for it.",
+        "NOT_WHOLE": "A double lesson would be split between two packages.",
+        "OVERDRAFT": "A package on the way ran over its lessons and that was settled.",
+        "PACKAGE_CLOSED": "A package on the way was closed by hand.",
+        "PACKAGE_OVERDRAFT_SETTLED": "The extra minutes of a package on the way were already billed."
+      }
     }
   },
   "attendance": {

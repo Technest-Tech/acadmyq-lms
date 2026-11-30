@@ -14,13 +14,19 @@ import {
   COUNTABLE_CANCEL_STATUSES,
   deletePackageLesson,
   LESSON_LOG_OUTCOMES,
+  moveLesson,
   previewLessonCounting,
+  previewLessonMove,
   previewPackageLessonDelete,
   setLessonCounting,
   type LessonCountingEffect,
   type LessonEffectBlock,
   type LessonLogOutcome,
+  type LessonMoveBlock,
+  type LessonMoveDirection,
+  type LessonMoveEffect,
   type PackageLesson,
+  type PackageLessonLog,
 } from "@/lib/api";
 import { useCentreLook } from "@/lib/capabilities";
 import { formatMoney } from "@/lib/money";
@@ -313,9 +319,193 @@ export function LessonDeleteModal({
   );
 }
 
+/** A move a lesson's row offers: to the package after it, or back to the one before. */
+export type LessonMoveOption = { direction: LessonMoveDirection; to: number };
+
+/** The moves the log's `move` hints give this lesson (PackageLessonMove::options). */
+export function lessonMoves(move: PackageLessonLog["move"], lessonId: string): LessonMoveOption[] {
+  const out: LessonMoveOption[] = [];
+  if (move?.previous?.session_id === lessonId) out.push({ direction: "previous", to: move.previous.to });
+  if (move?.next?.session_id === lessonId) out.push({ direction: "next", to: move.next.to });
+  return out;
+}
+
+/**
+ * Move a lesson across the line between two packages (Alrayan 2026-11-30: "9 lessons on an old
+ * package that should be 8"): a finished package's last lesson on to the next one, or a package's
+ * first lesson back to the finished one before. That finished package's size follows; the price,
+ * the bill and the teacher's salary stay. Confirmed twice, like every change in the log.
+ */
+export function LessonMoveModal({
+  lesson,
+  option,
+  onClose,
+  onMoved,
+}: {
+  lesson: PackageLesson;
+  option: LessonMoveOption;
+  onClose: () => void;
+  onMoved: (message: string) => void;
+}) {
+  const t = useTranslations("packages.lessonMove");
+  const tStatus = useTranslations("scheduling");
+  const when = useLessonWhen(lesson);
+  const [effect, setEffect] = useState<LessonMoveEffect | null>(null);
+  const [step, setStep] = useState<Step>("confirm");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void previewLessonMove(lesson.id, option.direction)
+      .then((res) => live && setEffect(res))
+      .catch((err) => live && setError(err instanceof ApiError ? err.message : String(err)));
+    return () => {
+      live = false;
+    };
+  }, [lesson.id, option.direction]);
+
+  async function apply() {
+    setBusy(true);
+    setError(null);
+    try {
+      await moveLesson(lesson.id, option.direction);
+      onMoved(t("moved"));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+      setStep("confirm");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const next = option.direction === "next";
+  const ready = effect !== null && !effect.blocker;
+
+  return (
+    <Modal
+      open
+      onClose={busy ? () => {} : onClose}
+      title={next ? t("titleNext", { n: option.to }) : t("titlePrevious", { n: option.to })}
+      description={`${when} · ${tStatus(`status.${lesson.status}`)}`}
+      size="md"
+      footer={
+        <StepFooter
+          step={step}
+          busy={busy}
+          ready={ready}
+          saveLabel={t("move")}
+          finalLabel={t("finalMove")}
+          onCancel={onClose}
+          onStep={(nextStep) => setStep(nextStep === "edit" ? "confirm" : nextStep)}
+          onApply={() => void apply()}
+          firstStep="confirm"
+          danger={false}
+        />
+      }
+    >
+      <div className="space-y-4" data-testid="lesson-move">
+        {error && <AlertBanner variant="error" message={error} onDismiss={() => setError(null)} />}
+        {step === "confirm" ? (
+          ready && (
+            <p className="text-sm font-semibold" data-testid="lesson-move-confirm">
+              {next ? t("confirmNext", { from: effect.from?.sequence_no ?? "", to: option.to }) : t("confirmPrevious", { to: option.to })}
+            </p>
+          )
+        ) : (
+          <FinalWarning text={t("finalWarning")} />
+        )}
+        <MoveEffectPanel effect={effect} />
+      </div>
+    </Modal>
+  );
+}
+
+/** Every block the move touches, in lessons — or why it cannot be done. */
+function MoveEffectPanel({ effect }: { effect: LessonMoveEffect | null }) {
+  const t = useTranslations("packages.lessonMove");
+  const tc = useTranslations("packages.counting");
+
+  if (effect === null) {
+    return (
+      <div className="bg-muted/40 flex justify-center rounded-xl border px-3.5 py-4">
+        <Loader2 className="text-muted-foreground size-4 animate-spin" aria-hidden />
+      </div>
+    );
+  }
+
+  return (
+    <div className="bg-muted/40 space-y-2.5 rounded-xl border px-3.5 py-3 text-xs" data-testid="lesson-move-effect">
+      <p className="flex items-center gap-1.5 text-sm font-semibold">
+        <ArrowLeftRight className="text-primary size-4" aria-hidden />
+        {tc("effectTitle")}
+      </p>
+      {effect.blocker ? (
+        <p className="text-destructive font-semibold" data-testid="lesson-move-blocker">
+          {t(`blocker.${effect.blocker}`)}
+        </p>
+      ) : (
+        <>
+          <ul className="space-y-1.5" data-testid="lesson-move-blocks">
+            {effect.blocks.map((block) => (
+              <MoveBlockLine key={block.id} block={block} />
+            ))}
+          </ul>
+          {effect.next_same_size && (
+            <p className="font-medium text-amber-700 dark:text-amber-300" data-testid="lesson-move-same-size">
+              {t("sameSize", { n: effect.next_same_size.sequence_no, lessons: effect.next_same_size.lessons })}
+            </p>
+          )}
+          <p className="text-muted-foreground">{t("priceStays")}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** "#1 · 9 × 40 — used 9 → 8 of 8 · 9 → 8 lessons · passes a lesson on to #2". */
+function MoveBlockLine({ block }: { block: LessonMoveBlock }) {
+  const t = useTranslations("packages.lessonMove");
+  const te = useTranslations("packages.lessonEdit");
+  const tc = useTranslations("packages.counting");
+  const locale = useLocale();
+
+  const notes: string[] = [];
+  if (block.lessons_after !== block.lessons_before) notes.push(t("size", { before: block.lessons_before, after: block.lessons_after }));
+  if (block.label_after !== block.label) notes.push(t("label", { after: block.label_after }));
+  if (block.took > 0 && block.took_from !== null) notes.push(t("took", { count: block.took, from: block.took_from }));
+  if (block.sent > 0 && block.sent_to !== null) notes.push(t("sent", { count: block.sent, to: block.sent_to }));
+  if (block.status_after !== block.status_before) {
+    if (block.status_after === "ACTIVE") notes.push(te("reopens"));
+    else if (block.status_after === "CANCELLED") notes.push(te("cancelled"));
+    else if (block.status_after === "COMPLETED") notes.push(te("completes"));
+  }
+  if (block.bill_voided) {
+    notes.push(te("billVoided", { amount: formatMoney({ amount: block.bill_voided.amount_minor, currency: block.bill_voided.currency }, locale) }));
+  }
+  if (block.stays_closed) notes.push(tc("staysClosed", { n: block.sequence_no }));
+
+  return (
+    <li className="bg-card flex items-start gap-2 rounded-lg border px-2.5 py-2" data-testid={`lesson-move-block-${block.sequence_no}`}>
+      <span className="bg-foreground text-background mt-px shrink-0 rounded px-1.5 py-0.5 text-[10px] font-extrabold tabular-nums">
+        #{block.sequence_no}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-baseline gap-x-2">
+          <span className="truncate font-semibold">{block.label}</span>
+          <span className="text-muted-foreground tabular-nums">
+            {t("used", { before: block.used_before, after: block.used_after, total: block.lessons_after })}
+          </span>
+        </span>
+        {notes.length > 0 && <span className="text-muted-foreground block text-[11px]">{notes.join(" · ")}</span>}
+      </span>
+    </li>
+  );
+}
+
 /**
  * The buttons for each step. Edit: [cancel] [save] → [back] [yes, go on] → [back] [yes, do it].
- * Delete starts at the second: [cancel] [delete] → [back] [yes, delete].
+ * Delete starts at the second: [cancel] [delete] → [back] [yes, delete]. A move too, not in red.
  */
 function StepFooter({
   step,
@@ -327,6 +517,7 @@ function StepFooter({
   onStep,
   onApply,
   firstStep = "edit",
+  danger = firstStep === "confirm",
 }: {
   step: Step;
   busy: boolean;
@@ -337,6 +528,8 @@ function StepFooter({
   onStep: (step: Step) => void;
   onApply: () => void;
   firstStep?: Step;
+  /** The first step's button in red (a delete). */
+  danger?: boolean;
 }) {
   const t = useTranslations("packages.lessonEdit");
   const back: Step = step === "final" ? "confirm" : "edit";
@@ -362,7 +555,7 @@ function StepFooter({
         <Button
           type="button"
           size="sm"
-          variant={firstStep === "confirm" ? "destructive" : "default"}
+          variant={danger ? "destructive" : "default"}
           disabled={!ready}
           onClick={() => onStep("final")}
           data-testid="lesson-step-confirm"
@@ -522,13 +715,24 @@ function BlockLine({ block, prev, next }: { block: LessonEffectBlock; prev: Less
  * share), then edit and delete — for whoever may move a lesson's money. Nothing on a lesson the
  * timetable only plans, and nothing in a learning centre, whose lessons live on its subscriptions.
  */
-export function LessonLogActions({ lesson, onChanged }: { lesson: PackageLesson; onChanged: (message: string) => void }) {
+export function LessonLogActions({
+  lesson,
+  onChanged,
+  moves = [],
+}: {
+  lesson: PackageLesson;
+  onChanged: (message: string) => void;
+  /** The package line this lesson can cross: on to the next package, back to the one before. */
+  moves?: LessonMoveOption[];
+}) {
   const tc = useTranslations("packages.counting");
   const t = useTranslations("packages.lessonEdit");
+  const tm = useTranslations("packages.lessonMove");
   const { can } = useAuth();
   // Same rule as deleting from the attendance page: a centre's lessons live on its subscriptions.
   const centre = useCentreLook();
   const [open, setOpen] = useState<"edit" | "delete" | null>(null);
+  const [moving, setMoving] = useState<LessonMoveOption | null>(null);
 
   const planned = lesson.planned === true || lesson.id.startsWith("plan-");
   const cancellation = isCancellation(lesson.status);
@@ -538,12 +742,14 @@ export function LessonLogActions({ lesson, onChanged }: { lesson: PackageLesson;
   const mayEdit =
     !centre && !planned && started && lesson.status !== "RESCHEDULED" && moneyRights && (cancellation || can("session.mark_attendance"));
   const mayDelete = !centre && !planned && can("package.manage") && can("session.delete");
+  const mayMove = !centre && !planned && can("package.manage") && moves.length > 0;
   const share = lesson.teacher_pay_percent ?? 0;
 
-  if (!cancellation && !mayEdit && !mayDelete) return null;
+  if (!cancellation && !mayEdit && !mayDelete && !mayMove) return null;
 
   const done = (message: string) => {
     setOpen(null);
+    setMoving(null);
     onChanged(message);
   };
 
@@ -561,6 +767,20 @@ export function LessonLogActions({ lesson, onChanged }: { lesson: PackageLesson;
           {share > 0 && <> · {tc("chipTeacher", { share: tc(`share.${share}`) })}</>}
         </span>
       )}
+      {mayMove &&
+        moves.map((move) => (
+          <button
+            key={move.direction}
+            type="button"
+            onClick={() => setMoving(move)}
+            className="text-muted-foreground hover:bg-primary/10 hover:text-primary inline-flex h-7 items-center gap-1 rounded-md px-1.5 text-[11px] font-semibold transition-colors"
+            title={move.direction === "next" ? tm("titleNext", { n: move.to }) : tm("titlePrevious", { n: move.to })}
+            data-testid={`lesson-move-${move.direction}-${lesson.id}`}
+          >
+            <ArrowLeftRight className="size-3.5" aria-hidden />
+            {move.direction === "next" ? tm("toNext", { n: move.to }) : tm("toPrevious", { n: move.to })}
+          </button>
+        ))}
       {mayEdit && (
         <button
           type="button"
@@ -587,6 +807,7 @@ export function LessonLogActions({ lesson, onChanged }: { lesson: PackageLesson;
       )}
       {open === "edit" && <LessonEditModal lesson={lesson} onClose={() => setOpen(null)} onSaved={done} />}
       {open === "delete" && <LessonDeleteModal lesson={lesson} onClose={() => setOpen(null)} onDeleted={done} />}
+      {moving !== null && <LessonMoveModal lesson={lesson} option={moving} onClose={() => setMoving(null)} onMoved={done} />}
     </span>
   );
 }

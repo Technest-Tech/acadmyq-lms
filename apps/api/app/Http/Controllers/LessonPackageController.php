@@ -11,6 +11,7 @@ use App\Services\AttendanceService;
 use App\Services\LessonPackages;
 use App\Services\PackageLessonCounting;
 use App\Services\PackageLessonLog;
+use App\Services\PackageLessonMove;
 use App\Services\PackagePrepayments;
 use App\Services\SessionDurationCorrection;
 use App\Services\Whatsapp\PackageReminderMessage;
@@ -499,8 +500,10 @@ final class LessonPackageController extends Controller
         }
 
         $log = app(PackageLessonLog::class)->of($package);
+        // The lessons that can cross to the package after or before (the log's move buttons).
+        $move = Gate::allows('package.manage') ? app(PackageLessonMove::class)->options($package) : ['next' => null, 'previous' => null];
 
-        return response()->json($log + ['lessons_total' => count($log['lessons']) + $log['unscheduled']]);
+        return response()->json($log + ['lessons_total' => count($log['lessons']) + $log['unscheduled'], 'move' => $move]);
     }
 
     /**
@@ -1478,6 +1481,33 @@ final class LessonPackageController extends Controller
         $ctx = app(AuthContext::class);
 
         return response()->json(['ok' => true] + $counting->delete($sessionId, (string) $ctx->userId, (string) $ctx->role));
+    }
+
+    /**
+     * GET /api/packages/lessons/{sessionId}/move?to=next|previous — what moving a lesson across the
+     * line between two packages would do, block by block ({@see PackageLessonMove}).
+     */
+    public function lessonMovePreview(Request $request, string $sessionId, PackageLessonMove $move): JsonResponse
+    {
+        Gate::authorize('package.manage');
+        $to = $request->validate(['to' => ['required', Rule::in([PackageLessonMove::NEXT, PackageLessonMove::PREVIOUS])]])['to'];
+
+        return response()->json($move->preview($this->visibleLesson($sessionId), (string) $to));
+    }
+
+    /**
+     * POST /api/packages/lessons/{sessionId}/move — the last lesson of a finished package on to the
+     * next one, or the first lesson of a package back to the finished one before it (Alrayan
+     * 2026-11-30). The finished package's size follows; its price and the teacher's pay stay.
+     */
+    public function moveLesson(Request $request, string $sessionId, PackageLessonMove $move): JsonResponse
+    {
+        Gate::authorize('package.manage');
+        $to = $request->validate(['to' => ['required', Rule::in([PackageLessonMove::NEXT, PackageLessonMove::PREVIOUS])]])['to'];
+        $this->visibleLesson($sessionId);
+        $ctx = app(AuthContext::class);
+
+        return response()->json(['ok' => true] + $move->apply($sessionId, (string) $to, (string) $ctx->userId, (string) $ctx->role));
     }
 
     /** A lesson of this academy that has not been deleted, or 404. */

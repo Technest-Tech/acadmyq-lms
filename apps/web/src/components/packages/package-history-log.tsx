@@ -5,7 +5,7 @@ import { CalendarClock, ChevronDown, Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { blockAmount } from "@/components/packages/lesson-price-fields";
-import { LessonLogActions } from "@/components/packages/lesson-edit-modal";
+import { LessonLogActions, lessonMoves } from "@/components/packages/lesson-edit-modal";
 import { LessonRow } from "@/components/students/student-lesson-log";
 import { AlertBanner } from "@/components/ui/alert";
 import { Modal } from "@/components/ui/modal";
@@ -249,7 +249,7 @@ function HistoryItem({
                   lesson={lesson}
                   n={i + 1}
                   tz={tz}
-                  action={<LessonLogActions lesson={lesson} onChanged={onLessonChanged} />}
+                  action={<LessonLogActions lesson={lesson} onChanged={onLessonChanged} moves={lessonMoves(log.move, lesson.id)} />}
                 />
               ))}
               {log.unscheduled > 0 && (

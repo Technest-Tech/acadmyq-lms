@@ -1233,6 +1233,104 @@ final class LessonPackages
             after: ['from_package_id' => (string) $from->id, 'session_ids' => array_column($moves, 'session_id'), 'minutes' => $minutes]);
     }
 
+    /**
+     * A block counted in lessons takes its lessons again in date order, after a lesson moved onto or
+     * off it ({@see PackageLessonMove}): each takes one lesson (a double two, the last any stray
+     * remainder), exactly as consumption would have. Returns the minutes it has used.
+     */
+    public function restackLessons(string $packageId): int
+    {
+        $package = DB::table('lesson_packages')->where('id', $packageId)->first();
+        $lessonMinutes = max(1, (int) $package->lesson_minutes);
+        $absorbed = (int) $package->absorbed_overdraft_minutes;
+        $available = (int) $package->minutes_total + (int) $package->carried_over_minutes - $absorbed;
+        $consumed = $absorbed;
+        $overdrawn = 0;
+
+        $credits = DB::table('lesson_package_credits as c')
+            ->join('sessions as s', 's.id', '=', 'c.session_id')
+            ->where('c.package_id', $packageId)
+            ->orderBy('s.scheduled_at_utc')->orderBy('c.consumed_at')->orderBy('c.id')
+            ->get(['c.id', 's.package_lessons']);
+
+        foreach ($credits as $credit) {
+            $take = $this->lessonTake($lessonMinutes, $available, max(1, (int) ($credit->package_lessons ?? 1)));
+            $over = max(0, $take - max(0, $available));
+            DB::table('lesson_package_credits')->where('id', $credit->id)->update([
+                'minutes' => $take,
+                'minutes_overdrawn' => $over,
+                'amount_minor' => $this->rateFor($package, $over),
+                'currency' => $package->currency,
+            ]);
+            $available -= $take;
+            $consumed += $take;
+            $overdrawn += $over;
+        }
+
+        DB::table('lesson_packages')->where('id', $packageId)->update([
+            'minutes_consumed' => $consumed,
+            'minutes_overdrawn' => $overdrawn,
+            'updated_at' => now(),
+        ]);
+
+        return $consumed;
+    }
+
+    /**
+     * A finished block sold `$lessons` lessons more (or fewer, negative) than it says, because a lesson
+     * moved across its edge ({@see PackageLessonMove}): 9 × 40 typed for an 8-lesson block. The size,
+     * the label's count and the bill line's words follow; the price does not — the money was agreed
+     * (and is often paid), and a size typed wrong is the usual story.
+     */
+    public function resizeInLessons(object $package, int $lessons, ?string $actorUserId, ?string $actorRole): void
+    {
+        $lessonMinutes = (int) $package->lesson_minutes;
+        $minutes = (int) $package->minutes_total + $lessons * $lessonMinutes;
+        $stated = self::labelTerms($package)['lessons'] ?? self::labelLessonCount($package) ?? intdiv((int) $package->minutes_total, $lessonMinutes);
+        $label = self::relabelLessons((string) $package->label, $stated, $stated + $lessons);
+
+        if ($package->invoice_id !== null) {
+            $this->renamePackageInvoiceLine((string) $package->invoice_id, $package, $label, $minutes, (int) $package->carried_over_minutes, $lessonMinutes, $actorUserId, $actorRole);
+        }
+
+        $after = [
+            'minutes_total' => $minutes,
+            'label' => $label,
+            'hourly_rate_minor' => $this->deriveHourlyRate((int) $package->price_minor, $minutes),
+        ];
+        DB::table('lesson_packages')->where('id', $package->id)->update($after + ['updated_at' => now()]);
+
+        Audit::log('lesson_package.edited', 'lesson_package', (string) $package->id, (string) $package->academy_id, $actorUserId, $actorRole,
+            after: $after + ['mode' => 'LESSON_MOVED'],
+            before: ['minutes_total' => (int) $package->minutes_total, 'label' => (string) $package->label, 'hourly_rate_minor' => (int) $package->hourly_rate_minor]);
+    }
+
+    /**
+     * The label's lesson count from `$from` to `$to` — "9 × 40" → "8 × 40", "٩ حصص" → "٨ حصص", in the
+     * digits it was written in. A label that does not state `$from` is left as it is.
+     */
+    public static function relabelLessons(string $label, int $from, int $to): string
+    {
+        $digits = '[0-9٠-٩]+';
+        foreach ([
+            "/({$digits})(\s*(?:حصص|حصة|حصه|lessons?)?\s*[×xX*]\s*{$digits})/u",
+            "/({$digits})(\s*(?:حصص|حصة|حصه|lessons?))/u",
+        ] as $pattern) {
+            if (preg_match($pattern, $label, $m) !== 1) {
+                continue;
+            }
+            $ascii = strtr($m[1], self::ARABIC_DIGITS);
+            if ((int) $ascii !== $from) {
+                return $label;
+            }
+            $number = $ascii === $m[1] ? (string) $to : strtr((string) $to, array_flip(self::ARABIC_DIGITS));
+
+            return (string) preg_replace_callback($pattern, fn (array $hit): string => $number.$hit[2], $label, 1);
+        }
+
+        return $label;
+    }
+
     /** Move the next block's share of a finished block's overdraft, by a signed number of minutes. */
     private function moveAbsorbed(string $holderId, int $minutes): void
     {

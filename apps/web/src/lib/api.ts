@@ -9493,6 +9493,60 @@ export interface PackageLessonLog {
   unscheduled: number;
   /** lessons + unscheduled: the block's size in lessons. */
   lessons_total: number;
+  /**
+   * The lessons that can cross to the next or previous package (PackageLessonMove::options): a
+   * finished block's last lesson on to the next one, a block's first lesson back to a finished one.
+   * Absent on older servers; null where it does not apply or without package.manage.
+   */
+  move?: {
+    next: { session_id: string; to: number } | null;
+    previous: { session_id: string; to: number } | null;
+  };
+}
+
+export type LessonMoveDirection = "next" | "previous";
+
+/** One block a lesson move touches, in lessons (PackageLessonMove::row). */
+export interface LessonMoveBlock {
+  id: string;
+  sequence_no: number;
+  label: string;
+  label_after: string;
+  /** Lessons sold, before and after (only the finished block at the line changes size). */
+  lessons_before: number;
+  lessons_after: number;
+  used_before: number;
+  used_after: number;
+  status_before: string;
+  status_after: string;
+  /** Lessons it takes in, and from which block. */
+  took: number;
+  took_from: number | null;
+  /** Lessons it passes on, and to which block. */
+  sent: number;
+  sent_to: number | null;
+  bill_voided: { amount_minor: number; currency: string } | null;
+  stays_closed: string | null;
+}
+
+/** What moving a lesson to the next or previous package does — or did. */
+export interface LessonMoveEffect {
+  blocker: string | null;
+  direction: LessonMoveDirection;
+  lessons: number;
+  from: { id: string; sequence_no: number; label: string; status: string } | null;
+  to: { id: string; sequence_no: number; label: string; status: string } | null;
+  blocks: LessonMoveBlock[];
+  /** The running block it reaches was sold the same (old) size — likely the same typo. */
+  next_same_size: { sequence_no: number; lessons: number } | null;
+}
+
+export function previewLessonMove(sessionId: string, to: LessonMoveDirection): Promise<LessonMoveEffect> {
+  return apiFetch(`/api/packages/lessons/${sessionId}/move?to=${to}`);
+}
+
+export function moveLesson(sessionId: string, to: LessonMoveDirection): Promise<LessonMoveEffect & { ok: true }> {
+  return apiFetch(`/api/packages/lessons/${sessionId}/move`, { method: "POST", body: JSON.stringify({ to }) });
 }
 
 export function getPackageLessons(id: string): Promise<PackageLessonLog> {

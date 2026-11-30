@@ -1552,6 +1552,8 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
             Route::post('/packages/lessons/{sessionId}/counting', [LessonPackageController::class, 'setCounting'])->whereUuid('sessionId');
             Route::get('/packages/lessons/{sessionId}/delete', [LessonPackageController::class, 'lessonDeletePreview'])->whereUuid('sessionId');
             Route::delete('/packages/lessons/{sessionId}', [LessonPackageController::class, 'destroyLesson'])->whereUuid('sessionId');
+            Route::get('/packages/lessons/{sessionId}/move', [LessonPackageController::class, 'lessonMovePreview'])->whereUuid('sessionId');
+            Route::post('/packages/lessons/{sessionId}/move', [LessonPackageController::class, 'moveLesson'])->whereUuid('sessionId');
             Route::delete('/packages/prepayments/{id}', [LessonPackageController::class, 'cancelPrepayment'])->whereUuid('id');
             Route::post('/packages', [LessonPackageController::class, 'store']);
             Route::get('/packages/{id}', [LessonPackageController::class, 'show']);
