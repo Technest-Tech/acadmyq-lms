@@ -339,7 +339,11 @@ it('carries where each teacher is paid, to copy beside the amount', function () 
     $this->clearTenantContext();
     ($this->lessonOn)('2026-06-15 10:00:00+00');
 
+    // The window comes back as it was asked: the page reads `to` as a date (11-30 crash: it was the
+    // last teacher's destination).
     ($this->range)('2026-06-01', '2026-06-30')->assertOk()
+        ->assertJsonPath('from', '2026-06-01')
+        ->assertJsonPath('to', '2026-06-30')
         ->assertJsonPath('teachers.0.payout_method', 'INSTAPAY')
         ->assertJsonPath('teachers.0.payout_handle', 'mona@instapay');
 });

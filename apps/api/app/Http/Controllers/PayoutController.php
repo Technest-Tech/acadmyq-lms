@@ -938,9 +938,9 @@ final class PayoutController extends Controller
             ->get(['id', 'payout_method', 'payout_handle'])
             ->keyBy(fn ($t) => (string) $t->id);
         foreach ($teachers as $i => $row) {
-            $to = $destinations[$row['teacher_id']] ?? null;
-            $teachers[$i]['payout_method'] = $to?->payout_method;
-            $teachers[$i]['payout_handle'] = $to?->payout_handle;
+            $destination = $destinations[$row['teacher_id']] ?? null;
+            $teachers[$i]['payout_method'] = $destination?->payout_method;
+            $teachers[$i]['payout_handle'] = $destination?->payout_handle;
         }
 
         // Biggest salary first — the list is read to check the payroll bill, not alphabetically.
