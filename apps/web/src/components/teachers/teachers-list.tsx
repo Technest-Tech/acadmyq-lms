@@ -2,9 +2,7 @@
 
 import {
   BadgeCheck,
-  Check,
   Clock,
-  Copy,
   MessageCircle,
   Pencil,
   Plus,
@@ -19,6 +17,7 @@ import { Octagram } from "@/components/ornaments";
 import { addedByFilter, DoneByCell, useTeamActors } from "@/components/team/done-by";
 import { usePaySummary } from "@/components/teachers/teacher-pay-editor";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { PayoutHandle } from "@/components/ui/payout-handle";
 import {
   type ColumnDef,
   DataTable,
@@ -229,22 +228,7 @@ export function TeachersList({
         key: "payout",
         header: t("colPayout"),
         headerClassName: "min-w-44",
-        render: (r) =>
-          r.payout_handle ? (
-            <div className="flex min-w-0 items-center gap-1.5">
-              <div className="min-w-0">
-                <div dir="ltr" className="truncate text-sm tabular-nums" title={r.payout_handle}>
-                  {r.payout_handle}
-                </div>
-                <div className="text-muted-foreground text-[11px]">
-                  {t(r.payout_method === "WALLET" ? "form.payoutWallet" : "form.payoutInstapay")}
-                </div>
-              </div>
-              <CopyValueButton value={r.payout_handle} label={t("copyPayout")} copiedLabel={t("payoutCopied")} />
-            </div>
-          ) : (
-            <span className="text-muted-foreground/40">—</span>
-          ),
+        render: (r) => <PayoutHandle method={r.payout_method} handle={r.payout_handle} />,
       },
       {
         key: "status",
@@ -454,34 +438,5 @@ export function TeachersList({
         />
       </div>
     </section>
-  );
-}
-
-/**
- * A one-tap copy inside a clickable row: it stops the click from opening the teacher, and
- * says "copied" for a moment so nobody pastes twice wondering if it worked.
- */
-function CopyValueButton({ value, label, copiedLabel }: { value: string; label: string; copiedLabel: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <button
-      type="button"
-      onClick={(e) => {
-        e.stopPropagation();
-        void navigator.clipboard
-          ?.writeText(value)
-          .then(() => {
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 1500);
-          })
-          .catch(() => {});
-      }}
-      title={copied ? copiedLabel : label}
-      aria-label={copied ? copiedLabel : label}
-      data-testid="copy-payout"
-      className="text-muted-foreground hover:bg-muted hover:text-foreground inline-flex size-7 shrink-0 items-center justify-center rounded-lg transition-colors"
-    >
-      {copied ? <Check className="size-3.5 text-emerald-600" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
-    </button>
   );
 }

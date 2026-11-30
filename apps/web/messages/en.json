@@ -5150,7 +5150,15 @@
     },
     "rangeBlockGroup": "Group",
     "rangeBlockPrivate": "Private lessons",
-    "salaryRewardAdd": "Add a reward or deduction to {name}’s salary"
+    "salaryRewardAdd": "Add a reward or deduction to {name}’s salary",
+    "colPayout": "Transfer number",
+    "teamTitle": "Team salaries",
+    "teamHint": "Staff monthly salaries and where each is sent — transfers for {month}",
+    "teamPerMonth": "a month",
+    "teamTotal": "{count, plural, one {One employee} other {# employees}} — monthly total",
+    "teamEmpty": "No employee is on a salary yet.",
+    "teamOpenStaff": "Add salaries on the team page",
+    "teamTransferred": "{done} of {count} transferred"
   },
   "audit": {
     "title": "Audit Log",
@@ -5670,7 +5678,8 @@
       "createLoginDesc": "Untick to record someone who doesn't need a login.",
       "sectionDetails": "More details (optional)",
       "sectionDetailsDesc": "Department, notes and salary.",
-      "sectionDetailsDescNoPay": "Department and notes."
+      "sectionDetailsDescNoPay": "Department and notes.",
+      "payoutHint": "The wallet number or InstaPay address the salary goes to — shown on the salaries page to copy."
     },
     "detail": {
       "profile": "Profile",

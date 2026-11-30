@@ -932,6 +932,17 @@ final class PayoutController extends Controller
 
         $teachers = array_values($rows);
 
+        // Where each one is paid, to copy beside the amount (Ahmed 2026-11-30: "رقم التحويل … تاخده نسخ").
+        $destinations = DB::table('teachers')
+            ->whereIn('id', array_values(array_unique(array_column($teachers, 'teacher_id'))))
+            ->get(['id', 'payout_method', 'payout_handle'])
+            ->keyBy(fn ($t) => (string) $t->id);
+        foreach ($teachers as $i => $row) {
+            $to = $destinations[$row['teacher_id']] ?? null;
+            $teachers[$i]['payout_method'] = $to?->payout_method;
+            $teachers[$i]['payout_handle'] = $to?->payout_handle;
+        }
+
         // Biggest salary first — the list is read to check the payroll bill, not alphabetically.
         usort($teachers, static fn (array $a, array $b): int => $b['net_minor'] <=> $a['net_minor']);
 

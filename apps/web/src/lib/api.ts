@@ -2434,6 +2434,9 @@ export interface StaffRow {
   salary_minor: number | null;
   currency: string | null;
   notes: string | null;
+  /** Where the salary is sent; null for a caller without `staff.set_salary`, like the salary. */
+  payout_method?: PayoutMethod | null;
+  payout_handle?: string | null;
   is_active: boolean;
   deleted_at: string | null;
   created_at: string;
@@ -2451,12 +2454,41 @@ export interface StaffInput {
   password?: string | null;
   /** Login role code: a shared built-in (STAFF … MANAGER) or a custom academy role code. Create-only. */
   role?: string | null;
+  payout_method?: PayoutMethod | null;
+  payout_handle?: string | null;
 }
 
 export function listStaff(
   q: DataTableQuery = {},
 ): Promise<ListResult<StaffRow>> {
   return apiFetch(`/api/staff${toQueryString(q)}`);
+}
+
+/** One employee on the salaries page: the month's salary, where it is sent, and the tick. */
+export interface StaffSalaryRow {
+  id: string;
+  full_name: string;
+  login_role: string | null;
+  salary_minor: number;
+  currency: string | null;
+  payout_method: PayoutMethod | null;
+  payout_handle: string | null;
+  /** Ticked as transferred for this month; null while not. */
+  transferred_at: string | null;
+  /** What the salary was when ticked — a raise since reads as a difference. */
+  transferred_minor: number | null;
+  transferred_by_name: string | null;
+}
+
+export function listStaffSalaries(year: number, month: number): Promise<{ year: number; month: number; rows: StaffSalaryRow[] }> {
+  return apiFetch(`/api/staff-salaries?year=${year}&month=${month}`);
+}
+
+export function setStaffSalaryTransferred(
+  id: string,
+  input: { year: number; month: number; transferred: boolean },
+): Promise<{ ok: boolean; transferred: boolean }> {
+  return apiFetch(`/api/staff-salaries/${id}/transfer`, { method: "PATCH", body: JSON.stringify(input) });
 }
 
 /** The employee's sign-in login as the detail page shows it. */
@@ -5431,6 +5463,9 @@ export interface PayrollRangeTeacher {
   net_minor: number;
   /** At least one statement behind these figures is still OPEN, so the total can still move. */
   has_open: boolean;
+  /** Where this teacher is paid — copied beside the amount on payday. */
+  payout_method?: PayoutMethod | null;
+  payout_handle?: string | null;
   /**
    * The monthly statements the window touches, oldest month first: the ones to open, finalize or
    * tick as transferred. A month the window only cuts into can carry a statement while every

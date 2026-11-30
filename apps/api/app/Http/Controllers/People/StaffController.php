@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\People\Concerns\InteractsWithPeople;
 use App\Support\Audit;
 use App\Support\DataTable;
+use App\Support\PayoutDestination;
 use App\Support\PermissionCatalog;
 use App\Support\PermissionResolver;
 use App\Support\Phone;
@@ -44,6 +45,8 @@ final class StaffController extends Controller
         $query = DB::table('staff')->select([
             'id', 'user_id', 'full_name', 'department', 'phone',
             'salary_minor', 'currency', 'notes',
+            // Where the salary is sent — the salaries page copies it beside the amount (2026-11-30).
+            'payout_method', 'payout_handle',
             'is_active', 'deleted_at', 'created_at',
             // What the employee's login lets them do — the one fact about a staff member that
             // matters more than their department. Null when they have no login.
@@ -83,6 +86,7 @@ final class StaffController extends Controller
 
         $staffId = (string) Str::uuid();
         $userId = null;
+        $payout = PayoutDestination::resolve($data, null) ?? ['payout_method' => null, 'payout_handle' => null];
 
         if (($data['create_login'] ?? false) === true) {
             Gate::authorize('user.invite');
@@ -106,6 +110,8 @@ final class StaffController extends Controller
             'salary_minor' => $data['salary_minor'] ?? 0,
             'currency' => strtoupper($data['currency'] ?? $this->academyDefaultCurrency($academyId)),
             'notes' => $data['notes'] ?? null,
+            'payout_method' => $payout['payout_method'],
+            'payout_handle' => $payout['payout_handle'],
             'is_active' => true,
             'created_at' => now(),
             'updated_at' => now(),
@@ -308,11 +314,15 @@ final class StaffController extends Controller
         if (array_key_exists('department', $data) && $data['department'] !== null) {
             $data['department'] = strtoupper($data['department']);
         }
+        $payout = PayoutDestination::resolve($data, $existing);
+        if ($payout !== null) {
+            $data = $payout + $data;
+        }
 
         $before = [];
         $after = [];
 
-        foreach (['full_name', 'department', 'phone', 'salary_minor', 'currency', 'notes'] as $col) {
+        foreach (['full_name', 'department', 'phone', 'salary_minor', 'currency', 'notes', 'payout_method', 'payout_handle'] as $col) {
             if (array_key_exists($col, $data) && (string) $data[$col] !== (string) $existing->{$col}) {
                 $before[$col] = $existing->{$col};
                 $after[$col] = $data[$col];
@@ -402,12 +412,14 @@ final class StaffController extends Controller
         return Gate::allows('staff.set_salary');
     }
 
-    /** The row without its pay: the amount and the currency it is paid in. */
+    /** The row without its pay: the amount, the currency it is paid in and where it is sent. */
     private function redactSalary(object|array $row): object
     {
         $row = (object) $row;
         $row->salary_minor = null;
         $row->currency = null;
+        $row->payout_method = null;
+        $row->payout_handle = null;
 
         return $row;
     }
@@ -422,7 +434,8 @@ final class StaffController extends Controller
     private function authorizeSalaryWrite(array $data): void
     {
         $touches = (int) ($data['salary_minor'] ?? 0) !== 0
-            || ($data['currency'] ?? null) !== null;
+            || ($data['currency'] ?? null) !== null
+            || trim((string) ($data['payout_handle'] ?? '')) !== '';
 
         if ($touches) {
             Gate::authorize('staff.set_salary');
@@ -515,6 +528,8 @@ final class StaffController extends Controller
             'salary_minor' => ['sometimes', 'nullable', 'integer', 'min:0'],
             'currency' => ['sometimes', 'nullable', 'string', 'size:3'],
             'notes' => ['nullable', 'string', 'max:2000'],
+            'payout_method' => ['sometimes', 'nullable', Rule::in(PayoutDestination::METHODS)],
+            'payout_handle' => ['sometimes', 'nullable', 'string', 'max:255'],
         ];
 
         if ($creating) {

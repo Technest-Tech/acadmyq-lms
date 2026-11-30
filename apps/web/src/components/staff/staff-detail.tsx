@@ -26,6 +26,7 @@ import { StaffLoginSection } from "@/components/staff/staff-login-section";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { PayoutHandle } from "@/components/ui/payout-handle";
 import { HeroBadge, PageHero } from "@/components/ui/page-hero";
 import { DetailRow, FactCard, ProfileCard } from "@/components/ui/profile-card";
 import {
@@ -258,7 +259,13 @@ export function StaffDetail({ id }: { id: string }) {
                   )
                 : t("detail.noSalary")
             }
-            sub={hasSalary ? t("detail.perMonth") : undefined}
+            sub={
+              member.payout_handle ? (
+                <PayoutHandle method={member.payout_method} handle={member.payout_handle} />
+              ) : hasSalary ? (
+                t("detail.perMonth")
+              ) : undefined
+            }
           />
         )}
         <FactCard

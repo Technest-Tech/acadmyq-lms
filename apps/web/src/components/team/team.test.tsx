@@ -400,4 +400,23 @@ describe("StaffForm — adding a member", () => {
     await user.click(screen.getByTestId("staff-details-toggle"));
     expect(screen.getByTestId("staff-salary-fields")).toBeInTheDocument();
   });
+
+  it("sends where the salary goes beside it, and keeps it from someone who may not set pay", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(
+      withAuth(makeSession("ACADEMY_OWNER"), <StaffForm onDone={vi.fn()} onCancel={vi.fn()} />),
+    );
+    await user.type(screen.getByLabelText(arMessages.staff.form.fullName), "Mona");
+    await user.click(screen.getByTestId("create-login"));
+    await user.click(screen.getByTestId("staff-details-toggle"));
+    await user.click(screen.getByTestId("staff-payout-method-INSTAPAY"));
+    await user.type(screen.getByTestId("staff-payout-handle"), " mona@instapay ");
+    await user.click(screen.getByTestId("staff-submit"));
+    expect(vi.mocked(api.createStaff).mock.calls.at(-1)![0]).toMatchObject({ payout_method: "INSTAPAY", payout_handle: "mona@instapay" });
+    unmount();
+
+    render(withAuth(makeSession("ACADEMY_OWNER", { permissions: ["staff.create"] }), <StaffForm onDone={vi.fn()} onCancel={vi.fn()} />));
+    await user.click(screen.getByTestId("staff-details-toggle"));
+    expect(screen.queryByTestId("staff-payout-fields")).not.toBeInTheDocument();
+  });
 });

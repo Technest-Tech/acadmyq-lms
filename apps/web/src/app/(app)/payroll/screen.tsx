@@ -21,6 +21,8 @@ import { useAuth } from "@/components/auth-provider";
 import { PayoutDetailModal } from "@/components/payroll/payout-detail-modal";
 import { PayoutTransferCell, transferState } from "@/components/payroll/payout-transfer-cell";
 import { SalaryRewardButton } from "@/components/payroll/salary-reward-button";
+import { TeamSalaries } from "@/components/payroll/team-salaries";
+import { PayoutHandle } from "@/components/ui/payout-handle";
 import { SubstitutesPanel } from "@/components/payroll/substitutes-panel";
 import { academyToday } from "@/lib/academy-clock";
 import {
@@ -136,6 +138,12 @@ function teacherTransfer(row: PayrollRangeTeacher): TeacherTransfer {
   const states = row.statements.map(transferState).filter((s) => s !== "NOTHING_DUE");
   if (states.length === 0) return "NONE";
   return states.includes("PENDING") ? "PENDING" : "DONE";
+}
+
+/** "2026-11-20" → the salary month it closes: { 2026, 11 }. */
+function salaryMonth(day: string): { year: number; month: number } {
+  const [year, month] = day.split("-").map(Number);
+  return { year: year || new Date().getFullYear(), month: month || new Date().getMonth() + 1 };
 }
 
 /** The row taught, earned or was adjusted in the window — not only reachable through a statement. */
@@ -424,6 +432,7 @@ function TeacherSalaries({
     const fmt = (row: PayrollRangeTeacher, v: number) => formatMoney({ amount: v, currency: row.currency }, locale);
     const columns: ExcelColumn<PayrollRangeTeacher>[] = [
       { header: t("colTeacher"), value: (row) => row.teacher_name ?? "", width: 24 },
+      { header: t("colPayout"), value: (row) => row.payout_handle ?? "", width: 22 },
       { header: t("rangeTaughtShort"), value: (row) => formatHours(row.minutes, locale), width: 12 },
       ...(anyFixed
         ? [{ header: t("rangeFixed"), value: (row: PayrollRangeTeacher) => fmt(row, row.base_minor) }]
@@ -607,6 +616,12 @@ function TeacherSalaries({
                       <span className="font-bold break-words tabular-nums">{fmt(row.net_minor)}</span>
                     </div>
                   </button>
+                  {/* Where it is sent, to copy on payday — outside the card's button (no button in a button). */}
+                  {row.payout_handle && (
+                    <div className="border-t px-4 py-2">
+                      <PayoutHandle method={row.payout_method} handle={row.payout_handle} />
+                    </div>
+                  )}
                   {row.statements.map((s) => (
                     <div key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t px-4 py-2.5">
                       <StatementTag statement={s} row={row} />
@@ -703,6 +718,10 @@ function TeacherSalaries({
                             <Avatar name={row.teacher_name} />
                             <span className="font-medium hover:underline">{row.teacher_name ?? "—"}</span>
                           </button>
+                          {/* Where it is sent, to copy on payday (Ahmed 2026-11-30). */}
+                          {row.payout_handle && (
+                            <PayoutHandle method={row.payout_method} handle={row.payout_handle} className="mt-1 ps-10" />
+                          )}
                         </td>
                         <td rowSpan={span} className={cn(CELL, "text-muted-foreground text-end tabular-nums")}>
                           {formatHours(row.minutes, locale)}
@@ -979,6 +998,9 @@ export function PayrollScreen() {
             onOpenStatement={setSelectedId}
             onMutated={refreshAll}
           />
+          {/* The team's monthly salaries and where each is sent, beside the teachers' — for the
+              month the period ends in (a 24th→20th window is the month of its 20th). */}
+          <TeamSalaries period={salaryMonth(to || academyToday())} />
           {/* Who covered whose lessons this week, and what each kind paid them. */}
           <SubstitutesPanel canEdit={can("payout.adjust")} today={academyToday()} />
         </>

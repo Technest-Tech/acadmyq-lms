@@ -11,6 +11,7 @@ use App\Support\Audit;
 use App\Support\DataTable;
 use App\Support\DoneBy;
 use App\Support\Entitlement;
+use App\Support\PayoutDestination;
 use App\Support\Phone;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
@@ -707,29 +708,7 @@ final class TeacherController extends Controller
      */
     private function resolvePayout(array $data, ?object $existing): ?array
     {
-        if (! array_key_exists('payout_method', $data) && ! array_key_exists('payout_handle', $data)) {
-            return null;
-        }
-
-        $handle = array_key_exists('payout_handle', $data)
-            ? trim((string) ($data['payout_handle'] ?? ''))
-            : trim((string) ($existing->payout_handle ?? ''));
-        $method = array_key_exists('payout_method', $data)
-            ? $data['payout_method']
-            : ($existing->payout_method ?? null);
-
-        // Clearing the destination clears the method with it — "InstaPay, to nowhere" is not a state.
-        if ($handle === '') {
-            return ['payout_method' => null, 'payout_handle' => null];
-        }
-
-        if ($method === null || $method === '') {
-            throw ValidationException::withMessages([
-                'payout_method' => ['Choose InstaPay or a wallet for this payout destination. / اختر إنستاباي أو محفظة لوجهة التحويل.'],
-            ]);
-        }
-
-        return ['payout_method' => (string) $method, 'payout_handle' => $handle];
+        return PayoutDestination::resolve($data, $existing);
     }
 
     /**

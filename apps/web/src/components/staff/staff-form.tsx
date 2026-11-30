@@ -9,7 +9,9 @@ import {
   FileText,
   KeyRound,
   ShieldCheck,
+  Smartphone,
   User,
+  Wallet,
 } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -28,6 +30,7 @@ import {
   listAcademyRoles,
   listStaffDepartments,
   type StaffDepartment,
+  type PayoutMethod,
   type StaffInput,
   updateStaff,
   type StaffRow,
@@ -136,6 +139,7 @@ export function StaffForm({
   onCancel: () => void;
 }) {
   const t = useTranslations("staff");
+  const tPay = useTranslations("teachers");
   const { can } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -153,6 +157,9 @@ export function StaffForm({
   );
   const [currency, setCurrency]       = useState(initial?.currency ?? (defaults.currency || "EGP"));
   const [notes, setNotes]             = useState(initial?.notes ?? "");
+  // Where the salary is sent — copied on the salaries page on payday (2026-11-30).
+  const [payoutMethod, setPayoutMethod] = useState<PayoutMethod>(initial?.payout_method ?? "WALLET");
+  const [payoutHandle, setPayoutHandle] = useState(initial?.payout_handle ?? "");
   const [department, setDepartment]   = useState(initial?.department ?? "");
   const [departments, setDepartments] = useState<StaffDepartment[]>([]);
   // The optional details start open when editing (that is what an edit is for) and closed on add.
@@ -225,8 +232,10 @@ export function StaffForm({
         notes:      notes || null,
         // Pay is sent only by someone who may set it — the API refuses it otherwise.
         ...(canSalary && {
-          salary_minor: toMinor(salary),
-          currency:     currency || undefined,
+          salary_minor:  toMinor(salary),
+          currency:      currency || undefined,
+          payout_handle: payoutHandle.trim() || null,
+          payout_method: payoutHandle.trim() ? payoutMethod : null,
         }),
         ...(!isEditing && {
           create_login: createLogin,
@@ -456,6 +465,42 @@ export function StaffForm({
                     data-testid="currency-select"
                   />
                 </Field>
+              </div>
+            )}
+
+            {canSalary && (
+              <div className="space-y-2" data-testid="staff-payout-fields">
+                <span className="text-sm font-medium">{tPay("form.payoutDestination")}</span>
+                <p className="text-muted-foreground text-xs">{t("form.payoutHint")}</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["WALLET", "INSTAPAY"] as const).map((option) => (
+                    <button
+                      key={option}
+                      type="button"
+                      onClick={() => setPayoutMethod(option)}
+                      aria-pressed={payoutMethod === option}
+                      data-testid={`staff-payout-method-${option}`}
+                      className={cn(
+                        "flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium transition-colors",
+                        payoutMethod === option
+                          ? "border-primary/40 bg-primary/8 text-primary"
+                          : "border-input bg-background text-muted-foreground hover:bg-muted/40",
+                      )}
+                    >
+                      {option === "INSTAPAY" ? <Smartphone className="size-4 shrink-0" aria-hidden /> : <Wallet className="size-4 shrink-0" aria-hidden />}
+                      {tPay(option === "INSTAPAY" ? "form.payoutInstapay" : "form.payoutWallet")}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  dir="ltr"
+                  aria-label={tPay(payoutMethod === "INSTAPAY" ? "form.payoutHandleInstapay" : "form.payoutHandleWallet")}
+                  className={cn(inputBase, "px-3.5 py-2.5")}
+                  placeholder={tPay(payoutMethod === "INSTAPAY" ? "form.payoutHandleInstapayPlaceholder" : "form.payoutHandleWalletPlaceholder")}
+                  value={payoutHandle}
+                  onChange={(e) => setPayoutHandle(e.target.value)}
+                  data-testid="staff-payout-handle"
+                />
               </div>
             )}
           </div>

@@ -573,3 +573,67 @@ it('never shows, edits or deactivates another academy’s employees', function (
     expect($row->deleted_at)->toBeNull();
     expect($mine)->not->toBe($theirs);
 });
+
+// ────────────────────────────────────────────────────────────────────────────
+// Where a salary is sent (Ahmed 2026-11-30: the salaries page copies it)
+// ────────────────────────────────────────────────────────────────────────────
+
+it('keeps where an employee is paid, both halves or neither, and hides it with the salary', function () {
+    Sanctum::actingAs($this->owner);
+    $id = $this->postJson('/api/staff', [
+        'full_name' => 'Mona Reception', 'salary_minor' => 400000, 'currency' => 'EGP',
+        'payout_method' => 'WALLET', 'payout_handle' => ' 01012345678 ',
+    ])->assertCreated()->json('staffId');
+    $this->getJson("/api/staff/{$id}")->assertOk()
+        ->assertJsonPath('staff.payout_method', 'WALLET')->assertJsonPath('staff.payout_handle', '01012345678');
+    expect(collect($this->getJson('/api/staff')->assertOk()->json('rows'))->firstWhere('id', $id)['payout_handle'])->toBe('01012345678');
+
+    // A number with no way to read it is refused; clearing the number clears the method.
+    $this->postJson('/api/staff', ['full_name' => 'No Method', 'payout_handle' => 'x@instapay'])
+        ->assertStatus(422)->assertJsonValidationErrors('payout_method');
+    $this->patchJson("/api/staff/{$id}", ['payout_method' => 'INSTAPAY', 'payout_handle' => 'mona@instapay'])->assertOk()
+        ->assertJsonPath('changed', ['payout_method', 'payout_handle']);
+    $this->patchJson("/api/staff/{$id}", ['payout_handle' => ''])->assertOk();
+    $this->getJson("/api/staff/{$id}")->assertJsonPath('staff.payout_method', null)->assertJsonPath('staff.payout_handle', null);
+
+    // Who may not see the salary sees nowhere it goes either, and cannot set it.
+    $this->patchJson("/api/staff/{$id}", ['payout_method' => 'WALLET', 'payout_handle' => '01099999999'])->assertOk();
+    $supervisor = $this->makeUser($this->academy, 'SUPERVISOR', ['email' => 'sup-staff-pay@test.local']);
+    Sanctum::actingAs($supervisor);
+    $seen = $this->getJson("/api/staff/{$id}")->assertOk();
+    expect($seen->json('staff.payout_handle'))->toBeNull()->and($seen->json('staff.salary_minor'))->toBeNull()
+        ->and($seen->json('staff.full_name'))->toBe('Mona Reception');
+    $this->patchJson("/api/staff/{$id}", ['payout_handle' => '01000000000', 'payout_method' => 'WALLET'])->assertForbidden();
+});
+
+it('lists the team salaries for a month and ticks each one as transferred, keeping what was sent', function () {
+    Sanctum::actingAs($this->owner);
+    $mona = $this->postJson('/api/staff', ['full_name' => 'Mona', 'salary_minor' => 400000, 'currency' => 'EGP', 'payout_method' => 'WALLET', 'payout_handle' => '01012345678'])->json('staffId');
+    $karim = $this->postJson('/api/staff', ['full_name' => 'Karim', 'salary_minor' => 350000, 'currency' => 'EGP'])->json('staffId');
+    $this->postJson('/api/staff', ['full_name' => 'Volunteer'])->assertCreated(); // no salary, nowhere to send: not a salary line
+
+    $list = fn (int $month = 11) => collect($this->getJson("/api/staff-salaries?year=2026&month={$month}")->assertOk()->json('rows'))->keyBy('id');
+    expect($list()->keys()->sort()->values()->all())->toBe(collect([$mona, $karim])->sort()->values()->all())
+        ->and($list()[$mona])->toMatchArray(['salary_minor' => 400000, 'payout_handle' => '01012345678', 'transferred_at' => null]);
+
+    $this->patchJson("/api/staff-salaries/{$mona}/transfer", ['year' => 2026, 'month' => 11, 'transferred' => true])->assertOk();
+    $this->patchJson("/api/staff-salaries/{$mona}/transfer", ['year' => 2026, 'month' => 11, 'transferred' => true])->assertOk(); // twice is once
+    expect($list()[$mona]['transferred_at'])->not->toBeNull()
+        ->and($list()[$mona]['transferred_minor'])->toBe(400000)
+        ->and($list()[$karim]['transferred_at'])->toBeNull()
+        // Another month is its own tick.
+        ->and($list(12)[$mona]['transferred_at'])->toBeNull();
+
+    // A raise after the tick: the tick keeps what was sent.
+    $this->patchJson("/api/staff/{$mona}", ['salary_minor' => 450000])->assertOk();
+    expect($list()[$mona])->toMatchArray(['salary_minor' => 450000, 'transferred_minor' => 400000]);
+
+    $this->patchJson("/api/staff-salaries/{$mona}/transfer", ['year' => 2026, 'month' => 11, 'transferred' => false])->assertOk();
+    expect($list()[$mona]['transferred_at'])->toBeNull();
+
+    // Who may not see what employees are paid sees none of it, and ticks nothing.
+    $supervisor = $this->makeUser($this->academy, 'SUPERVISOR', ['email' => 'sup-team-pay@test.local']);
+    Sanctum::actingAs($supervisor);
+    $this->getJson('/api/staff-salaries?year=2026&month=11')->assertForbidden();
+    $this->patchJson("/api/staff-salaries/{$mona}/transfer", ['year' => 2026, 'month' => 11, 'transferred' => true])->assertForbidden();
+});

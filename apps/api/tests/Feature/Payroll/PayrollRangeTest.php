@@ -332,3 +332,14 @@ it('forbids a teacher from listing salary lessons', function () {
     $this->getJson("/api/payouts/range/lessons?teacher_id={$this->teacher}&from=2026-06-01&to=2026-06-30")
         ->assertForbidden();
 });
+
+it('carries where each teacher is paid, to copy beside the amount', function () {
+    $this->asAcademy($this->academy);
+    DB::table('teachers')->where('id', $this->teacher)->update(['payout_method' => 'INSTAPAY', 'payout_handle' => 'mona@instapay']);
+    $this->clearTenantContext();
+    ($this->lessonOn)('2026-06-15 10:00:00+00');
+
+    ($this->range)('2026-06-01', '2026-06-30')->assertOk()
+        ->assertJsonPath('teachers.0.payout_method', 'INSTAPAY')
+        ->assertJsonPath('teachers.0.payout_handle', 'mona@instapay');
+});

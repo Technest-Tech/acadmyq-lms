@@ -113,6 +113,7 @@ use App\Http\Controllers\People\FamilyPayController;
 use App\Http\Controllers\People\GuardianController;
 use App\Http\Controllers\People\GuardianPortalController;
 use App\Http\Controllers\People\StaffController;
+use App\Http\Controllers\People\StaffSalaryController;
 use App\Http\Controllers\People\StudentController;
 use App\Http\Controllers\People\TeacherController;
 use App\Http\Controllers\People\TeamActorController;
@@ -859,6 +860,9 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::patch('/staff/{id}/login', [StaffController::class, 'updateLogin']);
         Route::post('/staff/{id}/deactivate', [StaffController::class, 'deactivate']);
         Route::post('/staff/{id}/reactivate', [StaffController::class, 'reactivate']);
+        // The team's salaries on the salaries page, and the month's "transferred" tick (2026-11-30).
+        Route::get('/staff-salaries', [StaffSalaryController::class, 'index']);
+        Route::patch('/staff-salaries/{id}/transfer', [StaffSalaryController::class, 'transfer'])->whereUuid('id');
     });
 
     Route::get('/teachers', [TeacherController::class, 'index']);

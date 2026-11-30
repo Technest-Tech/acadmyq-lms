@@ -5150,7 +5150,15 @@
     },
     "rangeBlockGroup": "مجموعة",
     "rangeBlockPrivate": "حصص خاصة",
-    "salaryRewardAdd": "إضافة مكافأة أو خصم على راتب {name}"
+    "salaryRewardAdd": "إضافة مكافأة أو خصم على راتب {name}",
+    "colPayout": "رقم التحويل",
+    "teamTitle": "مرتبات الفريق",
+    "teamHint": "رواتب الموظفين الشهرية ورقم التحويل لكل واحد — تم التحويل عن {month}",
+    "teamPerMonth": "شهريًا",
+    "teamTotal": "{count, plural, one {موظف واحد} two {موظفان} few {# موظفين} other {# موظف}} — الإجمالي الشهري",
+    "teamEmpty": "لا يوجد موظف عليه راتب بعد.",
+    "teamOpenStaff": "أضف الرواتب من صفحة الفريق",
+    "teamTransferred": "تم تحويل {done} من {count}"
   },
   "audit": {
     "title": "سجل التدقيق",
@@ -5817,7 +5825,8 @@
       "createLoginDesc": "ألغِ التحديد لتسجيل شخص لا يحتاج حساب دخول.",
       "sectionDetails": "بيانات إضافية (اختياري)",
       "sectionDetailsDesc": "القسم والملاحظات والمرتب.",
-      "sectionDetailsDescNoPay": "القسم والملاحظات."
+      "sectionDetailsDescNoPay": "القسم والملاحظات.",
+      "payoutHint": "رقم المحفظة أو عنوان إنستاباي الذي يُحوَّل إليه راتبه — يظهر في صفحة المرتبات للنسخ."
     },
     "detail": {
       "profile": "الملف الشخصي",
