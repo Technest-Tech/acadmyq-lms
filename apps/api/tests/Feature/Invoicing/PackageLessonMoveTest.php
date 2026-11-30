@@ -262,6 +262,24 @@ it('moves the first lesson of the running package back: it just has one more lef
         ->and(($this->block)(2)->status)->toBe('ACTIVE');
 });
 
+it('offers no way back to an old package still counted in hours (مسك, Alrayan)', function () {
+    ($this->switchOn)();
+    // Sold before the academy counted lessons: hours, no lesson length. Its renewal counts lessons.
+    ($this->open)(2, ['lesson_minutes' => null]);
+    ($this->attend)();
+    ($this->attend)();
+    expect(($this->block)(1)->lesson_minutes)->toBeNull()
+        ->and((int) ($this->block)(2)->lesson_minutes)->toBe(40);
+    $firstOfTwo = ($this->attend)();
+
+    Sanctum::actingAs($this->owner);
+    $this->getJson("/api/packages/{$this->block->__invoke(2)->id}/lessons")->assertOk()
+        ->assertJsonPath('move.previous', null);
+    Sanctum::actingAs($this->owner);
+    $this->getJson("/api/packages/lessons/{$firstOfTwo}/move?to=previous")->assertOk()
+        ->assertJsonPath('blocker', 'NOT_IN_LESSONS');
+});
+
 it('offers nothing where packages count minutes, and refuses a move there', function () {
     ($this->open)(2);
     ($this->attend)();

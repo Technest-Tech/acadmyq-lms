@@ -40,7 +40,9 @@ final class PackageLessonMove
 
     /**
      * Which of this block's lessons can cross a line, for the log's buttons: its last one on to the
-     * block after it (when it finished), its first one back to a finished block before it.
+     * block after it (when it finished), its first one back to a finished block before it — and only
+     * a move that would go through. A button that only ever answers "not possible" (Alrayan, مسك
+     * 2026-11-30: «رجوع لـ#2» offered towards a block still counted in hours) is worse than none.
      *
      * @return array{next: ?array{session_id:string, to:int}, previous: ?array{session_id:string, to:int}}
      */
@@ -57,13 +59,20 @@ final class PackageLessonMove
 
         $after = $this->neighbours($package, '>')->first();
         $before = $this->neighbours($package, '<')->first();
+        $offer = function (string $sessionId, string $direction, int $to): ?array {
+            $session = DB::table('sessions')->where('id', $sessionId)->whereNull('hidden_at')->first();
+
+            return $session !== null && $this->calculate($session, $direction)['blocker'] === null
+                ? ['session_id' => $sessionId, 'to' => $to]
+                : null;
+        };
 
         return [
             'next' => $after !== null && self::finished($package)
-                ? ['session_id' => (string) $credits->last()->session_id, 'to' => (int) $after->sequence_no]
+                ? $offer((string) $credits->last()->session_id, self::NEXT, (int) $after->sequence_no)
                 : null,
             'previous' => $before !== null && self::finished($before)
-                ? ['session_id' => (string) $credits->first()->session_id, 'to' => (int) $before->sequence_no]
+                ? $offer((string) $credits->first()->session_id, self::PREVIOUS, (int) $before->sequence_no)
                 : null,
         ];
     }
