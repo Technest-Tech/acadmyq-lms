@@ -131,9 +131,11 @@ it('is the owner\'s alone: nobody else reaches it, sees what it was for, or find
         $this->patchJson("/api/accounting/profit-draws/{$id}", ['amount_minor' => 100])->assertForbidden();
         $this->postJson("/api/accounting/profit-draws/{$id}/void", ['reason' => 'not mine'])->assertForbidden();
 
-        // The balance has to add up, so the line is there — its amount and nothing else.
-        $draw = collect($this->getJson("/api/treasury/accounts/{$wallet}/ledger?from=2026-11-01&to=2026-11-30")->assertOk()->json('entries'))->firstWhere('kind', 'PROFIT_DRAW');
-        expect($draw)->toMatchArray(['out_minor' => 20000, 'label' => null, 'party' => null, 'description' => null, 'by' => null]);
+        // No line for it at all (Lingo 2026-12-02) — and still the balance the money really left.
+        $ledger = $this->getJson("/api/treasury/accounts/{$wallet}/ledger?from=2026-11-01&to=2026-11-30")->assertOk();
+        expect(collect($ledger->json('entries'))->pluck('kind')->all())->not->toContain('PROFIT_DRAW');
+        expect($ledger->json('closing_minor'))->toBe(110000);
+        expect(profitBalance($this, $wallet))->toBe(110000);
     }
 
     Sanctum::actingAs($this->manager);
@@ -142,11 +144,12 @@ it('is the owner\'s alone: nobody else reaches it, sees what it was for, or find
     Sanctum::actingAs($this->owner);
     expect(collect($this->getJson('/api/audit?pageSize=100')->assertOk()->json('rows'))->pluck('entity_type')->all())->toContain('profit_draw');
 
-    // The owner of an academy without the switch has none of it either — and her statement shows no purpose.
+    // The owner of an academy without the switch has none of it either.
     profitSwitch($this->academy, ['accounting']);
     $this->getJson('/api/accounting/profit')->assertForbidden();
-    $draw = collect($this->getJson("/api/treasury/accounts/{$wallet}/ledger?from=2026-11-01&to=2026-11-30")->json('entries'))->firstWhere('kind', 'PROFIT_DRAW');
-    expect($draw['party'])->toBeNull();
+    $ledger = $this->getJson("/api/treasury/accounts/{$wallet}/ledger?from=2026-11-01&to=2026-11-30");
+    expect(collect($ledger->json('entries'))->pluck('kind')->all())->not->toContain('PROFIT_DRAW');
+    expect($ledger->json('closing_minor'))->toBe(110000);
 });
 
 it('stays out of reach without accounting', function () {

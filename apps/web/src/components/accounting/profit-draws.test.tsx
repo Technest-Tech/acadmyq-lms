@@ -84,6 +84,30 @@ describe("صرف من الأرباح", () => {
     const list = screen.getByTestId("profit-draws-list");
     expect(within(list).getByText("زكاة")).toBeTruthy();
     expect(screen.getByTestId("profit-draw-d1").textContent).toContain("Pr");
+    // No summary chips over the list (Lingo 2026-12-01: "ميظهروش هنا خالص").
+    expect(within(list).queryByText(/مرة/)).toBeNull();
+
+    // Each figure from the ones before it, in her numbers.
+    expect(screen.getByTestId("profit-explain-profit").textContent).toMatch(/١٠٠٬٠٠٠.*٧٠٬٠٠٠.*٣٠٬٠٠٠/);
+    expect(screen.getByTestId("profit-explain-left").textContent).toMatch(/٣٠٬٠٠٠.*٢٥٬٠٠٠.*٥٬٠٠٠/);
+    expect(screen.getByTestId("profit-explain").textContent).toContain("رواتب الموظفين");
+    expect(screen.queryByTestId("profit-explain-loss")).toBeNull();
+    expect(screen.queryByTestId("profit-explain-overdrawn")).toBeNull();
+  });
+
+  it("says why when the month is below zero and more was drawn than it earned (Lingo's November)", async () => {
+    api.getProfitMonth.mockResolvedValue({
+      ...NOVEMBER,
+      currencies: [{ currency: "EGP", income_minor: 21836080, expenses_minor: 25350020, profit_minor: -3513940, margin_percent: -16.1, drawn_minor: 13248900, left_minor: -16762840 }],
+    });
+    params = new URLSearchParams("tab=profits");
+    render(withAuth(session("ACADEMY_OWNER"), <AccountingTreasuryHub />));
+
+    expect(await screen.findByTestId("profit-explain-loss")).toBeTruthy();
+    expect(screen.getByTestId("profit-explain-profit").textContent).toMatch(/٢١٨٬٣٦٠٫٨٠.*٢٥٣٬٥٠٠٫٢٠.*٣٥٬١٣٩٫٤٠/);
+    expect(screen.getByTestId("profit-explain-left").textContent).toMatch(/٣٥٬١٣٩٫٤٠.*١٣٢٬٤٨٩.*١٦٧٬٦٢٨٫٤٠/);
+    // The shortfall named as a positive amount: it came out of the accounts' balance.
+    expect(screen.getByTestId("profit-explain-overdrawn").textContent).toContain("١٦٧٬٦٢٨٫٤٠");
   });
 
   it("turns the month into her end-of-month report, printed on its own", async () => {

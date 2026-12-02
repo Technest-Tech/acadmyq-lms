@@ -23,6 +23,7 @@ import {
   FileCheck2,
   Globe,
   GraduationCap,
+  Handshake,
   HeartPulse,
   History,
   Inbox,
@@ -116,6 +117,7 @@ type NavKey =
   | "staffDepartments"
   | "adminAutomation"
   | "demoRequests"
+  | "adminSales"
   | "adminHelp"
   | "adminFinance"
   | "guardians"
@@ -773,6 +775,15 @@ const NAV: ReadonlyArray<{
     group: "platform",
   },
   {
+    // Our own prospects, from the first WhatsApp message to a paying client, and the trial
+    // account each one is handed (2026-12-02).
+    key: "adminSales",
+    icon: Handshake,
+    permission: "platform.manage",
+    href: "/admin/sales",
+    group: "platform",
+  },
+  {
     // Every client's problems and change requests, and our answers on them (2026-11-21).
     key: "adminSupport",
     icon: MessagesSquare,
@@ -880,6 +891,7 @@ const PLATFORM_NAV: readonly NavKey[] = [
   "adminFinance", // Accounts — every client's agreement, dues, proofs, payments, reminders, prices
   "adminHealth", // System health — clients that need stepping in for + cron, queue, jobs, gateway
   "adminAutomation", // WhatsApp Ops (gateway health/activity)
+  "adminSales", // our own leads: stage, follow-up date, timeline, and each one's trial account
   "demoRequests", // the marketing site's form — prospects, before they are clients
   "adminHelp", // the in-app help's videos, attached per page and per task
   "users",

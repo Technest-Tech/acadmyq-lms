@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Ban, ChevronLeft, ChevronRight, FileText, HandCoins, Loader2, Lock, Pencil, PieChart, PiggyBank, Plus, Printer, Scale, TrendingDown, TrendingUp } from "lucide-react";
+import { ArrowLeft, Ban, ChevronLeft, ChevronRight, FileText, HandCoins, Info, Loader2, Lock, Pencil, PieChart, PiggyBank, Plus, Printer, Scale, TrendingDown, TrendingUp } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { Panel, Tile, dayLabel, monthLabel, toMajorText, toMinor, todayLocal } from "@/components/accounting/accounting-ui";
@@ -79,7 +79,6 @@ export function ProfitDrawsScreen() {
   const cats = (data?.categories ?? []).filter((c) => c.currency === cur);
   const catTotal = cats.reduce((s, c) => s + c.amount_minor, 0);
   const draws = (data?.draws ?? []).filter((d) => d.currency === cur);
-  const purposes = (data?.purposes ?? []).filter((p) => p.currency === cur);
   const profit = row?.profit_minor ?? 0;
   const left = row?.left_minor ?? 0;
   const negative = "text-rose-600 dark:text-rose-400";
@@ -155,6 +154,8 @@ export function ProfitDrawsScreen() {
             <Tile label={t("profit.left")} value={money(left)} icon={PiggyBank} accent={left < 0 ? "rose" : "emerald"} tone={left < 0 ? negative : undefined} testId="profit-left" />
           </div>
 
+          {row && <HowWorkedOut row={row} biggest={cats[0] ?? null} money={money} />}
+
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
             <Panel title={t("profit.byCategory")} icon={PieChart} accent="amber" className="lg:col-span-2" testId="profit-categories">
               {cats.length === 0 ? (
@@ -182,16 +183,6 @@ export function ProfitDrawsScreen() {
             </Panel>
 
             <Panel title={t("profit.howSpent")} icon={HandCoins} accent="emerald" className="lg:col-span-3" testId="profit-draws-list">
-              {purposes.length > 0 && (
-                <div className="mb-3 flex flex-wrap gap-2">
-                  {purposes.map((p) => (
-                    <span key={p.purpose} className="bg-muted/60 rounded-full px-3 py-1 text-xs">
-                      <span className="font-semibold">{p.purpose}</span> · <span className="tabular-nums">{money(p.amount_minor)}</span>{" "}
-                      <span className="text-muted-foreground">({t("profit.count", { count: p.count })})</span>
-                    </span>
-                  ))}
-                </div>
-              )}
               {draws.length === 0 ? (
                 <p className="text-muted-foreground py-6 text-center text-sm">{t("profit.noDraws")}</p>
               ) : (
@@ -239,6 +230,48 @@ export function ProfitDrawsScreen() {
       )}
       {modal !== null && typeof modal === "object" && "void" in modal && <VoidDrawModal draw={modal.void} onClose={() => setModal(null)} onDone={() => done(t("profit.voided"))} />}
     </div>
+  );
+}
+
+/**
+ * Each figure from the ones before it, in her own numbers (Lingo 2026-12-01: "ودول معرفش جم منين …
+ * محتاجة افهم النقط دي"): the profit is the income less the expenses, what is left is the profit less
+ * what was drawn — and, when either goes below zero, why.
+ */
+function HowWorkedOut({
+  row,
+  biggest,
+  money,
+}: {
+  row: ProfitMonth["currencies"][number];
+  biggest: { name: string; amount_minor: number } | null;
+  money: (v: number) => string;
+}) {
+  const t = useTranslations("accounting");
+  return (
+    <section className="bg-muted/30 space-y-2 rounded-2xl border p-4 text-sm" data-testid="profit-explain">
+      <h3 className="flex items-center gap-1.5 text-xs font-semibold">
+        <Info className="text-primary size-3.5" aria-hidden />
+        {t("profit.explain.title")}
+      </h3>
+      <p className="tabular-nums" data-testid="profit-explain-profit">
+        {t("profit.explain.profit", { income: money(row.income_minor), expenses: money(row.expenses_minor), profit: money(row.profit_minor) })}
+      </p>
+      <p className="tabular-nums" data-testid="profit-explain-left">
+        {t("profit.explain.left", { profit: money(row.profit_minor), drawn: money(row.drawn_minor), left: money(row.left_minor) })}
+      </p>
+      {biggest && <p className="text-muted-foreground text-xs">{t("profit.explain.biggest", { name: biggest.name, amount: money(biggest.amount_minor) })}</p>}
+      {row.profit_minor < 0 && (
+        <p className="text-xs text-rose-700 dark:text-rose-300" data-testid="profit-explain-loss">
+          {t("profit.explain.loss")}
+        </p>
+      )}
+      {row.left_minor < 0 && (
+        <p className="text-xs text-rose-700 dark:text-rose-300" data-testid="profit-explain-overdrawn">
+          {t("profit.explain.overdrawn", { amount: money(-row.left_minor) })}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -324,6 +357,7 @@ function MonthReport({ data, currency, onBack }: { data: ProfitMonth; currency: 
           <h3 className="text-primary mb-1 font-semibold">{formatNumber(3, locale)}. {S.profit}</h3>
           {line(t("profit.report.profitRow"), row?.profit_minor ?? 0, { strong: true, tone: tone(row?.profit_minor ?? 0), testId: "report-profit" })}
           {line(t("profit.report.marginRow"), margin, { testId: "report-margin" })}
+          {(row?.profit_minor ?? 0) < 0 && <p className="text-muted-foreground mt-1 text-xs">{t("profit.explain.loss")}</p>}
         </section>
 
         <section>
@@ -331,6 +365,7 @@ function MonthReport({ data, currency, onBack }: { data: ProfitMonth; currency: 
           {purposes.length === 0 ? <p className="text-muted-foreground py-1.5">{t("profit.noDraws")}</p> : purposes.map((p) => <div key={p.purpose}>{line(p.purpose, p.amount_minor)}</div>)}
           {line(t("profit.report.drawnTotal"), row?.drawn_minor ?? 0, { strong: true, testId: "report-drawn" })}
           {line(t("profit.report.leftRow"), row?.left_minor ?? 0, { strong: true, tone: tone(row?.left_minor ?? 0), testId: "report-left" })}
+          {(row?.left_minor ?? 0) < 0 && <p className="text-muted-foreground mt-1 text-xs">{t("profit.explain.overdrawn", { amount: money(-(row?.left_minor ?? 0)) })}</p>}
 
           {draws.length > 0 && (
             <div className="mt-4 overflow-x-auto">

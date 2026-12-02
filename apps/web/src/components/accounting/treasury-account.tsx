@@ -146,16 +146,20 @@ export function TreasuryAccountScreen({ accountId }: { accountId: string }) {
     const expenses = entries.filter((e) => e.kind === "EXPENSE").reverse();
     const counted = (e: LedgerEntry) => e.kind === "CLOSING" || e.kind === "ADJUSTMENT";
     const movesIn = entries.filter((e) => e.kind === "TRANSFER_IN" || (counted(e) && e.in_minor > 0)).reverse();
-    // The owner's draws from the profit leave the account too — not spending, so not with the expenses.
-    const movesOut = entries.filter((e) => e.kind === "TRANSFER_OUT" || e.kind === "PROFIT_DRAW" || (counted(e) && e.out_minor > 0)).reverse();
+    const movesOut = entries.filter((e) => e.kind === "TRANSFER_OUT" || (counted(e) && e.out_minor > 0)).reverse();
+    // The owner's draws from the profit: not spending, and not with the transfers and adjustments either
+    // (Lingo 2026-12-02) — a block of their own. Only she is ever sent them.
+    const draws = entries.filter((e) => e.kind === "PROFIT_DRAW").reverse();
     return {
       receipts,
       expenses,
       movesIn,
       movesOut,
+      draws,
       collected: sum(receipts, "in_minor"),
       spent: sum(expenses, "out_minor"),
       movesNet: sum(movesIn, "in_minor") - sum(movesOut, "out_minor"),
+      drawn: sum(draws, "out_minor"),
     };
   }, [ledger]);
 
@@ -333,6 +337,11 @@ export function TreasuryAccountScreen({ accountId }: { accountId: string }) {
           {sides.movesNet !== 0 && (
             <p className="text-muted-foreground -mt-2 text-xs">{t("treasury.account.movesNote", { amount: `${sides.movesNet > 0 ? "+" : "−"}${money(Math.abs(sides.movesNet))}` })}</p>
           )}
+          {sides.drawn > 0 && (
+            <p className="text-muted-foreground -mt-2 text-xs" data-testid="account-drawn-note">
+              {t("treasury.account.drawsNote", { amount: money(sides.drawn) })}
+            </p>
+          )}
 
           <AccountingTabs
             tabs={[
@@ -368,6 +377,7 @@ export function TreasuryAccountScreen({ accountId }: { accountId: string }) {
                 empty={t("treasury.account.noOut")}
                 rows={shownExpenses}
                 moves={sides.movesOut}
+                draws={sides.draws}
                 currency={currency}
                 onOpen={setOpen}
                 testId="account-out"
@@ -448,6 +458,7 @@ function Side({
   empty,
   rows,
   moves,
+  draws = [],
   chips,
   currency,
   onOpen,
@@ -461,6 +472,7 @@ function Side({
   empty: string;
   rows: LedgerEntry[];
   moves: LedgerEntry[];
+  draws?: LedgerEntry[];
   chips?: React.ReactNode;
   currency: string;
   onOpen: (e: LedgerEntry) => void;
@@ -492,8 +504,21 @@ function Side({
           ))}
         </ul>
       )}
+      {draws.length > 0 && (
+        <div className={cn("border-t", moves.length === 0 && "mt-auto")} data-testid="account-draws">
+          <p className="bg-muted/40 text-muted-foreground flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold">
+            <Lock className="size-3" aria-hidden />
+            {t("treasury.account.draws")}
+          </p>
+          <ul className="divide-y">
+            {draws.map((e) => (
+              <EntryRow key={`${e.kind}-${e.id}`} entry={e} currency={currency} onOpen={onOpen} />
+            ))}
+          </ul>
+        </div>
+      )}
       {moves.length > 0 && (
-        <div className="mt-auto border-t">
+        <div className="mt-auto border-t" data-testid={`${testId}-moves`}>
           <p className="bg-muted/40 text-muted-foreground px-3 py-1.5 text-xs font-semibold">{t("treasury.account.moves")}</p>
           <ul className="divide-y">
             {moves.map((e) => (
@@ -523,7 +548,7 @@ function useEntryTitle() {
       case "ADJUSTMENT":
         return e.in_minor > 0 ? t("treasury.account.adjustUp") : t("treasury.account.adjustDown");
       case "PROFIT_DRAW":
-        // What it was for reaches the owner alone; anyone else reads the line and its amount.
+        // Only the owner is ever sent one.
         return e.party ? `${t("treasury.entry.PROFIT_DRAW")} — ${e.party}` : t("treasury.entry.PROFIT_DRAW");
     }
   };

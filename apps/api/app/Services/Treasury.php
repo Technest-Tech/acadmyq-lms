@@ -130,8 +130,10 @@ final class Treasury
      * Every movement of an account between two days, oldest first, with the running balance —
      * and the balance brought forward from before `$from`.
      *
-     * The owner's draws from the profit are only the owner's to read (`$seesDraws`): anyone else
-     * sees each as one line with its amount — the balance has to add up — and nothing else.
+     * The owner's draws from the profit are only the owner's to read (`$seesDraws`; Lingo 2026-12-02:
+     * "لا الحسابات ولا ميس شيماء يشوفوها"). Anyone else gets no line for them at all — yet every balance
+     * they read stays the real one, since the money did leave: the running balance counts each draw
+     * and only then is its line dropped, so a day's count still matches what is in the account.
      *
      * @return array{opening_minor: int, entries: list<array<string, mixed>>, closing_minor: int}
      */
@@ -192,8 +194,7 @@ final class Treasury
             ->whereBetween('d.drawn_on', [$from, $to])
             ->get(['d.id', 'd.number', 'd.drawn_on', 'd.created_at', 'd.amount_minor', 'd.purpose', 'd.description', 'u.full_name as by']) as $d) {
             $entries[] = ['kind' => 'PROFIT_DRAW', 'id' => (string) $d->id, 'date' => Carbon::parse($d->drawn_on)->format('Y-m-d'), 'at' => (string) $d->created_at,
-                'label' => $seesDraws ? (string) $d->number : null, 'party' => $seesDraws ? (string) $d->purpose : null,
-                'description' => $seesDraws ? $d->description : null, 'by' => $seesDraws ? $d->by : null,
+                'label' => (string) $d->number, 'party' => (string) $d->purpose, 'description' => $d->description, 'by' => $d->by,
                 'in_minor' => 0, 'out_minor' => (int) $d->amount_minor];
         }
         usort($entries, fn ($a, $b) => [$a['date'], $a['at']] <=> [$b['date'], $b['at']]);
@@ -203,6 +204,9 @@ final class Treasury
             $running += $e['in_minor'] - $e['out_minor'];
             $entries[$i]['balance_minor'] = $running;
             unset($entries[$i]['at']);
+        }
+        if (! $seesDraws) {
+            $entries = array_values(array_filter($entries, fn ($e) => $e['kind'] !== 'PROFIT_DRAW'));
         }
 
         return ['opening_minor' => $broughtForward, 'entries' => $entries, 'closing_minor' => $running];

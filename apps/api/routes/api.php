@@ -38,6 +38,7 @@ use App\Http\Controllers\Admin\LmsOversightController;
 use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SettingsController;
+use App\Http\Controllers\Admin\SalesLeadController;
 use App\Http\Controllers\Admin\SupportInboxController;
 use App\Http\Controllers\Admin\SystemHealthController;
 use App\Http\Controllers\Admin\UserController;
@@ -719,6 +720,18 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // cannot live in an academy's own `crm_leads` pipeline.
     Route::get('/admin/demo-requests', [AdminDemoRequestController::class, 'index']);
     Route::patch('/admin/demo-requests/{id}', [AdminDemoRequestController::class, 'update'])->whereUuid('id');
+
+    // Sales (Super Admin, platform.manage) — our own pipeline: the leads who write to us about
+    // buying Acadmyq, their stage, follow-up date and timeline, and the trial account opened for
+    // each one (a demo academy under their own name, built on the queue — see TrialAcademies).
+    Route::get('/admin/sales/leads', [SalesLeadController::class, 'index']);
+    Route::post('/admin/sales/leads', [SalesLeadController::class, 'store']);
+    Route::get('/admin/sales/leads/{id}', [SalesLeadController::class, 'show'])->whereUuid('id');
+    Route::patch('/admin/sales/leads/{id}', [SalesLeadController::class, 'update'])->whereUuid('id');
+    Route::delete('/admin/sales/leads/{id}', [SalesLeadController::class, 'destroy'])->whereUuid('id');
+    Route::post('/admin/sales/leads/{id}/events', [SalesLeadController::class, 'addEvent'])->whereUuid('id');
+    Route::post('/admin/sales/leads/{id}/trial', [SalesLeadController::class, 'openTrial'])->whereUuid('id');
+    Route::delete('/admin/sales/leads/{id}/trial', [SalesLeadController::class, 'deleteTrial'])->whereUuid('id');
 
     // Accounts (Super Admin, platform.manage) — the platform's ONE money book since 2026-11-08:
     // every client that pays the owner (a platform client links to its academy), its agreement

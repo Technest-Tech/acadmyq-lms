@@ -239,31 +239,34 @@ describe("Treasury account page", () => {
     await waitFor(() => expect(api.voidExpense).toHaveBeenCalledWith("e1", "Paid twice"));
   });
 
-  it("files the owner's draw from the profit under what left the account, never with the expenses (Lingo 2026-11-30)", async () => {
+  it("gives the owner's draws from the profit a block of their own — not the expenses, not the transfers and adjustments (Lingo 2026-12-02)", async () => {
     api.getTreasury.mockResolvedValue(treasury());
-    const withDraw = (party: string | null) =>
+    api.getAccountLedger.mockResolvedValue(
       ledger({
         entries: [
           ...ledger().entries,
-          { kind: "PROFIT_DRAW", id: "p1", date: "2026-06-06", label: party ? "D-000001" : null, party, description: null, by: null, in_minor: 0, out_minor: 8000, balance_minor: 37000 },
+          { kind: "PROFIT_DRAW", id: "p1", date: "2026-06-06", label: "D-000001", party: "Surg", description: null, by: "lingo", in_minor: 0, out_minor: 8000, balance_minor: 37000 },
         ],
         closing_minor: 37000,
-      });
-
-    // Anyone but the owner: the line and its amount, nothing of what it was for.
-    api.getAccountLedger.mockResolvedValue(withDraw(null));
+      }),
+    );
     const first = render(withAuth(owner(), <TreasuryAccountScreen accountId="a1" />));
-    const outSide = await screen.findByTestId("account-out");
-    expect(within(outSide).getByTestId("entry-p1").textContent).toContain(ar.treasury.entry.PROFIT_DRAW);
-    expect(within(outSide).getByTestId("entry-p1").textContent).toContain(egp(8000));
+    const draws = await screen.findByTestId("account-draws");
+    expect(draws.textContent).toContain(ar.treasury.account.draws);
+    expect(within(draws).getByTestId("entry-p1").textContent).toContain("Surg");
+    expect(within(draws).getByTestId("entry-p1").textContent).toContain(egp(8000));
+    expect(within(screen.getByTestId("account-out-moves")).queryByTestId("entry-p1")).toBeNull();
     // Not spending: the spent total stays the expenses'.
     expect(screen.getByTestId("account-spent").textContent).toContain(egp(15000));
+    expect(screen.getByTestId("account-drawn-note").textContent).toContain(egp(8000));
     first.unmount();
 
-    // The owner reads what it was for.
-    api.getAccountLedger.mockResolvedValue(withDraw("Surg"));
+    // Anyone else is never sent one: no block, no note.
+    api.getAccountLedger.mockResolvedValue(ledger());
     render(withAuth(owner(), <TreasuryAccountScreen accountId="a1" />));
-    expect((await screen.findByTestId("entry-p1")).textContent).toContain("Surg");
+    expect(await screen.findByTestId("account-out")).toBeTruthy();
+    expect(screen.queryByTestId("account-draws")).toBeNull();
+    expect(screen.queryByTestId("account-drawn-note")).toBeNull();
   });
 
   it("calls a later period's first figure the balance brought forward, and asks for last month", async () => {

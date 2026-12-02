@@ -333,6 +333,7 @@
     "adminSubscriptions": "Subscriptions",
     "adminAutomation": "WhatsApp Ops",
     "demoRequests": "Demo requests",
+    "adminSales": "Sales",
     "adminFinance": "Accounts",
     "adminHealth": "System health",
     "platformSettings": "Platform Settings",
@@ -10476,6 +10477,154 @@
   "calendar": {
     "sessionsInView": "{count, plural, one {# lesson in view} other {# lessons in view}}"
   },
+  "adminSales": {
+    "title": "Sales",
+    "newLead": "New lead",
+    "searchPlaceholder": "Search name, academy or phone…",
+    "empty": "No leads yet. Add the first person who wrote to you.",
+    "tiles": {
+      "due": "Follow-up due"
+    },
+    "stage": {
+      "NEW": "New",
+      "QUALIFIED": "Qualified",
+      "TRIAL": "Trial",
+      "QUOTED": "Quoted",
+      "WON": "Subscribed",
+      "LOST": "Lost"
+    },
+    "kind": {
+      "QURAN": "Quran & Arabic",
+      "COURSES": "Courses & curricula",
+      "NURSERY": "Nursery",
+      "CUSTOM": "Custom work",
+      "UNKNOWN": "Not known yet"
+    },
+    "source": {
+      "FACEBOOK_AD": "Facebook ad",
+      "INSTAGRAM_AD": "Instagram ad",
+      "WEBSITE": "Website",
+      "REFERRAL": "Referral",
+      "OTHER": "Other"
+    },
+    "columns": {
+      "name": "Lead",
+      "kind": "Type",
+      "students": "Students",
+      "stage": "Stage",
+      "followUp": "Follow-up",
+      "lastContact": "Last contact",
+      "trial": "Trial account"
+    },
+    "filters": {
+      "stage": "Stage",
+      "kind": "Type",
+      "source": "Source",
+      "due": "Follow-up",
+      "dueYes": "Due today or earlier"
+    },
+    "trialState": {
+      "building": "Being built",
+      "ready": "Ready",
+      "failed": "Failed",
+      "neverOpened": "Never opened",
+      "lastLogin": "Opened {when}"
+    },
+    "form": {
+      "title": "New lead",
+      "name": "Name",
+      "academyName": "Academy name",
+      "phone": "Phone",
+      "handle": "Handle",
+      "handleHint": "For a contact who shows no number, e.g. @name.",
+      "kind": "Type",
+      "students": "Number of students",
+      "source": "Source",
+      "offer": "Price we told them",
+      "offerHint": "In words, e.g. 750 a month up to 50 students.",
+      "note": "Note",
+      "lostReason": "Why we lost them",
+      "save": "Save details",
+      "saving": "Saving…",
+      "create": "Add lead",
+      "creating": "Adding…",
+      "cancel": "Cancel",
+      "error": "Could not save. Try again.",
+      "nameRequired": "Enter the lead's name."
+    },
+    "detail": {
+      "title": "Lead",
+      "close": "Close",
+      "whatsapp": "Open WhatsApp",
+      "lastContact": "Last contact",
+      "never": "never",
+      "error": "Could not save. Try again.",
+      "loadError": "Could not load the timeline. Close and open the lead again.",
+      "fields": "Lead details",
+      "delete": "Delete lead",
+      "deleteConfirm": "Delete",
+      "deleteConfirmBody": "Delete this lead and its timeline?"
+    },
+    "followUp": {
+      "due": "due",
+      "tomorrow": "Tomorrow",
+      "in3": "In 3 days",
+      "in7": "In 7 days",
+      "clear": "Clear"
+    },
+    "timeline": {
+      "title": "Timeline",
+      "placeholder": "What was said, or what to remember…",
+      "add": "Add note",
+      "adding": "Adding…",
+      "contacted": "We contacted them",
+      "empty": "Nothing written yet.",
+      "kind": {
+        "NOTE": "Note",
+        "CONTACT": "Contact",
+        "STAGE": "Stage",
+        "TRIAL": "Trial account"
+      }
+    },
+    "trial": {
+      "title": "Trial account",
+      "openHint": "Opens an account under the lead's own academy name, filled with sample students, teachers, lessons, bills and salaries to try.",
+      "academyName": "Academy name",
+      "kindLabel": "Sample data",
+      "kind": {
+        "quran": "Quran academy",
+        "centre": "Learning centre"
+      },
+      "start": "Open trial account",
+      "starting": "Starting…",
+      "building": "Building the account for {name}…",
+      "buildingHint": "This takes a minute or two. You can close this window; the account keeps building.",
+      "failedTitle": "The account could not be built.",
+      "retry": "Try again",
+      "discard": "Discard",
+      "link": "Sign-in link",
+      "email": "Email",
+      "password": "Password",
+      "expires": "Runs until",
+      "lastLogin": "Last opened",
+      "neverOpened": "Never opened",
+      "message": "Message to send",
+      "copy": "Copy message",
+      "copied": "Copied",
+      "delete": "Delete trial account",
+      "deleteTitle": "Delete this trial account?",
+      "deleteBody": "The account and everything in it are removed for good, and the lead's link stops working.",
+      "deleteConfirm": "Delete the account",
+      "deleting": "Deleting…",
+      "nameRequired": "Enter the academy's name.",
+      "openError": "Could not start the trial account. Try again.",
+      "deleteError": "Could not delete the trial account. Try again."
+    },
+    "export": {
+      "fileName": "sales-leads",
+      "sheet": "Leads"
+    }
+  },
   "demoRequests": {
     "title": "Demo requests",
     "subtitle": "Submissions from the public form on acadmyq.com.",
@@ -12057,6 +12206,7 @@
         "spent": "Total spent",
         "closing": "Balance at the end",
         "movesNote": "The balance includes transfers, count differences and adjustments netting {amount}.",
+        "drawsNote": "Profit draws of {amount} also left it — shown to you alone.",
         "views": {
           "split": "Collected & spent",
           "statement": "Statement"
@@ -12066,6 +12216,7 @@
         "noIn": "Nothing collected in this period.",
         "noOut": "Nothing spent in this period.",
         "moves": "Transfers, counts & adjustments",
+        "draws": "Profit draws — only you see these",
         "noPayer": "No name",
         "transferFrom": "Transfer from {name}",
         "transferTo": "Transfer to {name}",
@@ -12415,6 +12566,14 @@
         "colItem": "Item",
         "prepared": "Prepared {date} · for the academy owner only",
         "none": "—"
+      },
+      "explain": {
+        "title": "How these figures were worked out",
+        "profit": "Income {income} − expenses {expenses} = net profit {profit}",
+        "left": "Net profit {profit} − drawn from the profit {drawn} = left {left}",
+        "biggest": "Biggest expense: {name} — {amount}",
+        "loss": "This month's recorded expenses are more than its income. Each expense counts in the month it was paid: a past month's salary paid this month counts here.",
+        "overdrawn": "Below zero: more was drawn than the month's profit, by {amount} — the difference came out of the accounts' balance (money from before this month), not out of its profit."
       }
     }
   },

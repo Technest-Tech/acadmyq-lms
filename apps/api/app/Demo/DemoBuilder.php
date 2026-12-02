@@ -117,18 +117,28 @@ abstract class DemoBuilder
 
     private ?bool $smallDatabase = null;
 
+    /**
+     * @param  TrialIdentity|null  $as  build this demo as a lead's own trial academy: their name,
+     *                                  their address, their logins ({@see TrialAcademies}).
+     */
     public function __construct(
         protected readonly string $academyId,
         CarbonImmutable $now,
         int $months,
+        protected readonly ?TrialIdentity $as = null,
     ) {
-        DemoAcademies::assertOwn($academyId);
+        // The two fixed demo academies, or an id a sales lead's trial has reserved: nothing else.
+        if ($as === null) {
+            DemoAcademies::assertOwn($academyId);
+        } else {
+            TrialAcademies::assertReserved($academyId);
+        }
 
         $this->realNow = $now->utc();
         $this->today = $now->setTimezone(self::TZ)->startOfDay();
         $this->start = $this->today->startOfMonth()->subMonthsNoOverflow(max(1, $months));
         $this->ownerId = (string) Str::uuid();
-        $this->passwordHash = Hash::make(DemoAcademies::PASSWORD);
+        $this->passwordHash = Hash::make($as?->password ?? DemoAcademies::PASSWORD);
     }
 
     // ── What each academy says about itself ──────────────────────────────────
@@ -407,6 +417,9 @@ abstract class DemoBuilder
     private function createAcademy(): void
     {
         $me = $this->identity();
+        if ($this->as !== null) {
+            $me = array_merge($me, ['name' => $this->as->name, 'brand' => $this->as->name, 'subdomain' => $this->as->subdomain]);
+        }
         $type = DB::table('academy_types')->where('code', $me['profile'])->first(['id', 'report_field_template']);
         if ($type === null) {
             throw new RuntimeException("The {$me['profile']} academy type does not exist on this database — run the migrations and the platform seeders first.");
@@ -433,7 +446,7 @@ abstract class DemoBuilder
             'updated_at' => $now,
         ]);
         Audit::log('academy.create', 'academy', $this->academyId, $this->academyId, null, 'SUPER_ADMIN', after: [
-            'name' => $me['name'], 'profile' => $me['profile'], 'source' => 'demo:academies',
+            'name' => $me['name'], 'profile' => $me['profile'], 'source' => $this->as === null ? 'demo:academies' : 'sales:trial',
         ]);
 
         foreach (array_values(json_decode((string) $type->report_field_template, true) ?: []) as $i => $field) {
@@ -468,6 +481,8 @@ abstract class DemoBuilder
     {
         $id ??= (string) Str::uuid();
         $now = $this->ts();
+        // Emails are unique across the platform: a lead's trial gets its own under its address.
+        $email = $this->as?->email($email) ?? $email;
 
         DB::table('users')->insert([
             'id' => $id,

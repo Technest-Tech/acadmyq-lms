@@ -222,6 +222,7 @@ describe("AppShell header (TC-2.26)", () => {
       "staffDepartments",
       "adminAutomation",
       "demoRequests",
+      "adminSales",
       "adminFinance",
       "platformSettings",
       "roles",
