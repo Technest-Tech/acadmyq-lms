@@ -4374,7 +4374,8 @@
       "paidFamilies": "{count, plural, one {من أسرة واحدة} two {من أسرتين} few {من # أسر} many {من # أسرة} other {من # أسرة}}",
       "collected": "تم تحصيله",
       "methods": "طرق الدفع",
-      "latestPaid": "آخر دفعة"
+      "paidNew": "اشتراكات جديدة",
+      "paidRenewals": "تجديدات"
     },
     "paidFilters": {
       "period": {

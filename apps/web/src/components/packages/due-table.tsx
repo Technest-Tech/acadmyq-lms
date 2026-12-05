@@ -5,20 +5,19 @@ import {
   BadgeCheck,
   BellOff,
   BookOpenCheck,
-  CalendarCheck,
-  CircleDollarSign,
-  CreditCard,
   ExternalLink,
   FileImage,
   Hourglass,
   Receipt,
-  Wallet,
+  RefreshCw,
+  UserPlus,
+  type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { owed } from "@/components/packages/family-card";
 import { daysSince } from "@/components/packages/family-due-group";
-import { KNOWN_METHODS, paidAmount, paidMethods } from "@/components/packages/paid-package-card";
+import { KNOWN_METHODS, PAID_KIND_TONE, paidAmount, paidKind, paidMethods, type PaidKind } from "@/components/packages/paid-package-card";
 import { StatCard } from "@/components/ui/stat-card";
 import type { LessonPackageRow } from "@/lib/api";
 import { apiBase } from "@/lib/api-base";
@@ -51,20 +50,16 @@ export function DueStats({
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="due-stats">
-      <StatCard
+      <TotalCard
         tone="rose"
         icon={AlertTriangle}
         label={t("dueStats.packages")}
-        values={[formatNumber(rows.length, locale)]}
+        count={formatNumber(rows.length, locale)}
         hint={rows.length > 0 ? t("dueStats.families", { count: families }) : undefined}
-        testId="due-count"
-      />
-      <StatCard
-        tone="amber"
-        icon={CircleDollarSign}
-        label={t("dueStats.amount")}
-        values={amounts.length > 0 ? amounts.map((a) => formatMoney({ amount: a.amount_minor, currency: a.currency }, locale)) : ["—"]}
-        testId="due-stats-amount"
+        amountsLabel={t("dueStats.amount")}
+        amounts={amounts}
+        countTestId="due-count"
+        amountsTestId="due-stats-amount"
       />
       <StatCard
         tone="sky"
@@ -86,23 +81,107 @@ export function DueStats({
   );
 }
 
-/** A timestamp as the calendar day it fell on in the academy (YYYY-MM-DD). */
-function dayIn(iso: string, timezone: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date(iso));
+const TOTAL_TONES = {
+  rose: { card: "border-rose-200/80 from-rose-500/[0.13] via-rose-500/[0.04] dark:border-rose-900/50", chip: "from-rose-500 to-rose-600", value: "text-rose-700 dark:text-rose-300", bar: "bg-rose-500" },
+  emerald: { card: "border-emerald-200/80 from-emerald-500/[0.13] via-emerald-500/[0.04] dark:border-emerald-900/50", chip: "from-emerald-500 to-teal-600", value: "text-emerald-700 dark:text-emerald-300", bar: "bg-emerald-500" },
+} as const;
+
+/**
+ * The page's total, as one wide card in two halves (Ahmed 2026-12-05: "organise the total"): how
+ * many packages and families on one side, the money on the other with each currency on a line of its
+ * own, lined up. An optional last line under both (how the money came in, on Paid).
+ */
+function TotalCard({
+  tone,
+  icon: Icon,
+  label,
+  count,
+  hint,
+  amountsLabel,
+  amounts,
+  footer,
+  countTestId,
+  amountsTestId,
+  footerTestId,
+}: {
+  tone: keyof typeof TOTAL_TONES;
+  icon: LucideIcon;
+  label: string;
+  count: string;
+  hint?: string;
+  amountsLabel: string;
+  amounts: { currency: string; amount_minor: number }[];
+  footer?: string;
+  countTestId?: string;
+  amountsTestId?: string;
+  footerTestId?: string;
+}) {
+  const locale = useLocale();
+  const s = TOTAL_TONES[tone];
+  return (
+    <div className={cn("bg-card relative overflow-hidden rounded-xl border bg-gradient-to-br to-transparent px-3.5 py-2.5 shadow-sm sm:col-span-2", s.card)}>
+      <span className={cn("absolute inset-y-2.5 start-0 w-1 rounded-e-full", s.bar)} aria-hidden />
+      <div className="flex items-stretch gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-3" data-testid={countTestId}>
+          <span className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br text-white shadow-sm", s.chip)}>
+            <Icon className="size-4" aria-hidden />
+          </span>
+          <div className="min-w-0">
+            <p className="text-muted-foreground truncate text-[11px] font-semibold">{label}</p>
+            <p className="flex flex-wrap items-baseline gap-x-2 leading-tight">
+              <span className={cn("text-lg font-bold tabular-nums", s.value)}>{count}</span>
+              {hint && <span className="text-muted-foreground text-[11px] font-medium">{hint}</span>}
+            </p>
+          </div>
+        </div>
+        <div className="border-border/60 min-w-0 flex-1 border-s ps-3" data-testid={amountsTestId}>
+          <p className="text-muted-foreground truncate text-[11px] font-semibold">{amountsLabel}</p>
+          {amounts.length === 0 ? (
+            <p className={cn("text-lg leading-tight font-bold", s.value)}>—</p>
+          ) : (
+            <ul className={cn("leading-tight font-bold tabular-nums", s.value, amounts.length > 1 ? "space-y-0.5 text-sm" : "text-lg")}>
+              {amounts.map((a) => (
+                <li key={a.currency}>{formatMoney({ amount: a.amount_minor, currency: a.currency }, locale)}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+      {footer && (
+        <p className="text-muted-foreground border-border/60 mt-2 truncate border-t pt-1.5 text-[11px] font-medium" data-testid={footerTestId} title={footer}>
+          {footer}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A group's money in one line: each currency, never summed across them. */
+function moneyLine(rows: LessonPackageRow[], locale: string): string | undefined {
+  const by = new Map<string, number>();
+  for (const r of rows) by.set(r.currency.trim(), (by.get(r.currency.trim()) ?? 0) + paidAmount(r));
+  return by.size === 0 ? undefined : [...by.entries()].map(([currency, amount]) => formatMoney({ amount, currency }, locale)).join(" · ");
 }
 
 /**
- * The Paid tab's cards, over the rows the filters show: how many packages and families, what came
- * in per currency, how it came in, and the latest payment.
+ * The Paid tab's cards: the total of what is shown (packages, families, money per currency, how it
+ * came in), then new subscriptions and renewals each with their count and money (Ahmed 2026-12-05).
+ * Those two are also filters: a click shows only that kind.
  */
 export function PaidStats({
   rows,
+  splitRows,
   collected,
-  timezone,
+  kind,
+  onKind,
 }: {
+  /** What the table shows. */
   rows: LessonPackageRow[];
+  /** The same, before the new/renewal filter — so both cards keep their figures while one is picked. */
+  splitRows: LessonPackageRow[];
   collected: { currency: string; amount_minor: number }[];
-  timezone: string;
+  kind: PaidKind | "";
+  onKind: (kind: PaidKind | "") => void;
 }) {
   const t = useTranslations("packages");
   const locale = useLocale();
@@ -111,45 +190,45 @@ export function PaidStats({
 
   const byMethod = new Map<string, number>();
   for (const r of rows) for (const m of paidMethods(r)) byMethod.set(m, (byMethod.get(m) ?? 0) + 1);
-  const methods = [...byMethod.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const methods = [...byMethod.entries()].sort((a, b) => b[1] - a[1]).map(([m, n]) => `${methodLabel(m)} ${formatNumber(n, locale)}`);
 
-  const latest = rows.reduce<LessonPackageRow | null>((l, r) => (r.paid_at !== null && (l === null || r.paid_at > (l.paid_at ?? "")) ? r : l), null);
-  const latestDays =
-    latest?.paid_at != null
-      ? Math.round((Date.parse(`${dayIn(new Date().toISOString(), timezone)}T00:00:00Z`) - Date.parse(`${dayIn(latest.paid_at, timezone)}T00:00:00Z`)) / 86_400_000)
-      : null;
+  const fresh = splitRows.filter((r) => paidKind(r) === "new");
+  const renewals = splitRows.filter((r) => paidKind(r) === "renewal");
 
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="paid-stats">
-      <StatCard
+      <TotalCard
         tone="emerald"
         icon={BadgeCheck}
         label={t("dueStats.paidCount")}
-        values={[formatNumber(rows.length, locale)]}
+        count={formatNumber(rows.length, locale)}
         hint={rows.length > 0 ? t("dueStats.paidFamilies", { count: families }) : undefined}
-        testId="paid-stats-count"
+        amountsLabel={t("dueStats.collected")}
+        amounts={collected}
+        footer={methods.length > 0 ? `${t("dueStats.methods")}: ${methods.join(" · ")}` : undefined}
+        countTestId="paid-stats-count"
+        amountsTestId="paid-stats-collected"
+        footerTestId="paid-stats-methods"
+      />
+      <StatCard
+        tone="emerald"
+        icon={UserPlus}
+        label={t("dueStats.paidNew")}
+        values={[formatNumber(fresh.length, locale)]}
+        hint={moneyLine(fresh, locale)}
+        onClick={() => onKind(kind === "new" ? "" : "new")}
+        active={kind === "new"}
+        testId="paid-stats-new"
       />
       <StatCard
         tone="sky"
-        icon={Wallet}
-        label={t("dueStats.collected")}
-        values={collected.length > 0 ? collected.map((c) => formatMoney({ amount: c.amount_minor, currency: c.currency }, locale)) : ["—"]}
-        testId="paid-stats-collected"
-      />
-      <StatCard
-        tone="amber"
-        icon={CreditCard}
-        label={t("dueStats.methods")}
-        values={methods.length > 0 ? methods.map(([m, n]) => `${methodLabel(m)} · ${formatNumber(n, locale)}`) : ["—"]}
-        testId="paid-stats-methods"
-      />
-      <StatCard
-        tone="violet"
-        icon={CalendarCheck}
-        label={t("dueStats.latestPaid")}
-        values={[latestDays === null ? t("dueStats.nothing") : new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-latestDays, "day")]}
-        hint={latest?.student_name}
-        testId="paid-stats-latest"
+        icon={RefreshCw}
+        label={t("dueStats.paidRenewals")}
+        values={[formatNumber(renewals.length, locale)]}
+        hint={moneyLine(renewals, locale)}
+        onClick={() => onKind(kind === "renewal" ? "" : "renewal")}
+        active={kind === "renewal"}
+        testId="paid-stats-renewal"
       />
     </div>
   );
@@ -181,6 +260,7 @@ export function PaidFilters({
   onCurrency,
   shown,
   total,
+  kindOn = false,
   onClear,
 }: {
   period: PaidPeriod;
@@ -198,12 +278,14 @@ export function PaidFilters({
   onCurrency: (currency: string) => void;
   shown: number;
   total: number;
+  /** The new/renewal cards above are filtering too, so "clear" has something to clear. */
+  kindOn?: boolean;
   onClear: () => void;
 }) {
   const t = useTranslations("packages");
   const locale = useLocale();
   const methodLabel = (m: string) => (KNOWN_METHODS.includes(m) ? t(`paid.method.${m}`) : m);
-  const filtered = period !== "all" || method !== "" || currency !== "";
+  const filtered = period !== "all" || method !== "" || currency !== "" || kindOn;
 
   return (
     <div className="bg-card space-y-3 rounded-xl border p-3 shadow-sm" data-testid="paid-filters">
@@ -335,6 +417,9 @@ export function PaidTable({
                     {row.guardian_name && row.guardian_name !== row.student_name ? row.guardian_name : "—"}
                   </td>
                   <td className={cn(CELL, "text-muted-foreground max-w-40 truncate text-xs")}>
+                    <span className={cn("me-1.5 rounded px-1.5 py-px text-[10px] font-semibold", PAID_KIND_TONE[paidKind(row)])} data-testid="paid-table-kind">
+                      {t(paidKind(row) === "new" ? "purpose.NEW" : "purpose.RENEWAL")}
+                    </span>
                     <span className="text-foreground font-semibold tabular-nums">#{formatNumber(row.sequence_no, locale)}</span> {row.label}
                   </td>
                   <td className={cn(CELL, "text-end")}>

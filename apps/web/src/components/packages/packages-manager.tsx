@@ -18,7 +18,7 @@ import {
   type OpenFilter,
 } from "@/components/packages/open-table";
 import { usePackageActions } from "@/components/packages/use-package-actions";
-import { isPackageBillPaid, PaidPackageCard, paidAmount, paidMethods } from "@/components/packages/paid-package-card";
+import { isPackageBillPaid, PaidPackageCard, paidAmount, paidKind, paidMethods, type PaidKind } from "@/components/packages/paid-package-card";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -89,6 +89,8 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
   const [period, setPeriod] = useState<PaidPeriod>("all");
   const [method, setMethod] = useState("");
   const [paidCurrency, setPaidCurrency] = useState("");
+  // New subscriptions or renewals only — picked on the stat cards.
+  const [kind, setKind] = useState<PaidKind | "">("");
   const [query, setQuery] = useState("");
   const [alert, setAlert] = useState<{
     variant: "success" | "error";
@@ -181,7 +183,7 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
   );
 
 
-  const visible = useMemo(() => {
+  const visibleAll = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const matched = pageRows.filter((r) => {
       // A family is looked up by the parent's name as often as by a child's.
@@ -220,6 +222,12 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
       .sort((a, b) => rank(a.row) - rank(b.row) || a.i - b.i)
       .map(({ row }) => row);
   }, [pageRows, query, view, duePaid, openFilter, from, to, method, paidCurrency, timezone]);
+
+  /** The Paid tab narrowed to new subscriptions or renewals, when one of those cards is picked. */
+  const visible = useMemo(
+    () => (duePaid && kind !== "" ? visibleAll.filter((r) => paidKind(r) === kind) : visibleAll),
+    [duePaid, kind, visibleAll],
+  );
 
   /** What the paid packages offer to filter by: the methods they were paid with, their currencies. */
   const paidMethodOptions = useMemo(() => (duePaid ? [...new Set(pageRows.flatMap(paidMethods))] : []), [duePaid, pageRows]);
@@ -273,7 +281,7 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
           the unpaid tab, over what the dates show on the paid one. */}
       {view === "due" && rows !== null &&
         (duePaid ? (
-          <PaidStats rows={visible} collected={collected} timezone={timezone} />
+          <PaidStats rows={visible} splitRows={visibleAll} collected={collected} kind={kind} onKind={setKind} />
         ) : (
           <DueStats rows={dueAside ? asideRows : dueRows} dueAmounts={dueAside ? undefined : summary?.dueAmounts} />
         ))}
@@ -350,7 +358,9 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
             onCurrency={setPaidCurrency}
             shown={visible.length}
             total={pageRows.length}
+            kindOn={kind !== ""}
             onClear={() => {
+              setKind("");
               pickPeriod("all");
               setMethod("");
               setPaidCurrency("");
@@ -367,7 +377,7 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
             {duePaid
               ? from !== "" || to !== ""
                 ? t("emptyRange")
-                : method !== "" || paidCurrency !== ""
+                : method !== "" || paidCurrency !== "" || kind !== ""
                 ? t("paidFilters.empty")
                 : t("emptyPaid")
               : dueAside

@@ -1049,6 +1049,41 @@ describe("Due packages — set aside", () => {
 });
 
 describe("Due packages — Paid tab filters and figures", () => {
+  it("tells new subscriptions from renewals: a count and a total each, a chip per row, and a click filters", async () => {
+    const paid = { invoice_status: "PAID" as const, payment_method: "CASH", paid_at: "2026-10-02T10:00:00Z" };
+    listLessonPackages.mockResolvedValue({
+      packages: [
+        pkg({ id: "p1", student_name: "Mona", sequence_no: 1, ...paid }),
+        pkg({ id: "p2", student_id: "s2", student_name: "Laila", sequence_no: 3, ...paid }),
+        pkg({ id: "p3", student_id: "s3", student_name: "Omar", sequence_no: 2, ...paid }),
+      ],
+    });
+    renderManager([], "due");
+    await userEvent.click(await screen.findByTestId("finished-tab-paid"));
+    const table = await screen.findByTestId("paid-table");
+
+    const egp = (minor: number) => formatMoney({ amount: minor, currency: "EGP" }, "ar");
+    expect(screen.getByTestId("paid-stats-new")).toHaveTextContent(formatNumber(1, "ar"));
+    expect(screen.getByTestId("paid-stats-new").textContent).toContain(egp(400000));
+    expect(screen.getByTestId("paid-stats-renewal")).toHaveTextContent(formatNumber(2, "ar"));
+    expect(screen.getByTestId("paid-stats-renewal").textContent).toContain(egp(800000));
+    expect(screen.getByTestId("paid-stats-collected").textContent).toContain(egp(1200000));
+    expect(within(table).getAllByTestId("paid-table-kind").map((c) => c.textContent)).toEqual(
+      expect.arrayContaining([arMessages.packages.purpose.NEW, arMessages.packages.purpose.RENEWAL]),
+    );
+
+    // Renewals only: the table and the total follow, the two cards keep their own figures.
+    await userEvent.click(screen.getByTestId("paid-stats-renewal"));
+    await waitFor(() => expect(within(screen.getByTestId("paid-table")).getAllByTestId("paid-table-row")).toHaveLength(2));
+    expect(within(screen.getByTestId("paid-table")).queryByText("Mona")).not.toBeInTheDocument();
+    expect(screen.getByTestId("paid-stats-collected").textContent).toContain(egp(800000));
+    expect(screen.getByTestId("paid-stats-new")).toHaveTextContent(formatNumber(1, "ar"));
+
+    // The same card again takes the filter off.
+    await userEvent.click(screen.getByTestId("paid-stats-renewal"));
+    await waitFor(() => expect(within(screen.getByTestId("paid-table")).getAllByTestId("paid-table-row")).toHaveLength(3));
+  });
+
   it("filters by how it was paid and by a quick period, and the cards follow what is shown", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-10-10T09:00:00Z") });
     try {
@@ -1066,7 +1101,6 @@ describe("Due packages — Paid tab filters and figures", () => {
       expect(screen.getByTestId("paid-stats-count")).toHaveTextContent(formatNumber(2, "ar"));
       expect(screen.getByTestId("paid-stats-methods")).toHaveTextContent(arMessages.packages.paid.method.CASH);
       expect(screen.getByTestId("paid-stats-methods")).toHaveTextContent(arMessages.packages.paid.method.BANK_TRANSFER);
-      expect(screen.getByTestId("paid-stats-latest")).toHaveTextContent("Laila");
 
       // By method.
       await userEvent.selectOptions(screen.getByTestId("paid-filter-method"), "CASH");

@@ -4374,7 +4374,8 @@
       "paidFamilies": "{count, plural, one {from one family} other {from # families}}",
       "collected": "Received",
       "methods": "Payment methods",
-      "latestPaid": "Latest payment"
+      "paidNew": "New subscriptions",
+      "paidRenewals": "Renewals"
     },
     "paidFilters": {
       "period": {

@@ -42,6 +42,19 @@ export function paidAmount(row: LessonPackageRow): number {
   return row.invoice_paid_minor > 0 ? row.invoice_paid_minor : row.invoice_total_minor;
 }
 
+/** What a paid package was: the student's first block, or one after it (by hand or by itself). */
+export type PaidKind = "new" | "renewal";
+
+export function paidKind(row: LessonPackageRow): PaidKind {
+  return row.sequence_no <= 1 ? "new" : "renewal";
+}
+
+/** The chip that says which: a new subscription in green, a renewal in blue. */
+export const PAID_KIND_TONE: Record<PaidKind, string> = {
+  new: "bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300",
+  renewal: "bg-sky-100 text-sky-800 dark:bg-sky-500/15 dark:text-sky-300",
+};
+
 /** How a paid package's money came in: each receipt's method, or the one written on the bill. */
 export function paidMethods(row: LessonPackageRow): string[] {
   const receipts = row.receipts ?? [];
@@ -82,6 +95,9 @@ export function PaidPackageCard({
             <p className="text-muted-foreground truncate text-xs">{row.guardian_name}</p>
           )}
           <p className="text-muted-foreground mt-0.5 text-xs">
+            <span className={cn("me-1.5 rounded px-1.5 py-px text-[10px] font-semibold", PAID_KIND_TONE[paidKind(row)])}>
+              {t(paidKind(row) === "new" ? "purpose.NEW" : "purpose.RENEWAL")}
+            </span>
             #{row.sequence_no} · {row.label}
           </p>
           {row.paid_at !== null && (
