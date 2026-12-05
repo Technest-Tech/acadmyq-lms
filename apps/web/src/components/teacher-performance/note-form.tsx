@@ -61,6 +61,8 @@ export function NoteForm({
   const [rulePick, setRulePick] = useState(note?.rule != null ? (knownRule ? note.rule : OTHER) : (settings.rules[0] ?? OTHER));
   const [ruleText, setRuleText] = useState(note?.rule != null && !knownRule ? note.rule : "");
   const [body, setBody] = useState(note?.note ?? "");
+  // A new note is written for the teacher to read; one written before stays as it was saved.
+  const [shared, setShared] = useState(note ? note.shared_with_teacher === true : true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,6 +90,7 @@ export function NoteForm({
       occurred_on: sessionId ? null : day,
       rule,
       note: body.trim() || null,
+      shared_with_teacher: shared,
     };
     try {
       if (note) await updateConductNote(note.id, input);
@@ -214,6 +217,14 @@ export function NoteForm({
           className={INPUT_CLASS}
           data-testid="note-details"
         />
+      </label>
+
+      <label className="hover:bg-muted/30 flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-sm transition-colors">
+        <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} className="mt-0.5" data-testid="note-shared" />
+        <span>
+          <span className="block font-medium">{t("shared")}</span>
+          <span className="text-muted-foreground block text-xs">{t("sharedHint")}</span>
+        </span>
       </label>
 
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4">

@@ -358,3 +358,35 @@ it('keeps one academy\'s notes away from another', function () {
     $this->getJson("/api/teacher-performance/teachers/{$this->mona}?month=2026-09")->assertNotFound();
     expect($this->getJson('/api/teacher-performance?month=2026-09')->assertOk()->json('teachers'))->toBe([]);
 });
+
+it('shows a teacher the notes and ratings shared with them, and nothing else', function () {
+    Sanctum::actingAs($this->supervisor);
+    $this->postJson("/api/teacher-performance/teachers/{$this->mona}/notes", [
+        'kind' => 'VIOLATION', 'rule' => 'Camera on', 'note' => 'Keep the camera on', 'occurred_on' => '2026-09-25', 'shared_with_teacher' => true,
+    ])->assertCreated()->assertJsonPath('note.shared_with_teacher', true);
+    // Kept for the office: not ticked.
+    $this->postJson("/api/teacher-performance/teachers/{$this->mona}/notes", [
+        'kind' => 'APOLOGY', 'note' => 'Private', 'occurred_on' => '2026-09-23',
+    ])->assertCreated()->assertJsonPath('note.shared_with_teacher', false);
+    // Another teacher's shared note.
+    $this->postJson("/api/teacher-performance/teachers/{$this->karim}/notes", [
+        'kind' => 'APOLOGY', 'note' => 'Karim only', 'occurred_on' => '2026-09-23', 'shared_with_teacher' => true,
+    ])->assertCreated();
+    $this->postJson("/api/teacher-performance/teachers/{$this->mona}/visits", [
+        'session_id' => $this->l1, 'ratings' => tpRatings([5, 4, 4, 3, 4]), 'improvements' => 'Slow down', 'shared_with_teacher' => true,
+    ])->assertCreated();
+
+    Sanctum::actingAs($this->teacherUser);
+    $json = $this->getJson('/api/me/teacher-performance')->assertOk()->json();
+
+    expect($json['notes'])->toHaveCount(1);
+    expect($json['notes'][0])->toMatchArray(['kind' => 'VIOLATION', 'rule' => 'Camera on', 'note' => 'Keep the camera on', 'occurred_on' => '2026-09-25']);
+    // What it cost and who wrote it stay with the office.
+    expect($json['notes'][0])->not->toHaveKeys(['points', 'author_name']);
+    expect($json['visits'])->toHaveCount(1);
+    expect($json['visits'][0])->toMatchArray(['score' => 80, 'improvements' => 'Slow down']);
+
+    // The office reads nothing through the teacher's door.
+    Sanctum::actingAs($this->frontDesk);
+    $this->getJson('/api/me/teacher-performance')->assertForbidden();
+});

@@ -32,6 +32,7 @@ import { KpiCard, ListCard, ListRow, PastelTile, type CentreTone } from "@/compo
 import { MyLessonsToday } from "@/components/dashboard/my-lessons-today";
 import { SubscriptionBanner } from "@/components/dashboard/subscription-banner";
 import { MyQualityPanel } from "@/components/quality/my-quality-panel";
+import { MyNotesPanel } from "@/components/teacher-performance/my-notes-panel";
 import { LessonReportBody, reportAnswers, reportPlainText, reportText } from "@/components/reports/lesson-report-body";
 import { Modal } from "@/components/ui/modal";
 import { PageHero } from "@/components/ui/page-hero";
@@ -356,6 +357,7 @@ export function TeacherDashboard() {
       </section>
 
       {/* A quality report or a deduction changes what this teacher earns: explained where they look every day. */}
+      {can("teacher_quality.read_own") && <MyNotesPanel />}
       {can("teacher_quality.read_own") && <MyQualityPanel />}
 
       {/* ── Everywhere a teacher goes, one tap away ── */}

@@ -530,7 +530,9 @@ describe("StudentForm (Sprint 4 §5.1)", () => {
     expect(screen.getByLabelText(enMessages.packages.form.lessons)).toBeInTheDocument();
     expect(screen.queryByLabelText(enMessages.packages.form.label)).not.toBeInTheDocument();
     expect(screen.queryByTestId("package-advanced-toggle")).not.toBeInTheDocument();
-    expect(screen.getByTestId("package-simple-terms")).toHaveTextContent(enMessages.packages.form.simplePaidUpfront);
+    // Paid up front unless the desk says otherwise.
+    expect(screen.getByTestId("package-timing-ON_START")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("package-timing-ON_COMPLETION")).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByTestId("package-simple-terms")).toHaveTextContent(enMessages.packages.form.simpleStartsToday);
 
     await user.type(screen.getByLabelText(enMessages.packages.form.lessons), "8");
@@ -543,6 +545,24 @@ describe("StudentForm (Sprint 4 §5.1)", () => {
     // The name writes itself.
     expect(sent.package?.label).not.toBe("");
     expect(sent).not.toHaveProperty("subscription");
+  });
+
+  it("opens the package paid at the end when the desk says so, with no 'already paid' to tick", async () => {
+    vi.mocked(api.createStudent).mockResolvedValue({ studentId: "s1", guardianId: "g1", packageId: "p1", packageInvoiceId: null });
+    const user = userEvent.setup();
+    renderForm({ canManagePackages: true, capabilities: ["invoicing", "packages"], extraPermissions: ["invoice.mark_paid"] });
+    await fillActiveStudent(user);
+    await user.type(screen.getByLabelText(enMessages.packages.form.lessons), "8");
+    await user.type(screen.getByLabelText(enMessages.packages.form.price), "800");
+
+    await user.click(screen.getByTestId("package-timing-ON_COMPLETION"));
+    expect(screen.queryByTestId("paid-first-package")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add student" }));
+
+    await waitFor(() => expect(api.createStudent).toHaveBeenCalledTimes(1));
+    const sent = vi.mocked(api.createStudent).mock.calls[0]![0];
+    expect(sent.package).toMatchObject({ bill_timing: "ON_COMPLETION", price_minor: 80000 });
+    expect(sent.package).not.toHaveProperty("paid_first");
   });
 
   it("finds the hand-made bill under the student's name and opens the first package on it", async () => {

@@ -41,6 +41,7 @@ import { groupLessonsAsSessions, attendedGroupLessons } from "@/lib/group-calend
 import { getGroupLessonsSummary } from "@/lib/groups-api";
 import { SubscriptionBanner } from "@/components/dashboard/subscription-banner";
 import { MyQualityPanel } from "@/components/quality/my-quality-panel";
+import { MyNotesPanel } from "@/components/teacher-performance/my-notes-panel";
 import {
   getCalendar,
   getEntitlements,
@@ -827,6 +828,8 @@ export function AcademyDashboard() {
   const locale = useLocale();
   const router = useRouter();
   const { session, can } = useAuth();
+  // The academy's money totals are a permission of their own (finance.overview).
+  const seesTotals = can("finance.overview");
 
   // A Super Admin who has NOT entered an academy has no tenant data to show — their home is
   // the platform overview (admin panel — Phase 1). Redirect rather than render an empty shell.
@@ -913,7 +916,7 @@ export function AcademyDashboard() {
       setOverdue(null);
     }
 
-    if (can("invoice.read")) {
+    if (seesTotals && can("invoice.read")) {
       getInvoiceSummary()
         .then(setInvoiceSummary)
         .catch(() => {})
@@ -975,7 +978,7 @@ export function AcademyDashboard() {
       setLdEarnings(false);
     }
 
-    if (can("payout.read") || can("invoice.read")) {
+    if (seesTotals && (can("payout.read") || can("invoice.read"))) {
       const months = getLast6Months();
       Promise.all(months.map((m) =>
         can("payout.read")
@@ -1374,7 +1377,7 @@ export function AcademyDashboard() {
       </section>
 
       {/* ── Financial overview ── */}
-      {(can("invoice.read") || can("payout.read")) && (
+      {seesTotals && (can("invoice.read") || can("payout.read")) && (
         <section className="space-y-3">
           <SectionTitle
             Icon={Wallet}
@@ -1765,6 +1768,7 @@ export function AcademyDashboard() {
           A quality report and an automatic deduction both change what this person earns, so the
           explanation lives on the page they open every day — not somewhere they'd have to know to
           look. Renders nothing until they actually have one. */}
+      {isTeacher && can("teacher_quality.read_own") && <MyNotesPanel />}
       {isTeacher && can("teacher_quality.read_own") && <MyQualityPanel />}
 
       {/* ── Plan usage ── */}

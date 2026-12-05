@@ -46,7 +46,7 @@ const ownerSession = () =>
   makeSession("ACADEMY_OWNER", {
     academy: centreAcademy,
     capabilities: ["invoicing", "packages", "groups", "trials", "accounting", "centre", "payroll"],
-    permissions: ["group.read", "group.manage", "session.read", "schedule.read", "invoice.read", "invoice.mark_paid", "package.read", "trial.read", "student.read", "student.create", "payout.read"],
+    permissions: ["group.read", "group.manage", "session.read", "schedule.read", "invoice.read", "invoice.mark_paid", "package.read", "trial.read", "student.read", "student.create", "payout.read", "finance.overview"],
   });
 
 const t = arMessages.dashboard.centre;

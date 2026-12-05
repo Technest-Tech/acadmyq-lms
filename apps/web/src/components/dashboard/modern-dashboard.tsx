@@ -41,6 +41,7 @@ import { CurrencyBreakdown } from "@/components/dashboard/currency-breakdown";
 import { MyLessonsToday } from "@/components/dashboard/my-lessons-today";
 import { SubscriptionBanner } from "@/components/dashboard/subscription-banner";
 import { MyQualityPanel } from "@/components/quality/my-quality-panel";
+import { MyNotesPanel } from "@/components/teacher-performance/my-notes-panel";
 import { CoursesHeroArt } from "@/components/courses-art";
 import { QuranHeroArt } from "@/components/quran-art";
 import { Button } from "@/components/ui/button";
@@ -142,7 +143,10 @@ export function ModernDashboard() {
   const trialsOn = useCapability("trials") && can("trial.read");
   // The financial-statistics page, for the money row's "view all" (a client on the accounts has
   // the Accounting overview instead).
-  const statsOn = useCapability("financial_statistics") && can("invoice.read");
+  // The academy's money totals are a permission of their own (finance.overview): an accountant can
+  // work the bills without reading what the academy made.
+  const seesTotals = can("finance.overview") && !isTeacher;
+  const statsOn = useCapability("financial_statistics") && can("invoice.read") && seesTotals;
   // Opt-in, so strict: no capability list means the Quran picture.
   const coursesArt = session?.capabilities?.includes("courses_art") ?? false;
   const readsLessons = can("schedule.read") || can("session.read");
@@ -180,8 +184,8 @@ export function ModernDashboard() {
             .catch(() => setPending([]))
         : Promise.resolve().then(() => setPending([])),
       groupsOn ? getGroupLessonsSummary().then((r) => setGroupOwed(r.owed ?? 0)) : Promise.resolve(),
-      can("invoice.read") && !isTeacher ? getInvoiceSummary().then(setInvoices) : Promise.resolve(),
-      can("invoice.read") && !isTeacher
+      seesTotals && can("invoice.read") ? getInvoiceSummary().then(setInvoices) : Promise.resolve(),
+      seesTotals && can("invoice.read")
         ? // The academy's month, not the device's: an owner abroad near midnight must not see last month.
           getInvoiceSummary({ period_year: academyToday().slice(0, 4), period_month: String(Number(academyToday().slice(5, 7))) }).then(setMonthInvoices)
         : Promise.resolve(),
@@ -200,7 +204,7 @@ export function ModernDashboard() {
             .then((r) => setBookedTrials(bookedTrialsAsLessons(r.rows)))
             .catch(() => setBookedTrials([]))
         : Promise.resolve(),
-      can("payout.read") && !isTeacher
+      seesTotals && can("payout.read")
         ? Promise.all(months.map((m) => getProfitSummary(m.year, m.month).catch(() => null))).then(setRevenue)
         : Promise.resolve(),
       can("payout.read_own")
@@ -359,8 +363,8 @@ export function ModernDashboard() {
   }
 
   // ── The money row: financial statistics only, for the academy's money readers ──
-  const readsBills = can("invoice.read") && !isTeacher;
-  const readsPay = can("payout.read") && !isTeacher;
+  const readsBills = seesTotals && can("invoice.read");
+  const readsPay = seesTotals && can("payout.read");
   const moneyLoading = loading || fxPending;
   const collectedMonth = monthInvoices === null ? null : totalIn(monthCollected, currency, fx);
   const billedMonth = monthInvoices === null ? null : totalIn(monthBilled, currency, fx);
@@ -451,7 +455,7 @@ export function ModernDashboard() {
   const firstName = session?.user.fullName?.split(" ")[0] ?? "";
 
   const showWeek = readsLessons && !isTeacher;
-  const showRevenue = revenue !== null || (can("payout.read") && !isTeacher);
+  const showRevenue = revenue !== null || (seesTotals && can("payout.read"));
   const showTrials = can("student.read") && readsLessons;
 
   return (
@@ -703,6 +707,7 @@ export function ModernDashboard() {
       )}
 
       {/* A quality report or a deduction changes what this teacher earns: explained where they look every day. */}
+      {isTeacher && can("teacher_quality.read_own") && <MyNotesPanel />}
       {isTeacher && can("teacher_quality.read_own") && <MyQualityPanel />}
     </div>
   );

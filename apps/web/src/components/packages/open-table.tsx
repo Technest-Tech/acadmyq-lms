@@ -351,7 +351,7 @@ function Actions({ row, actions, className }: { row: LessonPackageRow; actions: 
           {t("renew")}
         </button>
       )}
-      <PackageActions {...actions} featuredCount={0} hide={renew ? ["renew"] : undefined} />
+      <PackageActions {...actions} featuredCount={0} hide={renew ? ["renew", "setAside"] : ["setAside"]} />
     </div>
   );
 }

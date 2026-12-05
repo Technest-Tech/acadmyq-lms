@@ -46,7 +46,7 @@ const owner = () =>
   makeSession("ACADEMY_OWNER", {
     academy,
     capabilities: ["invoicing", "payroll"],
-    permissions: ["student.read", "teacher.read", "invoice.read", "payout.read"],
+    permissions: ["student.read", "teacher.read", "invoice.read", "payout.read", "finance.overview"],
   });
 const t = arMessages.dashboard;
 const egp = (minor: number) => formatMoney({ amount: minor, currency: "EGP" }, "ar");

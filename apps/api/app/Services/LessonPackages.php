@@ -3151,6 +3151,64 @@ final class LessonPackages
         return $invoiceId;
     }
 
+    /**
+     * The family of a pay-at-the-end block paid early (Sobol, 2026-12-05): raise the block's bill
+     * now, for the whole agreed price, so the payment has a bill to land on. From here it is a
+     * block paid up front — nothing more is billed when it finishes, and a last lesson that runs
+     * over is taken by the next block, as for any up-front block.
+     *
+     * Only a running block with no bill yet: a finished one already has its bill.
+     */
+    public function billNow(string $packageId, ?string $actorUserId, ?string $actorRole): string
+    {
+        $package = DB::table('lesson_packages')->where('id', $packageId)->lockForUpdate()->first();
+
+        if ($package === null) {
+            throw ValidationException::withMessages([
+                'package_id' => ['Package not found. / الباقة غير موجودة.'],
+            ]);
+        }
+
+        if ($package->status !== 'ACTIVE' || $package->bill_timing !== 'ON_COMPLETION' || $package->invoice_id !== null) {
+            throw ValidationException::withMessages([
+                'package_id' => ['Only a running package paid at the end, with no bill yet, can be billed now. / يمكن إصدار الفاتورة الآن لباقة جارية تُدفع في النهاية ولم تصدر فاتورتها بعد فقط.'],
+            ]);
+        }
+
+        $invoiceId = $this->raiseInvoice(
+            (string) $package->academy_id,
+            (string) $package->student_id,
+            trim((string) $package->currency),
+            [[
+                'description' => $this->packageLineDescription((string) $package->label, (int) $package->minutes_total, (int) $package->carried_over_minutes, self::lessonLength($package)),
+                'amount_minor' => (int) $package->price_minor,
+            ]],
+            (string) $package->starts_on,
+            $actorUserId,
+            $actorRole,
+            $package->teacher_id !== null ? (string) $package->teacher_id : null,
+        );
+
+        DB::table('lesson_packages')->where('id', $packageId)->update([
+            'bill_timing' => 'ON_START',
+            'invoice_id' => $invoiceId,
+            'updated_at' => now(),
+        ]);
+
+        Audit::log(
+            'lesson_package.billed_now',
+            'lesson_package',
+            $packageId,
+            (string) $package->academy_id,
+            $actorUserId,
+            $actorRole,
+            after: ['invoice_id' => $invoiceId, 'bill_timing' => 'ON_START', 'amount_minor' => (int) $package->price_minor],
+            before: ['bill_timing' => 'ON_COMPLETION'],
+        );
+
+        return $invoiceId;
+    }
+
     // =========================================================================
     // Private helpers
     // =========================================================================

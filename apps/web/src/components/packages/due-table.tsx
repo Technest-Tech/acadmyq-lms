@@ -5,7 +5,9 @@ import {
   BadgeCheck,
   BellOff,
   BookOpenCheck,
+  CalendarCheck,
   CircleDollarSign,
+  CreditCard,
   ExternalLink,
   FileImage,
   Hourglass,
@@ -16,7 +18,7 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { owed } from "@/components/packages/family-card";
 import { daysSince } from "@/components/packages/family-due-group";
-import { KNOWN_METHODS, paidAmount } from "@/components/packages/paid-package-card";
+import { KNOWN_METHODS, paidAmount, paidMethods } from "@/components/packages/paid-package-card";
 import { StatCard } from "@/components/ui/stat-card";
 import type { LessonPackageRow } from "@/lib/api";
 import { apiBase } from "@/lib/api-base";
@@ -84,19 +86,49 @@ export function DueStats({
   );
 }
 
-/** The Paid tab's cards: how many packages are paid, and what they brought in per currency. */
+/** A timestamp as the calendar day it fell on in the academy (YYYY-MM-DD). */
+function dayIn(iso: string, timezone: string): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(new Date(iso));
+}
+
+/**
+ * The Paid tab's cards, over the rows the filters show: how many packages and families, what came
+ * in per currency, how it came in, and the latest payment.
+ */
 export function PaidStats({
-  count,
+  rows,
   collected,
+  timezone,
 }: {
-  count: number;
+  rows: LessonPackageRow[];
   collected: { currency: string; amount_minor: number }[];
+  timezone: string;
 }) {
   const t = useTranslations("packages");
   const locale = useLocale();
+  const methodLabel = (m: string) => (KNOWN_METHODS.includes(m) ? t(`paid.method.${m}`) : m);
+  const families = new Set(rows.map((r) => r.guardian_id ?? `student:${r.student_id}`)).size;
+
+  const byMethod = new Map<string, number>();
+  for (const r of rows) for (const m of paidMethods(r)) byMethod.set(m, (byMethod.get(m) ?? 0) + 1);
+  const methods = [...byMethod.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3);
+
+  const latest = rows.reduce<LessonPackageRow | null>((l, r) => (r.paid_at !== null && (l === null || r.paid_at > (l.paid_at ?? "")) ? r : l), null);
+  const latestDays =
+    latest?.paid_at != null
+      ? Math.round((Date.parse(`${dayIn(new Date().toISOString(), timezone)}T00:00:00Z`) - Date.parse(`${dayIn(latest.paid_at, timezone)}T00:00:00Z`)) / 86_400_000)
+      : null;
+
   return (
     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="paid-stats">
-      <StatCard tone="emerald" icon={BadgeCheck} label={t("dueStats.paidCount")} values={[formatNumber(count, locale)]} testId="paid-stats-count" />
+      <StatCard
+        tone="emerald"
+        icon={BadgeCheck}
+        label={t("dueStats.paidCount")}
+        values={[formatNumber(rows.length, locale)]}
+        hint={rows.length > 0 ? t("dueStats.paidFamilies", { count: families }) : undefined}
+        testId="paid-stats-count"
+      />
       <StatCard
         tone="sky"
         icon={Wallet}
@@ -104,6 +136,139 @@ export function PaidStats({
         values={collected.length > 0 ? collected.map((c) => formatMoney({ amount: c.amount_minor, currency: c.currency }, locale)) : ["—"]}
         testId="paid-stats-collected"
       />
+      <StatCard
+        tone="amber"
+        icon={CreditCard}
+        label={t("dueStats.methods")}
+        values={methods.length > 0 ? methods.map(([m, n]) => `${methodLabel(m)} · ${formatNumber(n, locale)}`) : ["—"]}
+        testId="paid-stats-methods"
+      />
+      <StatCard
+        tone="violet"
+        icon={CalendarCheck}
+        label={t("dueStats.latestPaid")}
+        values={[latestDays === null ? t("dueStats.nothing") : new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-latestDays, "day")]}
+        hint={latest?.student_name}
+        testId="paid-stats-latest"
+      />
+    </div>
+  );
+}
+
+// ── The Paid tab's filters ────────────────────────────────────────────────────
+
+export type PaidPeriod = "all" | "today" | "week" | "month" | "lastMonth" | "custom";
+export const PAID_PERIODS: readonly Exclude<PaidPeriod, "custom">[] = ["all", "today", "week", "month", "lastMonth"];
+
+const FILTER_INPUT = "border-input bg-background focus:border-primary h-9 rounded-lg border px-2.5 text-sm outline-none";
+
+/**
+ * The Paid tab's filter bar, one row: when it was paid (quick periods, or two dates), how, and in
+ * which currency (only where the academy took more than one). Says how many rows are showing.
+ */
+export function PaidFilters({
+  period,
+  onPeriod,
+  from,
+  to,
+  onFrom,
+  onTo,
+  methods,
+  method,
+  onMethod,
+  currencies,
+  currency,
+  onCurrency,
+  shown,
+  total,
+  onClear,
+}: {
+  period: PaidPeriod;
+  onPeriod: (period: Exclude<PaidPeriod, "custom">) => void;
+  from: string;
+  to: string;
+  onFrom: (day: string) => void;
+  onTo: (day: string) => void;
+  /** The methods the paid packages actually used. */
+  methods: string[];
+  method: string;
+  onMethod: (method: string) => void;
+  currencies: string[];
+  currency: string;
+  onCurrency: (currency: string) => void;
+  shown: number;
+  total: number;
+  onClear: () => void;
+}) {
+  const t = useTranslations("packages");
+  const locale = useLocale();
+  const methodLabel = (m: string) => (KNOWN_METHODS.includes(m) ? t(`paid.method.${m}`) : m);
+  const filtered = period !== "all" || method !== "" || currency !== "";
+
+  return (
+    <div className="bg-card space-y-3 rounded-xl border p-3 shadow-sm" data-testid="paid-filters">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {PAID_PERIODS.map((key) => (
+          <button
+            key={key}
+            type="button"
+            onClick={() => onPeriod(key)}
+            aria-pressed={period === key}
+            data-testid={`paid-period-${key}`}
+            className={cn(
+              "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
+              period === key ? "border-emerald-600 bg-emerald-600 text-white" : "text-muted-foreground hover:bg-muted/60",
+            )}
+          >
+            {t(`paidFilters.period.${key}`)}
+          </button>
+        ))}
+        <span className="text-muted-foreground ms-auto text-xs tabular-nums" data-testid="paid-shown">
+          {t("paidFilters.shown", { shown: formatNumber(shown, locale), total: formatNumber(total, locale) })}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-2" data-testid="finished-dates">
+        <label className="space-y-1 text-xs">
+          <span className="text-muted-foreground block font-medium">{t("dates.paidFrom")}</span>
+          <input type="date" value={from} max={to || undefined} onChange={(e) => onFrom(e.target.value)} data-testid="finished-from" className={FILTER_INPUT} />
+        </label>
+        <label className="space-y-1 text-xs">
+          <span className="text-muted-foreground block font-medium">{t("dates.to")}</span>
+          <input type="date" value={to} min={from || undefined} onChange={(e) => onTo(e.target.value)} data-testid="finished-to" className={FILTER_INPUT} />
+        </label>
+        {methods.length > 1 && (
+          <label className="space-y-1 text-xs">
+            <span className="text-muted-foreground block font-medium">{t("paid.methodLabel")}</span>
+            <select value={method} onChange={(e) => onMethod(e.target.value)} data-testid="paid-filter-method" className={FILTER_INPUT}>
+              <option value="">{t("paidFilters.allMethods")}</option>
+              {methods.map((m) => (
+                <option key={m} value={m}>
+                  {methodLabel(m)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {currencies.length > 1 && (
+          <label className="space-y-1 text-xs">
+            <span className="text-muted-foreground block font-medium">{t("paidFilters.currency")}</span>
+            <select value={currency} onChange={(e) => onCurrency(e.target.value)} data-testid="paid-filter-currency" className={FILTER_INPUT}>
+              <option value="">{t("paidFilters.allCurrencies")}</option>
+              {currencies.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {filtered && (
+          <button type="button" onClick={onClear} data-testid="paid-filters-clear" className="text-muted-foreground hover:text-foreground h-9 rounded-lg px-2.5 text-xs font-medium underline-offset-2 hover:underline">
+            {t("paidFilters.clear")}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

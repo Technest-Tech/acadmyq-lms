@@ -125,6 +125,10 @@ final class PermissionCatalog
         // The teacher performance dashboard (/teacher-quality): on-time entry, on-time reports and
         // attendance rates per teacher. A statistic, not a quality report — see STATISTICS.
         'teacher_quality.insights',
+        // The academy's money totals: the dashboard's money row and revenue chart, and the financial
+        // statistics page. Split from invoice.read / payout.read (Sobol, 2026-12-05) so an accountant
+        // or a manager can work the bills and the payroll without reading what the academy made.
+        'finance.overview',
         'student_report.submit', 'student_report.review',
         'certificate.read', 'certificate.manage',
         'audit.read',
@@ -175,6 +179,7 @@ final class PermissionCatalog
     public const STATISTICS = [
         'supervision.stats',
         'teacher_quality.insights',
+        'finance.overview',
     ];
 
     /**
@@ -228,7 +233,7 @@ final class PermissionCatalog
         ['key' => 'course_sales', 'kind' => 'financial', 'view' => ['course_order.read'], 'manage' => ['course_order.manage', 'payment_method.manage']],
         ['key' => 'payment_settings', 'kind' => 'financial', 'view' => [], 'manage' => ['payment_settings.manage']],
 
-        ['key' => 'statistics', 'kind' => 'statistics', 'view' => ['supervision.stats', 'teacher_quality.insights'], 'manage' => []],
+        ['key' => 'statistics', 'kind' => 'statistics', 'view' => ['supervision.stats', 'teacher_quality.insights', 'finance.overview'], 'manage' => []],
     ];
 
     /**
@@ -392,6 +397,7 @@ final class PermissionCatalog
             'payment_settings.manage',
             'teacher_report.manage',
             'teacher_quality.read', 'teacher_quality.manage', 'teacher_quality.insights',
+            'finance.overview',
             'student_report.review',
             'certificate.read', 'certificate.manage',
             'audit.read',
@@ -443,6 +449,8 @@ final class PermissionCatalog
                 'package.read', 'package.manage',
                 'student.set_price', 'teacher.set_pay', 'staff.set_salary',
                 'course_order.read', 'course_order.manage',
+                // The totals too, as before the split; an academy that wants them withheld unticks it.
+                'finance.overview',
             ],
             // The front desk: enrol students and families, book their timetable, move a lesson,
             // run trials, leads and course-site bookings. No attendance, no cancellations (those

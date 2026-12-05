@@ -189,6 +189,69 @@ final class TeacherPerformanceController extends Controller
         ]);
     }
 
+    /**
+     * GET /api/me/teacher-performance — the calling teacher's own notes and lesson ratings, the ones
+     * the office chose to share with them, over the last three months.
+     *
+     * Self-scoped here, not by RLS (RLS pins the academy, not the teacher). No score, no weights, no
+     * points and no author: what was written for the teacher to read, and nothing else.
+     */
+    public function mine(): JsonResponse
+    {
+        Gate::authorize('teacher_quality.read_own');
+
+        $teacherId = $this->callerTeacherId();
+        if ($teacherId === null) {
+            return response()->json(['notes' => [], 'visits' => []]);
+        }
+
+        $since = CarbonImmutable::now($this->academyTimezone($this->currentAcademyId()))->startOfMonth()->subMonths(2)->toDateString();
+
+        $notes = DB::table('teacher_conduct_notes as n')
+            ->leftJoin('sessions as se', 'se.id', '=', 'n.session_id')
+            ->leftJoin('students as st', 'st.id', '=', 'se.student_id')
+            ->where('n.teacher_id', $teacherId)
+            ->where('n.shared_with_teacher', true)
+            ->whereNull('n.deleted_at')
+            ->where('n.occurred_on', '>=', $since)
+            ->orderByDesc('n.occurred_on')->orderByDesc('n.created_at')
+            ->limit(50)
+            ->get(['n.id', 'n.kind', 'n.occurred_on', 'n.rule', 'n.note', 'se.scheduled_at_utc as lesson_at', 'st.full_name as lesson_student']);
+
+        $visits = DB::table('teacher_lesson_visits as v')
+            ->leftJoin('sessions as se', 'se.id', '=', 'v.session_id')
+            ->leftJoin('students as st', 'st.id', '=', 'se.student_id')
+            ->where('v.teacher_id', $teacherId)
+            ->where('v.shared_with_teacher', true)
+            ->whereNull('v.deleted_at')
+            ->where('v.visited_on', '>=', $since)
+            ->orderByDesc('v.visited_on')->orderByDesc('v.created_at')
+            ->limit(50)
+            ->get(['v.id', 'v.visited_on', 'v.score', 'v.items', 'v.strengths', 'v.improvements', 'se.scheduled_at_utc as lesson_at', 'st.full_name as lesson_student']);
+
+        return response()->json([
+            'notes' => $notes->map(fn (object $n): array => [
+                'id' => (string) $n->id,
+                'kind' => (string) $n->kind,
+                'occurred_on' => (string) $n->occurred_on,
+                'lesson_at' => $this->iso($n->lesson_at),
+                'lesson_student' => $n->lesson_student,
+                'rule' => $n->rule,
+                'note' => $n->note,
+            ])->all(),
+            'visits' => $visits->map(fn (object $v): array => [
+                'id' => (string) $v->id,
+                'visited_on' => (string) $v->visited_on,
+                'lesson_at' => $this->iso($v->lesson_at),
+                'lesson_student' => $v->lesson_student,
+                'score' => (int) $v->score,
+                'items' => array_values((array) json_decode((string) $v->items, true)),
+                'strengths' => $v->strengths,
+                'improvements' => $v->improvements,
+            ])->all(),
+        ]);
+    }
+
     /** GET /api/teacher-performance/settings */
     public function settings(): JsonResponse
     {
@@ -302,6 +365,8 @@ final class TeacherPerformanceController extends Controller
             'note' => $this->text($data['note'] ?? null),
             // The price of the day it was written: later changes to the points never restate it.
             'points' => $settings['points'][$data['kind']],
+            // The teacher reads it on their own dashboard ({@see mine()}) only when this says so.
+            'shared_with_teacher' => (bool) ($data['shared_with_teacher'] ?? false),
             'author_user_id' => $this->ctx()->userId,
             'author_name' => $this->authorName(),
         ];
@@ -310,6 +375,7 @@ final class TeacherPerformanceController extends Controller
         Audit::log('teacher_conduct.create', 'teacher_conduct_note', $id, $academyId, $this->ctx()->userId, $this->ctx()->role, after: [
             'teacher_id' => $teacherId, 'kind' => $row['kind'], 'occurred_on' => $row['occurred_on'],
             'session_id' => $row['session_id'], 'rule' => $row['rule'], 'points' => $row['points'],
+            'shared_with_teacher' => $row['shared_with_teacher'],
         ]);
 
         return response()->json(['note' => $this->note($this->findNote($id))], 201);
@@ -332,6 +398,9 @@ final class TeacherPerformanceController extends Controller
             'rule' => $data['kind'] === 'VIOLATION' ? trim((string) $data['rule']) : null,
             'note' => $this->text($data['note'] ?? null),
         ];
+        if (array_key_exists('shared_with_teacher', $data)) {
+            $changes['shared_with_teacher'] = (bool) $data['shared_with_teacher'];
+        }
         // Re-priced only when it becomes a different kind of note.
         if ($data['kind'] !== $note->kind) {
             $changes['points'] = $settings['points'][$data['kind']];
@@ -384,6 +453,7 @@ final class TeacherPerformanceController extends Controller
             'items' => json_encode($items, JSON_UNESCAPED_UNICODE),
             'strengths' => $this->text($data['strengths'] ?? null),
             'improvements' => $this->text($data['improvements'] ?? null),
+            'shared_with_teacher' => (bool) ($data['shared_with_teacher'] ?? false),
             'author_user_id' => $this->ctx()->userId,
             'author_name' => $this->authorName(),
         ];
@@ -413,6 +483,9 @@ final class TeacherPerformanceController extends Controller
             'strengths' => $this->text($data['strengths'] ?? null),
             'improvements' => $this->text($data['improvements'] ?? null),
         ];
+        if (array_key_exists('shared_with_teacher', $data)) {
+            $changes['shared_with_teacher'] = (bool) $data['shared_with_teacher'];
+        }
         DB::table('teacher_lesson_visits')->where('id', $id)->update($changes);
 
         Audit::log('teacher_visit.update', 'teacher_lesson_visit', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
@@ -513,6 +586,7 @@ final class TeacherPerformanceController extends Controller
             // A rule not kept has to say which rule.
             'rule' => ['required_if:kind,VIOLATION', 'nullable', 'string', 'max:200'],
             'note' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'shared_with_teacher' => ['sometimes', 'boolean'],
         ]);
     }
 
@@ -527,6 +601,7 @@ final class TeacherPerformanceController extends Controller
             'ratings.*.rating' => ['required', 'integer', 'min:1', 'max:5'],
             'strengths' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'improvements' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'shared_with_teacher' => ['sometimes', 'boolean'],
         ]);
     }
 
@@ -636,6 +711,7 @@ final class TeacherPerformanceController extends Controller
             'rule' => $n->rule,
             'note' => $n->note,
             'points' => (int) $n->points,
+            'shared_with_teacher' => (bool) ($n->shared_with_teacher ?? false),
             'author_name' => $n->author_name,
             'created_at' => $this->iso($n->created_at),
         ];
@@ -655,6 +731,7 @@ final class TeacherPerformanceController extends Controller
             'items' => array_values((array) json_decode((string) $v->items, true)),
             'strengths' => $v->strengths,
             'improvements' => $v->improvements,
+            'shared_with_teacher' => (bool) ($v->shared_with_teacher ?? false),
             'author_name' => $v->author_name,
             'created_at' => $this->iso($v->created_at),
         ];

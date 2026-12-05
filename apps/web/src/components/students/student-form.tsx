@@ -392,6 +392,8 @@ export function StudentForm({
   // Paid before being added: the package opens on the hand-made bill found under the student's (or
   // parent's) name, marked paid — or on a bill of its own, marked paid. Never on the Due page.
   const chosenGuardianId = selfGuardian || addingParent ? "" : (fixedGuardianId ?? guardianId);
+  // "Already paid" belongs to a block paid up front; one paid at the end has no bill to mark yet.
+  const paysUpfront = terms.timing === "ON_START";
   const paidFirst = usePaidFirstPackage({
     name: fullName,
     parentName: addingParent ? parentName : (guardians.find((g) => g.id === chosenGuardianId)?.full_name ?? ""),
@@ -558,7 +560,7 @@ export function StudentForm({
       return false;
     }
     // Still looking for the paid bill: saving now would raise a second one beside it.
-    if (showPackage && onPackage && canMarkPaid && paidFirst.loading) {
+    if (showPackage && onPackage && canMarkPaid && paysUpfront && paidFirst.loading) {
       setError(t("form.paidFirstWait"));
       return false;
     }
@@ -624,7 +626,7 @@ export function StudentForm({
         // The package path opens the package in the same request, which also creates the
         // student's package-billing subscription — so it sends no `subscription` of its own.
         ...(showPackage && onPackage
-          ? { package: { ...terms.toPayload(), ...(canMarkPaid ? paidFirst.toPayload() : {}) } }
+          ? { package: { ...terms.toPayload(), ...(canMarkPaid && paysUpfront ? paidFirst.toPayload() : {}) } }
           : {}),
         // A centre's block travels as `subscription` too (docs/centre-profile/01 "API contract").
         ...(showPackage && onSubscription ? { subscription: subscriptionDraft.toPayload() } : {}),
@@ -1306,7 +1308,7 @@ export function StudentForm({
             ) : onPackage ? (
               <>
                 <PackageTermsFields terms={terms} idPrefix="new-student-pkg" simple />
-                {canMarkPaid && <PaidFirstPackageField state={paidFirst} priceMinor={terms.priceMinor} idPrefix="new-student-pkg" />}
+                {canMarkPaid && paysUpfront && <PaidFirstPackageField state={paidFirst} priceMinor={terms.priceMinor} idPrefix="new-student-pkg" />}
               </>
             ) : groupsOnly ? (
               centre ? null : groupPicker

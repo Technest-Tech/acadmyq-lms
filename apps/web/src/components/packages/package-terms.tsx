@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarCheck, ChevronDown, RefreshCw, Wallet } from "lucide-react";
+import { CalendarCheck, ChevronDown, RefreshCw } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { LessonCountFields, lessonCountOf } from "@/components/packages/lesson-count-fields";
@@ -350,11 +350,10 @@ export function PackageTermsFields({
 
       {simple ? (
         <div className="space-y-2" data-testid="package-simple-terms">
+          {/* Sobol, 2026-12-05: asked here, because a student who pays at the end sat on Due from
+              the first day when the desk could not say so. */}
+          <TimingField value={terms.timing} onChange={terms.setTiming} />
           <div className="flex flex-wrap gap-2">
-            <span className="bg-muted text-foreground inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium">
-              <Wallet className="text-primary size-3.5" aria-hidden />
-              {t("form.simplePaidUpfront")}
-            </span>
             <span className="bg-muted text-foreground inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium">
               <CalendarCheck className="text-primary size-3.5" aria-hidden />
               {t("form.simpleStartsToday")}
@@ -411,29 +410,7 @@ export function PackageTermsFields({
 
         {showAdvanced && (
           <div className="space-y-4 border-t p-3">
-            <div className="space-y-1.5">
-              <span className="text-sm font-medium">{t("form.timing")}</span>
-              <div className="grid grid-cols-2 gap-2">
-                {TIMINGS.map((option) => (
-                  <button
-                    key={option}
-                    type="button"
-                    onClick={() => terms.setTiming(option)}
-                    className={cn(
-                      "rounded-xl border px-3 py-2.5 text-start text-sm font-medium transition-colors",
-                      terms.timing === option
-                        ? "border-primary/40 bg-primary/8 text-primary"
-                        : "border-input bg-background text-muted-foreground hover:bg-muted/40",
-                    )}
-                  >
-                    <span className="block">{t(`timing.${option}`)}</span>
-                    <span className="text-muted-foreground/80 mt-0.5 block text-[11px] font-normal">
-                      {t(`timingHint.${option}`)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-            </div>
+            <TimingField value={terms.timing} onChange={terms.setTiming} />
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -486,6 +463,44 @@ export function PackageTermsFields({
       </div>
       </>
       )}
+    </div>
+  );
+}
+
+/** Paid up front or at the end — the one question that decides when the block's bill is raised. */
+function TimingField({
+  value,
+  onChange,
+}: {
+  value: PackageBillTiming;
+  onChange: (value: PackageBillTiming) => void;
+}) {
+  const t = useTranslations("packages");
+  return (
+    <div className="space-y-1.5">
+      <span className="text-sm font-medium">{t("form.timing")}</span>
+      <div className="grid grid-cols-2 gap-2">
+        {TIMINGS.map((option) => (
+          <button
+            key={option}
+            type="button"
+            onClick={() => onChange(option)}
+            aria-pressed={value === option}
+            data-testid={`package-timing-${option}`}
+            className={cn(
+              "rounded-xl border px-3 py-2.5 text-start text-sm font-medium transition-colors",
+              value === option
+                ? "border-primary/40 bg-primary/8 text-primary"
+                : "border-input bg-background text-muted-foreground hover:bg-muted/40",
+            )}
+          >
+            <span className="block">{t(`timing.${option}`)}</span>
+            <span className="text-muted-foreground/80 mt-0.5 block text-[11px] font-normal">
+              {t(`timingHint.${option}`)}
+            </span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

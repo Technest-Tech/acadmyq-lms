@@ -202,6 +202,8 @@ final class LessonPackageController extends Controller
         $dueRows = $this->whereDue(
             DB::table('lesson_packages as p')->leftJoin('invoices as i', 'i.id', '=', 'p.invoice_id')->whereRaw(self::NOT_OPEN_OF_REMOVED),
         )
+            // Set aside by the office: still owed, but not on the list it works from, so not on its badge.
+            ->whereNull('p.due_set_aside_at')
             ->selectRaw('p.currency, count(*) as n')
             ->selectRaw('coalesce(sum(greatest(coalesce(i.total_minor, 0) - coalesce(i.amount_paid_minor, 0), 0)), 0) as due_minor')
             ->groupBy('p.currency')
@@ -734,6 +736,60 @@ final class LessonPackageController extends Controller
         return response()->json(['ok' => true, 'invoice_id' => $invoiceId], 201);
     }
 
+    /**
+     * POST /api/packages/{id}/set-aside {aside} — move an unpaid package off the Due list, or back.
+     *
+     * For a student who stopped without paying: the office chases them later and does not want the
+     * row among the families it collects from daily. Nothing about the money changes — the bill and
+     * the family's balance stay as they are, and the row sits on Due's "set aside" tab until paid.
+     */
+    public function setAside(Request $request, string $id): JsonResponse
+    {
+        Gate::authorize('package.manage');
+
+        $aside = (bool) $request->validate(['aside' => ['required', 'boolean']])['aside'];
+        $ctx = app(AuthContext::class);
+
+        $package = DB::table('lesson_packages')->where('id', $id)->first(['id', 'academy_id', 'due_set_aside_at']);
+        if ($package === null) {
+            abort(404);
+        }
+
+        if (($package->due_set_aside_at !== null) !== $aside) {
+            DB::table('lesson_packages')->where('id', $id)->update([
+                'due_set_aside_at' => $aside ? now() : null,
+                'updated_at' => now(),
+            ]);
+
+            Audit::log(
+                $aside ? 'lesson_package.due_set_aside' : 'lesson_package.due_returned',
+                'lesson_package',
+                $id,
+                (string) $package->academy_id,
+                $ctx->userId,
+                $ctx->role,
+            );
+        }
+
+        return response()->json(['ok' => true, 'set_aside' => $aside]);
+    }
+
+    /**
+     * POST /api/packages/{id}/bill-now — a block paid at the end whose family paid early: its bill
+     * is raised now for the whole price and it becomes a block paid up front, so the desk can
+     * record the payment on it ({@see LessonPackages::billNow()}).
+     */
+    public function billNow(string $id): JsonResponse
+    {
+        Gate::authorize('package.manage');
+
+        $ctx = app(AuthContext::class);
+
+        $invoiceId = DB::transaction(fn () => app(LessonPackages::class)->billNow($id, $ctx->userId, $ctx->role));
+
+        return response()->json(['ok' => true, 'invoice_id' => $invoiceId], 201);
+    }
+
     // =========================================================================
     // The ledger, by hand — add / correct / remove one lesson on this package
     // =========================================================================
@@ -1139,7 +1195,7 @@ final class LessonPackageController extends Controller
                 'p.hourly_rate_minor', 'p.bill_timing', 'p.status', 'p.sequence_no',
                 'p.starts_on', 'p.expires_on', 'p.invoice_id', 'p.overdraft_invoice_id',
                 'p.closed_at', 'p.closed_reason', 'p.created_at',
-                'p.reminders_sent', 'p.last_reminded_at',
+                'p.reminders_sent', 'p.last_reminded_at', 'p.due_set_aside_at',
                 'p.auto_renew', 'p.opened_automatically', 'p.next_terms', 'p.renewal_held_at', 'p.absorbed_overdraft_minutes', 'p.overdraft_absorbed_by',
                 'p.teacher_id as subject_teacher_id', 'p.course as subject_course', 'st.full_name as subject_teacher_name',
                 's.full_name as student_name',
@@ -1694,6 +1750,8 @@ final class LessonPackageController extends Controller
             'sequence_no' => (int) $row->sequence_no,
             'status' => (string) $row->status,
             'bill_timing' => (string) $row->bill_timing,
+            // Moved off the Due list by the office (the student stopped; chased later). Still owed.
+            'set_aside_at' => ($row->due_set_aside_at ?? null) !== null ? Carbon::parse($row->due_set_aside_at)->utc()->toIso8601String() : null,
             'minutes_total' => (int) $row->minutes_total,
             // Sold in lessons of this length (null = in hours): the cards count lessons with it.
             'lesson_minutes' => isset($row->lesson_minutes) && $row->lesson_minutes !== null ? (int) $row->lesson_minutes : null,

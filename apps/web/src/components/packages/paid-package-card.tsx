@@ -42,6 +42,13 @@ export function paidAmount(row: LessonPackageRow): number {
   return row.invoice_paid_minor > 0 ? row.invoice_paid_minor : row.invoice_total_minor;
 }
 
+/** How a paid package's money came in: each receipt's method, or the one written on the bill. */
+export function paidMethods(row: LessonPackageRow): string[] {
+  const receipts = row.receipts ?? [];
+  const methods = receipts.length > 0 ? receipts.map((r) => r.method) : [row.payment_method];
+  return [...new Set(methods.filter((m): m is string => m !== null && m !== ""))];
+}
+
 /**
  * A paid package on the Due page's Paid tab — where the admin checks what came in: how much, when,
  * how, the reference and note typed at the time, who took it, and the receipt. An academy kept by

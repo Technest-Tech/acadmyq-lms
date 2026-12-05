@@ -13,13 +13,16 @@ import type { PackageActionProps } from "@/components/packages/package-card";
 import { PackageDetail } from "@/components/packages/package-detail";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { formatMoney } from "@/lib/money";
 import {
   ApiError,
+  billLessonPackageNow,
   billPackageOverdraft,
   closeLessonPackage,
   remindLessonPackage,
   cancelPrepayment,
   sendInvoicePaymentLink,
+  setLessonPackageAside,
   syncLessonPackage,
   type LessonPackageRow,
 } from "@/lib/api";
@@ -32,6 +35,7 @@ type PackageModal =
   | { kind: "close"; row: LessonPackageRow }
   | { kind: "toMonthly"; row: LessonPackageRow }
   | { kind: "markPaid"; row: LessonPackageRow }
+  | { kind: "payEarly"; row: LessonPackageRow }
   | { kind: "prepay"; rows: LessonPackageRow[] }
   | { kind: "cancelPrepay"; row: LessonPackageRow };
 
@@ -96,6 +100,38 @@ export function usePackageActions({
       saved(t("alerts.returnedToMonthly", { name: row.student_name }));
     } catch {
       onAlert("error", t("alerts.returnFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Off the Due list and onto its "set aside" tab, or back. The debt itself does not move. */
+  async function setAside(row: LessonPackageRow) {
+    const aside = !row.set_aside_at;
+    try {
+      await setLessonPackageAside(row.id, aside);
+      onChanged();
+      onAlert("success", t(aside ? "alerts.setAside" : "alerts.returnedToDue", { name: row.student_name }));
+    } catch {
+      onAlert("error", t("alerts.setAsideFailed"));
+    }
+  }
+
+  /**
+   * The family of a block paid at the end paid early: its bill is raised for the whole price, and
+   * the usual "mark as paid" opens on it. Left unpaid there, the bill simply waits on Due.
+   */
+  async function confirmPayEarly(row: LessonPackageRow) {
+    setBusy(true);
+    try {
+      const { invoice_id } = await billLessonPackageNow(row.id);
+      onChanged();
+      setModal({
+        kind: "markPaid",
+        row: { ...row, invoice_id, bill_timing: "ON_START", invoice_total_minor: row.price_minor, outstanding_minor: row.price_minor },
+      });
+    } catch (err) {
+      onAlert("error", err instanceof ApiError && err.message ? err.message : t("alerts.payEarlyFailed"));
     } finally {
       setBusy(false);
     }
@@ -206,7 +242,9 @@ export function usePackageActions({
     onBillOverdraft: () => void billOverdraft(row),
     onSyncLessons: () => void syncLessons(row),
     onSendPayment: () => void sendPayment(row),
-    onMarkPaid: () => setModal({ kind: "markPaid", row }),
+    // A running block paid at the end has no bill to mark: asked first, then billed, then paid.
+    onMarkPaid: () => setModal({ kind: row.invoice_id === null ? "payEarly" : "markPaid", row }),
+    onSetAside: () => void setAside(row),
     onRenew: () => setModal({ kind: "open", studentId: row.student_id }),
     onReturnToMonthly: () => setModal({ kind: "toMonthly", row }),
     onPrepay: () => setModal({ kind: "prepay", rows: [row] }),
@@ -336,6 +374,28 @@ export function usePackageActions({
                 data-testid="confirm-cancel-prepay"
               >
                 {t("prepay.cancelConfirm")}
+              </Button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* ── Paid at the end, paid early ──────────────────────────────── */}
+      <Modal open={modal.kind === "payEarly"} onClose={close} title={t("payEarly.title")} size="sm">
+        {modal.kind === "payEarly" && (
+          <div className="space-y-4" data-testid="pay-early-confirm">
+            <p className="text-muted-foreground text-sm">
+              {t("payEarly.body", {
+                name: modal.row.student_name,
+                amount: formatMoney({ amount: modal.row.price_minor, currency: modal.row.currency }, locale),
+              })}
+            </p>
+            <div className="flex items-center justify-end gap-2 border-t pt-4">
+              <Button variant="ghost" size="sm" onClick={close} disabled={busy}>
+                {t("actions.cancel")}
+              </Button>
+              <Button size="sm" onClick={() => void confirmPayEarly(modal.row)} disabled={busy} data-testid="confirm-pay-early">
+                {t("payEarly.confirm")}
               </Button>
             </div>
           </div>

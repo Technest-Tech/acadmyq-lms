@@ -1202,7 +1202,7 @@ export function FinancialStatisticsScreen() {
     return cleanup;
   }, [year, month, refreshAll]);
 
-  if (!can("invoice.read")) {
+  if (!can("invoice.read") || !can("finance.overview")) {
     return (
       <p className="text-muted-foreground text-sm">{t("noPermission")}</p>
     );

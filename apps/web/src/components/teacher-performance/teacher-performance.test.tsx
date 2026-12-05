@@ -272,7 +272,7 @@ describe("TeacherPerformance", () => {
 
     await waitFor(() =>
       expect(api.createConductNote).toHaveBeenCalledWith("mona", {
-        kind: "ABSENCE", session_id: "l4", occurred_on: null, rule: null, note: "No notice",
+        kind: "ABSENCE", session_id: "l4", occurred_on: null, rule: null, note: "No notice", shared_with_teacher: true,
       }),
     );
     // Back on the teacher's notes, with fresh numbers.
@@ -324,7 +324,7 @@ describe("TeacherPerformance", () => {
       expect(api.createLessonVisit).toHaveBeenCalledWith("mona", {
         session_id: "l1", visited_on: null,
         ratings: [{ criterion_id: "preparation", rating: 5 }, { criterion_id: "teaching", rating: 3 }],
-        strengths: "Calm and clear", improvements: null,
+        strengths: "Calm and clear", improvements: null, shared_with_teacher: true,
       }),
     );
     await dialog.findByTestId("visit-list");

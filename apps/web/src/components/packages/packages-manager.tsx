@@ -1,12 +1,12 @@
 "use client";
 
-import { academyTimeZone } from "@/lib/academy-clock";
+import { academyTimeZone, academyToday } from "@/lib/academy-clock";
 import { Plus } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { DueStats, PaidStats, PaidTable } from "@/components/packages/due-table";
+import { DueStats, PaidFilters, PaidStats, PaidTable, type PaidPeriod } from "@/components/packages/due-table";
 import { FamilyColumns, familyWeight, groupDueByFamily } from "@/components/packages/family-card";
 import { FamilyDueGroup } from "@/components/packages/family-due-group";
 import {
@@ -18,7 +18,7 @@ import {
   type OpenFilter,
 } from "@/components/packages/open-table";
 import { usePackageActions } from "@/components/packages/use-package-actions";
-import { isPackageBillPaid, PaidPackageCard, paidAmount } from "@/components/packages/paid-package-card";
+import { isPackageBillPaid, PaidPackageCard, paidAmount, paidMethods } from "@/components/packages/paid-package-card";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -38,7 +38,7 @@ import { cn } from "@/lib/utils";
 export type PackagesView = "due" | "open";
 
 /** Due's two tabs: what is still owed, and what was paid (with the receipt). */
-type DueTab = "unpaid" | "paid";
+type DueTab = "unpaid" | "aside" | "paid";
 
 /** The day a paid row is filtered and sorted on: when its bill was paid. */
 function paidDate(r: LessonPackageRow): string {
@@ -84,6 +84,11 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
   // Inclusive day range over the day the bill was paid — Due's Paid tab only.
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  // The Paid tab's other filters: a quick period (which fills the two dates), how it was paid, and
+  // the currency.
+  const [period, setPeriod] = useState<PaidPeriod>("all");
+  const [method, setMethod] = useState("");
+  const [paidCurrency, setPaidCurrency] = useState("");
   const [query, setQuery] = useState("");
   const [alert, setAlert] = useState<{
     variant: "success" | "error";
@@ -152,7 +157,10 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
 
   /** Due's Paid tab: packages whose bill is settled, so the admin can see what came in and how. */
   const duePaid = view === "due" && tab === "paid";
-  const dueRows = useMemo(() => (rows ?? []).filter((r) => r.due), [rows]);
+  // Set aside by the office (a student who stopped without paying): owed, but on a tab of its own.
+  const dueAside = view === "due" && tab === "aside";
+  const asideRows = useMemo(() => (rows ?? []).filter((r) => r.due && !!r.set_aside_at), [rows]);
+  const dueRows = useMemo(() => (rows ?? []).filter((r) => r.due && !r.set_aside_at), [rows]);
   const dueCount = dueRows.length;
   const billPaidCount = useMemo(() => (rows ?? []).filter(isPackageBillPaid).length, [rows]);
 
@@ -166,7 +174,7 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
         view === "due"
           ? tab === "paid"
             ? isPackageBillPaid(r)
-            : r.due
+            : r.due && !!r.set_aside_at === (tab === "aside")
           : r.status === "ACTIVE" || isRanOut(r),
       ),
     [rows, view, tab],
@@ -186,6 +194,8 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
       }
       if (view === "open") return matchesOpenFilter(r, openFilter);
       if (!duePaid) return true;
+      if (method !== "" && !paidMethods(r).includes(method)) return false;
+      if (paidCurrency !== "" && r.currency.trim() !== paidCurrency) return false;
       const day = localDay(paidDate(r), timezone);
       return (from === "" || day >= from) && (to === "" || day <= to);
     });
@@ -209,7 +219,28 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
       .map((row, i) => ({ row, i }))
       .sort((a, b) => rank(a.row) - rank(b.row) || a.i - b.i)
       .map(({ row }) => row);
-  }, [pageRows, query, view, duePaid, openFilter, from, to, timezone]);
+  }, [pageRows, query, view, duePaid, openFilter, from, to, method, paidCurrency, timezone]);
+
+  /** What the paid packages offer to filter by: the methods they were paid with, their currencies. */
+  const paidMethodOptions = useMemo(() => (duePaid ? [...new Set(pageRows.flatMap(paidMethods))] : []), [duePaid, pageRows]);
+  const paidCurrencies = useMemo(() => (duePaid ? [...new Set(pageRows.map((r) => r.currency.trim()))].sort() : []), [duePaid, pageRows]);
+
+  /** A quick period is just the two dates filled in, on the academy's calendar (week from Saturday). */
+  function pickPeriod(next: Exclude<PaidPeriod, "custom">) {
+    const today = academyToday();
+    const shift = (ymd: string, days: number) => new Date(Date.parse(`${ymd}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    const monthStart = `${today.slice(0, 8)}01`;
+    const range: Record<typeof next, [string, string]> = {
+      all: ["", ""],
+      today: [today, today],
+      week: [shift(today, -((new Date(`${today}T00:00:00Z`).getUTCDay() + 1) % 7)), today],
+      month: [monthStart, today],
+      lastMonth: [`${shift(monthStart, -1).slice(0, 8)}01`, shift(monthStart, -1)],
+    };
+    setPeriod(next);
+    setFrom(range[next][0]);
+    setTo(range[next][1]);
+  }
 
   /** The page's packages under their families, in the page's order. */
   const dueFamilies = useMemo(() => (view === "due" && !duePaid ? groupDueByFamily(visible) : []), [view, duePaid, visible]);
@@ -242,9 +273,9 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
           the unpaid tab, over what the dates show on the paid one. */}
       {view === "due" && rows !== null &&
         (duePaid ? (
-          <PaidStats count={visible.length} collected={collected} />
+          <PaidStats rows={visible} collected={collected} timezone={timezone} />
         ) : (
-          <DueStats rows={dueRows} dueAmounts={summary?.dueAmounts} />
+          <DueStats rows={dueAside ? asideRows : dueRows} dueAmounts={dueAside ? undefined : summary?.dueAmounts} />
         ))}
 
       {/* Open: four cards that are also the table's filters (all · running low · unpaid · ran out). */}
@@ -270,7 +301,7 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
           )}
           {view === "due" && (
             <div className="bg-muted/50 flex gap-1 rounded-xl p-1">
-              {(["unpaid", "paid"] as const).map((key) => (
+              {(asideRows.length > 0 || tab === "aside" ? (["unpaid", "aside", "paid"] as const) : (["unpaid", "paid"] as const)).map((key) => (
                 <button
                   key={key}
                   type="button"
@@ -282,12 +313,14 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
                     tab === key
                       ? key === "paid"
                         ? "bg-emerald-600 text-white shadow-sm"
-                        : "bg-rose-600 text-white shadow-sm"
+                        : key === "aside"
+                          ? "bg-slate-600 text-white shadow-sm"
+                          : "bg-rose-600 text-white shadow-sm"
                       : "text-muted-foreground hover:bg-background",
                   )}
                 >
                   {t(`dueTab.${key}`, {
-                    count: formatNumber(key === "paid" ? billPaidCount : dueCount, locale),
+                    count: formatNumber(key === "paid" ? billPaidCount : key === "aside" ? asideRows.length : dueCount, locale),
                   })}
                 </button>
               ))}
@@ -296,46 +329,33 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
         </div>
 
         {duePaid && (
-          <div className="flex flex-wrap items-end gap-2" data-testid="finished-dates">
-            <label className="space-y-1 text-xs">
-              <span className="text-muted-foreground block font-medium">
-                {t("dates.paidFrom")}
-              </span>
-              <input
-                type="date"
-                value={from}
-                max={to || undefined}
-                onChange={(e) => setFrom(e.target.value)}
-                data-testid="finished-from"
-                className="border-input bg-background focus:border-primary rounded-xl border px-3 py-1.5 text-sm outline-none"
-              />
-            </label>
-            <label className="space-y-1 text-xs">
-              <span className="text-muted-foreground block font-medium">
-                {t("dates.to")}
-              </span>
-              <input
-                type="date"
-                value={to}
-                min={from || undefined}
-                onChange={(e) => setTo(e.target.value)}
-                data-testid="finished-to"
-                className="border-input bg-background focus:border-primary rounded-xl border px-3 py-1.5 text-sm outline-none"
-              />
-            </label>
-            {(from !== "" || to !== "") && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => {
-                  setFrom("");
-                  setTo("");
-                }}
-              >
-                {t("dates.clear")}
-              </Button>
-            )}
-          </div>
+          <PaidFilters
+            period={period}
+            onPeriod={pickPeriod}
+            from={from}
+            to={to}
+            onFrom={(day) => {
+              setFrom(day);
+              setPeriod(day === "" && to === "" ? "all" : "custom");
+            }}
+            onTo={(day) => {
+              setTo(day);
+              setPeriod(day === "" && from === "" ? "all" : "custom");
+            }}
+            methods={paidMethodOptions}
+            method={method}
+            onMethod={setMethod}
+            currencies={paidCurrencies}
+            currency={paidCurrency}
+            onCurrency={setPaidCurrency}
+            shown={visible.length}
+            total={pageRows.length}
+            onClear={() => {
+              pickPeriod("all");
+              setMethod("");
+              setPaidCurrency("");
+            }}
+          />
         )}
 
         {rows === null && (
@@ -347,8 +367,12 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
             {duePaid
               ? from !== "" || to !== ""
                 ? t("emptyRange")
+                : method !== "" || paidCurrency !== ""
+                ? t("paidFilters.empty")
                 : t("emptyPaid")
-              : view === "due"
+              : dueAside
+                ? t("emptyAside")
+                : view === "due"
                 ? t("emptyDue")
                 : openFilter !== "all"
                   ? t("openStats.emptyFilter")

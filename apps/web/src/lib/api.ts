@@ -4858,6 +4858,8 @@ export interface ConductNote {
   rule: string | null;
   note: string | null;
   points: number;
+  /** The teacher reads it on their own dashboard. */
+  shared_with_teacher?: boolean;
   author_name: string | null;
   created_at: string | null;
 }
@@ -4874,6 +4876,7 @@ export interface LessonVisit {
   items: { criterion_id: string; name: string; rating: number }[];
   strengths: string | null;
   improvements: string | null;
+  shared_with_teacher?: boolean;
   author_name: string | null;
   created_at: string | null;
 }
@@ -4906,6 +4909,7 @@ export interface ConductNoteInput {
   session_id?: string | null;
   rule?: string | null;
   note?: string | null;
+  shared_with_teacher?: boolean;
 }
 
 export interface LessonVisitInput {
@@ -4914,6 +4918,17 @@ export interface LessonVisitInput {
   ratings: { criterion_id: string; rating: number }[];
   strengths?: string | null;
   improvements?: string | null;
+  shared_with_teacher?: boolean;
+}
+
+/** What the office shared with the calling teacher: notes and lesson ratings, last three months. */
+export interface MyTeacherPerformance {
+  notes: Pick<ConductNote, "id" | "kind" | "occurred_on" | "lesson_at" | "lesson_student" | "rule" | "note">[];
+  visits: Pick<LessonVisit, "id" | "visited_on" | "lesson_at" | "lesson_student" | "score" | "items" | "strengths" | "improvements">[];
+}
+
+export function getMyTeacherPerformance(): Promise<MyTeacherPerformance> {
+  return apiFetch("/api/me/teacher-performance");
 }
 
 export function getTeacherPerformance(month: string): Promise<TeacherPerformance> {
@@ -9214,6 +9229,8 @@ export interface LessonPackageRow {
    * front, so a block that opened today and is not yet paid is due.
    */
   due: boolean;
+  /** When the office moved this unpaid package off the Due list (student stopped; chased later). */
+  set_aside_at?: string | null;
   /** On an open package: what the student still owes on earlier ones. Null when nothing is owed. */
   previous_unpaid: PreviousUnpaid | null;
   /** WhatsApp reminders sent to the payer about this package, and when the last one went. */
@@ -9860,6 +9877,16 @@ export function remindLessonPackage(
     method: "POST",
     body: JSON.stringify({ locale: locale.startsWith("en") ? "en" : "ar" }),
   });
+}
+
+/** Move an unpaid package off the Due list (the student stopped, to be chased later), or back. */
+export function setLessonPackageAside(id: string, aside: boolean): Promise<{ ok: boolean; set_aside: boolean }> {
+  return apiFetch(`/api/packages/${id}/set-aside`, { method: "POST", body: JSON.stringify({ aside }) });
+}
+
+/** A running block paid at the end, billed now for its whole price because the family paid early. */
+export function billLessonPackageNow(id: string): Promise<{ ok: boolean; invoice_id: string }> {
+  return apiFetch(`/api/packages/${id}/bill-now`, { method: "POST" });
 }
 
 export function billPackageOverdraft(

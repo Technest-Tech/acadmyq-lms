@@ -65,6 +65,7 @@ export function VisitForm({
   );
   const [strengths, setStrengths] = useState(visit?.strengths ?? "");
   const [improvements, setImprovements] = useState(visit?.improvements ?? "");
+  const [shared, setShared] = useState(visit ? visit.shared_with_teacher === true : true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -94,6 +95,7 @@ export function VisitForm({
       ratings: rated.map((c) => ({ criterion_id: c.id, rating: ratings[c.id]! })),
       strengths: strengths.trim() || null,
       improvements: improvements.trim() || null,
+      shared_with_teacher: shared,
     };
     try {
       if (visit) await updateLessonVisit(visit.id, input);
@@ -233,6 +235,14 @@ export function VisitForm({
           />
         </label>
       </div>
+
+      <label className="hover:bg-muted/30 flex cursor-pointer items-start gap-2.5 rounded-xl border px-3 py-2.5 text-sm transition-colors">
+        <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} className="mt-0.5" data-testid="visit-shared" />
+        <span>
+          <span className="block font-medium">{t("shared")}</span>
+          <span className="text-muted-foreground block text-xs">{t("sharedHint")}</span>
+        </span>
+      </label>
 
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
         <Button type="button" variant="outline" onClick={onCancel} disabled={saving}>

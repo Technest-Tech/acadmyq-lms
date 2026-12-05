@@ -1585,6 +1585,8 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
             Route::get('/packages/{id}/settlement', [SettlementController::class, 'show'])->whereUuid('id');
             Route::post('/packages/{id}/settle', [SettlementController::class, 'settle'])->whereUuid('id');
             Route::post('/packages/{id}/bill-overdraft', [LessonPackageController::class, 'billOverdraft']);
+            Route::post('/packages/{id}/bill-now', [LessonPackageController::class, 'billNow'])->whereUuid('id');
+            Route::post('/packages/{id}/set-aside', [LessonPackageController::class, 'setAside'])->whereUuid('id');
             Route::post('/packages/{id}/remind', [LessonPackageController::class, 'remind']);
 
             // The ledger by hand: the owner adding, correcting and removing individual lessons on a
@@ -1690,6 +1692,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // takes teacher_quality.insights or .read, writing .manage, the weights settings.manage — all
     // checked in the controller. Literal segments are declared before `{id}`.
     Route::middleware('entitled:teacher_quality')->group(function () {
+        Route::get('/me/teacher-performance', [TeacherPerformanceController::class, 'mine']);
         Route::get('/teacher-performance', [TeacherPerformanceController::class, 'index']);
         Route::get('/teacher-performance/settings', [TeacherPerformanceController::class, 'settings']);
         Route::put('/teacher-performance/settings', [TeacherPerformanceController::class, 'updateSettings']);

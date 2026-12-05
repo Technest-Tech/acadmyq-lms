@@ -80,7 +80,7 @@ vi.mock("@/components/dashboard/academy-dashboard", async (importOriginal) => ({
 const quran = { name: "Al-Huda", displayName: "Al-Huda", logoUrl: null, country: "EG", defaultCurrency: "EGP", profile: "QURAN" as const };
 const ownerPermissions = [
   "student.read", "student.create", "teacher.read", "session.read", "session.mark_attendance", "schedule.read",
-  "invoice.read", "invoice.mark_paid", "payout.read", "trial.read",
+  "invoice.read", "invoice.mark_paid", "payout.read", "finance.overview", "trial.read",
 ];
 const owner = (capabilities: string[] = ["invoicing", "packages", "payroll", "trials", "modern_look"]) =>
   makeSession("ACADEMY_OWNER", { academy: quran, capabilities, permissions: ownerPermissions });
@@ -194,6 +194,24 @@ describe("DashboardHome — the modern look for a Quran academy", () => {
     expect(usdRow.textContent).toContain(`≈ ${egp(5_000_000)}`);
     expect(within(breakdown).getByTestId("currency-row-EGP").textContent).toContain(egp(2_500_000));
     expect(breakdown.textContent).toContain(dash.finance.todayRate.replace("{currency}", "EGP"));
+  });
+
+  it("hides the money row from someone who works the bills without the academy's totals", async () => {
+    // An accountant with finance.overview unticked (Sobol 2026-12-05): bills and payroll, no totals.
+    render(
+      withAuth(
+        makeSession("ACCOUNTANT", {
+          academy: quran,
+          capabilities: ["modern_look"],
+          permissions: ["student.read", "session.read", "schedule.read", "invoice.read", "invoice.mark_paid", "payout.read"],
+        }),
+        <DashboardHome />,
+      ),
+    );
+    await screen.findAllByTestId("kpi-card");
+    expect(screen.queryByTestId("money-row")).not.toBeInTheDocument();
+    expect(api.getInvoiceSummary).not.toHaveBeenCalled();
+    expect(api.getProfitSummary).not.toHaveBeenCalled();
   });
 
   it("keeps the money in a row of its own, apart from people and lessons", async () => {

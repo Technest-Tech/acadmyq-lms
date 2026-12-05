@@ -23,6 +23,7 @@ import {
   Plus,
   Receipt,
   RefreshCw,
+  EyeOff,
   Undo2,
   WalletCards,
 } from "lucide-react";
@@ -95,6 +96,8 @@ export interface PackageActionProps {
   onSyncLessons: () => void;
   onSendPayment: () => void;
   onMarkPaid: () => void;
+  /** Move this unpaid package off the Due list, or back (absent where the screen has no Due). */
+  onSetAside?: () => void;
   /** Sell this student their next block. */
   onRenew: () => void;
   /** Take a student whose block ran out off package billing altogether. */
@@ -576,6 +579,7 @@ export function PackageActions({
   onSyncLessons,
   onSendPayment,
   onMarkPaid,
+  onSetAside,
   onRenew,
   onReturnToMonthly,
   onRemind,
@@ -628,6 +632,14 @@ export function PackageActions({
     label: t("actions.markPaid"),
     onClick: onMarkPaid,
     testId: "mark-package-paid",
+  });
+  // Paid at the end, and the family paid early: the bill is raised now so the payment has a home.
+  add(canMarkPaid && canManage && isActive && !hasInvoice && row.bill_timing === "ON_COMPLETION", {
+    key: "payEarly",
+    icon: BadgeCheck,
+    label: t("actions.payEarly"),
+    onClick: onMarkPaid,
+    testId: "pay-package-early",
   });
   add(canSendInvoice && remindable, {
     key: "remind",
@@ -745,6 +757,15 @@ export function PackageActions({
     onClick: onBillOverdraft,
     danger: true,
     testId: "bill-overdraft",
+  });
+
+  // A student who stopped without paying: off the list the office collects from, still owed.
+  add(canManage && row.due && onSetAside !== undefined, {
+    key: "setAside",
+    icon: row.set_aside_at ? Undo2 : EyeOff,
+    label: row.set_aside_at ? t("actions.returnToDue") : t("actions.setAside"),
+    onClick: () => onSetAside?.(),
+    testId: "set-package-aside",
   });
 
   const shown = hide ? actions.filter((a) => !hide.includes(a.key)) : actions;

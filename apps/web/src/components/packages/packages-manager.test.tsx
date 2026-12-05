@@ -23,6 +23,8 @@ const sendInvoicePaymentLink = vi.fn();
 const closeLessonPackage = vi.fn();
 const remindLessonPackage = vi.fn();
 const createFamilyPayLink = vi.fn();
+const billLessonPackageNow = vi.fn();
+const setLessonPackageAside = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -41,6 +43,8 @@ vi.mock("@/lib/api", async (importOriginal) => ({
     remindLessonPackage(id, locale),
   listPackageStudents: () => Promise.resolve({ students: [] }),
   createFamilyPayLink: (id: string) => createFamilyPayLink(id),
+  billLessonPackageNow: (id: string) => billLessonPackageNow(id),
+  setLessonPackageAside: (id: string, aside: boolean) => setLessonPackageAside(id, aside),
 }));
 
 function pkg(overrides: Partial<LessonPackageRow> = {}): LessonPackageRow {
@@ -976,6 +980,117 @@ describe("PackagesManager", () => {
     const items = await screen.findAllByRole("menuitem");
     expect(items[0]).toHaveTextContent(arMessages.packages.actions.markPaid);
     expect(screen.getByTestId("edit-package")).toBeInTheDocument();
+  });
+});
+
+describe("Pay-at-the-end package paid early", () => {
+  it("raises the bill on a confirm, then opens the usual mark-as-paid on it", async () => {
+    listLessonPackages.mockResolvedValue({
+      packages: [pkg({ bill_timing: "ON_COMPLETION", invoice_id: null, outstanding_minor: 0, due: false })],
+    });
+    billLessonPackageNow.mockResolvedValue({ ok: true, invoice_id: "bill-now-1" });
+    renderManager(["invoice.mark_paid"]);
+
+    await openCardMenu();
+    await userEvent.click(await screen.findByRole("menuitem", { name: arMessages.packages.actions.payEarly }));
+    // Asked first: nothing is billed by opening the menu.
+    expect(billLessonPackageNow).not.toHaveBeenCalled();
+    await userEvent.click(await screen.findByTestId("confirm-pay-early"));
+
+    await waitFor(() => expect(billLessonPackageNow).toHaveBeenCalledWith("p1"));
+    expect(await screen.findByText(arMessages.invoices.markPaidTitle)).toBeInTheDocument();
+  });
+
+  it("does not offer it on a block paid up front", async () => {
+    listLessonPackages.mockResolvedValue({ packages: [pkg({ bill_timing: "ON_START" })] });
+    renderManager(["invoice.mark_paid"]);
+
+    await openCardMenu();
+    await screen.findAllByRole("menuitem");
+    expect(screen.queryByRole("menuitem", { name: arMessages.packages.actions.payEarly })).not.toBeInTheDocument();
+  });
+});
+
+describe("Due packages — set aside", () => {
+  it("moves a due package to its own tab, off the Due list, and back from there", async () => {
+    const owing = { due: true, outstanding_minor: 400000, invoice_status: "OPEN" as const };
+    listLessonPackages.mockResolvedValue({
+      packages: [
+        pkg({ id: "p1", student_name: "Layla", ...owing }),
+        pkg({ id: "p2", student_id: "s2", student_name: "Stopped Sami", guardian_id: null, ...owing, set_aside_at: "2026-12-01T10:00:00Z" }),
+      ],
+    });
+    setLessonPackageAside.mockResolvedValue({ ok: true, set_aside: false });
+    renderManager([], "due");
+
+    // Due lists only the one still being chased; the tab says one is set aside.
+    const cards = await screen.findByTestId("due-cards");
+    expect(cards).toHaveTextContent("Layla");
+    expect(cards).not.toHaveTextContent("Stopped Sami");
+    expect(screen.getByTestId("due-count")).toHaveTextContent("١");
+
+    await userEvent.click(screen.getByTestId("finished-tab-aside"));
+    const aside = await screen.findByTestId("due-cards");
+    expect(aside).toHaveTextContent("Stopped Sami");
+    expect(aside).not.toHaveTextContent("Layla");
+
+    await userEvent.click(within(aside).getByTestId("package-card-menu"));
+    await userEvent.click(await screen.findByRole("menuitem", { name: arMessages.packages.actions.returnToDue }));
+    await waitFor(() => expect(setLessonPackageAside).toHaveBeenCalledWith("p2", false));
+  });
+
+  it("shows no third tab while nothing is set aside", async () => {
+    listLessonPackages.mockResolvedValue({ packages: [pkg({ due: true, outstanding_minor: 400000 })] });
+    renderManager([], "due");
+
+    await screen.findByTestId("due-cards");
+    expect(screen.queryByTestId("finished-tab-aside")).not.toBeInTheDocument();
+  });
+});
+
+describe("Due packages — Paid tab filters and figures", () => {
+  it("filters by how it was paid and by a quick period, and the cards follow what is shown", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true, now: new Date("2026-10-10T09:00:00Z") });
+    try {
+      listLessonPackages.mockResolvedValue({
+        packages: [
+          pkg({ id: "p2", student_name: "Mona", guardian_id: "g-m", invoice_status: "PAID", payment_method: "CASH", paid_at: "2026-09-05T10:00:00Z" }),
+          pkg({ id: "p3", student_id: "s3", student_name: "Laila", guardian_id: "g-l", invoice_status: "PAID", payment_method: "BANK_TRANSFER", paid_at: "2026-10-02T10:00:00Z" }),
+        ],
+      });
+      renderManager([], "due");
+      await userEvent.click(await screen.findByTestId("finished-tab-paid"));
+      await screen.findByTestId("paid-table");
+
+      // Over everything: two packages, both methods, the latest payer named.
+      expect(screen.getByTestId("paid-stats-count")).toHaveTextContent(formatNumber(2, "ar"));
+      expect(screen.getByTestId("paid-stats-methods")).toHaveTextContent(arMessages.packages.paid.method.CASH);
+      expect(screen.getByTestId("paid-stats-methods")).toHaveTextContent(arMessages.packages.paid.method.BANK_TRANSFER);
+      expect(screen.getByTestId("paid-stats-latest")).toHaveTextContent("Laila");
+
+      // By method.
+      await userEvent.selectOptions(screen.getByTestId("paid-filter-method"), "CASH");
+      await waitFor(() => expect(within(screen.getByTestId("paid-table")).getAllByTestId("paid-table-row")).toHaveLength(1));
+      expect(within(screen.getByTestId("paid-table")).getByText("Mona")).toBeInTheDocument();
+      expect(screen.getByTestId("paid-stats-count")).toHaveTextContent(formatNumber(1, "ar"));
+      expect(screen.getByTestId("paid-stats-methods")).not.toHaveTextContent(arMessages.packages.paid.method.BANK_TRANSFER);
+
+      // Clear, then this month: only October's payment.
+      await userEvent.click(screen.getByTestId("paid-filters-clear"));
+      await waitFor(() => expect(within(screen.getByTestId("paid-table")).getAllByTestId("paid-table-row")).toHaveLength(2));
+      await userEvent.click(screen.getByTestId("paid-period-month"));
+      await waitFor(() => expect(within(screen.getByTestId("paid-table")).getAllByTestId("paid-table-row")).toHaveLength(1));
+      expect(within(screen.getByTestId("paid-table")).getByText("Laila")).toBeInTheDocument();
+      expect(screen.getByTestId("finished-from")).toHaveValue("2026-10-01");
+
+      // Last month: September's.
+      await userEvent.click(screen.getByTestId("paid-period-lastMonth"));
+      await waitFor(() => expect(within(screen.getByTestId("paid-table")).getByText("Mona")).toBeInTheDocument());
+      expect(screen.getByTestId("finished-from")).toHaveValue("2026-09-01");
+      expect(screen.getByTestId("finished-to")).toHaveValue("2026-09-30");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

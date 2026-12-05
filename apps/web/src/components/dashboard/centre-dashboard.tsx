@@ -98,6 +98,8 @@ export function CentreDashboard() {
   const isTeacher = session?.role === "TEACHER";
   const groupsOn = useCapability("groups") && can("group.read");
   const accountingOn = useCapability("accounting") && can("invoice.read");
+  // The month's money on the dashboard is a permission of its own (finance.overview).
+  const totalsOn = accountingOn && can("finance.overview");
   const trialsOn = useCapability("trials") && can("trial.read");
   // The numbers need a reader of classes; a teacher's home is their own day (MyLessonsToday).
   const showNumbers = !isTeacher && (can("group.read") || can("session.read"));
@@ -117,11 +119,11 @@ export function CentreDashboard() {
     // Everything at once; a card whose call fails just stays empty.
     await Promise.allSettled([
       showNumbers ? getCentreDashboard().then(setNumbers) : Promise.resolve(),
-      showNumbers && accountingOn ? getAccountingOverview(month).then(setMoney) : Promise.resolve(),
+      showNumbers && totalsOn ? getAccountingOverview(month).then(setMoney) : Promise.resolve(),
       showNumbers && trialsOn ? getTrialSummary().then(setTrials) : Promise.resolve(),
     ]);
     setLoading(false);
-  }, [showNumbers, accountingOn, trialsOn]);
+  }, [showNumbers, totalsOn, trialsOn]);
 
   useEffect(() => {
     void load();
@@ -171,7 +173,7 @@ export function CentreDashboard() {
 
   // ── The chart: money for someone on receipts who may read it, otherwise the lessons held ──
   // Until the months arrive, the permission decides, so the card's title does not change under the reader.
-  const showMoney = accountingOn && trend?.collected !== null;
+  const showMoney = totalsOn && trend?.collected !== null;
   const chartCurrency = commonCurrency(collectedAmounts, currency, fx);
   const seriesCurrency = chartCurrency ?? currency;
   const series = useMemo(() => {
@@ -231,7 +233,7 @@ export function CentreDashboard() {
         href: "/groups?ending_soon=1",
       });
     }
-    if (accountingOn && money !== null) {
+    if (totalsOn && money !== null) {
       followUps.push({
         key: "arrears",
         Icon: AlarmClock,

@@ -559,7 +559,7 @@ describe("AppShell — the learning centre's shape (`academy.profile === CENTRE`
     capabilities: ["invoicing", "packages", "groups", "trials", "accounting", "centre", "payroll", "certificates"],
     permissions: [
       "group.read", "schedule.read", "session.read", "invoice.read", "package.read", "trial.read",
-      "student.read", "guardian.read", "teacher.read", "payout.read", "certificate.read", "notification.read",
+      "student.read", "guardian.read", "teacher.read", "payout.read", "finance.overview", "certificate.read", "notification.read",
     ],
   };
 

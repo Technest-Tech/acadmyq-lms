@@ -4072,6 +4072,9 @@
       "copied": "Copied",
       "sendPayment": "Send payment link",
       "markPaid": "Mark as paid",
+      "payEarly": "Record payment",
+      "setAside": "Remove from Due",
+      "returnToDue": "Return to Due",
       "viewProof": "Payment receipt",
       "syncLessons": "Sync lessons",
       "billOverdraft": "Bill the extra hours",
@@ -4240,6 +4243,11 @@
       "cancelHint": "Nothing was used from it — cancel it instead. Its unpaid bill is voided.",
       "cancelConfirm": "Cancel subscription"
     },
+    "payEarly": {
+      "title": "Record an early payment",
+      "body": "{name}'s package is paid at the end and has no bill yet. The bill is raised now for the whole package price ({amount}), then you record the payment on it. The package becomes paid up front.",
+      "confirm": "Raise the bill and record payment"
+    },
     "toMonthly": {
       "title": "Switch to monthly billing",
       "body": "{name}'s package has ended. Their next lessons go on the monthly invoice at their hourly rate, and this package stops asking for a renewal.",
@@ -4261,6 +4269,10 @@
       "markedPaid": "Payment recorded and the package invoice was updated.",
       "overdraftBilled": "The extra hours were billed.",
       "overdraftFailed": "Could not bill the extra hours.",
+      "payEarlyFailed": "Could not raise the package bill.",
+      "setAside": "{name}'s package is off Due. It is on the \"Stopped\" tab and the amount is still owed.",
+      "returnedToDue": "{name}'s package is back on Due.",
+      "setAsideFailed": "Could not do that.",
       "edited": "Package updated.",
       "switchedToPackages": "{name} is now on package billing.",
       "closedAndReturned": "Package closed, and the student is back on monthly billing.",
@@ -4345,10 +4357,29 @@
       "oldest": "Oldest due",
       "nothing": "None",
       "paidCount": "Packages paid",
-      "collected": "Received"
+      "paidFamilies": "{count, plural, one {from one family} other {from # families}}",
+      "collected": "Received",
+      "methods": "Payment methods",
+      "latestPaid": "Latest payment"
+    },
+    "paidFilters": {
+      "period": {
+        "all": "All",
+        "today": "Today",
+        "week": "This week",
+        "month": "This month",
+        "lastMonth": "Last month"
+      },
+      "allMethods": "All methods",
+      "currency": "Currency",
+      "allCurrencies": "All currencies",
+      "shown": "{shown} of {total}",
+      "clear": "Clear filters",
+      "empty": "No paid packages match these filters."
     },
     "dueTab": {
       "unpaid": "Due ({count})",
+      "aside": "Stopped ({count})",
       "paid": "Paid ({count})"
     },
     "paid": {
@@ -4397,6 +4428,7 @@
       }
     },
     "emptyDue": "Nothing due. Every package is paid for.",
+    "emptyAside": "No stopped packages.",
     "family": {
       "children": "{count, plural, one {Child: {names}} other {Children: {names}}}",
       "sendOne": "Send payment link",
@@ -9337,7 +9369,7 @@
       },
       "statistics": {
         "label": "Statistics",
-        "hint": "Supervision statistics and the teacher performance dashboard"
+        "hint": "Supervision statistics, the teacher performance dashboard and the academy's money totals"
       },
       "other": {
         "label": "Other"
@@ -9782,6 +9814,10 @@
       "session_bill_override": {
         "label": "Decide cancelled-lesson billing",
         "desc": "Choose whether a cancelled or free lesson is still charged to the student or paid to the teacher"
+      },
+      "finance_overview": {
+        "label": "The academy's money totals",
+        "desc": "The dashboard's money figures (collected, due, salaries, net) and the financial statistics page"
       },
       "teacher_quality_insights": {
         "label": "Teacher performance page",
@@ -11076,6 +11112,13 @@
     }
   },
   "teacherPerformance": {
+    "mine": {
+      "title": "Notes from the office",
+      "lessonWith": "{name}'s lesson",
+      "rating": "Lesson rating {score}%",
+      "strengths": "Strengths",
+      "improvements": "To improve"
+    },
     "title": "Teacher Performance",
     "subtitle": "Each teacher's evaluation for the month: lesson visits, reports after lessons and trials, entering on time, and conduct — in one total.",
     "noAccess": "You don't have access to teacher performance.",
@@ -11223,6 +11266,8 @@
       "strengthsPh": "What the teacher did well in this lesson",
       "improvements": "What to work on",
       "improvementsPh": "What the teacher should improve",
+      "shared": "Show the rating to the teacher",
+      "sharedHint": "The teacher reads it on their dashboard. Unticked, it stays with the office.",
       "cancel": "Cancel",
       "save": "Save rating",
       "needOne": "Rate at least one item.",
@@ -11253,6 +11298,8 @@
       "ruleTextPh": "The rule that was not kept",
       "details": "Details",
       "detailsPh": "What happened, in a line or two",
+      "shared": "Show to the teacher",
+      "sharedHint": "The teacher reads it on their dashboard. Unticked, it stays with the office.",
       "cancel": "Cancel",
       "save": "Save note",
       "needRule": "Say which rule was not kept.",

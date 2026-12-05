@@ -726,7 +726,8 @@ const NAV: ReadonlyArray<{
   {
     key: "financialStats",
     icon: BarChart3,
-    permission: "invoice.read",
+    // The academy's totals, not the bills: finance.overview (the page asks for invoice.read too).
+    permission: "finance.overview",
     href: "/financial-statistics",
     group: "financial",
   },

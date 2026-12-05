@@ -2584,3 +2584,55 @@ it('marks the bills typed at the desk as hand-made when the column arrives, and 
     expect($hand)->toEqualCanonicalizing([$typed, $adopted])
         ->and($hand)->not->toContain($package['invoice_id']);
 });
+
+// ─── Paid at the end, paid early (Sobol 2026-12-05) ──────────────────────────
+
+it('bills a running pay-at-the-end package now, for its whole price, and never again when it finishes', function () {
+    $package = ($this->openPackage)(2, 40000, 'ON_COMPLETION');
+    $half = ($this->lesson)(60);
+    ($this->attend)($half);
+
+    Sanctum::actingAs($this->owner);
+    $invoiceId = $this->postJson("/api/packages/{$package['package_id']}/bill-now")->assertCreated()->json('invoice_id');
+
+    $row = ($this->packageRow)($package['package_id']);
+    expect($row->bill_timing)->toBe('ON_START')
+        ->and((string) $row->invoice_id)->toBe($invoiceId)
+        ->and($row->status)->toBe('ACTIVE');
+    expect((int) DB::table('invoices')->where('id', $invoiceId)->value('total_minor'))->toBe(40000);
+
+    // A second press has nothing to bill.
+    $this->postJson("/api/packages/{$package['package_id']}/bill-now")->assertStatus(422);
+
+    // The block runs out: it keeps the one bill it has, for the same amount.
+    ($this->attend)(($this->lesson)(60, '2026-06-03 10:00:00+00'));
+    $row = ($this->packageRow)($package['package_id']);
+    expect($row->status)->toBe('COMPLETED')->and((string) $row->invoice_id)->toBe($invoiceId);
+    expect(DB::table('invoices')->where('student_id', $this->student)->orWhere('guardian_id', $this->guardian)->count())->toBe(1);
+});
+
+it('refuses to bill now a package that is paid up front', function () {
+    $package = ($this->openPackage)(2, 40000);
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/packages/{$package['package_id']}/bill-now")->assertStatus(422);
+});
+
+// ─── A due package set aside (Sobol 2026-12-05) ──────────────────────────────
+
+it('takes a due package off the Due count when it is set aside, and puts it back', function () {
+    $package = ($this->openPackage)(1, 20000);
+
+    Sanctum::actingAs($this->owner);
+    $this->getJson('/api/packages/summary')->assertOk()->assertJsonPath('due', 1);
+
+    $this->postJson("/api/packages/{$package['package_id']}/set-aside", ['aside' => true])->assertOk()->assertJsonPath('set_aside', true);
+
+    $this->getJson('/api/packages/summary')->assertOk()->assertJsonPath('due', 0);
+    // Still owed, still listed: only the tab it sits on changes.
+    $listed = collect($this->getJson('/api/packages')->assertOk()->json('packages'))->firstWhere('id', $package['package_id']);
+    expect($listed['due'])->toBeTrue()->and($listed['set_aside_at'])->not->toBeNull()->and($listed['outstanding_minor'])->toBe(20000);
+
+    $this->postJson("/api/packages/{$package['package_id']}/set-aside", ['aside' => false])->assertOk();
+    $this->getJson('/api/packages/summary')->assertOk()->assertJsonPath('due', 1);
+});
