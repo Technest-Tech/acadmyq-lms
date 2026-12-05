@@ -46,6 +46,8 @@ final class LessonGroupReminders
         'audience' => 'BOTH',
         'live' => false,
         'live_since' => null,
+        'reminder_text' => null,
+        'starting_text' => null,
     ];
 
     /** The lead times offered; 0 = no reminder ahead of the lesson. */
@@ -63,13 +65,14 @@ final class LessonGroupReminders
     /**
      * The academy's choices, or the defaults when it has never saved any.
      *
-     * @return array{lead_minutes: int, at_start: bool, language: string, channel: string, audience: string, live: bool, live_since: ?string}
+     * @return array{lead_minutes: int, at_start: bool, language: string, channel: string, audience: string, live: bool, live_since: ?string, reminder_text: ?string, starting_text: ?string}
      */
     public function settings(string $academyId): array
     {
         $row = DB::table('academy_automation_settings')->where('academy_id', $academyId)->first([
             'lesson_reminder_lead_minutes', 'lesson_reminder_at_start', 'lesson_reminder_language',
             'lesson_reminder_channel', 'lesson_reminder_audience', 'lesson_reminders_live', 'lesson_reminders_live_since',
+            'lesson_reminder_text', 'lesson_starting_text',
         ]);
 
         return $row === null ? self::DEFAULT_SETTINGS : [
@@ -82,6 +85,9 @@ final class LessonGroupReminders
             'live_since' => $row->lesson_reminders_live_since !== null
                 ? CarbonImmutable::parse((string) $row->lesson_reminders_live_since)->toIso8601String()
                 : null,
+            // The academy's own wording; null = the built-in message.
+            'reminder_text' => $row->lesson_reminder_text,
+            'starting_text' => $row->lesson_starting_text,
         ];
     }
 
@@ -289,6 +295,7 @@ final class LessonGroupReminders
                 'te.full_name as teacher',
                 DB::raw('case when te.deleted_at is null then te.whatsapp_group_id end as teacher_group'),
                 DB::raw('case when te.deleted_at is null then te.phone end as teacher_phone'),
+                DB::raw('case when te.deleted_at is null then te.meeting_url end as teacher_link'),
             ]);
 
         return $rows->map(fn (object $s): array => $this->lesson(
@@ -334,6 +341,7 @@ final class LessonGroupReminders
                 DB::raw('case when st.deleted_at is null then st.whatsapp_phone end as student_phone'),
                 DB::raw('case when te.deleted_at is null then te.whatsapp_group_id end as teacher_group'),
                 DB::raw('case when te.deleted_at is null then te.phone end as teacher_phone'),
+                DB::raw('case when te.deleted_at is null then te.meeting_url end as teacher_link'),
             ]);
 
         return $rows->map(fn (object $t): array => $this->lesson(
@@ -373,6 +381,7 @@ final class LessonGroupReminders
                 'g.name as class_name', 'g.whatsapp_group_id as class_group', 'te.full_name as teacher',
                 DB::raw('case when te.deleted_at is null then te.whatsapp_group_id end as teacher_group'),
                 DB::raw('case when te.deleted_at is null then te.phone end as teacher_phone'),
+                DB::raw('case when te.deleted_at is null then te.meeting_url end as teacher_link'),
             ]);
 
         return $rows->map(function (object $l): array {
@@ -428,6 +437,8 @@ final class LessonGroupReminders
             'payload' => [
                 'kind' => $kind,
                 'teacher' => $row->teacher,
+                // The teacher's own room, for an academy that puts {الرابط} in its reminder text.
+                'room' => $row->teacher_link ?? null,
                 'starts_at' => $start->utc()->format(self::TS),
                 'duration_minutes' => (int) $row->duration_minutes,
                 ...$names,

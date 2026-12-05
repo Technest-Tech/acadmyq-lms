@@ -172,6 +172,30 @@ it('leaves out an adjustment recorded outside the window', function () {
         ->assertJsonPath('teachers.0.net_minor', 5000);
 });
 
+it('counts a bonus typed after the month ended in the month of its statement (أنا مسلم #12)', function () {
+    $session = ($this->lessonOn)('2026-06-15 10:00:00+00');
+
+    $this->asAcademy($this->academy);
+    $payoutId = (string) DB::table('payout_line_items')->where('session_id', $session)->value('payout_id');
+
+    // June's bonus, typed on 3 July onto June's statement.
+    Carbon::setTestNow('2026-07-03 09:00:00');
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/payouts/{$payoutId}/adjustments", [
+        'type' => 'REWARD',
+        'amount_minor' => 2000,
+        'reason' => 'June evaluation',
+    ])->assertCreated();
+
+    ($this->range)('2026-06-01', '2026-06-30')
+        ->assertOk()
+        ->assertJsonPath('teachers.0.rewards_minor', 2000)
+        ->assertJsonPath('teachers.0.net_minor', 7000);
+
+    // July has nothing of it.
+    expect(($this->range)('2026-07-01', '2026-07-31')->assertOk()->json('teachers'))->toBe([]);
+});
+
 it('never sums two currencies into one figure', function () {
     ($this->lessonOn)('2026-06-15 10:00:00+00');
 

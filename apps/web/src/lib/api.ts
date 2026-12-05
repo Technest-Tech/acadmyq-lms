@@ -2478,6 +2478,32 @@ export interface StaffSalaryRow {
   /** What the salary was when ticked — a raise since reads as a difference. */
   transferred_minor: number | null;
   transferred_by_name: string | null;
+  /** The month's rewards and deductions on this employee; net = salary + rewards − deductions. */
+  rewards_minor: number;
+  deductions_minor: number;
+  net_minor: number;
+  adjustments: StaffSalaryAdjustment[];
+}
+
+export interface StaffSalaryAdjustment {
+  id: string;
+  type: "REWARD" | "DEDUCTION";
+  amount_minor: number;
+  reason: string;
+  created_at: string;
+  created_by_name: string | null;
+}
+
+/** POST /api/staff-salaries/{id}/adjustments — a reward or a deduction on an employee's month. */
+export function addStaffSalaryAdjustment(
+  id: string,
+  input: { year: number; month: number; type: "REWARD" | "DEDUCTION"; amount_minor: number; reason: string },
+): Promise<{ ok: boolean; id: string }> {
+  return apiFetch(`/api/staff-salaries/${id}/adjustments`, { method: "POST", body: JSON.stringify(input) });
+}
+
+export function removeStaffSalaryAdjustment(adjustmentId: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/staff-salaries/adjustments/${adjustmentId}`, { method: "DELETE" });
 }
 
 export function listStaffSalaries(year: number, month: number): Promise<{ year: number; month: number; rows: StaffSalaryRow[] }> {
@@ -3313,6 +3339,8 @@ export interface StudentRow {
   /** All of the student's current teachers, each with the course they teach. */
   teachers?: StudentTeacherSummary[];
   deleted_at: string | null;
+  /** A stopped student's return date (YYYY-MM-DD): they come back by themselves that day. */
+  resume_on?: string | null;
   created_at: string;
   /** The login that added this row (from the audit trail); null for imports and old rows. */
   added_by_user_id?: string | null;
@@ -3527,13 +3555,20 @@ export function carryStudentCharges(
   });
 }
 
+/**
+ * Stop a student. With `resumeOn` (YYYY-MM-DD, after today) they come back by themselves on that
+ * day; without it they stay stopped until reactivated. Either way coming back restores the
+ * subscription, teacher and timetable the stop ended.
+ */
 export function deactivateStudent(
   id: string,
   reason?: "GRADUATED" | "WITHDRAWN",
+  resumeOn?: string | null,
 ): Promise<{ ok: boolean }> {
+  const body = { ...(reason ? { reason } : {}), ...(resumeOn ? { resume_on: resumeOn } : {}) };
   return apiFetch(`/api/students/${id}/deactivate`, {
     method: "POST",
-    body: reason ? JSON.stringify({ reason }) : undefined,
+    body: Object.keys(body).length > 0 ? JSON.stringify(body) : undefined,
   });
 }
 
@@ -3731,6 +3766,8 @@ export interface CalendarSession {
   status: SessionStatus;
   status_reason: string | null;
   original_session_id: string | null;
+  /** The family pays for it — on a cancelled lesson, that it was charged to the student anyway. */
+  billed?: boolean;
   student_name: string | null;
   teacher_name: string | null;
   /**
@@ -4356,6 +4393,8 @@ export interface SubstituteReport {
     backup: SubstituteKindTotals;
     leave: SubstituteKindTotals;
     total_minor: number;
+    /** Of the total, what was already paid by hand and so is off the monthly salary. */
+    paid_minor: number;
     /** Substitute lessons in the range still waiting to be marked. */
     pending: number;
   }[];
@@ -4372,7 +4411,17 @@ export interface SubstituteReport {
     currency: string;
     /** null while the lesson does not pay (still to mark, cancelled). */
     pay_minor: number | null;
+    /** Paid by hand already (POST /api/substitutes/paid). */
+    paid_outside: boolean;
   }[];
+}
+
+/**
+ * POST /api/substitutes/paid — these substitute lessons were paid by hand, so they come off the
+ * month's salary; `paid: false` puts them back.
+ */
+export function markSubstituteLessonsPaid(sessionIds: string[], paid = true): Promise<{ ok: true; count: number }> {
+  return apiFetch("/api/substitutes/paid", { method: "POST", body: JSON.stringify({ session_ids: sessionIds, paid }) });
 }
 
 /** GET /api/substitutes/report — the substitutes' statement over [from, to] (local dates). No range = this week. */

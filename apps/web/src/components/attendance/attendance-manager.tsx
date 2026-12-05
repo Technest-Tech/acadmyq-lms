@@ -1393,6 +1393,7 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
                                     {followOffered && displayStatus === "SCHEDULED" && (
                                       <FollowControl
                                         sessionId={s.id}
+                                        rooms={[s.meeting_url, s.meeting_url_2]}
                                         followed={followInfo(s)}
                                         canFollow={canFollow}
                                         onFollowed={(info) => setFollowOverrides((m) => ({ ...m, [s.id]: info }))}
@@ -1624,6 +1625,7 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
                               {followOffered && displayStatus === "SCHEDULED" && (
                                 <FollowControl
                                   sessionId={s.id}
+                                  rooms={[s.meeting_url, s.meeting_url_2]}
                                   followed={followInfo(s)}
                                   canFollow={canFollow}
                                   onFollowed={(info) => setFollowOverrides((m) => ({ ...m, [s.id]: info }))}

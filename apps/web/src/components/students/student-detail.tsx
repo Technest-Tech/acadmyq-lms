@@ -367,6 +367,7 @@ export function StudentDetail({
       {canEdit && !isActive && (
         <ReactivatePanel
           studentId={studentId}
+          resumeOn={(data.student.resume_on as string | null | undefined) ?? null}
           onReactivated={() => {
             onSaved?.();
             void refresh();
@@ -387,14 +388,18 @@ export function StudentDetail({
  */
 export function ReactivatePanel({
   studentId,
+  resumeOn,
   onReactivated,
   onError,
 }: {
   studentId: string;
+  /** The day a timed stop ends by itself (YYYY-MM-DD), when one was set. */
+  resumeOn?: string | null;
   onReactivated: () => void;
   onError: (msg: string) => void;
 }) {
   const t = useTranslations("students");
+  const locale = useLocale();
   const [busy, setBusy] = useState(false);
 
   return (
@@ -405,9 +410,18 @@ export function ReactivatePanel({
       tone="emerald"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-muted-foreground min-w-0 text-xs">
-          {t("detail.reactivateHint")}
-        </p>
+        <div className="min-w-0 space-y-1">
+          {resumeOn && (
+            <p className="text-sm font-semibold" data-testid="student-resume-on">
+              {t("detail.returnsOn", {
+                date: new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(
+                  new Date(`${resumeOn}T00:00:00Z`),
+                ),
+              })}
+            </p>
+          )}
+          <p className="text-muted-foreground text-xs">{t("detail.reactivateHint")}</p>
+        </div>
         <Button
           type="button"
           size="sm"
@@ -2089,6 +2103,7 @@ export function DangerZone({
   const [confirmDeactivate, setConfirmDeactivate] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deactivating, setDeactivating] = useState(false);
+  const [resumeOn, setResumeOn] = useState("");
   const [deleting, setDeleting] = useState(false);
 
   return (
@@ -2160,7 +2175,7 @@ export function DangerZone({
               onClick={async () => {
                 setDeactivating(true);
                 try {
-                  await deactivateStudent(studentId);
+                  await deactivateStudent(studentId, undefined, resumeOn || null);
                   onDeactivated();
                 } catch (err) {
                   onError(err instanceof ApiError ? err.message : String(err));
@@ -2175,7 +2190,20 @@ export function DangerZone({
           </>
         }
       >
-        <p className="text-sm">{t("detail.confirmBody")}</p>
+        <div className="space-y-3">
+          <p className="text-sm">{t("detail.confirmBody")}</p>
+          <label className="block space-y-1">
+            <span className="text-xs font-semibold">{t("detail.resumeOn")}</span>
+            <input
+              type="date"
+              className="bg-background w-full rounded-lg border px-3 py-2 text-sm"
+              value={resumeOn}
+              onChange={(e) => setResumeOn(e.target.value)}
+              data-testid="deactivate-resume-on"
+            />
+            <span className="text-muted-foreground block text-[11px]">{t("detail.resumeOnHint")}</span>
+          </label>
+        </div>
       </Modal>
 
       {/* ── Delete confirmation ───────────────────────────────────────── */}

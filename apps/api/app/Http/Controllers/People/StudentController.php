@@ -481,17 +481,26 @@ final class StudentController extends Controller
             abort(404, 'Student not found.');
         }
 
-        $reason = $request->validate([
+        $data = $request->validate([
             'reason' => ['sometimes', Rule::in(StudentStatus::TERMINAL)],
-        ])['reason'] ?? StudentStatus::WITHDRAWN;
+            // Stopped for a while: the day they come back by themselves (students:resume-paused).
+            'resume_on' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
+        ]);
+        $reason = $data['reason'] ?? StudentStatus::WITHDRAWN;
+        $resumeOn = $data['resume_on'] ?? null;
+        $timezone = (string) (DB::table('academies')->where('id', $academyId)->value('timezone') ?: 'UTC');
+        if ($resumeOn !== null && $resumeOn <= Carbon::now($timezone)->toDateString()) {
+            throw ValidationException::withMessages(['resume_on' => 'The return date must be after today.']);
+        }
 
         $now = now();
-        DB::transaction(function () use ($id, $academyId, $reason, $now, $student): void {
+        DB::transaction(function () use ($id, $academyId, $reason, $now, $student, $resumeOn): void {
             $wound = $this->endActiveBilling($id, $now);
 
             DB::table('students')->where('id', $id)->update([
                 'status' => $reason,
                 'deleted_at' => $now,
+                'resume_on' => $resumeOn,
                 'updated_at' => $now,
             ]);
 
@@ -499,6 +508,7 @@ final class StudentController extends Controller
                 after: [
                     'status' => $reason,
                     'deleted_at' => $now->toIso8601String(),
+                    'resume_on' => $resumeOn,
                     'ended_subscription' => $wound['subscription'],
                     'closed_teacher_assignment' => $wound['assignment'],
                     'closed_package' => $wound['package'],
@@ -600,11 +610,10 @@ final class StudentController extends Controller
     }
 
     /**
-     * POST /api/students/{id}/reactivate — undo a soft-delete, returning the learner to active
-     * rosters as a plain REGULAR student. The subscription and teacher assignment ended at
-     * deactivation are NOT auto-restored (their prices/teacher may have moved on) — re-add them
-     * explicitly via the subscription/teacher endpoints. Their old lessons stay hidden from the
-     * calendar and attendance (`sessions.hidden_at`): the student starts over with a clean slate.
+     * POST /api/students/{id}/reactivate — the student comes back as they were: active again, with
+     * the subscription, teachers, timetables and group seats the stop ended put back, and their
+     * lessons back on the calendar and in the log ({@see StudentWindDown::restore()}). A lesson
+     * package the stop closed is not re-opened — a new one is opened by hand.
      */
     public function reactivate(string $id): JsonResponse
     {
@@ -616,16 +625,11 @@ final class StudentController extends Controller
             abort(404, 'Student not found or already active.');
         }
 
-        DB::table('students')->where('id', $id)->update([
-            'status' => StudentStatus::REGULAR,
-            'deleted_at' => null,
-            'updated_at' => now(),
-        ]);
-        Audit::log('student.reactivate', 'student', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
-            after: ['status' => StudentStatus::REGULAR, 'deleted_at' => null],
-            before: ['status' => $student->status]);
+        $restored = DB::transaction(fn () => app(StudentWindDown::class)->bringBack(
+            $student, $academyId, $this->ctx()->userId, $this->ctx()->role,
+        ));
 
-        return response()->json(['ok' => true]);
+        return response()->json(['ok' => true, 'restored' => $restored]);
     }
 
     /** PUT /api/students/{id}/subscription — set/replace the single active subscription (TC-4.9). */
@@ -1033,7 +1037,7 @@ final class StudentController extends Controller
             ->leftJoin('academy_levels as lv', 'lv.id', '=', 's.level_id')
             ->select([
                 's.id', 's.full_name', 's.whatsapp_phone', 's.secondary_phone', 's.country', 's.status', 's.is_self_guardian',
-                's.guardian_id', 's.deleted_at', 's.created_at',
+                's.guardian_id', 's.deleted_at', 's.resume_on', 's.created_at',
                 's.level_id', 'lv.name as level_name',
                 'g.full_name as guardian_name', 'g.whatsapp_phone as guardian_phone',
                 // The family is paused (suspend): the list marks the child as suspended too.

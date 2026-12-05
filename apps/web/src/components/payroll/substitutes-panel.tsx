@@ -10,6 +10,7 @@ import {
   ApiError,
   getSubstituteReport,
   getSubstituteSettings,
+  markSubstituteLessonsPaid,
   type SubstituteReport,
   type SubstituteSettings,
   updateSubstituteSettings,
@@ -73,6 +74,25 @@ export function SubstitutesPanel({ canEdit, today }: { canEdit: boolean; today: 
   const label = (d: string) => day.format(new Date(`${d}T12:00:00Z`));
   const money = (amount: number, currency: string) => formatMoney({ amount, currency }, locale, { trimZeroDecimals: true });
   const teachers = report?.teachers ?? [];
+  const [settling, setSettling] = useState<string | null>(null);
+
+  /** The teacher's paying lessons of the week, already paid by hand or not. */
+  const lessonsOf = (teacherId: string, paid: boolean) =>
+    (report?.lessons ?? []).filter((l) => l.teacher_id === teacherId && l.pay_minor !== null && l.paid_outside === paid).map((l) => l.id);
+
+  async function settle(teacherId: string, paid: boolean) {
+    const ids = lessonsOf(teacherId, !paid);
+    if (ids.length === 0) return;
+    setSettling(teacherId);
+    try {
+      await markSubstituteLessonsPaid(ids, paid);
+      load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setSettling(null);
+    }
+  }
 
   return (
     <section className="space-y-3" data-testid="substitutes-panel">
@@ -118,6 +138,9 @@ export function SubstitutesPanel({ canEdit, today }: { canEdit: boolean; today: 
                 <th className={HEAD}>{t("backup")}</th>
                 <th className={HEAD}>{t("leave")}</th>
                 <th className={HEAD}>{t("total")}</th>
+                <th className={HEAD} title={t("paidHint")}>
+                  {t("settle")}
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -142,6 +165,46 @@ export function SubstitutesPanel({ canEdit, today }: { canEdit: boolean; today: 
                     </td>
                   ))}
                   <td className={cn(CELL, "font-semibold tabular-nums")}>{money(row.total_minor, row.currency)}</td>
+                  <td className={CELL}>
+                    <div className="flex items-center gap-2">
+                      {row.paid_minor > 0 && (
+                        <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300" data-testid="substitutes-paid">
+                          {row.paid_minor >= row.total_minor
+                            ? t("paidAll")
+                            : t("paidPart", {
+                                amount: money(row.paid_minor, row.currency),
+                                rest: money(row.total_minor - row.paid_minor, row.currency),
+                              })}
+                        </span>
+                      )}
+                      {canEdit && row.total_minor > row.paid_minor && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          disabled={settling !== null}
+                          title={t("paidHint")}
+                          data-testid="substitutes-mark-paid"
+                          onClick={() => void settle(row.teacher_id, true)}
+                        >
+                          {settling === row.teacher_id && <Loader2 className="size-3 animate-spin" aria-hidden />}
+                          {t("markPaid")}
+                        </Button>
+                      )}
+                      {canEdit && row.paid_minor > 0 && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="ghost"
+                          disabled={settling !== null}
+                          data-testid="substitutes-undo-paid"
+                          onClick={() => void settle(row.teacher_id, false)}
+                        >
+                          {t("undoPaid")}
+                        </Button>
+                      )}
+                      {row.total_minor === 0 && <span className="text-muted-foreground">—</span>}
+                    </div>
+                  </td>
                 </tr>
               ))}
             </tbody>

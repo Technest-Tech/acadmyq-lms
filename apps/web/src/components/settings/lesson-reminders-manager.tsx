@@ -67,7 +67,15 @@ const reachesStudents = (c: LessonReminderChoices) => c.audience !== "TEACHERS";
 const reachesTeachers = (c: LessonReminderChoices) => c.audience !== "STUDENTS";
 
 function choicesOf(s: LessonReminderSettings): LessonReminderChoices {
-  return { lead_minutes: s.lead_minutes, at_start: s.at_start, language: s.language, channel: s.channel, audience: s.audience };
+  return {
+    lead_minutes: s.lead_minutes,
+    at_start: s.at_start,
+    language: s.language,
+    channel: s.channel,
+    audience: s.audience,
+    reminder_text: s.reminder_text ?? null,
+    starting_text: s.starting_text ?? null,
+  };
 }
 
 function sameChoices(a: LessonReminderChoices, b: LessonReminderChoices): boolean {
@@ -76,7 +84,9 @@ function sameChoices(a: LessonReminderChoices, b: LessonReminderChoices): boolea
     a.at_start === b.at_start &&
     a.language === b.language &&
     a.channel === b.channel &&
-    a.audience === b.audience
+    a.audience === b.audience &&
+    (a.reminder_text ?? "") === (b.reminder_text ?? "") &&
+    (a.starting_text ?? "") === (b.starting_text ?? "")
   );
 }
 
@@ -472,6 +482,38 @@ function SetupCard({
             data-testid="reminders-at-start"
           />
         </label>
+
+        {/* The academy's own wording (أنا مسلم, support #8). Empty = the built-in message. */}
+        <div className="space-y-3 rounded-xl border p-3">
+          <div>
+            <p className="text-sm font-medium">{t("ownText")}</p>
+            <p className="text-muted-foreground mt-0.5 text-xs">{t("ownTextHint")}</p>
+            <p className="text-muted-foreground mt-1 text-xs" dir="rtl">
+              {"{الطالب} · {المعلم} · {الموعد} · {المتبقي} · {المجموعة} · {الرابط}"}
+            </p>
+          </div>
+          {(
+            [
+              ["reminder_text", "ownTextBefore", "reminders-text-before"],
+              ["starting_text", "ownTextStart", "reminders-text-start"],
+            ] as const
+          ).map(([field, label, testId]) => (
+            <label key={field} className="block space-y-1.5">
+              <span className="text-muted-foreground text-xs font-medium">{t(label)}</span>
+              <textarea
+                rows={3}
+                maxLength={1000}
+                dir="auto"
+                className="border-input bg-background focus:border-primary focus:ring-primary/15 w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none transition-colors focus:ring-3"
+                value={form[field] ?? ""}
+                placeholder={t("ownTextPlaceholder")}
+                disabled={!canEdit}
+                data-testid={testId}
+                onChange={(e) => onChange({ ...form, [field]: e.target.value === "" ? null : e.target.value })}
+              />
+            </label>
+          ))}
+        </div>
       </fieldset>
 
       {silent && <p className="mt-3 text-xs font-medium text-amber-700 dark:text-amber-400">{t("silentWarn")}</p>}

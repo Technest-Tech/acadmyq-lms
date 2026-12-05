@@ -1,11 +1,12 @@
 "use client";
 
 import { academyTimeZone } from "@/lib/academy-clock";
-import { Eye, Loader2 } from "lucide-react";
+import { Eye, Loader2, Video } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ApiError, followSession } from "@/lib/api";
+import { roomProvider } from "./enter-lesson-button";
 import { cn } from "@/lib/utils";
 
 /** What a row knows about who is following it — the API's fields, or a fresh click's result. */
@@ -21,6 +22,9 @@ export interface FollowInfo {
  *
  * The parent owns the per-row state (`followed`) so a click updates the row without a reload,
  * exactly as recording an outcome does.
+ *
+ * With the teacher's room(s) passed in `rooms`, following takes the supervisor into the lesson
+ * itself (أنا مسلم, support #7): the press opens the room, and the chip keeps a link to it.
  */
 export function FollowControl({
   sessionId,
@@ -29,6 +33,7 @@ export function FollowControl({
   onFollowed,
   onError,
   className,
+  rooms,
 }: {
   sessionId: string;
   followed: FollowInfo | null;
@@ -36,16 +41,19 @@ export function FollowControl({
   onFollowed: (info: FollowInfo) => void;
   onError: (message: string) => void;
   className?: string;
+  /** The lesson teacher's meeting links; empty values are ignored. */
+  rooms?: (string | null | undefined)[];
 }) {
   const t = useTranslations("attendance.follow");
   const locale = useLocale();
   const [busy, setBusy] = useState(false);
+  const links = (rooms ?? []).filter((r): r is string => typeof r === "string" && r.trim() !== "");
 
   if (followed) {
     const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: academyTimeZone() }).format(
       new Date(followed.followed_at),
     );
-    return (
+    const chip = (
       <span
         data-testid="row-following"
         title={t("hint")}
@@ -60,6 +68,26 @@ export function FollowControl({
           {" · "}
           {t("by", { name: followed.followed_by_name ?? "—", time })}
         </span>
+      </span>
+    );
+    if (!canFollow || links.length === 0) return chip;
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        {chip}
+        {links.map((url) => (
+          <a
+            key={url}
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="row-follow-room"
+            className="inline-flex items-center gap-1 rounded-full border border-sky-300 px-2 py-0.5 text-[10px] font-semibold text-sky-800 hover:bg-sky-50 dark:border-sky-800 dark:text-sky-300 dark:hover:bg-sky-950/40"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Video className="size-2.5" aria-hidden />
+            {links.length > 1 && roomProvider(url) ? t("roomNamed", { provider: roomProvider(url) ?? "" }) : t("room")}
+          </a>
+        ))}
       </span>
     );
   }
@@ -87,12 +115,14 @@ export function FollowControl({
       size="xs"
       variant="outline"
       disabled={busy}
-      title={t("hint")}
+      title={links.length > 0 ? t("hintRoom") : t("hint")}
       data-testid="row-follow"
       className={cn("gap-1.5 border-sky-300 text-sky-800 hover:bg-sky-50 dark:border-sky-800 dark:text-sky-300 dark:hover:bg-sky-950/40", className)}
       onClick={(e) => {
         e.stopPropagation();
         e.preventDefault();
+        // Opened by the click itself, so no popup blocker stands in the way.
+        if (links.length > 0) window.open(links[0], "_blank", "noopener,noreferrer");
         void follow();
       }}
     >

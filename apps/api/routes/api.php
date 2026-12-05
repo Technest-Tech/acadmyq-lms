@@ -877,6 +877,9 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         // The team's salaries on the salaries page, and the month's "transferred" tick (2026-11-30).
         Route::get('/staff-salaries', [StaffSalaryController::class, 'index']);
         Route::patch('/staff-salaries/{id}/transfer', [StaffSalaryController::class, 'transfer'])->whereUuid('id');
+        // A reward or a deduction on an employee's month (أنا مسلم #9).
+        Route::post('/staff-salaries/{id}/adjustments', [StaffSalaryController::class, 'addAdjustment'])->whereUuid('id');
+        Route::delete('/staff-salaries/adjustments/{adjustmentId}', [StaffSalaryController::class, 'removeAdjustment'])->whereUuid('adjustmentId');
     });
 
     Route::get('/teachers', [TeacherController::class, 'index']);
@@ -931,6 +934,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // settings.manage like the Controls tab; only for clients holding the WhatsApp module.
     Route::middleware('entitled:whatsapp.automation')->group(function () {
         Route::get('/academy/whatsapp', [AcademyWhatsAppController::class, 'show']);
+        Route::get('/academy/whatsapp/health', [AcademyWhatsAppController::class, 'health']);
         Route::post('/academy/whatsapp/connect', [AcademyWhatsAppController::class, 'connect']);
         Route::post('/academy/whatsapp/logout', [AcademyWhatsAppController::class, 'logout']);
     });
@@ -1639,6 +1643,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::get('/substitutes/settings', [SessionSubstituteController::class, 'settings']);
         Route::put('/substitutes/settings', [SessionSubstituteController::class, 'updateSettings']);
         Route::get('/substitutes/report', [SessionSubstituteController::class, 'report']);
+        Route::post('/substitutes/paid', [SessionSubstituteController::class, 'markPaid']);
 
         // Teacher quality + Discounts & Awards — payroll's two management surfaces, so they sit
         // under the SAME plan gate as the statements they move money on. RBAC splits by page:

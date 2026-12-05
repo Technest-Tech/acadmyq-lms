@@ -92,19 +92,16 @@ it('hides them on the recoverable delete too', function () {
         ->not->toContain($this->upcoming);
 });
 
-it('starts a reactivated student over: the old lessons stay hidden, new ones show', function () {
+it('brings a reactivated student\'s lessons back to the calendar and the log', function () {
     Sanctum::actingAs($this->owner);
     $this->postJson("/api/students/{$this->leaving}/deactivate")->assertOk();
     $this->postJson("/api/students/{$this->leaving}/reactivate")->assertOk();
 
-    $fresh = $this->createSession($this->academy, $this->leaving, $this->teacher, [
-        'scheduled_at_utc' => '2026-06-15 10:00:00+00', 'status' => 'SCHEDULED',
-    ]);
-
-    Sanctum::actingAs($this->owner);
     $calendar = visibleLessonIds()['calendar'];
-    expect($calendar)->not->toContain($this->attended)
-        ->not->toContain($this->unmarked)
-        ->not->toContain($this->upcoming);
-    expect($calendar)->toContain($fresh);
+    expect($calendar)->toContain($this->attended, $this->unmarked, $this->upcoming);
+
+    // What the stop closed stays closed: the unmarked lesson does not come back as overdue.
+    $this->asAcademy($this->academy);
+    expect(DB::table('sessions')->where('id', $this->attended)->value('status'))->toBe('ATTENDED');
+    expect(DB::table('sessions')->where('id', $this->unmarked)->value('status'))->toBe('CANCELLED_BY_STUDENT');
 });

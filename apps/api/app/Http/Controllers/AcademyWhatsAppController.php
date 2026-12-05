@@ -8,6 +8,7 @@ use App\Services\Whatsapp\WhatsAppConnection;
 use App\Support\Audit;
 use App\Support\AuthContext;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use RuntimeException;
 
@@ -28,6 +29,30 @@ final class AcademyWhatsAppController extends Controller
         Gate::authorize('settings.manage');
 
         return response()->json($this->present($this->connection->status($this->context())));
+    }
+
+    /**
+     * GET /api/academy/whatsapp/health — is the academy's number down right now? Read off our own
+     * row (the gateway's last word), no gateway call: the shell asks this for everyone in the office,
+     * so a dropped number is seen on every page and not only on the WhatsApp tab (أنا مسلم #8).
+     */
+    public function health(): JsonResponse
+    {
+        $ctx = $this->context();
+        if ($ctx->role === 'TEACHER') {
+            return response()->json(['down' => false, 'state' => null]);
+        }
+
+        $row = DB::table('academy_automation_settings')
+            ->where('academy_id', $ctx->academyId)
+            ->first(['wa_session_id', 'wasender_session_status']);
+        $state = $row?->wasender_session_status !== null ? strtoupper((string) $row->wasender_session_status) : null;
+
+        return response()->json([
+            // A number that was linked and is now out. Never linked = nothing to warn about.
+            'down' => $row !== null && $row->wa_session_id !== null && in_array($state, ['LOGGED_OUT', 'DISCONNECTED'], true),
+            'state' => $state,
+        ]);
     }
 
     /** POST /api/academy/whatsapp/connect — start pairing; a live session is returned untouched. */

@@ -58,6 +58,8 @@ final class SubstituteStatements
                 // The lesson's pay as payroll holds it: its latest line (a lesson undone on a sealed
                 // statement and marked again lives on the later one).
                 DB::raw('(select li.amount_minor from payout_line_items li where li.session_id = se.id order by li.created_at desc limit 1) as pay_minor'),
+                // Paid by hand already, so off the month's salary ({@see Payroll::markSubstitutePaid}).
+                DB::raw("exists (select 1 from payout_adjustments pa where pa.session_id = se.id and pa.source = 'SUBSTITUTE_PAID') as paid_outside"),
             ]);
 
         $teachers = [];
@@ -76,6 +78,7 @@ final class SubstituteStatements
                 'backup' => ['lessons' => 0, 'minutes' => 0, 'amount_minor' => 0],
                 'leave' => ['lessons' => 0, 'minutes' => 0, 'amount_minor' => 0],
                 'total_minor' => 0,
+                'paid_minor' => 0,
                 'pending' => 0,
             ];
 
@@ -84,6 +87,9 @@ final class SubstituteStatements
                 $teachers[$id][$kind]['minutes'] += $minutes;
                 $teachers[$id][$kind]['amount_minor'] += (int) $r->pay_minor;
                 $teachers[$id]['total_minor'] += (int) $r->pay_minor;
+                if ((bool) $r->paid_outside) {
+                    $teachers[$id]['paid_minor'] += (int) $r->pay_minor;
+                }
             } elseif ($r->status === 'SCHEDULED') {
                 $teachers[$id]['pending']++;
             }
@@ -100,6 +106,7 @@ final class SubstituteStatements
                 'student_name' => $r->student_name,
                 'currency' => (string) $r->currency,
                 'pay_minor' => $counted ? (int) $r->pay_minor : null,
+                'paid_outside' => (bool) $r->paid_outside,
             ];
         }
 

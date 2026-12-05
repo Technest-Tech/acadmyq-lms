@@ -298,6 +298,10 @@
       }
     }
   },
+  "whatsappDown": {
+      "message": "The academy's WhatsApp number is disconnected — reminders and alerts are not being sent until it is linked again.",
+      "action": "Link the number"
+  },
   "nav": {
     "dashboard": "Dashboard",
     "notifications": "Notifications",
@@ -2353,6 +2357,11 @@
       }
     },
     "lessonReminders": {
+      "ownText": "Message text",
+      "ownTextHint": "Write the reminder in your own words, or leave it empty to send the built-in message. The words in braces are replaced with each lesson's details:",
+      "ownTextBefore": "Reminder ahead of the lesson",
+      "ownTextStart": "\"Lesson starting now\" message",
+      "ownTextPlaceholder": "The built-in message",
       "cardTitle": "WhatsApp group",
       "cardDescStudent": "This student's lesson reminders go to this group.",
       "cardDescTeacher": "This teacher's lesson reminders go to this group.",
@@ -2961,9 +2970,9 @@
       "schedule": "Schedule",
       "loading": "Loading profile…",
       "deactivate": "Deactivate student",
-      "deactivateHint": "Deactivates this student record. Reversible by an admin.",
+      "deactivateHint": "Stops the student, for a while or for good. Reactivating brings them back with their subscription, teacher, timetable and lesson log as they were.",
       "reactivate": "Reactivate student",
-      "reactivateHint": "Returns this student to the active roster as REGULAR. Their previous subscription and teacher are not restored — re-add them.",
+      "reactivateHint": "Returns the student to the active roster with their subscription, teacher, timetable and lesson log as they were; lessons start from the day they return. A package closed by the stop is not reopened — open a new one.",
       "delete": "Delete student",
       "deleteHint": "Remove this student from the system and your lists. Reversible by an admin.",
       "deleteConfirmTitle": "Delete this student?",
@@ -2971,8 +2980,11 @@
       "deleteRecoverableNote": "Nothing is permanently erased — the student and all their records are kept in the database and can be restored at any time.",
       "deleteConfirmYes": "Delete student",
       "deleting": "Deleting…",
+      "resumeOn": "Comes back automatically on (optional)",
+      "resumeOnHint": "Leave empty to keep them stopped until you reactivate them yourself.",
+      "returnsOn": "Stopped for now — comes back automatically on {date}",
       "confirmTitle": "Confirm deactivation?",
-      "confirmBody": "This will deactivate the student record. This action can be reversed by an admin.",
+      "confirmBody": "The student stops and their coming lessons leave the timetable. Reactivating brings them back with their subscription, teacher and timetable as they were.",
       "confirmYes": "Yes, Deactivate"
     },
     "profile": {
@@ -3138,6 +3150,8 @@
       "planHourly": "Hourly"
     },
     "lessonLog": {
+      "charged": "Charged to the student",
+      "reason": "Reason: {reason}",
       "loading": "Loading lessons…",
       "pick": "Package",
       "package": "Package #{n}",
@@ -4659,6 +4673,9 @@
     "follow": {
       "action": "Following",
       "hint": "I’m on this lesson — the WhatsApp reminder stays quiet and the click is recorded.",
+      "hintRoom": "Follow this lesson: opens the teacher's room, the WhatsApp reminder stays quiet and the click is recorded.",
+      "room": "Enter lesson",
+      "roomNamed": "Enter {provider}",
       "done": "Following",
       "by": "{name} · {time}",
       "error": "Could not record that you are following this lesson."
@@ -5047,6 +5064,12 @@
       "backup": "Backup",
       "leave": "Leave cover",
       "total": "Total due",
+      "settle": "Paid",
+      "markPaid": "Mark paid",
+      "paidAll": "Paid",
+      "paidPart": "Paid {amount} · {rest} left",
+      "undoPaid": "Undo",
+      "paidHint": "\"Mark paid\" = you paid the substitute this week's lessons by hand, so they come off the monthly salary.",
       "pending": "{count, plural, one {# lesson not marked yet} other {# lessons not marked yet}}",
       "lessonsHours": "{count, plural, one {# lesson} other {# lessons}} · {hours}",
       "settingsTitle": "Substitute settings",
@@ -5227,7 +5250,18 @@
     "teamTotal": "{count, plural, one {One employee} other {# employees}} — monthly total",
     "teamEmpty": "No employee is on a salary yet.",
     "teamOpenStaff": "Add salaries on the team page",
-    "teamTransferred": "{done} of {count} transferred"
+    "teamTransferred": "{done} of {count} transferred",
+    "teamOfSalary": "of a {salary} salary",
+    "teamAdjust": "Reward / deduction",
+    "teamReward": "Reward",
+    "teamDeduction": "Deduction",
+    "teamAdjustRemove": "Remove",
+    "teamAdjustTitle": "Reward or deduction — {name} — {month}",
+    "teamAdjustAmount": "Amount ({currency})",
+    "teamAdjustReason": "Reason",
+    "teamAdjustInvalid": "Type an amount above zero, and a reason.",
+    "teamAdjustCancel": "Cancel",
+    "teamAdjustSave": "Save"
   },
   "audit": {
     "title": "Audit Log",

@@ -182,3 +182,12 @@ Schedule::job(new PurgeExpiredRecordingsJob)->dailyAt('03:30')->name('purge-expi
 Schedule::command('domains:verify')->everyTenMinutes()->name('verify-custom-domains')->withoutOverlapping()
     ->onSuccess(fn () => JobRuns::ok('verify-custom-domains'))
     ->onFailure(fn () => JobRuns::failed('verify-custom-domains', 'The command exited with an error — see the schedule log.'));
+
+/*
+| Timed student stops (support #5). Every hour, bring back the stopped students whose return date
+| has arrived by their academy's own calendar day — subscription, teachers, timetable and lessons
+| restored exactly as the desk's "reactivate" does. Idempotent: a returned student has no date left.
+*/
+Schedule::command('students:resume-paused')->hourlyAt(5)->name('resume-paused-students')->withoutOverlapping()
+    ->onSuccess(fn () => JobRuns::ok('resume-paused-students'))
+    ->onFailure(fn () => JobRuns::failed('resume-paused-students', 'The command exited with an error — see the schedule log.'));

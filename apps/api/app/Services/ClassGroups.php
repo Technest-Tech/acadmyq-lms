@@ -595,6 +595,55 @@ final class ClassGroups
         return $resumed;
     }
 
+    /**
+     * A student brought back after being stopped ({@see StudentWindDown::restore()}): the seats the
+     * stop closed (`left_reason` = the wind-down's, on or after the day they were stopped) re-open as
+     * NEW memberships from today, in any group still running — the same rule as a family resumed.
+     *
+     * @return int memberships re-opened
+     */
+    public function rejoinAfterRemoval(string $studentId, string $stoppedOn, ?string $actorUserId): int
+    {
+        $closed = DB::table('class_group_members')
+            ->where('student_id', $studentId)
+            ->where('status', 'LEFT')
+            ->where('left_reason', StudentWindDown::REASON)
+            ->where('left_on', '>=', $stoppedOn)
+            ->orderBy('left_on')
+            ->get(['id', 'group_id', 'student_id', 'price_minor']);
+
+        $rejoined = 0;
+        foreach ($closed as $row) {
+            $group = DB::table('class_groups')->where('id', $row->group_id)->first();
+            if ($group === null || $group->status !== 'ACTIVE' || self::state($group) === 'FINISHED') {
+                continue;
+            }
+            $alreadyIn = DB::table('class_group_members')
+                ->where('group_id', $group->id)->where('student_id', $studentId)->where('status', 'ACTIVE')
+                ->exists();
+            if ($alreadyIn) {
+                continue;
+            }
+
+            $today = self::localToday((string) $group->timezone);
+            DB::table('class_group_members')->insert([
+                'id' => (string) Str::uuid(),
+                'academy_id' => (string) $group->academy_id,
+                'group_id' => (string) $group->id,
+                'student_id' => $studentId,
+                'joined_on' => max($today, Carbon::parse($group->start_date)->format('Y-m-d')),
+                'status' => 'ACTIVE',
+                'price_minor' => $row->price_minor,
+                'added_by' => $actorUserId === null ? null : $this->userOrNull($actorUserId),
+            ]);
+            $rejoined++;
+
+            $this->billing->onMemberResumed($group, $studentId);
+        }
+
+        return $rejoined;
+    }
+
     // ── The sheet ────────────────────────────────────────────────────────────
 
     /**

@@ -187,6 +187,45 @@ final class SessionSubstituteController extends Controller
         return response()->json($report);
     }
 
+    /**
+     * POST /api/substitutes/paid — these substitute lessons were paid by hand (the office pays its
+     * substitutes weekly), so they come off the month's salary; `paid: false` puts them back.
+     */
+    public function markPaid(Request $request): JsonResponse
+    {
+        Gate::authorize('payout.adjust');
+
+        $data = $request->validate([
+            'session_ids' => ['required', 'array', 'min:1', 'max:200'],
+            'session_ids.*' => ['uuid'],
+            'paid' => ['sometimes', 'boolean'],
+        ]);
+        $paid = (bool) ($data['paid'] ?? true);
+
+        $academyId = $this->currentAcademyId();
+        $ctx = $this->ctx();
+
+        $ids = DB::table('sessions')
+            ->where('academy_id', $academyId)
+            ->whereIn('id', $data['session_ids'])
+            ->whereNotNull('original_teacher_id')
+            ->pluck('id');
+
+        $done = 0;
+        DB::transaction(function () use ($ids, $paid, $academyId, $ctx, &$done): void {
+            foreach ($ids as $id) {
+                if ($paid) {
+                    $done += $this->payroll->markSubstitutePaid((string) $id, $academyId, (string) $ctx->userId, $ctx->role) !== null ? 1 : 0;
+                } else {
+                    $this->payroll->unmarkSubstitutePaid((string) $id, $academyId, (string) $ctx->userId, $ctx->role);
+                    $done++;
+                }
+            }
+        });
+
+        return response()->json(['ok' => true, 'count' => $done]);
+    }
+
     /** @return array<string,mixed> */
     private function settingsPayload(string $academyId): array
     {

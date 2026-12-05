@@ -655,6 +655,7 @@ export function ModernDashboard() {
                         // "lesson starting now" alert, so the click must not need another page.
                         <FollowControl
                           sessionId={s.id}
+                          rooms={[s.meeting_url, s.meeting_url_2]}
                           followed={
                             followed[s.id] ??
                             (s.followed_at ? { followed_at: s.followed_at, followed_by_name: s.followed_by_name ?? null } : null)

@@ -171,7 +171,10 @@ final class GroupAlerts
         $result['detected'] = $detected;
 
         if ($connected && $token !== null) {
-            $outcomes = $this->dispatch($token, $setup['groups'], $claimed, $setup['timezone'], $now, $setup['reminders']['language'] ?? 'ar');
+            $outcomes = $this->dispatch($token, $setup['groups'], $claimed, $setup['timezone'], $now, $setup['reminders']['language'] ?? 'ar', [
+                'reminder_text' => $setup['reminders']['reminder_text'] ?? null,
+                'starting_text' => $setup['reminders']['starting_text'] ?? null,
+            ]);
             if ($outcomes !== []) {
                 $this->inAcademy($academyId, fn () => $this->record($academyId, $setup['groups'], $outcomes, $now));
             }
@@ -973,7 +976,7 @@ final class GroupAlerts
      * @param  list<object>  $claimed
      * @return list<array{group_id: ?string, phone: ?string, recipient_kind: ?string, event_type: string, ids: list<string>, ok: bool, message_id: ?string, error: ?string}>
      */
-    private function dispatch(string $token, array $groups, array $claimed, string $timezone, CarbonImmutable $now, string $directLanguage = 'ar'): array
+    private function dispatch(string $token, array $groups, array $claimed, string $timezone, CarbonImmutable $now, string $directLanguage = 'ar', array $reminderTexts = []): array
     {
         $batches = [];
         foreach ($claimed as $row) {
@@ -1009,7 +1012,7 @@ final class GroupAlerts
                     array_map(fn (object $r): array => json_decode((string) $r->payload, true) ?: [], $chunk),
                     $group !== null ? $group->language : $directLanguage,
                     $timezone,
-                    $group !== null ? $group->settings : GroupAlertCatalog::DEFAULT_SETTINGS,
+                    ($group !== null ? $group->settings : GroupAlertCatalog::DEFAULT_SETTINGS) + $reminderTexts,
                     $now,
                 );
 

@@ -637,3 +637,28 @@ it('lists the team salaries for a month and ticks each one as transferred, keepi
     $this->getJson('/api/staff-salaries?year=2026&month=11')->assertForbidden();
     $this->patchJson("/api/staff-salaries/{$mona}/transfer", ['year' => 2026, 'month' => 11, 'transferred' => true])->assertForbidden();
 });
+
+it('puts a reward and a deduction on an employee\'s month, and the tick keeps the net (أنا مسلم #9)', function () {
+    Sanctum::actingAs($this->owner);
+    $mona = $this->postJson('/api/staff', ['full_name' => 'Mona', 'salary_minor' => 400000, 'currency' => 'EGP'])->json('staffId');
+    $row = fn (int $month = 11) => collect($this->getJson("/api/staff-salaries?year=2026&month={$month}")->assertOk()->json('rows'))->keyBy('id')[$mona];
+
+    $this->postJson("/api/staff-salaries/{$mona}/adjustments", ['year' => 2026, 'month' => 11, 'type' => 'REWARD', 'amount_minor' => 30000, 'reason' => 'متابعة ممتازة'])->assertCreated();
+    $deduction = $this->postJson("/api/staff-salaries/{$mona}/adjustments", ['year' => 2026, 'month' => 11, 'type' => 'DEDUCTION', 'amount_minor' => 10000, 'reason' => 'تأخير'])->assertCreated()->json('id');
+    $this->postJson("/api/staff-salaries/{$mona}/adjustments", ['year' => 2026, 'month' => 11, 'type' => 'REWARD', 'amount_minor' => 0, 'reason' => 'x'])->assertStatus(422);
+
+    expect($row())->toMatchArray(['salary_minor' => 400000, 'rewards_minor' => 30000, 'deductions_minor' => 10000, 'net_minor' => 420000])
+        ->and($row()['adjustments'])->toHaveCount(2)
+        // December is its own month.
+        ->and($row(12))->toMatchArray(['rewards_minor' => 0, 'net_minor' => 400000]);
+
+    $this->patchJson("/api/staff-salaries/{$mona}/transfer", ['year' => 2026, 'month' => 11, 'transferred' => true])->assertOk();
+    expect($row()['transferred_minor'])->toBe(420000);
+
+    $this->deleteJson("/api/staff-salaries/adjustments/{$deduction}")->assertOk();
+    expect($row())->toMatchArray(['deductions_minor' => 0, 'net_minor' => 430000]);
+
+    $supervisor = $this->makeUser($this->academy, 'SUPERVISOR', ['email' => 'sup-team-adj@test.local']);
+    Sanctum::actingAs($supervisor);
+    $this->postJson("/api/staff-salaries/{$mona}/adjustments", ['year' => 2026, 'month' => 11, 'type' => 'REWARD', 'amount_minor' => 100, 'reason' => 'x'])->assertForbidden();
+});

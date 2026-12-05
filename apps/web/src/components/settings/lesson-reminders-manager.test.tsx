@@ -178,7 +178,7 @@ describe("LessonRemindersManager", () => {
     await user.click(screen.getByTestId("reminders-save"));
 
     await waitFor(() =>
-      expect(api.updateLessonReminderSettings).toHaveBeenCalledWith({ lead_minutes: 60, at_start: true, language: "ar", channel: "GROUPS", audience: "BOTH" }),
+      expect(api.updateLessonReminderSettings).toHaveBeenCalledWith({ lead_minutes: 60, at_start: true, language: "ar", channel: "GROUPS", audience: "BOTH", reminder_text: null, starting_text: null }),
     );
   });
 
@@ -249,7 +249,7 @@ describe("LessonRemindersManager", () => {
     await user.click(screen.getByTestId("reminders-launch-button"));
 
     await waitFor(() => expect(api.launchLessonReminders).toHaveBeenCalled());
-    expect(api.updateLessonReminderSettings).toHaveBeenCalledWith({ lead_minutes: 30, at_start: true, language: "ar", channel: "PRIVATE", audience: "STUDENTS" });
+    expect(api.updateLessonReminderSettings).toHaveBeenCalledWith({ lead_minutes: 30, at_start: true, language: "ar", channel: "PRIVATE", audience: "STUDENTS", reminder_text: null, starting_text: null });
     const [saved] = vi.mocked(api.updateLessonReminderSettings).mock.invocationCallOrder;
     const [launched] = vi.mocked(api.launchLessonReminders).mock.invocationCallOrder;
     expect(saved).toBeLessThan(launched ?? 0);

@@ -207,3 +207,31 @@ it('ignores a replaced session reporting itself logged out', function () {
     $post($this->sessionId, 'logged_out')->assertOk();
     expect(storedSession($this->academy)->wasender_session_status)->toBe('LOGGED_OUT');
 });
+
+it('tells the office on every page when the linked number is out, and stays quiet otherwise (أنا مسلم #8)', function () {
+    // Never linked: nothing to warn about.
+    Sanctum::actingAs($this->owner);
+    $this->getJson('/api/academy/whatsapp/health')->assertOk()->assertJsonPath('down', false);
+
+    fakeGateway('missing');
+    $this->postJson('/api/academy/whatsapp/connect')->assertOk();
+    $set = function (string $state): void {
+        test()->enterAcademyAsSuperAdmin($this->academy);
+        DB::table('academy_automation_settings')->where('academy_id', $this->academy)->update(['wasender_session_status' => $state]);
+        test()->clearTenantContext();
+    };
+
+    $set('CONNECTED');
+    Sanctum::actingAs($this->owner);
+    $this->getJson('/api/academy/whatsapp/health')->assertOk()->assertJsonPath('down', false);
+
+    $set('LOGGED_OUT');
+    Sanctum::actingAs($this->owner);
+    $this->getJson('/api/academy/whatsapp/health')->assertOk()->assertJsonPath('down', true)->assertJsonPath('state', 'LOGGED_OUT');
+
+    // A supervisor sees it too; a teacher is never told.
+    Sanctum::actingAs($this->makeUser($this->academy, 'SUPERVISOR', ['email' => 'sup-wa-health@test.local']));
+    $this->getJson('/api/academy/whatsapp/health')->assertOk()->assertJsonPath('down', true);
+    Sanctum::actingAs($this->makeUser($this->academy, 'TEACHER', ['email' => 'teacher-wa-health@test.local']));
+    $this->getJson('/api/academy/whatsapp/health')->assertOk()->assertJsonPath('down', false);
+});

@@ -915,3 +915,42 @@ it('offers the switch on the Super Admin feature list, off by default', function
     expect($catalog::capabilitiesOfModule('WHATSAPP'))->toContain('whatsapp.group_reminders')
         ->and($catalog::OPT_IN_CAPABILITIES)->toContain('whatsapp.group_reminders');
 });
+
+it('sends the academy\'s own wording when it wrote one, and the built-in message again once cleared (أنا مسلم #8)', function () {
+    assignReminderGroup($this->academy, 'students', $this->omar, '111-1@g.us', ['language' => 'ar']);
+    reminderLesson($this->academy, $this->omar, $this->teacher, '2026-11-03 13:30:00+00');
+
+    Sanctum::actingAs($this->owner);
+    $this->putJson('/api/lesson-reminders/settings', [
+        'lead_minutes' => 30, 'at_start' => true, 'language' => 'ar',
+        'reminder_text' => "السلام عليكم\nحلقة {الطالب} مع {المعلم} الساعة {الموعد} ({المتبقي})",
+    ])->assertOk()->assertJsonPath('settings.reminder_text', "السلام عليكم\nحلقة {الطالب} مع {المعلم} الساعة {الموعد} ({المتبقي})");
+
+    reminderSweep($this->academy, '2026-11-03 13:00:00+00');
+    expect(reminderSends()[0]['text'])->toBe("السلام عليكم\nحلقة Omar Pupil مع Mona Teacher الساعة 3:30 م (بعد 30 دقيقة)");
+
+    // "Starting now" has no wording of its own, so it keeps the built-in one.
+    reminderSweep($this->academy, '2026-11-03 13:30:10+00');
+    expect(reminderSends()[1]['text'])->toContain('حان موعد الحصة الآن');
+
+    $this->putJson('/api/lesson-reminders/settings', ['lead_minutes' => 30, 'at_start' => true, 'language' => 'ar', 'reminder_text' => '  '])
+        ->assertOk()->assertJsonPath('settings.reminder_text', null);
+});
+
+it('puts the teacher\'s room link where the academy wrote {الرابط} (أنا مسلم #8.1)', function () {
+    assignReminderGroup($this->academy, 'students', $this->omar, '111-1@g.us', ['language' => 'ar']);
+    reminderLesson($this->academy, $this->omar, $this->teacher, '2026-11-03 13:30:00+00');
+    $this->clearTenantContext();
+    $this->enterAcademyAsSuperAdmin($this->academy);
+    DB::table('teachers')->where('id', $this->teacher)->update(['meeting_url' => 'https://meet.google.com/abc-defg-hij']);
+    $this->clearTenantContext();
+
+    Sanctum::actingAs($this->owner);
+    $this->putJson('/api/lesson-reminders/settings', [
+        'lead_minutes' => 30, 'at_start' => true, 'language' => 'ar',
+        'reminder_text' => "حلقة {الطالب}\nرابط الدخول: {الرابط}",
+    ])->assertOk();
+
+    reminderSweep($this->academy, '2026-11-03 13:00:00+00');
+    expect(reminderSends()[0]['text'])->toBe("حلقة Omar Pupil\nرابط الدخول: https://meet.google.com/abc-defg-hij");
+});

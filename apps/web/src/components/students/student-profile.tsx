@@ -488,6 +488,7 @@ export function StudentProfile({ studentId }: { studentId: string }) {
         ) : (
           <ReactivatePanel
             studentId={studentId}
+            resumeOn={(data.student.resume_on as string | null | undefined) ?? null}
             onReactivated={() => {
               setNotice(t("form.saved"));
               void refresh();

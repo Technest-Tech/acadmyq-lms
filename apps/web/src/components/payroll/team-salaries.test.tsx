@@ -17,7 +17,8 @@ function member(over: Partial<StaffSalaryRow>): StaffSalaryRow {
   return {
     id: "s1", full_name: "Mona", login_role: null, salary_minor: 400000, currency: "EGP",
     payout_method: "WALLET", payout_handle: "01012345678",
-    transferred_at: null, transferred_minor: null, transferred_by_name: null, ...over,
+    transferred_at: null, transferred_minor: null, transferred_by_name: null,
+    rewards_minor: 0, deductions_minor: 0, net_minor: over.salary_minor ?? 400000, adjustments: [], ...over,
   };
 }
 

@@ -1,13 +1,22 @@
 "use client";
 
-import { Briefcase } from "lucide-react";
+import { Briefcase, Loader2, Plus, X } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { PayoutHandle } from "@/components/ui/payout-handle";
 import { Switch } from "@/components/ui/switch";
-import { ApiError, listStaffSalaries, setStaffSalaryTransferred, type StaffSalaryRow } from "@/lib/api";
+import {
+  addStaffSalaryAdjustment,
+  ApiError,
+  listStaffSalaries,
+  removeStaffSalaryAdjustment,
+  setStaffSalaryTransferred,
+  type StaffSalaryRow,
+} from "@/lib/api";
 import { useCapability } from "@/lib/capabilities";
 import { formatMoney } from "@/lib/money";
 import { roleLabel } from "@/lib/roles";
@@ -30,6 +39,7 @@ export function TeamSalaries({ period }: { period: { year: number; month: number
   const visible = useCapability("staff") && can("staff.read") && can("staff.set_salary");
   const canMark = can("payout.adjust");
   const [rows, setRows] = useState<StaffSalaryRow[] | null>(null);
+  const [adjusting, setAdjusting] = useState<StaffSalaryRow | null>(null);
   const [token, setToken] = useState(0);
   const reload = useCallback(() => setToken((n) => n + 1), []);
 
@@ -52,7 +62,7 @@ export function TeamSalaries({ period }: { period: { year: number; month: number
 
   const totals = new Map<string, number>();
   for (const r of rows) {
-    if (r.currency && r.salary_minor > 0) totals.set(r.currency, (totals.get(r.currency) ?? 0) + r.salary_minor);
+    if (r.currency && r.net_minor > 0) totals.set(r.currency, (totals.get(r.currency) ?? 0) + r.net_minor);
   }
   const money = (amount: number, currency: string) => formatMoney({ amount, currency }, locale);
   const monthName = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(new Date(period.year, period.month - 1, 1));
@@ -89,11 +99,49 @@ export function TeamSalaries({ period }: { period: { year: number; month: number
                     <PayoutHandle method={r.payout_method} handle={r.payout_handle} />
                   </div>
                   <div className="shrink-0 text-end">
-                    <p className="font-bold break-words tabular-nums">
-                      {r.salary_minor > 0 && r.currency ? money(r.salary_minor, r.currency) : "—"}
+                    <p className="font-bold break-words tabular-nums" data-testid={`team-net-${r.id}`}>
+                      {r.net_minor > 0 && r.currency ? money(r.net_minor, r.currency) : "—"}
                     </p>
-                    <p className="text-muted-foreground text-[11px]">{t("teamPerMonth")}</p>
+                    <p className="text-muted-foreground text-[11px]">
+                      {r.adjustments.length > 0 && r.currency ? t("teamOfSalary", { salary: money(r.salary_minor, r.currency) }) : t("teamPerMonth")}
+                    </p>
+                    {canMark && r.currency && (
+                      <button
+                        type="button"
+                        className="text-primary mt-0.5 inline-flex items-center gap-1 text-[11px] font-medium hover:underline"
+                        data-testid={`team-adjust-${r.id}`}
+                        onClick={() => setAdjusting(r)}
+                      >
+                        <Plus className="size-3" aria-hidden />
+                        {t("teamAdjust")}
+                      </button>
+                    )}
                   </div>
+                  {r.adjustments.length > 0 && r.currency && (
+                    <ul className="order-last basis-full space-y-1">
+                      {r.adjustments.map((a) => (
+                        <li key={a.id} className="flex items-center gap-2 text-[11px]" data-testid={`team-adjustment-${a.id}`}>
+                          <span className={a.type === "REWARD" ? "font-semibold text-emerald-700 tabular-nums dark:text-emerald-300" : "text-destructive font-semibold tabular-nums"}>
+                            {a.type === "REWARD" ? "+" : "−"}
+                            {money(a.amount_minor, r.currency ?? "")}
+                          </span>
+                          <span className="text-muted-foreground min-w-0 truncate">
+                            {t(a.type === "REWARD" ? "teamReward" : "teamDeduction")} · {a.reason}
+                          </span>
+                          {canMark && (
+                            <button
+                              type="button"
+                              aria-label={t("teamAdjustRemove")}
+                              className="text-muted-foreground hover:text-destructive"
+                              onClick={() => void removeStaffSalaryAdjustment(a.id).then(reload).catch(() => undefined)}
+                            >
+                              <X className="size-3" aria-hidden />
+                            </button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <div className="basis-36">
                     <StaffTransferCell row={r} period={period} canMark={canMark} onChanged={reload} />
                   </div>
@@ -113,7 +161,123 @@ export function TeamSalaries({ period }: { period: { year: number; month: number
           </>
         )}
       </div>
+
+      <StaffAdjustmentModal
+        row={adjusting}
+        period={period}
+        monthName={monthName}
+        onClose={() => setAdjusting(null)}
+        onSaved={() => {
+          setAdjusting(null);
+          reload();
+        }}
+      />
     </section>
+  );
+}
+
+/** A reward or a deduction on one employee's month (أنا مسلم, support #9). */
+function StaffAdjustmentModal({
+  row,
+  period,
+  monthName,
+  onClose,
+  onSaved,
+}: {
+  row: StaffSalaryRow | null;
+  period: { year: number; month: number };
+  monthName: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const t = useTranslations("payroll");
+  const [type, setType] = useState<"REWARD" | "DEDUCTION">("REWARD");
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (row === null) return;
+    setType("REWARD");
+    setAmount("");
+    setReason("");
+    setError(null);
+  }, [row]);
+
+  async function save() {
+    if (row === null) return;
+    const value = Number(amount.trim().replace(",", "."));
+    if (!Number.isFinite(value) || value <= 0 || reason.trim() === "") {
+      setError(t("teamAdjustInvalid"));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await addStaffSalaryAdjustment(row.id, { ...period, type, amount_minor: Math.round(value * 100), reason: reason.trim() });
+      onSaved();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const input =
+    "border-input bg-background focus:border-primary focus:ring-primary/15 w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none transition-colors focus:ring-3";
+
+  return (
+    <Modal
+      open={row !== null}
+      onClose={onClose}
+      title={t("teamAdjustTitle", { name: row?.full_name ?? "", month: monthName })}
+      footer={
+        <>
+          <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
+            {t("teamAdjustCancel")}
+          </Button>
+          <Button type="button" disabled={busy} data-testid="team-adjust-save" onClick={() => void save()}>
+            {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
+            {t("teamAdjustSave")}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-2">
+          {(["REWARD", "DEDUCTION"] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              data-testid={`team-adjust-type-${k}`}
+              aria-pressed={type === k}
+              className={
+                type === k
+                  ? "border-primary bg-primary/10 text-primary rounded-xl border px-3 py-2 text-sm font-semibold"
+                  : "text-muted-foreground rounded-xl border px-3 py-2 text-sm"
+              }
+              onClick={() => setType(k)}
+            >
+              {t(k === "REWARD" ? "teamReward" : "teamDeduction")}
+            </button>
+          ))}
+        </div>
+        <label className="block space-y-1.5">
+          <span className="text-muted-foreground text-xs font-medium">{t("teamAdjustAmount", { currency: row?.currency ?? "" })}</span>
+          <input inputMode="decimal" dir="ltr" className={input} value={amount} disabled={busy} data-testid="team-adjust-amount" onChange={(e) => setAmount(e.target.value)} />
+        </label>
+        <label className="block space-y-1.5">
+          <span className="text-muted-foreground text-xs font-medium">{t("teamAdjustReason")}</span>
+          <input className={input} value={reason} maxLength={200} disabled={busy} data-testid="team-adjust-reason" onChange={(e) => setReason(e.target.value)} />
+        </label>
+        {error && (
+          <p role="alert" className="text-destructive border-destructive/20 bg-destructive/5 rounded-xl border px-3 py-2 text-xs font-medium">
+            {error}
+          </p>
+        )}
+      </div>
+    </Modal>
   );
 }
 
@@ -174,11 +338,11 @@ function StaffTransferCell({
       {isDone && when !== null && (
         <span className="text-muted-foreground text-[11px]">{[when, row.transferred_by_name].filter(Boolean).join(" · ")}</span>
       )}
-      {isDone && sent !== null && row.currency && sent !== row.salary_minor && (
+      {isDone && sent !== null && row.currency && sent !== row.net_minor && (
         <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400" data-testid={`staff-transfer-differs-${row.id}`}>
           {t("transferDiffers", {
             sent: formatMoney({ amount: sent, currency: row.currency }, locale),
-            total: formatMoney({ amount: row.salary_minor, currency: row.currency }, locale),
+            total: formatMoney({ amount: row.net_minor, currency: row.currency }, locale),
           })}
         </span>
       )}

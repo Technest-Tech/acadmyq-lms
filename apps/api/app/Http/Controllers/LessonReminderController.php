@@ -114,7 +114,12 @@ final class LessonReminderController extends Controller
             'language' => ['required', Rule::in(['ar', 'en'])],
             'channel' => ['sometimes', Rule::in(LessonGroupReminders::CHANNELS)],
             'audience' => ['sometimes', Rule::in(LessonGroupReminders::AUDIENCES)],
+            // The academy's own wording; empty = back to the built-in message.
+            'reminder_text' => ['sometimes', 'nullable', 'string', 'max:1000'],
+            'starting_text' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ]);
+
+        $text = static fn (?string $v): ?string => ($v !== null && trim($v) !== '') ? trim($v) : null;
 
         $fields = [
             'lesson_reminder_lead_minutes' => (int) $data['lead_minutes'],
@@ -122,6 +127,8 @@ final class LessonReminderController extends Controller
             'lesson_reminder_language' => $data['language'],
             ...(isset($data['channel']) ? ['lesson_reminder_channel' => $data['channel']] : []),
             ...(isset($data['audience']) ? ['lesson_reminder_audience' => $data['audience']] : []),
+            ...(array_key_exists('reminder_text', $data) ? ['lesson_reminder_text' => $text($data['reminder_text'])] : []),
+            ...(array_key_exists('starting_text', $data) ? ['lesson_starting_text' => $text($data['starting_text'])] : []),
         ];
         $this->saveSettings($academyId, $fields);
 

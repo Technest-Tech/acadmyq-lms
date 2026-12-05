@@ -674,6 +674,7 @@ function PendingRow({
           "lesson starting now" WhatsApp alert, so the click must not need another page. */}
       <FollowControl
         sessionId={session.id}
+        rooms={[session.meeting_url, session.meeting_url_2]}
         followed={followed}
         canFollow={canFollow}
         onFollowed={onFollowed}

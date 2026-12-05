@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\Audit;
+use App\Support\StudentStatus;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -46,12 +48,31 @@ final class StudentWindDown
             $this->centreSubscriptions->windDown($studentId, 'STUDENT_REMOVED', $actorUserId, $actorRole);
         }
 
+        // What is about to be ended, remembered on the student so coming back restores exactly this.
+        $snapshot = [
+            'subscriptions' => DB::table('subscriptions')
+                ->where('student_id', $studentId)->where('status', 'ACTIVE')->whereNull('deleted_at')
+                ->pluck('id')->map(fn ($v) => (string) $v)->all(),
+            'assignments' => DB::table('student_teacher_assignments')
+                ->where('student_id', $studentId)->whereNull('ended_at')
+                ->pluck('id')->map(fn ($v) => (string) $v)->all(),
+            'schedules' => DB::table('schedules')
+                ->where('student_id', $studentId)->whereNull('deleted_at')
+                ->where(fn ($q) => $q->where('is_active', true)->orWhere('paused_by_suspension', true))
+                ->pluck('id')->map(fn ($v) => (string) $v)->all(),
+            'stopped_on' => $now->toDateString(),
+        ];
+        // A second run on a student already wound down (the repair) finds nothing — keep the first.
+        if ($snapshot['subscriptions'] !== [] || $snapshot['assignments'] !== [] || $snapshot['schedules'] !== []) {
+            DB::table('students')->where('id', $studentId)->update(['stop_snapshot' => json_encode($snapshot)]);
+        }
+
         $endedSubscription = DB::table('subscriptions')
-            ->where('student_id', $studentId)->where('status', 'ACTIVE')->whereNull('deleted_at')
+            ->whereIn('id', $snapshot['subscriptions'])
             ->update(['status' => 'ENDED', 'updated_at' => $now]);
 
         $closedAssignment = DB::table('student_teacher_assignments')
-            ->where('student_id', $studentId)->whereNull('ended_at')
+            ->whereIn('id', $snapshot['assignments'])
             ->update(['ended_at' => $now, 'updated_at' => $now]);
 
         return [
@@ -62,6 +83,97 @@ final class StudentWindDown
             'groups_left' => $this->groups->leaveAllFor($studentId, self::REASON),
             'trials_cancelled' => $this->cancelBookedTrials($studentId, $now),
         ] + $this->windDownLessons($studentId, $now, $actorUserId);
+    }
+
+    /**
+     * Reactivate one stopped student — the single door for the desk's button and the timed return:
+     * active again as a REGULAR student, then {@see restore()}, audited.
+     *
+     * @param  object  $student  the `students` row, still carrying its `deleted_at`
+     * @return array{subscriptions: int, assignments: int, schedules: int, groups_rejoined: int, sessions_shown: int}
+     */
+    public function bringBack(object $student, string $academyId, ?string $actorUserId, ?string $actorRole, string $trigger = 'manual'): array
+    {
+        $now = Carbon::now();
+        DB::table('students')->where('id', $student->id)->update([
+            'status' => StudentStatus::REGULAR,
+            'deleted_at' => null,
+            'resume_on' => null,
+            'updated_at' => $now,
+        ]);
+        $restored = $this->restore((string) $student->id, $now, $actorUserId);
+
+        Audit::log('student.reactivate', 'student', (string) $student->id, $academyId, $actorUserId, $actorRole,
+            after: ['status' => StudentStatus::REGULAR, 'deleted_at' => null, 'trigger' => $trigger] + $restored,
+            before: ['status' => $student->status]);
+
+        return $restored;
+    }
+
+    /**
+     * The student comes back (reactivate, or the day a timed stop ends): what {@see run()} ended and
+     * remembered in `students.stop_snapshot` is put back as it was — the subscription, the teachers,
+     * the timetables (lessons from now on, never the gap) and the group seats — and their lessons
+     * return to the calendar and the log. Call it AFTER `students.deleted_at` is cleared: the
+     * generator skips a removed student.
+     *
+     * Not put back: a lesson package the stop closed (closing billed the hours it used — a new one
+     * is opened by hand), a trial it cancelled, and the unmarked lessons it closed. A timetable or
+     * assignment whose teacher has left since stays off. A student stopped before the snapshot
+     * existed gets their lessons back and nothing else. Idempotent: the snapshot is spent once.
+     *
+     * @return array{subscriptions: int, assignments: int, schedules: int, groups_rejoined: int, sessions_shown: int}
+     */
+    public function restore(string $studentId, Carbon $now, ?string $actorUserId): array
+    {
+        $raw = DB::table('students')->where('id', $studentId)->value('stop_snapshot');
+        $snapshot = is_string($raw) ? (json_decode($raw, true) ?: []) : [];
+        DB::table('students')->where('id', $studentId)->update(['stop_snapshot' => null]);
+
+        $hasActive = DB::table('subscriptions')
+            ->where('student_id', $studentId)->where('status', 'ACTIVE')->whereNull('deleted_at')->exists();
+        $subscriptions = $hasActive ? 0 : DB::table('subscriptions')
+            ->whereIn('id', $snapshot['subscriptions'] ?? [])
+            ->where('student_id', $studentId)->where('status', 'ENDED')->whereNull('deleted_at')
+            ->update(['status' => 'ACTIVE', 'updated_at' => $now]);
+
+        $assignments = DB::table('student_teacher_assignments as a')
+            ->whereIn('a.id', $snapshot['assignments'] ?? [])
+            ->where('a.student_id', $studentId)->whereNotNull('a.ended_at')
+            ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('teachers as te')
+                ->whereColumn('te.id', 'a.teacher_id')->whereNull('te.deleted_at'))
+            ->update(['ended_at' => null, 'updated_at' => $now]);
+
+        $scheduleIds = DB::table('schedules as sc')
+            ->whereIn('sc.id', $snapshot['schedules'] ?? [])
+            ->where('sc.student_id', $studentId)->whereNotNull('sc.deleted_at')
+            ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('teachers as te')
+                ->whereColumn('te.id', 'sc.teacher_id')->whereNull('te.deleted_at'))
+            ->pluck('sc.id');
+        if ($scheduleIds->isNotEmpty()) {
+            DB::table('schedules')->whereIn('id', $scheduleIds)->update(['deleted_at' => null, 'updated_at' => $now]);
+            // A timetable the family's suspension had switched off stays off until the family resumes.
+            DB::table('schedules')->whereIn('id', $scheduleIds)->where('paused_by_suspension', false)->update(['is_active' => true]);
+
+            [$windowStart, $windowEnd] = SessionGenerator::defaultWindow();
+            foreach ($scheduleIds as $scheduleId) {
+                $this->generator->generateForSchedule((string) $scheduleId, $windowStart, $windowEnd);
+            }
+        }
+
+        $shown = DB::table('sessions')
+            ->where('student_id', $studentId)->whereNotNull('hidden_at')
+            ->update(['hidden_at' => null]);
+
+        return [
+            'subscriptions' => $subscriptions,
+            'assignments' => $assignments,
+            'schedules' => $scheduleIds->count(),
+            'groups_rejoined' => isset($snapshot['stopped_on'])
+                ? $this->groups->rejoinAfterRemoval($studentId, (string) $snapshot['stopped_on'], $actorUserId)
+                : 0,
+            'sessions_shown' => $shown,
+        ];
     }
 
     /**
@@ -155,7 +267,7 @@ final class StudentWindDown
 
         // Every lesson they ever had — attended, cancelled, the ones just closed above — leaves the
         // calendar and the attendance page. Display only: billing and payroll still read the rows.
-        // Reactivation does NOT bring them back, so a returning student starts over.
+        // Reactivation brings them back ({@see restore()}).
         $hidden = DB::table('sessions')
             ->where('student_id', $studentId)
             ->whereNull('hidden_at')

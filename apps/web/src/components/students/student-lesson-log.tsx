@@ -311,6 +311,10 @@ export function LessonRow({
   const unmarked =
     state === "UNMARKED" || (state === null && lesson.status === "SCHEDULED" && Date.parse(lesson.scheduled_at_utc) < Date.now());
   const voided = isVoided(lesson.status);
+  // A cancelled lesson the family pays for all the same (off their package, or on their bill).
+  const charged =
+    (lesson.status === "CANCELLED_BY_TEACHER" || lesson.status === "CANCELLED_BY_STUDENT") &&
+    (("counts" in lesson && lesson.counts === true) || lesson.billed === true);
   const day = new Intl.DateTimeFormat(locale, {
     weekday: "long",
     day: "numeric",
@@ -337,6 +341,11 @@ export function LessonRow({
               {t("planned")}
             </span>
           )}
+          {charged && lesson.status_reason && (
+            <span className="min-w-0 truncate" data-testid="lesson-log-reason">
+              {t("reason", { reason: lesson.status_reason })}
+            </span>
+          )}
           {lesson.teacher_name && (
             <span className="flex min-w-0 items-center gap-1">
               <GraduationCap className="size-3 shrink-0" aria-hidden />
@@ -356,6 +365,15 @@ export function LessonRow({
       >
         {unmarked ? t("unmarked") : state === "UPCOMING" ? t("upcoming") : tStatus(`status.${lesson.status}`)}
       </span>
+      {charged && (
+        <span
+          className="inline-flex shrink-0 items-center rounded-full border border-rose-200 bg-rose-50 px-2.5 py-1 text-[0.7rem] font-semibold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+          title={lesson.status_reason ?? undefined}
+          data-testid="lesson-log-charged"
+        >
+          {t("charged")}
+        </span>
+      )}
       {action}
     </li>
   );

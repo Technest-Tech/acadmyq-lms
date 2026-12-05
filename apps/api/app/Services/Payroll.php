@@ -213,8 +213,81 @@ final class Payroll implements PayoutHook
             ],
         );
 
+        // A substitute's lesson marked "paid by hand" took its own amount off this statement; with
+        // the line gone that deduction has nothing to stand on.
+        $this->dropSubstitutePaid((string) $session->id);
+
         // The month's gross shrank — re-derive the percent-based quality deductions against it.
         $this->quality()->syncPayout($payoutId);
+    }
+
+    /**
+     * Mark a substitute's lesson as paid by hand: its amount comes off the statement holding its
+     * line, as one deduction tied to the lesson. Idempotent. Null when the lesson has no line yet.
+     *
+     * @throws ValidationException a statement paid from the treasury is refused
+     */
+    public function markSubstitutePaid(string $sessionId, string $academyId, string $actorUserId, string $actorRole): ?string
+    {
+        $existing = DB::table('payout_adjustments')->where('session_id', $sessionId)->where('source', 'SUBSTITUTE_PAID')->value('id');
+        if ($existing !== null) {
+            return (string) $existing;
+        }
+
+        $line = $this->lessonLine($sessionId);
+        if ($line === null || (int) $line->amount_minor <= 0) {
+            return null;
+        }
+
+        $session = DB::table('sessions as se')
+            ->leftJoin('students as st', 'st.id', '=', 'se.student_id')
+            ->where('se.id', $sessionId)
+            ->first(['st.full_name as student_name']);
+
+        $reason = 'حصة بديل دُفعت خارج الراتب — '.$line->session_date
+            .($session?->student_name ? ' — '.$session->student_name : '');
+
+        return $this->correcting((string) $line->payout_id, function () use ($line, $sessionId, $academyId, $reason, $actorUserId, $actorRole): string {
+            $id = $this->addAdjustment(
+                payoutId: (string) $line->payout_id,
+                academyId: $academyId,
+                type: 'DEDUCTION',
+                amountMinor: (int) $line->amount_minor,
+                reason: mb_substr($reason, 0, 200),
+                details: null,
+                actorUserId: $actorUserId,
+                actorRole: $actorRole,
+            );
+            DB::table('payout_adjustments')->where('id', $id)->update(['source' => 'SUBSTITUTE_PAID', 'session_id' => $sessionId]);
+
+            return $id;
+        });
+    }
+
+    /** Undo {@see markSubstitutePaid}: the lesson is owed on its statement again. Idempotent. */
+    public function unmarkSubstitutePaid(string $sessionId, string $academyId, string $actorUserId, string $actorRole): void
+    {
+        $adjustment = DB::table('payout_adjustments')->where('session_id', $sessionId)->where('source', 'SUBSTITUTE_PAID')->first(['id', 'payout_id']);
+        if ($adjustment === null) {
+            return;
+        }
+
+        $this->correcting((string) $adjustment->payout_id, fn () => $this->removeAdjustment((string) $adjustment->id, $academyId, $actorUserId, $actorRole));
+    }
+
+    /** The lesson's line is leaving its statement: its "paid by hand" deduction leaves with it. */
+    private function dropSubstitutePaid(string $sessionId): void
+    {
+        $rows = DB::table('payout_adjustments')->where('session_id', $sessionId)->where('source', 'SUBSTITUTE_PAID')->get(['id', 'payout_id', 'amount_minor']);
+        foreach ($rows as $row) {
+            DB::table('payout_adjustments')->where('id', $row->id)->delete();
+            $amount = (int) $row->amount_minor;
+            DB::table('payouts')->where('id', $row->payout_id)->update([
+                'deductions_minor' => DB::raw("deductions_minor - {$amount}"),
+                'total_minor' => DB::raw("total_minor + {$amount}"),
+                'updated_at' => now(),
+            ]);
+        }
     }
 
     // -------------------------------------------------------------------------

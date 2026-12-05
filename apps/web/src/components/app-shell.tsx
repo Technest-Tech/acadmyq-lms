@@ -105,6 +105,7 @@ import { getGroupLessonsSummary } from "@/lib/groups-api";
 import { roleLabel } from "@/lib/roles";
 import { getSubscriptionsSummary } from "@/lib/subscriptions-api";
 import { getSupportInboxSummary, getSupportSummary } from "@/lib/support-api";
+import { WhatsAppDownNotice } from "@/components/whatsapp/whatsapp-down-notice";
 import { cn } from "@/lib/utils";
 
 type NavKey =
@@ -2430,6 +2431,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {/* The device's clock disagrees with the academy's; a clock change is about to move lessons. */}
               <DeviceClockNotice className="mb-3" />
               <ClockChangeNotice pathname={pathname} className="mb-3" />
+              <WhatsAppDownNotice pathname={pathname} className="mb-3" />
               {children}
             </div>
           </main>

@@ -71,7 +71,7 @@ final class CalendarController extends Controller
             ->select([
                 'se.id', 'se.student_id', 'se.teacher_id', 'se.schedule_id',
                 'se.scheduled_at_utc', 'se.duration_minutes', 'se.status', 'se.status_reason',
-                'se.original_session_id',
+                'se.original_session_id', 'se.billed',
                 'st.full_name as student_name', 'te.full_name as teacher_name',
             ])
             ->orderBy('se.scheduled_at_utc')->orderBy('se.id');

@@ -113,11 +113,11 @@ final class GroupAlertMessage
                     ? 'يتكرر هذا التذكير كل '.$this->arDays($settings['payment_reminder_days']).' حتى يُسجَّل الدفع.'
                     : 'This reminder repeats every '.($settings['payment_reminder_days'] === 1 ? 'day' : $settings['payment_reminder_days'].' days').' until payment is recorded.',
             ],
-            GroupAlertCatalog::LESSON_REMINDER => [
+            GroupAlertCatalog::LESSON_REMINDER => $this->ownReminder($settings['reminder_text'] ?? null, $payloads, $ar, $timezone, $now) ?? [
                 $this->reminderHeadline($payloads, $ar, $now, true),
                 ...$this->reminderLines($payloads, $ar, $timezone, $now, true),
             ],
-            GroupAlertCatalog::LESSON_STARTING => [
+            GroupAlertCatalog::LESSON_STARTING => $this->ownReminder($settings['starting_text'] ?? null, $payloads, $ar, $timezone, $now) ?? [
                 $this->reminderHeadline($payloads, $ar, $now, false),
                 ...$this->reminderLines($payloads, $ar, $timezone, $now, false),
             ],
@@ -193,6 +193,50 @@ final class GroupAlertMessage
         return $ar
             ? '⏰ *تذكير: '.($trial ? 'الحصة التجريبية' : 'الحصة')." {$left}*"
             : '⏰ *'.($trial ? 'Trial lesson reminder' : 'Lesson reminder').": starts {$left}*";
+    }
+
+    /** The words an academy may put in its own reminder text, Arabic or English, in braces. */
+    public const REMINDER_PLACEHOLDERS = [
+        'student' => ['{الطالب}', '{student}'],
+        'teacher' => ['{المعلم}', '{teacher}'],
+        'time' => ['{الموعد}', '{time}'],
+        'left' => ['{المتبقي}', '{left}'],
+        'class' => ['{المجموعة}', '{class}'],
+        'link' => ['{الرابط}', '{link}'],
+    ];
+
+    /**
+     * The academy's own wording for a lesson reminder (أنا مسلم, support #8), once per lesson in the
+     * message. Null when the academy wrote none, so the built-in message stands.
+     *
+     * @param  list<array<string,mixed>>  $payloads
+     * @return list<string>|null
+     */
+    private function ownReminder(mixed $template, array $payloads, bool $ar, string $timezone, CarbonImmutable $now): ?array
+    {
+        if (! is_string($template) || trim($template) === '' || $payloads === []) {
+            return null;
+        }
+
+        $blocks = [];
+        foreach ($payloads as $p) {
+            $startsAt = (string) ($p['starts_at'] ?? '');
+            $values = [
+                'student' => ($p['kind'] ?? 'LESSON') === 'CLASS' ? $this->name($p['class'] ?? null) : $this->name($p['student'] ?? null),
+                'teacher' => $this->name($p['teacher'] ?? null),
+                'time' => $this->when($startsAt, $timezone, $now, $ar),
+                'left' => $this->timeLeft($startsAt, $now, $ar) ?? ($ar ? 'الآن' : 'now'),
+                'class' => $this->name($p['class'] ?? null),
+                'link' => trim((string) ($p['room'] ?? '')),
+            ];
+            $text = trim($template);
+            foreach (self::REMINDER_PLACEHOLDERS as $key => $tokens) {
+                $text = str_replace($tokens, $values[$key], $text);
+            }
+            $blocks[] = $text;
+        }
+
+        return [implode("\n\n", $blocks)];
     }
 
     /**

@@ -21,6 +21,12 @@ export interface LessonReminderChoices {
   language: "ar" | "en";
   channel: ReminderChannel;
   audience: ReminderAudience;
+  /**
+   * The academy's own wording for the reminder ahead of a lesson and for "starting now". null = the
+   * built-in message. {الطالب} {المعلم} {الموعد} {المتبقي} {المجموعة} are filled per lesson.
+   */
+  reminder_text?: string | null;
+  starting_text?: string | null;
 }
 
 export interface LessonReminderSettings extends LessonReminderChoices {

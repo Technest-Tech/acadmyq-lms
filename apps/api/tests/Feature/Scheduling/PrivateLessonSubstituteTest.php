@@ -233,3 +233,55 @@ it('sends each substitute last week\'s statement once, from Saturday 10:00 acade
     expect($row->dedupe_key)->toBe("substitute-week:{$this->sub}:2026-06-06")
         ->and($row->recipient_kind)->toBe('TEACHER');
 });
+
+it('takes a substitute lesson paid by hand off the month\'s salary, and puts it back (أنا مسلم 2026-12-05)', function () {
+    ($this->rates)(4000, 7000);
+    $lesson = ($this->lesson)();
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/sessions/{$lesson}/substitute", ['teacher_id' => $this->sub, 'kind' => 'BACKUP'])->assertOk();
+    $this->postJson("/api/sessions/{$lesson}/attendance", ['status' => 'ATTENDED'])->assertOk();
+
+    $payout = function (): object {
+        $this->asAcademy($this->academy);
+
+        return DB::table('payouts')->where('teacher_id', $this->sub)->first(['id', 'total_minor', 'deductions_minor']);
+    };
+    expect((int) $payout()->total_minor)->toBe(4000);
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson('/api/substitutes/paid', ['session_ids' => [$lesson]])->assertOk()->assertJsonPath('count', 1);
+    // Twice is once.
+    $this->postJson('/api/substitutes/paid', ['session_ids' => [$lesson]])->assertOk();
+    expect((int) $payout()->total_minor)->toBe(0)
+        ->and((int) $payout()->deductions_minor)->toBe(4000);
+
+    Sanctum::actingAs($this->owner);
+    $report = $this->getJson('/api/substitutes/report?from=2026-06-06&to=2026-06-12')->assertOk();
+    expect($report->json('lessons.0.paid_outside'))->toBeTrue()
+        ->and($report->json('teachers.0.total_minor'))->toBe(4000)
+        ->and($report->json('teachers.0.paid_minor'))->toBe(4000);
+
+    $this->postJson('/api/substitutes/paid', ['session_ids' => [$lesson], 'paid' => false])->assertOk();
+    expect((int) $payout()->total_minor)->toBe(4000)
+        ->and((int) $payout()->deductions_minor)->toBe(0);
+});
+
+it('drops the paid-by-hand mark when the lesson leaves the substitute', function () {
+    ($this->rates)(4000, 7000);
+    $lesson = ($this->lesson)();
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/sessions/{$lesson}/substitute", ['teacher_id' => $this->sub, 'kind' => 'BACKUP'])->assertOk();
+    $this->postJson("/api/sessions/{$lesson}/attendance", ['status' => 'ATTENDED'])->assertOk();
+    $this->postJson('/api/substitutes/paid', ['session_ids' => [$lesson]])->assertOk();
+
+    // The substitute is taken off: the line goes back to the main teacher.
+    $this->postJson("/api/sessions/{$lesson}/substitute", ['teacher_id' => null])->assertOk();
+
+    $this->asAcademy($this->academy);
+    $p = DB::table('payouts')->where('teacher_id', $this->sub)->first(['total_minor', 'deductions_minor']);
+    expect((int) $p->total_minor)->toBe(0)
+        ->and((int) $p->deductions_minor)->toBe(0)
+        ->and(DB::table('payout_adjustments')->where('session_id', $lesson)->count())->toBe(0);
+});
