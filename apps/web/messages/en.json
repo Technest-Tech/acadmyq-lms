@@ -3315,7 +3315,8 @@
       "sessionCount": "{count, plural, =0 {no sessions} one {# session} other {# sessions}}",
       "showingCount": "Showing {shown} of {total}",
       "trialEvent": "Trial",
-      "groupEvent": "Group lesson"
+      "groupEvent": "Group lesson",
+      "planEvent": "From the timetable"
     },
     "quickCreate": {
       "title": "New session",
@@ -3376,6 +3377,13 @@
       "teacher": "Teacher",
       "openCrm": "Open the CRM",
       "openTrials": "Open Trials",
+      "close": "Close"
+    },
+    "planEvent": {
+      "title": "Timetable hour",
+      "intro": "An hour from the student's timetable, for information only — not a recorded lesson and never billed. Add the lesson by hand once it has happened.",
+      "when": "When",
+      "teacher": "Teacher",
       "close": "Close"
     },
     "groupEvent": {

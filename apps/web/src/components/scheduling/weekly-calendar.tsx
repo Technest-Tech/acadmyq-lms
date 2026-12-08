@@ -1,7 +1,7 @@
 "use client";
 
 import { academyTimeZone } from "@/lib/academy-clock";
-import { CalendarDays, GraduationCap, Sparkles, Users, UsersRound } from "lucide-react";
+import { CalendarClock, CalendarDays, GraduationCap, Sparkles, Users, UsersRound } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import {
@@ -51,6 +51,7 @@ import {
   type AvailabilityWindow,
   type CalendarGroupLesson,
   type CalendarSession,
+  type CalendarPlanned,
   type CalendarTrial,
   getCalendar,
   listStudents,
@@ -122,6 +123,7 @@ export function WeeklyCalendar({
   const [sessions, setSessions] = useState<CalendarSession[]>([]);
   const [trials, setTrials] = useState<CalendarTrial[]>([]);
   const [groupLessons, setGroupLessons] = useState<CalendarGroupLesson[]>([]);
+  const [planned, setPlanned] = useState<CalendarPlanned[]>([]);
   const [selected, setSelected] = useState<CalendarSession | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Non-blocking info banner (e.g. conflict/availability warnings after a drag-reschedule).
@@ -208,11 +210,13 @@ export function WeeklyCalendar({
       setSessions(res.sessions);
       setTrials(res.trials ?? []);
       setGroupLessons(res.group_lessons ?? []);
+      setPlanned(res.planned ?? []);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
       setSessions([]);
       setTrials([]);
       setGroupLessons([]);
+      setPlanned([]);
     } finally {
       setLoading(false);
     }
@@ -337,9 +341,33 @@ export function WeeklyCalendar({
     [groupLessons],
   );
 
+  /**
+   * A timetable hour of an academy that types its lessons by hand, shaped the same way. It is what
+   * the timetable says will happen — information for whoever arranges the day — and `s.plan` is
+   * what keeps every lesson action away from it: there is no lesson row behind it.
+   */
+  const planEvents = useMemo<CalendarSession[]>(
+    () =>
+      planned.map((p) => ({
+        id: p.id,
+        student_id: p.student_id,
+        teacher_id: p.teacher_id,
+        schedule_id: p.schedule_id,
+        scheduled_at_utc: p.scheduled_at_utc,
+        duration_minutes: p.duration_minutes,
+        status: "SCHEDULED" as SessionStatus,
+        status_reason: null,
+        original_session_id: null,
+        student_name: p.student_name,
+        teacher_name: p.teacher_name,
+        plan: p,
+      })),
+    [planned],
+  );
+
   const events = useMemo(
-    () => [...sessions, ...trialEvents, ...groupEvents],
-    [sessions, trialEvents, groupEvents],
+    () => [...sessions, ...trialEvents, ...groupEvents, ...planEvents],
+    [sessions, trialEvents, groupEvents, planEvents],
   );
 
   // Apply the search + status filters to the fetched feed (everything downstream — views and
@@ -370,7 +398,7 @@ export function WeeklyCalendar({
     async (s: CalendarSession, day: string, startMin: number) => {
       // Trials are painted here, not managed — moving one is the Trials page's job (its id is a
       // trial id, which the session endpoint would rightly refuse).
-      if (s.trial || s.group) return;
+      if (s.trial || s.group || s.plan) return;
       const hh = String(Math.floor(startMin / 60)).padStart(2, "0");
       const mm = String(startMin % 60).padStart(2, "0");
       try {
@@ -660,7 +688,9 @@ export function WeeklyCalendar({
               ? t("trialEvent.title")
               : selected.group
                 ? t("groupEvent.title")
-                : t("actions.title", {
+                : selected.plan
+                  ? t("planEvent.title")
+                  : t("actions.title", {
                   name: selected.student_name ?? t("calendar.unnamedStudent"),
                 })
           }
@@ -677,6 +707,14 @@ export function WeeklyCalendar({
           ) : selected.group ? (
             <GroupEventCard
               lesson={selected.group}
+              tz={tz}
+              locale={locale}
+              t={t}
+              onClose={() => setSelected(null)}
+            />
+          ) : selected.plan ? (
+            <PlanEventCard
+              plan={selected.plan}
               tz={tz}
               locale={locale}
               t={t}
@@ -774,6 +812,83 @@ export function WeeklyCalendar({
           }}
         />
       )}
+    </div>
+  );
+}
+
+// ── Timetable hour card ───────────────────────────────────────────────────────
+
+/**
+ * A timetable hour of an academy that types its lessons by hand, read-only: who, with whom and
+ * when. It says plainly that this is the plan and not a lesson — nothing is marked or billed here.
+ */
+function PlanEventCard({
+  plan,
+  tz,
+  locale,
+  t,
+  onClose,
+}: {
+  plan: CalendarPlanned;
+  tz: string;
+  locale: string;
+  t: ReturnType<typeof useTranslations<"scheduling">>;
+  onClose: () => void;
+}) {
+  const start = new Date(plan.scheduled_at_utc);
+  const end = new Date(start.getTime() + plan.duration_minutes * 60_000);
+  const fmt = (d: Date) =>
+    new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: tz }).format(d);
+  const dayLabel = new Intl.DateTimeFormat(locale, {
+    dateStyle: "full",
+    timeZone: tz,
+  }).format(start);
+
+  return (
+    <div className="space-y-4" data-testid="calendar-plan-card">
+      <div className="bg-muted/40 flex items-start gap-3 rounded-xl border border-dashed px-4 py-3">
+        <CalendarClock className="text-muted-foreground mt-0.5 size-4 shrink-0" aria-hidden />
+        <div className="min-w-0">
+          <p className="text-sm font-semibold">
+            {plan.student_name ?? t("calendar.unnamedStudent")}
+            {plan.course ? <span className="text-muted-foreground ms-1.5 text-xs font-normal">{plan.course}</span> : null}
+          </p>
+          <p className="text-muted-foreground text-xs">{t("planEvent.intro")}</p>
+        </div>
+      </div>
+
+      <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div>
+          <dt className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
+            {t("planEvent.when")}
+          </dt>
+          <dd className="text-sm font-medium">
+            {dayLabel}
+            <span className="text-muted-foreground ms-1 tabular-nums" dir="ltr">
+              {fmt(start)} – {fmt(end)}
+            </span>
+          </dd>
+        </div>
+        <div>
+          <dt className="text-muted-foreground text-[11px] font-medium uppercase tracking-wide">
+            {t("planEvent.teacher")}
+          </dt>
+          <dd className="flex items-center gap-1.5 text-sm font-medium">
+            <GraduationCap className="text-muted-foreground size-3.5" aria-hidden />
+            {plan.teacher_name ?? "—"}
+          </dd>
+        </div>
+      </dl>
+
+      <div className="flex justify-end border-t pt-4">
+        <button
+          type="button"
+          onClick={onClose}
+          className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}
+        >
+          {t("planEvent.close")}
+        </button>
+      </div>
     </div>
   );
 }

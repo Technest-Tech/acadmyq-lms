@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Scheduling;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Scheduling\Concerns\InteractsWithScheduling;
 use App\Services\GroupLessonGenerator;
+use App\Services\TimetablePlan;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -105,9 +106,39 @@ final class CalendarController extends Controller
             'sessions' => $rows,
             'trials' => $this->trialsInWindow($fromUtc, $toUtc, $data),
             'group_lessons' => $this->groupLessonsInWindow($fromUtc, $toUtc, $data),
+            'planned' => $this->plannedInWindow($fromUtc, $toUtc, $data),
             'from' => $fromUtc->toIso8601String(),
             'to' => $toUtc->toIso8601String(),
         ]);
+    }
+
+    /**
+     * The fourth feed, for an academy that types every lesson by hand (`manual_lessons`): what its
+     * weekly timetables say will happen in the window ({@see TimetablePlan}). Information only —
+     * these are not `sessions` rows and nothing can be marked, moved or billed from them. Scoped
+     * like the sessions: a TEACHER sees their own timetables, an Owner may narrow to a teacher or a
+     * student. Empty for every other academy.
+     *
+     * @param  array<string,mixed>  $data  the validated query (teacherId / studentId)
+     * @return list<array<string,mixed>>
+     */
+    private function plannedInWindow(Carbon $fromUtc, Carbon $toUtc, array $data): array
+    {
+        $academyId = $this->ctx()->academyId;
+        if ($academyId === null || ! TimetablePlan::enabledFor($academyId)) {
+            return [];
+        }
+
+        $teacherId = $this->ctx()->role === 'TEACHER'
+            ? (string) $this->callerTeacherId()
+            : (! empty($data['teacherId']) ? (string) $data['teacherId'] : null);
+        $studentId = ! empty($data['studentId']) ? (string) $data['studentId'] : null;
+
+        return array_map(function (array $o): array {
+            $o['scheduled_at_utc'] = $o['scheduled_at_utc']->toIso8601String();
+
+            return $o;
+        }, (new TimetablePlan)->between($academyId, $fromUtc, $toUtc, $teacherId, $studentId));
     }
 
     /**

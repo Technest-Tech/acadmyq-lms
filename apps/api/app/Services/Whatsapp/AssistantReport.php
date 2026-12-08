@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Whatsapp;
 
+use App\Services\TimetablePlan;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -24,6 +26,9 @@ final class AssistantReport
     private const MAX_MESSAGES = 6;
 
     private const RULE = '━━━━━━━━━━━━━━';
+
+    /** A timetable hour of a by-hand academy ({@see TimetablePlan}): on the calendar, never a lesson row. */
+    private const PLAN = 'PLAN';
 
     /** Status → [emoji, words]. */
     private const SESSION_LABELS = [
@@ -82,7 +87,7 @@ final class AssistantReport
             array_push($messages, ...$this->pages(
                 '📅 *جدول حصص اليوم*', $this->dayLabel($now, $tz), $rows->count(), 'حصة',
                 $rows->map(fn (object $r): string => $this->entry($r, $tz, ! $withStatus || $r->status === 'SCHEDULED' ? null : self::SESSION_LABELS[(string) $r->status] ?? null))->all(),
-                'لا توجد حصص اليوم.', $rows->isEmpty() || ! $withStatus ? null : $totals,
+                'لا توجد حصص اليوم.', $rows->isEmpty() || ! $withStatus || $rows->contains('status', self::PLAN) ? null : $totals,
             ));
         }
 
@@ -151,7 +156,7 @@ final class AssistantReport
     {
         [$from, $to] = $this->day($now, $tz);
 
-        return DB::table('sessions as se')
+        $rows = DB::table('sessions as se')
             ->leftJoin('students as st', 'st.id', '=', 'se.student_id')
             ->leftJoin('teachers as te', 'te.id', '=', 'se.teacher_id')
             ->where('se.academy_id', $academyId)
@@ -160,6 +165,25 @@ final class AssistantReport
             ->where('se.scheduled_at_utc', '<', $to)
             ->orderBy('se.scheduled_at_utc')->orderBy('se.id')
             ->get(['se.scheduled_at_utc', 'se.duration_minutes', 'se.status', 'st.full_name as student', 'te.full_name as teacher']);
+
+        // An academy that types its lessons by hand has no generated ones: its day is what the
+        // timetables say, as on its calendar. Those hours ride along as `PLAN` — information, with
+        // no outcome to wait for — beside whatever was really typed (which already hides its hour).
+        if (! TimetablePlan::enabledFor($academyId)) {
+            return $rows;
+        }
+        $plan = (new TimetablePlan)->between($academyId, Carbon::parse($from), Carbon::parse($to)->subSecond());
+
+        return $rows
+            ->concat(array_map(fn (array $o): object => (object) [
+                'scheduled_at_utc' => $o['scheduled_at_utc']->format('Y-m-d H:i:sP'),
+                'duration_minutes' => $o['duration_minutes'],
+                'status' => self::PLAN,
+                'student' => $o['student_name'],
+                'teacher' => $o['teacher_name'],
+            ], $plan))
+            ->sortBy(fn (object $r): int => CarbonImmutable::parse($r->scheduled_at_utc)->getTimestamp())
+            ->values();
     }
 
     /** @return Collection<int, object> */
@@ -201,6 +225,9 @@ final class AssistantReport
      */
     private function standing(object $row, CarbonImmutable $now): array
     {
+        if ($row->status === self::PLAN) {
+            return ['🗓', 'من الجدول'];
+        }
         if ($row->status !== 'SCHEDULED') {
             return self::SESSION_LABELS[(string) $row->status] ?? ['▫️', (string) $row->status];
         }

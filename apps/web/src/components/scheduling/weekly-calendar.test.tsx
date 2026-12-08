@@ -164,6 +164,42 @@ describe("WeeklyCalendar (Sprint 5 §5.5)", () => {
     expect(screen.queryByTestId("open-cancel")).not.toBeInTheDocument();
   });
 
+  it("paints a timetable hour of a by-hand academy as information, with no lesson actions", async () => {
+    // An academy that types its lessons by hand has no generated lessons: the calendar shows what
+    // the timetables say, and there is no lesson row behind it to mark, move or cancel.
+    vi.mocked(api.getCalendar).mockResolvedValue({
+      from: today,
+      to: today,
+      sessions: [],
+      trials: [],
+      planned: [
+        {
+          id: "plan:slot1:2026-01-01",
+          schedule_id: "sc1",
+          slot_id: "slot1",
+          student_id: "s1",
+          teacher_id: "t1",
+          student_name: "Yusuf",
+          teacher_name: "Teacher One",
+          course: null,
+          scheduled_at_utc: sessionUtc,
+          duration_minutes: 30,
+        },
+      ],
+    });
+
+    renderCalendar();
+    const user = userEvent.setup();
+
+    const card = await screen.findByTestId("session-plan:slot1:2026-01-01");
+    expect(card).toHaveTextContent("Yusuf");
+
+    await user.click(card);
+    expect(await screen.findByTestId("calendar-plan-card")).toBeInTheDocument();
+    expect(screen.queryByTestId("open-reschedule")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("open-cancel")).not.toBeInTheDocument();
+  });
+
   it("lets an owner filter by teacher (refetches with teacherId)", async () => {
     renderCalendar();
     await screen.findByTestId("session-se1");

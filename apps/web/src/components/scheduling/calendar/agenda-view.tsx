@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarX2, ChevronRight, Clock, GraduationCap, Sparkles, Trash2, UsersRound } from "lucide-react";
+import { CalendarX2, CalendarClock, ChevronRight, Clock, GraduationCap, Sparkles, Trash2, UsersRound } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
 import type { CalendarSession } from "@/lib/api";
@@ -180,15 +180,19 @@ export function AgendaView({
                         className={cn(
                           "hidden shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[0.7rem] font-semibold sm:inline-flex",
                           STATUS_CHIP[s.status],
+                          s.plan && "border-dashed",
                         )}
                       >
                         {s.trial && <Sparkles className="size-3" aria-hidden />}
                         {s.group && <UsersRound className="size-3" aria-hidden />}
+                        {s.plan && <CalendarClock className="size-3" aria-hidden />}
                         {s.trial
                           ? t("calendar.trialEvent")
                           : s.group
                             ? t("calendar.groupEvent")
-                            : t(`status.${s.status}`)}
+                            : s.plan
+                              ? t("calendar.planEvent")
+                              : t(`status.${s.status}`)}
                       </span>
 
                       <ChevronRight
@@ -196,7 +200,7 @@ export function AgendaView({
                         aria-hidden
                       />
                     </button>
-                    {onDelete && !s.trial && !s.group && (
+                    {onDelete && !s.trial && !s.group && !s.plan && (
                       <button
                         type="button"
                         data-testid={`session-delete-${s.id}`}

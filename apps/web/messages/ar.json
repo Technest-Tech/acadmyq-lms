@@ -3315,7 +3315,8 @@
       "sessionCount": "{count, plural, =0 {لا حصص} one {حصة واحدة} two {حصتان} few {# حصص} many {# حصة} other {# حصة}}",
       "showingCount": "عرض {shown} من {total}",
       "trialEvent": "حصة تجريبية",
-      "groupEvent": "حصة جماعية"
+      "groupEvent": "حصة جماعية",
+      "planEvent": "من الجدول"
     },
     "quickCreate": {
       "title": "إضافة حصة",
@@ -3376,6 +3377,13 @@
       "teacher": "المعلّم",
       "openCrm": "افتح الـ CRM",
       "openTrials": "افتح التجارب",
+      "close": "إغلاق"
+    },
+    "planEvent": {
+      "title": "موعد من الجدول",
+      "intro": "موعد من جدول الطالب، للعلم فقط — ليس حصة مسجَّلة ولا يدخل في الفواتير. سجِّل الحصة يدويًا بعد أن تتم.",
+      "when": "الموعد",
+      "teacher": "المعلّم",
       "close": "إغلاق"
     },
     "groupEvent": {

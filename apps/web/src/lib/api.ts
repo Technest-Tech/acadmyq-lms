@@ -3782,6 +3782,29 @@ export interface CalendarSession {
    * session: one block for the whole class, never dragged, and its sheet lives on the group page.
    */
   group?: CalendarGroupLesson;
+  /**
+   * Set ONLY on a timetable hour of an academy that types its lessons by hand (`manual_lessons`).
+   * It is information, not a lesson: there is no row behind it, so nothing is marked, moved,
+   * cancelled or billed from it — the office reads the day from it and types what really happened.
+   */
+  plan?: CalendarPlanned;
+}
+
+/**
+ * A timetable hour as the calendar feed returns it for a by-hand academy: what the weekly timetable
+ * says will happen, never a lesson row. Its id is made up (`plan:<slot>:<date>`).
+ */
+export interface CalendarPlanned {
+  id: string;
+  schedule_id: string;
+  slot_id: string;
+  student_id: string;
+  teacher_id: string;
+  student_name: string | null;
+  teacher_name: string | null;
+  course: string | null;
+  scheduled_at_utc: string;
+  duration_minutes: number;
 }
 
 /** A group-class lesson as the calendar feed returns it — ONE event however many students sit in it. */
@@ -3901,6 +3924,8 @@ export function getCalendar(q: CalendarQuery): Promise<{
   trials: CalendarTrial[];
   /** Absent/empty unless the academy holds the `groups` feature. */
   group_lessons?: CalendarGroupLesson[];
+  /** Timetable hours, shown as information. Absent/empty unless the academy types its lessons by hand. */
+  planned?: CalendarPlanned[];
   from: string;
   to: string;
 }> {
