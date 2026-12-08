@@ -157,6 +157,7 @@ use App\Http\Controllers\Video\VideoJoinController;
 use App\Http\Controllers\Video\VideoModerationController;
 use App\Http\Controllers\Video\VideoRecordingController;
 use App\Http\Controllers\Video\VideoRoomController;
+use App\Http\Controllers\WhatsAppAssistantController;
 use App\Http\Controllers\WhatsAppWebhookController;
 use App\Http\Controllers\XpayCheckoutController;
 use App\Http\Controllers\XpayWebhookController;
@@ -956,6 +957,16 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::put('/lesson-reminders/assignments/{kind}/{id}', [LessonReminderController::class, 'assign'])
             ->whereIn('kind', ['student', 'teacher', 'class'])->whereUuid('id');
         Route::get('/lesson-reminders/log', [LessonReminderController::class, 'log']);
+    });
+
+    // WhatsApp page → مساعد واتساب: one group made from the panel that gets the day's summary at
+    // the academy's hours and answers typed requests. Opt-in per client; settings.manage inside.
+    Route::middleware('entitled:whatsapp.assistant')->group(function () {
+        Route::get('/whatsapp-assistant', [WhatsAppAssistantController::class, 'show']);
+        Route::put('/whatsapp-assistant', [WhatsAppAssistantController::class, 'update']);
+        Route::delete('/whatsapp-assistant', [WhatsAppAssistantController::class, 'destroy']);
+        Route::post('/whatsapp-assistant/group', [WhatsAppAssistantController::class, 'createGroup'])->middleware('throttle:5,1');
+        Route::post('/whatsapp-assistant/send-now', [WhatsAppAssistantController::class, 'sendNow'])->middleware('throttle:6,1');
     });
 
     // Per-academy teacher specializations (Settings). Read for the teacher-form dropdown;

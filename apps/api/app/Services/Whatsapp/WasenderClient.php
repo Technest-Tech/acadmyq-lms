@@ -177,6 +177,48 @@ final class WasenderClient
     }
 
     /**
+     * Make a new WhatsApp group owned by the academy's linked number, with these members in it.
+     *
+     * @param  list<string>  $phones  digits only, country code first
+     * @return array{ok: bool, group: ?array{id: string, subject: string, size: int, invite_link: ?string}, error: ?string}
+     */
+    public function createGroup(string $token, string $subject, array $phones): array
+    {
+        try {
+            $res = $this->http($token)->timeout(max(45, (int) config('services.wasender.timeout', 15)))
+                ->post('/api/groups', ['subject' => $subject, 'participants' => array_values($phones)]);
+            $g = $res->json('group');
+            if (! $res->successful() || ! is_array($g) || ! isset($g['id'])) {
+                return ['ok' => false, 'group' => null, 'error' => $this->errorFrom($res->status(), $res->json())];
+            }
+
+            return ['ok' => true, 'error' => null, 'group' => [
+                'id' => (string) $g['id'],
+                'subject' => (string) ($g['subject'] ?? $subject),
+                'size' => (int) ($g['size'] ?? 0),
+                'invite_link' => isset($g['inviteLink']) && is_string($g['inviteLink']) ? $g['inviteLink'] : null,
+            ]];
+        } catch (Throwable $e) {
+            return ['ok' => false, 'group' => null, 'error' => $this->thrownReason($e)];
+        }
+    }
+
+    /**
+     * Tell the gateway which groups this academy's number listens in — the only chats whose typed
+     * messages it passes on. An empty list stops it listening anywhere.
+     *
+     * @param  list<string>  $jids
+     */
+    public function watchGroups(string $token, array $jids): bool
+    {
+        try {
+            return $this->http($token)->put('/api/watched-groups', ['jids' => array_values($jids)])->successful();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * What the gateway knows about a message it accepted: queued | sent | failed | unknown. Null when
      * the gateway cannot be asked — unreachable, or too old to have the route (a 404) — which callers
      * must treat as "no information", never as "lost".

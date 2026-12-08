@@ -28,6 +28,7 @@ final class FeatureCatalog
         'certificates' => 'Student certificates',
         'whatsapp.automation' => 'WhatsApp automation & notifications',
         'whatsapp.group_reminders' => 'WhatsApp page — the academy links its number and launches lesson reminders (groups, private or both)',
+        'whatsapp.assistant' => 'WhatsApp assistant — the academy makes one group from the panel; its number posts the day\'s summary (lessons, trials) there at the chosen hours and answers typed requests',
         'staff' => 'Non-teaching staff management',
         'custom_roles' => 'Custom roles & permissions builder',
         'trials' => 'Free trials pipeline & availability matcher',
@@ -208,7 +209,7 @@ final class FeatureCatalog
             'courses_art',
         ],
         'VIDEO' => ['video.conferencing'],
-        'WHATSAPP' => ['whatsapp.automation', 'whatsapp.group_reminders'],
+        'WHATSAPP' => ['whatsapp.automation', 'whatsapp.group_reminders', 'whatsapp.assistant'],
         'LMS' => ['lms'],
     ];
 
@@ -231,6 +232,8 @@ final class FeatureCatalog
         'lesson_report',
         // Starts posting into the WhatsApp groups of a client's families: never a surprise.
         'whatsapp.group_reminders',
+        // Makes a WhatsApp group and reads what is typed in it (Alrayan first, 2026-12-08).
+        'whatsapp.assistant',
         // The new workspace design for an academy that is not a centre (a centre always has it): the
         // whole panel changes in front of the client's staff, so only for the clients we pick.
         'modern_look',

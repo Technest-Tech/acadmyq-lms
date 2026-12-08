@@ -7,6 +7,7 @@
  *   wa_webhook_outbox — durable retry buffer for webhooks that failed to reach Laravel
  *   wa_send_queue     — the messages waiting to go out, so a restart does not lose them
  *   wa_numbers        — per-number age + today's send count (warm-up and daily cap survive restarts)
+ *   wa_watched_groups — the groups whose typed messages are passed to the app (the assistant)
  *   wa_proxy_assignments — which proxy each academy dials through (sticky; only with PROXY_URLS)
  */
 export const SCHEMA_SQL = `
@@ -88,5 +89,15 @@ create table if not exists wa_proxy_assignments (
   academy_id  uuid primary key,
   proxy_key   text not null,
   assigned_at timestamptz not null default now()
+);
+
+-- The groups an ACADEMY's number listens in (the WhatsApp assistant's own group): a text typed there
+-- is passed to the app, which may answer. Per academy, so a re-scan keeps it. Every other chat the
+-- number is in is never read.
+create table if not exists wa_watched_groups (
+  academy_id uuid not null,
+  jid        text not null,
+  created_at timestamptz not null default now(),
+  primary key (academy_id, jid)
 );
 `

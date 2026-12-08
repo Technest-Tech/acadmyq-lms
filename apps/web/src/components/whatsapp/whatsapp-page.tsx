@@ -6,6 +6,7 @@ import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { AbsenceAlertManager } from "@/components/settings/absence-alert-manager";
 import { LessonRemindersManager } from "@/components/settings/lesson-reminders-manager";
+import { WhatsAppAssistantManager } from "@/components/settings/whatsapp-assistant-manager";
 import { WhatsAppManager } from "@/components/settings/whatsapp-manager";
 import { useCapability } from "@/lib/capabilities";
 
@@ -24,6 +25,8 @@ export function WhatsAppPage() {
   const hasWhatsApp = useCapability("whatsapp.automation");
   // Opt-in, so strict: no capability list means off.
   const hasReminders = session?.capabilities?.includes("whatsapp.group_reminders") ?? false;
+  // Opt-in as well: the assistant group (daily summary + answers), for the clients it is switched on for.
+  const hasAssistant = session?.capabilities?.includes("whatsapp.assistant") ?? false;
   const hasGroups = useCapability("groups");
   const hasAbsenceAlert = (session?.capabilities?.includes("centre") ?? false) && hasGroups;
   const owner = can("settings.manage");
@@ -44,7 +47,7 @@ export function WhatsAppPage() {
   }
 
   // Steps are numbered by what this person sees, so a supervisor's list starts at 1.
-  const steps = [owner && "number", hasReminders && "reminders", owner && hasAbsenceAlert && "absence"].filter(Boolean);
+  const steps = [owner && "number", hasReminders && "reminders", owner && hasAbsenceAlert && "absence", owner && hasAssistant && "assistant"].filter(Boolean);
   const n = (key: string) => steps.indexOf(key) + 1;
 
   return (
@@ -74,6 +77,12 @@ export function WhatsAppPage() {
       {owner && hasAbsenceAlert && (
         <Step n={n("absence")} title={t("stepAbsence")}>
           <AbsenceAlertManager />
+        </Step>
+      )}
+
+      {owner && hasAssistant && (
+        <Step n={n("assistant")} title={t("stepAssistant")}>
+          <WhatsAppAssistantManager connectionVersion={connectionVersion} />
         </Step>
       )}
     </div>

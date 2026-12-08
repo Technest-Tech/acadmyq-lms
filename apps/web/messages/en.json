@@ -5344,7 +5344,8 @@
       "whatsapp": {
         "auto": "Automated WhatsApp",
         "automation": "WhatsApp automation & notifications",
-        "group_reminders": "WhatsApp page — the academy links its number and launches lesson reminders (groups, private or both)"
+        "group_reminders": "WhatsApp page — the academy links its number and launches lesson reminders (groups, private or both)",
+        "assistant": "WhatsApp assistant — a group made from the panel that gets the day’s summary (lessons, trials) at the chosen hours and answers requests typed in it"
       },
       "payments": {
         "gateway": "Payment gateway"
@@ -13469,7 +13470,74 @@
       "monthLessons": "Lessons a month is a whole number from 1 to 500."
     }
   },
+  "whatsappAssistant": {
+    "title": "WhatsApp assistant",
+    "description": "One group made from here: it gets the day's summary at the hours you pick and answers requests typed in it.",
+    "create": {
+      "intro": "Type the group's name and the numbers of the people in it. The linked number makes the group on WhatsApp and starts sending to it alone.",
+      "name": "Group name",
+      "namePlaceholder": "Academy summary",
+      "members": "Members' numbers",
+      "membersHint": "One number per line, with its country code (e.g. +201001234567). At least one; the rest can join later by the invite link.",
+      "button": "Create the group",
+      "done": "The group was created and linked."
+    },
+    "linkCopied": "Invite link copied.",
+    "inviteHint": "Copy the link and send it to anyone you want in the group.",
+    "active": "On",
+    "paused": "Paused",
+    "digest": {
+      "title": "Daily summary",
+      "hint": "Sent to the group at these hours, on the academy's clock ({timezone}).",
+      "none": "No hours yet, so no summary is sent by itself.",
+      "add": "Add an hour",
+      "remove": "Remove {time}",
+      "lessons": "Lessons summary",
+      "trials": "Trials summary",
+      "sendNow": "Send the summary now",
+      "sent": "The summary was sent to the group."
+    },
+    "replies": {
+      "title": "Answer requests",
+      "hint": "Whoever types a request's number or name in the group gets the answer. Anything else gets no reply. At most {limit} answers an hour."
+    },
+    "commands": {
+      "menu": "Menu",
+      "summary": "Today's summary",
+      "trials": "Today's trials",
+      "statuses": "Lesson statuses",
+      "unmarked": "Unmarked lessons"
+    },
+    "log": {
+      "title": "Recently sent",
+      "empty": "Nothing sent yet.",
+      "askedBy": "asked by {name}",
+      "sent": "Sent",
+      "failed": "Not sent",
+      "kinds": {
+        "DIGEST": "Scheduled summary",
+        "MANUAL": "Sent by hand",
+        "WELCOME": "When the group was made",
+        "REPLY": "Answer"
+      }
+    },
+    "unlink": {
+      "button": "Unlink the group",
+      "confirm": "Nothing more is sent to or read in the group. The group itself stays on WhatsApp.",
+      "yes": "Unlink",
+      "cancel": "Cancel",
+      "done": "The group was unlinked."
+    },
+    "errors": {
+      "not_connected": "Link the WhatsApp number first, then try again.",
+      "group_not_created": "WhatsApp did not create the group. Check the numbers and try again.",
+      "bad_number": "A number is incomplete. Write each one with its country code.",
+      "already_linked": "A group is already linked. Unlink it first.",
+      "not_sent": "The summary did not go out. Check that the number is linked."
+    }
+  },
   "whatsappPage": {
+    "stepAssistant": "WhatsApp assistant",
     "title": "WhatsApp",
     "subtitle": "Link the academy's number, choose where lesson reminders go and to whom, then launch them.",
     "subtitleNumberOnly": "The number the academy's messages and alerts go out from.",

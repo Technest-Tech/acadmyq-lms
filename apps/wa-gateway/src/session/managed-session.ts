@@ -22,6 +22,11 @@ import type { AppConfig } from '../config.js'
 import type { Logger } from '../logger.js'
 import type { SessionState, SessionStatusView } from '../types.js'
 
+// A request typed to the assistant is a word or two; anything longer is conversation, not ours.
+const INBOUND_MAX_CHARS = 120
+// Older than this is history replayed after a reconnect, not somebody waiting for an answer.
+const INBOUND_MAX_AGE_MS = 120_000
+
 export interface ManagedSessionInit {
   sessionId: string
   academyId: string
@@ -120,6 +125,9 @@ export class ManagedSession {
   private readonly retryCounters = new TtlCache<number>(3_600_000, 5_000)
   private readonly groupMeta = new TtlCache<GroupMetadata>(GROUP_META_MS, 500)
   private readonly recipients = new TtlCache<RecipientLookup>(RECIPIENT_OK_MS, 20_000)
+  // The only chats this session reads: groups the app asked it to listen in (wa_watched_groups).
+  private watched = new Set<string>()
+  private watchedLoaded = false
   // Group receipts arrive once PER MEMBER; the app only needs the first of each kind per message.
   private readonly receiptsReported = new Map<string, 'delivered' | 'read'>()
 
@@ -225,6 +233,7 @@ export class ManagedSession {
       // a dial that read the row a moment too early came up unpaired and showed a second QR.
       await this.credsChain
       const { state, saveCreds } = await usePostgresAuthState(this.pool, this.sessionId)
+      if (!this.watchedLoaded) await this.loadWatched()
       // The academy's own proxy when a pool is configured (the same one every dial), else direct.
       const agent = await this.proxies.agentFor(this.academyId)
       const sock = await createSocket(
@@ -537,6 +546,14 @@ export class ManagedSession {
         this.logger.error({ sessionId: this.sessionId, err: String(e) }, 'messages.update handler threw')
       }
     })
+    sock.ev.on('messages.upsert', (upsert) => {
+      if (!current()) return
+      try {
+        this.onMessagesUpsert(upsert)
+      } catch (e) {
+        this.logger.error({ sessionId: this.sessionId, err: String(e) }, 'messages.upsert handler threw')
+      }
+    })
     sock.ev.on('message-receipt.update', (receipts) => {
       if (!current()) return
       try {
@@ -664,6 +681,89 @@ export class ManagedSession {
           break
       }
     }
+  }
+
+  /**
+   * A text typed in a watched group goes to the app, which decides whether it is a request and
+   * answers. Everything else — private chats, other groups, media, our own messages, anything old
+   * (history replayed after a reconnect) — is dropped here and never leaves the gateway.
+   */
+  private onMessagesUpsert(upsert: BaileysEventMap['messages.upsert']): void {
+    if (upsert.type !== 'notify' || this.watched.size === 0) return
+    for (const m of upsert.messages) {
+      const jid = m.key.remoteJid ?? ''
+      if (m.key.fromMe || !m.key.id || !this.watched.has(jid)) continue
+      const text = (m.message?.conversation ?? m.message?.extendedTextMessage?.text ?? '').trim()
+      if (!text || text.length > INBOUND_MAX_CHARS) continue
+      const sentAt = Number(m.messageTimestamp ?? 0) * 1000
+      if (!sentAt || Date.now() - sentAt > INBOUND_MAX_AGE_MS) continue
+      void this.webhook.send({
+        event: 'message.inbound',
+        sessionId: this.sessionId,
+        academyId: this.academyId,
+        data: {
+          msgId: m.key.id,
+          group: jid,
+          text,
+          from: jidDigits(m.key.participant ?? ''),
+          name: m.pushName ?? null,
+          sentAt: new Date(sentAt).toISOString(),
+        },
+      })
+    }
+  }
+
+  /** The groups this academy's number listens in, read once per process and after every change. */
+  private async loadWatched(): Promise<void> {
+    try {
+      const res = await this.pool.query<{ jid: string }>('select jid from wa_watched_groups where academy_id = $1', [this.academyId])
+      this.watched = new Set(res.rows.map((r) => r.jid))
+      this.watchedLoaded = true
+    } catch (e) {
+      this.logger.warn({ sessionId: this.sessionId, err: String(e) }, 'watched groups not loaded')
+    }
+  }
+
+  /** Replace the groups this academy's number listens in. */
+  async setWatched(jids: string[]): Promise<string[]> {
+    const groups = [...new Set(jids.filter((j) => isJidGroup(j)))]
+    const client = await this.pool.connect()
+    try {
+      await client.query('begin')
+      await client.query('delete from wa_watched_groups where academy_id = $1', [this.academyId])
+      for (const jid of groups) {
+        await client.query('insert into wa_watched_groups (academy_id, jid) values ($1, $2) on conflict do nothing', [this.academyId, jid])
+      }
+      await client.query('commit')
+    } catch (e) {
+      await client.query('rollback').catch(() => undefined)
+      throw e
+    } finally {
+      client.release()
+    }
+    this.watched = new Set(groups)
+    this.watchedLoaded = true
+    return groups
+  }
+
+  /**
+   * Make a new WhatsApp group owned by the linked number, with these members, and hand back its
+   * invite link so the office can bring more people in. WhatsApp refuses a group with nobody in it,
+   * so at least one member is needed; a number that cannot be added is simply left out by WhatsApp.
+   */
+  async createGroup(subject: string, phones: string[]): Promise<{ id: string; subject: string; size: number; inviteLink: string | null }> {
+    const sock = this.sock
+    if (!sock || this.state !== 'connected') throw new Error('not_connected')
+    const meta = await sock.groupCreate(subject, phones.map((p) => `${p.replace(/\D+/g, '')}@s.whatsapp.net`))
+    this.groupMeta.set(meta.id, meta)
+    let inviteLink: string | null = null
+    try {
+      const code = await sock.groupInviteCode(meta.id)
+      inviteLink = code ? `https://chat.whatsapp.com/${code}` : null
+    } catch (e) {
+      this.logger.warn({ sessionId: this.sessionId, err: String(e) }, 'group made, invite link not read')
+    }
+    return { id: meta.id, subject: meta.subject ?? subject, size: meta.size ?? meta.participants.length, inviteLink }
   }
 
   private onMessagesUpdate(updates: BaileysEventMap['messages.update']): void {

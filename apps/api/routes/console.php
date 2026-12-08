@@ -166,6 +166,16 @@ Schedule::command('whatsapp:group-alerts')->everyMinute()->name('whatsapp-group-
     ->onFailure(fn () => JobRuns::failed('whatsapp-group-alerts', 'The command exited with an error — see the schedule log.'));
 
 /*
+| WhatsApp assistant — every minute, post the day's summary into the assistant group of each academy
+| whose chosen hour has come (opt-in `whatsapp.assistant`). Once per academy, day and hour; an hour
+| missed while the number was off is still sent within the hour. A command in the background for the
+| same reason as the group alerts above.
+*/
+Schedule::command('whatsapp:assistant')->everyMinute()->name('whatsapp-assistant')->withoutOverlapping(10)->runInBackground()
+    ->onSuccess(fn () => JobRuns::ok('whatsapp-assistant'))
+    ->onFailure(fn () => JobRuns::failed('whatsapp-assistant', 'The command exited with an error — see the schedule log.'));
+
+/*
 | Daily recording-retention purge (archive/video-platform/docs, V-REC-2). Each morning, for every active
 | academy, delete COMPLETED room recordings whose retention window has lapsed so stored video does
 | not grow unbounded. Idempotent and per-academy tenant-isolated, so missed/duplicated runs are safe.

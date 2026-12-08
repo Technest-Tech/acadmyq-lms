@@ -25,6 +25,9 @@ vi.mock("@/components/settings/whatsapp-manager", () => ({
 vi.mock("@/components/settings/lesson-reminders-manager", () => ({
   LessonRemindersManager: () => <div data-testid="reminders-card" />,
 }));
+vi.mock("@/components/settings/whatsapp-assistant-manager", () => ({
+  WhatsAppAssistantManager: () => <div data-testid="assistant-card" />,
+}));
 vi.mock("@/components/settings/absence-alert-manager", () => ({
   AbsenceAlertManager: () => <div data-testid="absence-card" />,
 }));
@@ -68,6 +71,16 @@ describe("WhatsAppPage", () => {
 
     expect(screen.getAllByRole("heading", { level: 2 }).at(-1)).toHaveTextContent(`3${enMessages.whatsappPage.stepAbsence}`);
     expect(screen.getByTestId("absence-card")).toBeInTheDocument();
+  });
+
+  it("adds the assistant as the owner's last step only where it is switched on", () => {
+    wrap();
+    expect(screen.queryByTestId("assistant-card")).not.toBeInTheDocument();
+
+    auth.capabilities = ["whatsapp.automation", "whatsapp.assistant"];
+    wrap();
+    expect(screen.getAllByRole("heading", { level: 2 }).at(-1)).toHaveTextContent(`2${enMessages.whatsappPage.stepAssistant}`);
+    expect(screen.getByTestId("assistant-card")).toBeInTheDocument();
   });
 
   it("lets a supervisor who assigns groups reach the reminders, not the number", () => {

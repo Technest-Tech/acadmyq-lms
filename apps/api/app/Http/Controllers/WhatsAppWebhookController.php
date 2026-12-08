@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Services\Whatsapp\Assistant;
 use App\Services\Whatsapp\GroupAlerts;
 use App\Support\AuthContext;
 use App\Support\Tenancy;
@@ -28,6 +29,8 @@ use Throwable;
  *   • message.status    — move WhatsApp group alerts along sent → delivered → read (or back to
  *     FAILED for a retry), and flip an automation_send_log row to FAILED on a send failure (the
  *     synchronous send already recorded SENT/optimistic).
+ *   • message.inbound   — a text typed in the academy's assistant group (the only chat the gateway
+ *     reads): {@see Assistant} answers it when it is a known request.
  *   • send.paused       — the gateway's anti-ban brake stopped a number's queue because WhatsApp
  *     started refusing its messages; an operator is told, since the next step may be a ban.
  */
@@ -48,6 +51,7 @@ final class WhatsAppWebhookController extends Controller
                 'connection.update' => $this->onConnectionUpdate($academyId, (string) $request->json('sessionId', ''), $data),
                 'message.status' => $this->onMessageStatus($academyId, $data),
                 'send.paused' => $this->alertPaused($academyId, $data),
+                'message.inbound' => $this->inAcademyContext($academyId, fn () => app(Assistant::class)->handleInbound($academyId, $data)),
                 default => null,
             };
         } catch (Throwable $e) {

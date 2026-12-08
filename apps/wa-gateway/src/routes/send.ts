@@ -17,6 +17,13 @@ const SendBody = z
   })
   .refine((b) => Boolean(b.text) || Boolean(b.imageUrl), { message: 'text_or_image_required' })
 
+const CreateGroupBody = z.object({
+  subject: z.string().trim().min(1).max(100),
+  participants: z.array(z.string().regex(/^\+?\d{8,15}$/)).min(1).max(20),
+})
+
+const WatchedBody = z.object({ jids: z.array(z.string().endsWith('@g.us')).max(20) })
+
 /**
  * The Wasender-compatible send surface (per-session bearer token). Response shapes match exactly what
  * the Laravel WasenderClient expects so the app's send path is reused unchanged.
@@ -72,6 +79,39 @@ export function registerSendRoutes(app: FastifyInstance, manager: SessionManager
     } catch (e) {
       req.log.warn({ err: e instanceof Error ? e.message : String(e) }, 'group listing failed')
       return reply.code(502).send({ error: 'groups_unavailable' })
+    }
+  })
+
+  // POST /api/groups {subject, participants: [phone]} -> { group: {id, subject, size, inviteLink} }
+  // Makes a new group owned by the linked number. Not queued: it is one deliberate click, and the
+  // caller needs the group's id back.
+  app.post('/api/groups', { preHandler: guard }, async (req, reply) => {
+    const session = req.waSession
+    if (!session) return reply.code(401).send({ error: 'invalid_token' })
+    const parsed = CreateGroupBody.safeParse(req.body)
+    if (!parsed.success) return reply.code(422).send({ error: 'invalid_body' })
+    if (session.state !== 'connected') {
+      return reply.code(409).send({ error: 'not_connected', status: session.statusUpper() })
+    }
+    try {
+      return reply.send({ group: await session.createGroup(parsed.data.subject, parsed.data.participants) })
+    } catch (e) {
+      req.log.warn({ err: e instanceof Error ? e.message : String(e) }, 'group creation failed')
+      return reply.code(502).send({ error: 'group_not_created' })
+    }
+  })
+
+  // PUT /api/watched-groups {jids} -> { jids } — the only groups whose typed messages reach the app.
+  app.put('/api/watched-groups', { preHandler: guard }, async (req, reply) => {
+    const session = req.waSession
+    if (!session) return reply.code(401).send({ error: 'invalid_token' })
+    const parsed = WatchedBody.safeParse(req.body)
+    if (!parsed.success) return reply.code(422).send({ error: 'invalid_body' })
+    try {
+      return reply.send({ jids: await session.setWatched(parsed.data.jids) })
+    } catch (e) {
+      req.log.warn({ err: e instanceof Error ? e.message : String(e) }, 'watched groups not saved')
+      return reply.code(500).send({ error: 'not_saved' })
     }
   })
 
