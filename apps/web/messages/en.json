@@ -13506,6 +13506,8 @@
       "hint": "Sent to the group at these hours, on the academy's clock ({timezone}).",
       "none": "No hours yet, so no summary is sent by itself.",
       "add": "Add an hour",
+      "hour": "Hour",
+      "minute": "Minute",
       "remove": "Remove {time}",
       "lessons": "Lessons (time, student, teacher)",
       "trials": "Trials",

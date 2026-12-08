@@ -80,7 +80,10 @@ describe("WhatsAppAssistantManager", () => {
     vi.mocked(api.updateAssistant).mockResolvedValue(state({ digest_times: ["08:00", "21:00"] }));
     renderManager();
 
-    await userEvent.type(await screen.findByTestId("assistant-new-time"), "21:00");
+    // A 24-hour clock whatever the device: hour and minute are two lists.
+    await userEvent.selectOptions(await screen.findByTestId("assistant-new-hour"), "21");
+    await userEvent.selectOptions(screen.getByTestId("assistant-new-minute"), "30");
+    await userEvent.selectOptions(screen.getByTestId("assistant-new-minute"), "00");
     await userEvent.click(screen.getByTestId("assistant-add-time"));
     expect(api.updateAssistant).toHaveBeenLastCalledWith({ digest_times: ["08:00", "21:00"] });
 

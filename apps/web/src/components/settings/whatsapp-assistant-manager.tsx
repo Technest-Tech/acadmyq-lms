@@ -24,6 +24,10 @@ const inputClass =
   "border-input bg-background focus:border-primary focus:ring-primary/20 w-full rounded-xl border px-3 py-2 text-sm outline-none transition-all focus:ring-2 disabled:opacity-50";
 
 const MAX_TIMES = 6;
+const pad = (n: number) => String(n).padStart(2, "0");
+/** The hours of a 24-hour clock and the minutes in steps of five. */
+const HOURS = Array.from({ length: 24 }, (_, h) => pad(h));
+const MINUTES = Array.from({ length: 12 }, (_, m) => pad(m * 5));
 
 /**
  * WhatsApp page → "مساعد واتساب" (opt-in `whatsapp.assistant`). The academy makes ONE WhatsApp
@@ -208,14 +212,38 @@ export function WhatsAppAssistantManager({ connectionVersion = 0 }: { connection
               ))}
               {a.digest_times.length < MAX_TIMES && (
                 <span className="inline-flex items-center gap-1.5">
-                  <input
-                    type="time"
-                    className={cn(inputClass, "w-32 py-1")}
-                    value={newTime}
-                    onChange={(e) => setNewTime(e.target.value)}
-                    aria-label={t("digest.add")}
-                    data-testid="assistant-new-time"
-                  />
+                  {/* Two lists, not the browser's time box: that one shows AM/PM on many devices. */}
+                  <span className="inline-flex items-center gap-1" dir="ltr">
+                    <select
+                      className={cn(inputClass, "w-20 py-1 tabular-nums")}
+                      value={newTime.slice(0, 2)}
+                      onChange={(e) => setNewTime(`${e.target.value}:${newTime.slice(3, 5) || "00"}`)}
+                      aria-label={t("digest.hour")}
+                      data-testid="assistant-new-hour"
+                    >
+                      <option value="">--</option>
+                      {HOURS.map((h) => (
+                        <option key={h} value={h}>
+                          {h}
+                        </option>
+                      ))}
+                    </select>
+                    :
+                    <select
+                      className={cn(inputClass, "w-20 py-1 tabular-nums")}
+                      value={newTime.slice(3, 5)}
+                      disabled={newTime === ""}
+                      onChange={(e) => setNewTime(`${newTime.slice(0, 2)}:${e.target.value}`)}
+                      aria-label={t("digest.minute")}
+                      data-testid="assistant-new-minute"
+                    >
+                      {MINUTES.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </span>
                   <Button
                     variant="outline"
                     size="sm"
