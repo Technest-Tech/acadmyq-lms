@@ -13502,13 +13502,13 @@
     "active": "On",
     "paused": "Paused",
     "digest": {
-      "title": "Daily summary",
+      "title": "The day's calendar",
       "hint": "Sent to the group at these hours, on the academy's clock ({timezone}).",
       "none": "No hours yet, so no summary is sent by itself.",
       "add": "Add an hour",
       "remove": "Remove {time}",
-      "lessons": "Lessons summary",
-      "trials": "Trials summary",
+      "lessons": "Lessons (time, student, teacher)",
+      "trials": "Trials",
       "sendNow": "Send the summary now",
       "sent": "The summary was sent to the group."
     },
@@ -13518,7 +13518,7 @@
     },
     "commands": {
       "menu": "Menu",
-      "summary": "Today's summary",
+      "summary": "Today's lessons",
       "trials": "Today's trials",
       "statuses": "Lesson statuses",
       "unmarked": "Unmarked lessons"

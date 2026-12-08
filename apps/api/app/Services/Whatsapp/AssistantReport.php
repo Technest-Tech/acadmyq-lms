@@ -48,7 +48,7 @@ final class AssistantReport
         return implode("\n", [
             '*مساعد الأكاديمية*',
             'اكتب رقم الطلب أو اسمه:',
-            '1 - ملخص حصص اليوم',
+            '1 - جدول حصص اليوم (الطالب والمعلم والوقت)',
             '2 - حصص التجريبي اليوم',
             '3 - حالة كل حصة اليوم',
             '4 - الحصص التي انتهت ولم تُسجَّل',
@@ -57,50 +57,43 @@ final class AssistantReport
     }
 
     /**
-     * The day in numbers: lessons by outcome, then trials.
+     * The day's calendar, for whoever arranges it: every lesson as time, student and teacher (with
+     * its outcome once it has one) under one line of totals, then the trials the same way.
      *
      * @return list<string>
      */
     public function summary(string $academyId, CarbonImmutable $now, bool $lessons = true, bool $trials = true): array
     {
         $tz = $this->timezone($academyId);
-        $lines = ['*ملخص اليوم* - '.$this->dayLabel($now, $tz)];
+        $messages = [];
 
         if ($lessons) {
             $rows = $this->lessons($academyId, $now, $tz);
             $by = $rows->countBy('status');
             $n = fn (string ...$statuses): int => (int) collect($statuses)->sum(fn (string $s) => $by[$s] ?? 0);
-            $scheduled = $rows->where('status', 'SCHEDULED');
-            $ended = $scheduled->filter(fn (object $r): bool => $this->endOf($r)->lessThanOrEqualTo($now))->count();
-            $running = $scheduled->filter(fn (object $r): bool => CarbonImmutable::parse($r->scheduled_at_utc)->lessThanOrEqualTo($now) && $this->endOf($r)->greaterThan($now))->count();
-
-            $lines[] = '';
-            $lines[] = '*الحصص:* '.$rows->count();
-            if ($rows->isNotEmpty()) {
-                $lines[] = 'حضر: '.$n('ATTENDED', 'FREE');
-                $lines[] = 'غياب: '.$n('ABSENT_UNEXCUSED', 'ABSENT_EXCUSED').' (بعذر '.$n('ABSENT_EXCUSED').'، بدون عذر '.$n('ABSENT_UNEXCUSED').')';
-                $lines[] = 'ملغاة: '.$n('CANCELLED_BY_TEACHER', 'CANCELLED_BY_STUDENT');
-                $lines[] = 'مؤجلة: '.$n('RESCHEDULED');
-                $lines[] = 'جارية الآن: '.$running;
-                $lines[] = 'لم تبدأ بعد: '.($scheduled->count() - $ended - $running);
-                $lines[] = 'انتهت ولم تُسجَّل: '.$ended;
+            $title = '*حصص اليوم* - '.$this->dayLabel($now, $tz).' ('.$rows->count().')';
+            if ($rows->isEmpty()) {
+                $messages[] = $title.'
+'.'لا توجد حصص اليوم.';
+            } else {
+                $totals = 'حضر '.$n('ATTENDED', 'FREE').' | غياب '.$n('ABSENT_UNEXCUSED', 'ABSENT_EXCUSED')
+                    .' | ملغاة '.$n('CANCELLED_BY_TEACHER', 'CANCELLED_BY_STUDENT').' | مؤجلة '.$n('RESCHEDULED').' | لم تُسجَّل '.$n('SCHEDULED');
+                array_push($messages, ...$this->pages($title, $rows->map(fn (object $r): string => $this->calendarLine($r, $tz, self::SESSION_LABELS))->all(), $totals));
             }
         }
 
         if ($trials) {
             $rows = $this->trials($academyId, $now, $tz);
-            $by = $rows->countBy('status');
-            $lines[] = '';
-            $lines[] = '*التجريبي:* '.$rows->count();
-            if ($rows->isNotEmpty()) {
-                $lines[] = 'تمت: '.(($by['COMPLETED'] ?? 0) + ($by['CONVERTED'] ?? 0));
-                $lines[] = 'لم يحضر: '.($by['NO_SHOW'] ?? 0);
-                $lines[] = 'ملغاة: '.($by['CANCELLED'] ?? 0);
-                $lines[] = 'لم تُسجَّل: '.($by['SCHEDULED'] ?? 0);
+            $title = '*تجريبي اليوم* - '.$this->dayLabel($now, $tz).' ('.$rows->count().')';
+            if ($rows->isEmpty()) {
+                $messages[] = $title.'
+'.'لا توجد حصص تجريبية اليوم.';
+            } else {
+                array_push($messages, ...$this->pages($title, $rows->map(fn (object $r): string => $this->calendarLine($r, $tz, self::TRIAL_LABELS))->all()));
             }
         }
 
-        return [implode("\n", $lines)];
+        return $messages;
     }
 
     /**
@@ -212,10 +205,22 @@ final class AssistantReport
     }
 
     /**
+     * A calendar line: when, who, with whom — and the outcome only once there is one.
+     *
+     * @param  array<string, string>  $labels
+     */
+    private function calendarLine(object $row, string $tz, array $labels): string
+    {
+        $line = $this->time($row, $tz).' - '.$this->name($row->student).' - '.$this->name($row->teacher);
+
+        return $row->status === 'SCHEDULED' ? $line : $line.' ('.($labels[(string) $row->status] ?? (string) $row->status).')';
+    }
+
+    /**
      * @param  list<string>  $lines
      * @return list<string>
      */
-    private function pages(string $title, array $lines): array
+    private function pages(string $title, array $lines, ?string $under = null): array
     {
         $chunks = array_chunk($lines, self::LINES_PER_MESSAGE);
         $left = 0;
@@ -227,7 +232,7 @@ final class AssistantReport
         $messages = [];
         foreach ($chunks as $i => $chunk) {
             $head = count($chunks) > 1 ? $title.' ['.($i + 1).'/'.count($chunks).']' : $title;
-            $messages[] = $head."\n".implode("\n", $chunk);
+            $messages[] = $head.($under !== null && $i === 0 ? "\n".$under."\n" : '')."\n".implode("\n", $chunk);
         }
         if ($left > 0) {
             $messages[count($messages) - 1] .= "\n".'... و'.$left.' حصة أخرى، تجدها في صفحة الحضور.';

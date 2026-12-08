@@ -214,7 +214,7 @@ final class Assistant
         }
 
         $recent = DB::table('whatsapp_assistant_messages')
-            ->where('academy_id', $academyId)->where('kind', 'REPLY')
+            ->where('academy_id', $academyId)->where('kind', 'REPLY')->whereNotNull('dedupe_key') // one per request, however many messages it took
             ->where('created_at', '>=', $now->subHour()->format('Y-m-d H:i:s.uP'));
         if ((clone $recent)->count() >= self::REPLIES_PER_HOUR) {
             return 0;
@@ -264,7 +264,7 @@ final class Assistant
             $has('لم تسجل', 'غير مسجل', 'ما اتسجل', 'معلق', 'unmarked') => 'unmarked',
             $has('تجريب', 'trial') => 'trials',
             $has('حاله', 'status') => 'statuses',
-            $has('ملخص', 'summary') => 'summary',
+            $has('ملخص', 'جدول', 'حصص اليوم', 'summary', 'schedule') => 'summary',
             default => null,
         };
     }

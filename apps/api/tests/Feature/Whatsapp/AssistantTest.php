@@ -125,7 +125,7 @@ it('makes the group from the panel, links it, listens in it and posts the menu',
     expect($res->json('assistant.invite_link'))->toBe('https://chat.whatsapp.com/ABC');
     expect($this->sent)->toHaveCount(1);
     expect($this->sent[0]['to'])->toBe('999-9@g.us');
-    expect($this->sent[0]['text'])->toContain('1 - ملخص حصص اليوم');
+    expect($this->sent[0]['text'])->toContain('1 - جدول حصص اليوم');
 
     // One group per academy.
     $this->postJson('/api/whatsapp-assistant/group', ['name' => 'Again', 'members' => ['201001234567']])->assertStatus(409);
@@ -156,14 +156,19 @@ it('posts the day summary once at its hour, with lessons and trials counted on t
     assistantTrial($this, '2026-11-03 19:00:00+00', 'SCHEDULED', 'Lead Two');
 
     $assistant = app(Assistant::class);
-    expect($assistant->runDue())->toBe([$this->academy => 1]);
+    expect($assistant->runDue())->toBe([$this->academy => 2]);
     expect($assistant->runDue())->toBe([]);                       // the same hour again: nothing
 
-    expect($this->sent)->toHaveCount(1);
-    $text = $this->sent[0]['text'];
-    expect($text)->toContain('*الحصص:* 4')->toContain('حضر: 1')->toContain('غياب: 1 (بعذر 1، بدون عذر 0)')
-        ->toContain('لم تبدأ بعد: 1')->toContain('انتهت ولم تُسجَّل: 1')
-        ->toContain('*التجريبي:* 2')->toContain('تمت: 1')->toContain('لم تُسجَّل: 1');
+    // The day's calendar for whoever arranges it: lessons first, then trials, each with who and when.
+    expect($this->sent)->toHaveCount(2);
+    expect($this->sent[0]['text'])->toContain('*حصص اليوم*')->toContain('(4)')
+        ->toContain('حضر 1 | غياب 1 | ملغاة 0 | مؤجلة 0 | لم تُسجَّل 2')
+        ->toContain('10:00 - Omar Pupil - Mona Teacher (حضر)')
+        ->toContain('11:00 - Omar Pupil - Mona Teacher (غياب بعذر)')
+        ->toContain("12:00 - Omar Pupil - Mona Teacher\n")->toContain('20:00 - Omar Pupil - Mona Teacher')
+        ->not->toContain('01:30');
+    expect($this->sent[1]['text'])->toContain('*تجريبي اليوم*')->toContain('(2)')
+        ->toContain('13:00 - Lead One - Mona Teacher (تمت)')->toContain('21:00 - Lead Two - Mona Teacher');
 });
 
 it('sends nothing before the hour, and nothing once the hour is long past', function () {
@@ -180,7 +185,7 @@ it('tries a summary again when the number was off at its hour', function () {
 
     $this->sendStatus = 200;
     Carbon::setTestNow('2026-11-03 13:10:00');
-    expect(app(Assistant::class)->runDue())->toBe([$this->academy => 1]);
+    expect(app(Assistant::class)->runDue())->toBe([$this->academy => 2]);
 });
 
 it('stops the summaries when the switch goes off for the client', function () {
@@ -196,7 +201,7 @@ it('reads a request by its number or its name, and ignores talk', function (stri
 })->with([
     ['1', 'summary'], ['٢', 'trials'], [' 3 ', 'statuses'], ['4', 'unmarked'], ['0', 'menu'], ['قائمة', 'menu'],
     ['ابعتلي ملخص حصص اليوم', 'summary'], ['ابعتلي حصص اليوم التجريبي', 'trials'], ['ابعتلي حاله كل حصه', 'statuses'],
-    ['ملخص التجريبي', 'trials'], ['الحصص اللي لم تُسجَّل', 'unmarked'],
+    ['ملخص التجريبي', 'trials'], ['جدول اليوم', 'summary'], ['ابعت حصص اليوم', 'summary'], ['الحصص اللي لم تُسجَّل', 'unmarked'],
     ['صباح الخير يا جماعة', null], ['12', null], ['تمام', null], ['', null],
 ]);
 
@@ -231,12 +236,12 @@ it('stays silent for talk, another group, an old message, and answers switched o
 it('answers the same request once within a few seconds and stops at the hourly limit', function () {
     assistantGroup($this->academy);
 
-    expect(assistantAsk($this, '1', 'a1'))->toBe(1);
+    expect(assistantAsk($this, '1', 'a1'))->toBe(2); // the day's lessons, then its trials
     expect(assistantAsk($this, '1', 'a2'))->toBe(0);
 
     assistantIn($this->academy, function () {
         for ($i = 0; $i < Assistant::REPLIES_PER_HOUR; $i++) {
-            DB::table('whatsapp_assistant_messages')->insert(['academy_id' => $this->academy, 'kind' => 'REPLY', 'command' => 'menu', 'body' => 'x', 'created_at' => CarbonImmutable::now()->subMinutes(10)->format('Y-m-d H:i:s.uP')]);
+            DB::table('whatsapp_assistant_messages')->insert(['academy_id' => $this->academy, 'kind' => 'REPLY', 'command' => 'menu', 'body' => 'x', 'dedupe_key' => 'in:old'.$i, 'created_at' => CarbonImmutable::now()->subMinutes(10)->format('Y-m-d H:i:s.uP')]);
         }
     });
     expect(assistantAsk($this, '2', 'a3'))->toBe(0);
@@ -267,7 +272,7 @@ it('saves the hours, sends a summary on demand and unlinks', function () {
 
     $this->postJson('/api/whatsapp-assistant/send-now')->assertOk();
     expect($this->sent)->toHaveCount(1);
-    expect($this->sent[0]['text'])->toContain('ملخص اليوم')->not->toContain('التجريبي');
+    expect($this->sent[0]['text'])->toContain('حصص اليوم')->not->toContain('تجريبي');
 
     $this->deleteJson('/api/whatsapp-assistant')->assertOk()->assertJsonPath('assistant', null);
     expect($this->watched)->toBe([]);
