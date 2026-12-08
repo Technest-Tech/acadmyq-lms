@@ -6079,86 +6079,93 @@
     "minutes": "{n} min"
   },
   "financialStats": {
-    "title": "Financial Statistics",
-    "subtitle": "Your academy's complete financial picture — income, expenses, and profitability.",
+    "title": "Financial statistics",
     "noPermission": "You don't have permission to view financial statistics.",
-    "kpi": {
-      "revenue": "Total Billed",
+    "loadFailed": "Couldn't load the figures. Refresh the page and try again.",
+    "period": {
+      "year": "Year",
+      "month": "Month"
+    },
+    "cards": {
       "collected": "Collected",
-      "outstanding": "Outstanding",
-      "netProfit": "True Net Profit",
-      "payouts": "Teacher Payouts",
-      "staffSalaries": "Staff Salaries",
-      "totalExpenses": "Total Expenses",
-      "collectionRate": "Collection Rate",
-      "invoices": "invoices",
-      "paid": "paid in full",
-      "awaiting": "awaiting payment",
-      "activeStaff": "active staff members"
+      "collectedHint": "From {month}'s invoices",
+      "salaries": "Salaries",
+      "salariesHint": "Teachers and team",
+      "expenses": "Expenses",
+      "expensesHint": "{count, plural, =0 {No items} one {# item} other {# items}}",
+      "net": "Net profit",
+      "netHint": "{margin}% of what was collected",
+      "netLoss": "More went out than came in",
+      "converted": "Total at today's exchange rate",
+      "noRate": "No exchange rate to add the currencies up"
     },
-    "chart": {
-      "monthlyTitle": "Monthly Overview",
-      "monthlyHint": "Revenue vs. teacher payouts across {year}",
-      "statusTitle": "Invoice Status",
-      "statusHint": "Distribution for selected period",
-      "revenue": "Revenue",
-      "payouts": "Payouts",
-      "noData": "No financial data for this period.",
-      "total": "total"
+    "statement": {
+      "title": "The month's account",
+      "hint": "What came in and what went out in {month}",
+      "collected": "Collected from students",
+      "teachers": "Teacher salaries",
+      "team": "Team salaries",
+      "teamHint": "Current monthly salaries ({count})",
+      "expenses": "Expenses",
+      "net": "Net profit",
+      "margin": "{margin}% margin"
     },
-    "section": {
-      "currencies": "Currency Breakdown",
-      "currenciesHint": "Per-currency income summary for selected period",
-      "dues": "Outstanding Dues",
-      "duesHint": "Total still owed until now, by currency (all periods)",
-      "duesEmpty": "No invoices yet — nothing is due.",
-      "dueLabel": "Due until now",
-      "dueOfBilled": "of {billed} billed",
-      "dueSettled": "All billed amounts collected",
-      "profit": "Profit Breakdown",
-      "profitHint": "Revenue minus teacher payouts and staff salaries",
-      "staffSalariesIncluded": "Staff salaries are included as an expense in the profit breakdown below.",
-      "recentInvoices": "Recent Invoices",
-      "recentHint": "Latest billing activity across all payers",
-      "viewAll": "View all invoices",
-      "type": "Type",
-      "payer": "Payer",
-      "period": "Period",
-      "status": "Status",
-      "amount": "Amount",
-      "auto": "Automatic",
-      "manual": "Manual"
-    },
-    "currency": {
-      "billed": "Billed",
+    "collection": {
+      "title": "Collection",
+      "hint": "{month}'s invoices",
+      "billed": "Total invoiced",
       "collected": "Collected",
-      "outstanding": "Outstanding",
-      "collected_pct": "{rate}% collected"
+      "remaining": "Not collected yet",
+      "rate": "{rate}% collected",
+      "dueAll": "Owed by students to date",
+      "dueAllHint": "Every month, not just this one",
+      "invoices": "View invoices"
     },
-    "profit": {
+    "expenses": {
+      "title": "Expenses",
+      "hint": "Anything spent besides salaries — an ad campaign, a software subscription, rent — comes off the month's net profit.",
+      "add": "Add expense",
+      "total": "{month} total",
+      "empty": "No expenses recorded in {month}.",
+      "emptyHint": "Record ad campaigns, subscriptions and rent to see the real net profit.",
+      "edit": "Edit",
+      "remove": "Delete",
+      "by": "Added by {name}",
+      "category": {
+        "ADS": "Ads & marketing",
+        "TOOLS": "Subscriptions & software",
+        "RENT": "Rent",
+        "UTILITIES": "Bills & utilities",
+        "SUPPLIES": "Supplies",
+        "OTHER": "Other"
+      },
+      "form": {
+        "newTitle": "Add expense",
+        "editTitle": "Edit expense",
+        "name": "Item",
+        "namePlaceholder": "e.g. Facebook campaign",
+        "category": "Category",
+        "amount": "Amount",
+        "currency": "Currency",
+        "date": "Spent on",
+        "note": "Note",
+        "optional": "optional",
+        "save": "Save",
+        "cancel": "Cancel",
+        "saveFailed": "Couldn't save the expense."
+      },
+      "removeTitle": "Delete expense",
+      "removeBody": "“{title}” ({amount}) will be deleted and no longer counted in the month's expenses.",
+      "removeFailed": "Couldn't delete the expense."
+    },
+    "year": {
+      "title": "{year} by month",
+      "hint": "Revenue against costs (teacher salaries and expenses). Click a month to open it.",
       "revenue": "Revenue",
-      "payouts": "Teacher Payouts",
-      "staffSalaries": "Staff Salaries",
-      "net": "Net Profit",
-      "trueNet": "True Net Profit",
-      "margin": "{margin}% margin",
-      "empty": "No profit data for this period yet."
-    },
-    "fx": {
-      "convertedTitle": "All Currencies in {home}",
-      "convertedHint": "Every currency converted to {home} at live rates",
-      "ratesTitle": "Conversion Rates",
-      "ratesHint": "Live rates into {home}, updated automatically",
-      "netLabel": "Net Profit",
-      "netHint": "Collected revenue minus teacher payouts and staff salaries, all in {home}.",
-      "revenue": "Revenue (collected)",
-      "payouts": "Teacher Payouts",
-      "salaries": "Staff Salaries",
-      "missing": "Excludes {currencies} — no live rate available.",
-      "asOf": "Updated {time}",
-      "live": "Live rates",
-      "stale": "Showing last known rates — live update unavailable",
-      "unavailable": "Live conversion rates are unavailable right now."
+      "costs": "Costs",
+      "noData": "No figures in {year} yet.",
+      "noRate": "No exchange rate to put the currencies on one chart.",
+      "monthAria": "{month}: revenue {revenue}, costs {costs}"
     }
   },
   "staffDepartments": {
@@ -9419,6 +9426,10 @@
         "label": "Treasury & expenses",
         "hint": "Money out, accounts and transfers; closing the day's cash"
       },
+      "running_expenses": {
+        "label": "Academy expenses",
+        "hint": "Add, correct and delete the expenses on the financial statistics page (ad campaigns, subscriptions, rent)"
+      },
       "support": {
         "label": "Support & requests",
         "hint": "Send a problem or change request to the support team, follow it and answer it"
@@ -9855,6 +9866,10 @@
       "finance_overview": {
         "label": "The academy's money totals",
         "desc": "The dashboard's money figures (collected, due, salaries, net) and the financial statistics page"
+      },
+      "finance_expenses": {
+        "label": "Record academy expenses",
+        "desc": "Add, correct and delete the expenses that come off the net profit on the financial statistics page"
       },
       "teacher_quality_insights": {
         "label": "Teacher performance page",

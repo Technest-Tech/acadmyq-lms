@@ -5505,6 +5505,60 @@ export function getProfitSummary(
   return apiFetch(`/api/reports/profit-summary?year=${year}&month=${month}`);
 }
 
+// ── المصاريف on the financial statistics page ────────────────────────────────
+// What the academy spends besides its teachers and its team (an ad campaign, a tool, rent), typed
+// by hand and taken off the month's profit. Not the treasury's expenses (accounting-api.ts).
+
+export const RUNNING_EXPENSE_CATEGORIES = ["ADS", "TOOLS", "RENT", "UTILITIES", "SUPPLIES", "OTHER"] as const;
+export type RunningExpenseCategory = (typeof RUNNING_EXPENSE_CATEGORIES)[number];
+
+export interface RunningExpense {
+  id: string;
+  /** The day it was spent (Y-m-d); it counts in that day's month. */
+  spent_on: string;
+  category: RunningExpenseCategory;
+  title: string;
+  amount_minor: number;
+  currency: string;
+  note: string | null;
+  /** Who typed it. */
+  by: string | null;
+}
+
+export interface RunningExpensesPage {
+  year: number;
+  month: number;
+  default_currency: string;
+  rows: RunningExpense[];
+  /** Every month of the year that has any, summed per currency (the year chart). */
+  by_month: { month: number; currency: string; total_minor: number }[];
+}
+
+export interface RunningExpenseInput {
+  title: string;
+  category: RunningExpenseCategory;
+  amount_minor: number;
+  currency: string;
+  spent_on: string;
+  note: string | null;
+}
+
+export function getRunningExpenses(year: number, month: number): Promise<RunningExpensesPage> {
+  return apiFetch(`/api/running-expenses?year=${year}&month=${month}`);
+}
+
+export function createRunningExpense(input: RunningExpenseInput): Promise<{ id: string }> {
+  return apiFetch("/api/running-expenses", { method: "POST", body: JSON.stringify(input) });
+}
+
+export function updateRunningExpense(id: string, patch: Partial<RunningExpenseInput>): Promise<{ id: string }> {
+  return apiFetch(`/api/running-expenses/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
+}
+
+export function deleteRunningExpense(id: string): Promise<{ id: string }> {
+  return apiFetch(`/api/running-expenses/${id}`, { method: "DELETE" });
+}
+
 /**
  * Salaries for an arbitrary window (`GET /api/payouts/range`), rather than for a calendar month.
  *

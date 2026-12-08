@@ -129,6 +129,9 @@ final class PermissionCatalog
         // statistics page. Split from invoice.read / payout.read (Sobol, 2026-12-05) so an accountant
         // or a manager can work the bills and the payroll without reading what the academy made.
         'finance.overview',
+        // The running costs typed on that page (an ad campaign, a tool, rent) that come off the
+        // month's profit: add, correct, remove. Reading them is finance.overview.
+        'finance.expenses',
         'student_report.submit', 'student_report.review',
         'certificate.read', 'certificate.manage',
         'audit.read',
@@ -157,7 +160,7 @@ final class PermissionCatalog
      */
     public const FINANCIAL = [
         'invoice.read', 'invoice.create', 'invoice.close', 'invoice.mark_paid', 'invoice.send_link',
-        'receipt.void', 'expense.manage', 'cashbox.close',
+        'receipt.void', 'expense.manage', 'cashbox.close', 'finance.expenses',
         'payout.read', 'payout.read_own', 'payout.finalize', 'payout.adjust',
         'payment_settings.manage',
         'package.read', 'package.manage',
@@ -224,6 +227,7 @@ final class PermissionCatalog
         ['key' => 'invoices', 'kind' => 'financial', 'view' => ['invoice.read'], 'manage' => ['invoice.create', 'invoice.close', 'invoice.mark_paid', 'invoice.send_link']],
         ['key' => 'receipts', 'kind' => 'financial', 'view' => [], 'manage' => ['receipt.void']],
         ['key' => 'treasury', 'kind' => 'financial', 'view' => [], 'manage' => ['expense.manage', 'cashbox.close']],
+        ['key' => 'running_expenses', 'kind' => 'financial', 'view' => [], 'manage' => ['finance.expenses']],
         ['key' => 'packages', 'kind' => 'financial', 'view' => ['package.read'], 'manage' => ['package.manage']],
         ['key' => 'payroll', 'kind' => 'financial', 'view' => ['payout.read'], 'manage' => ['payout.finalize', 'payout.adjust']],
         ['key' => 'student_prices', 'kind' => 'financial', 'view' => [], 'manage' => ['student.set_price']],
@@ -397,7 +401,7 @@ final class PermissionCatalog
             'payment_settings.manage',
             'teacher_report.manage',
             'teacher_quality.read', 'teacher_quality.manage', 'teacher_quality.insights',
-            'finance.overview',
+            'finance.overview', 'finance.expenses',
             'student_report.review',
             'certificate.read', 'certificate.manage',
             'audit.read',
@@ -450,7 +454,7 @@ final class PermissionCatalog
                 'student.set_price', 'teacher.set_pay', 'staff.set_salary',
                 'course_order.read', 'course_order.manage',
                 // The totals too, as before the split; an academy that wants them withheld unticks it.
-                'finance.overview',
+                'finance.overview', 'finance.expenses',
             ],
             // The front desk: enrol students and families, book their timetable, move a lesson,
             // run trials, leads and course-site bookings. No attendance, no cancellations (those

@@ -37,8 +37,8 @@ use App\Http\Controllers\Admin\HelpVideoController;
 use App\Http\Controllers\Admin\LmsOversightController;
 use App\Http\Controllers\Admin\PlanController;
 use App\Http\Controllers\Admin\RoleController;
-use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\SalesLeadController;
+use App\Http\Controllers\Admin\SettingsController;
 use App\Http\Controllers\Admin\SupportInboxController;
 use App\Http\Controllers\Admin\SystemHealthController;
 use App\Http\Controllers\Admin\UserController;
@@ -132,6 +132,7 @@ use App\Http\Controllers\Quality\TeacherPerformanceController;
 use App\Http\Controllers\ReportCardTemplateController;
 use App\Http\Controllers\ReportFieldController;
 use App\Http\Controllers\Rooms\RoomController;
+use App\Http\Controllers\RunningExpenseController;
 use App\Http\Controllers\Scheduling\AttendanceController;
 use App\Http\Controllers\Scheduling\CalendarController;
 use App\Http\Controllers\Scheduling\CancellationRequestController;
@@ -1621,6 +1622,16 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // inside the controller (same gate as the statistics page).
     Route::middleware('entitled:financial_statistics')
         ->get('/reports/exchange-rates', [ExchangeRateController::class, 'index']);
+
+    // المصاريف on that page: what the academy spends besides teachers and team (an ad campaign, a
+    // tool, rent), typed by hand and taken off the month's profit. Read = finance.overview, write =
+    // finance.expenses (both inside the controller).
+    Route::middleware('entitled:financial_statistics')->group(function () {
+        Route::get('/running-expenses', [RunningExpenseController::class, 'index']);
+        Route::post('/running-expenses', [RunningExpenseController::class, 'store']);
+        Route::patch('/running-expenses/{id}', [RunningExpenseController::class, 'update'])->whereUuid('id');
+        Route::delete('/running-expenses/{id}', [RunningExpenseController::class, 'destroy'])->whereUuid('id');
+    });
 
     // Payroll (Sprint 8 §8) — the second money document. Plan-gated (entitled:payroll).
     // `finalize` and `/me/payouts` are declared before `{id}` so the literal segments are
