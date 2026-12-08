@@ -96,6 +96,31 @@ final class Assistant
         return ['ok' => true, 'error' => null];
     }
 
+    /**
+     * Send the day's calendar to one private number instead of a group. Nothing is sent on linking:
+     * the first message is the first scheduled one, or "send now". A number only receives — what is
+     * typed in a private chat is never read.
+     *
+     * @param  string  $phone  digits only, country code first
+     */
+    public function linkNumber(string $academyId, string $phone, ?string $userId, CarbonImmutable $now): void
+    {
+        DB::table('whatsapp_assistants')->updateOrInsert(['academy_id' => $academyId], [
+            'group_jid' => null,
+            'group_name' => null,
+            'invite_link' => null,
+            'recipient_phone' => $phone,
+            'is_active' => true,
+            'created_by' => $userId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $token = $this->sender->tokenFor($academyId);
+        if ($token !== null) {
+            $this->client->watchGroups($token, []);
+        }
+    }
+
     /** Unlink the group: nothing more is sent to it or read in it. The WhatsApp group itself stays. */
     public function unlink(string $academyId): void
     {
@@ -115,7 +140,7 @@ final class Assistant
             return false;
         }
 
-        return $this->client->watchGroups($token, $row !== null && $row->is_active && $row->replies_enabled ? [(string) $row->group_jid] : []);
+        return $this->client->watchGroups($token, $row !== null && $row->group_jid !== null && $row->is_active && $row->replies_enabled ? [(string) $row->group_jid] : []);
     }
 
     // ── the day's summary, on the clock ──────────────────────────────────────
@@ -183,7 +208,7 @@ final class Assistant
         // Both parts switched off still says something when a person presses "send now".
         $lessons = (bool) $row->digest_lessons || ! $row->digest_trials;
 
-        return $this->send($academyId, $kind, 'summary', $this->report->summary($academyId, $now, $lessons, (bool) $row->digest_trials), $dedupeKey, [], $now);
+        return $this->send($academyId, $kind, 'summary', $this->report->summary($academyId, $now, $lessons, (bool) $row->digest_trials, (bool) ($row->digest_show_status ?? true)), $dedupeKey, [], $now);
     }
 
     // ── requests typed in the group ──────────────────────────────────────────
@@ -199,7 +224,7 @@ final class Assistant
         $now ??= CarbonImmutable::now();
         $row = $this->row($academyId);
         $msgId = trim((string) ($data['msgId'] ?? ''));
-        if ($row === null || ! $row->is_active || ! $row->replies_enabled || $msgId === '' || (string) ($data['group'] ?? '') !== (string) $row->group_jid) {
+        if ($row === null || $row->group_jid === null || ! $row->is_active || ! $row->replies_enabled || $msgId === '' || (string) ($data['group'] ?? '') !== (string) $row->group_jid) {
             return 0;
         }
 
@@ -224,7 +249,7 @@ final class Assistant
         }
 
         $messages = match ($command) {
-            'summary' => $this->report->summary($academyId, $now),
+            'summary' => $this->report->summary($academyId, $now, withStatus: (bool) ($row->digest_show_status ?? true)),
             'trials' => $this->report->trialsToday($academyId, $now),
             'statuses' => $this->report->lessonStatuses($academyId, $now),
             'unmarked' => $this->report->unmarked($academyId, $now),
@@ -272,7 +297,7 @@ final class Assistant
     // ── sending ──────────────────────────────────────────────────────────────
 
     /**
-     * Send these messages to the academy's group and log each. With a `$dedupeKey` the first one is
+     * Send these messages to the academy's group (or its one number) and log each. With a `$dedupeKey` the first one is
      * claimed before it goes, so a second run with the same key sends nothing.
      *
      * @param  list<string>  $messages
@@ -311,7 +336,7 @@ final class Assistant
         foreach ($messages as $i => $body) {
             $res = $token === null
                 ? ['ok' => false, 'message_id' => null, 'error' => 'not_connected']
-                : $this->client->sendMessage($token, (string) $row->group_jid, $body);
+                : $this->client->sendMessage($token, $row->group_jid !== null ? (string) $row->group_jid : '+'.$row->recipient_phone, $body);
             $outcome = [
                 'status' => $res['ok'] ? 'SENT' : 'FAILED',
                 'error' => $res['ok'] ? null : (string) $res['error'],

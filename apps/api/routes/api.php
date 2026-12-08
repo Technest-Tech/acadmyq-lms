@@ -967,6 +967,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::put('/whatsapp-assistant', [WhatsAppAssistantController::class, 'update']);
         Route::delete('/whatsapp-assistant', [WhatsAppAssistantController::class, 'destroy']);
         Route::post('/whatsapp-assistant/group', [WhatsAppAssistantController::class, 'createGroup'])->middleware('throttle:5,1');
+        Route::post('/whatsapp-assistant/number', [WhatsAppAssistantController::class, 'linkNumber'])->middleware('throttle:5,1');
         Route::post('/whatsapp-assistant/send-now', [WhatsAppAssistantController::class, 'sendNow'])->middleware('throttle:6,1');
     });
 

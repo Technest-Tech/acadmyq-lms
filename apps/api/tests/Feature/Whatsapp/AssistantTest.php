@@ -291,3 +291,27 @@ it('keeps one academy out of another one\'s assistant', function () {
     $this->getJson('/api/whatsapp-assistant')->assertOk()->assertJsonPath('assistant', null);
     $this->postJson('/api/whatsapp-assistant/send-now')->assertNotFound();
 });
+
+it('sends the bare calendar to one private number at its hour, and reads nothing typed', function () {
+    Sanctum::actingAs($this->owner);
+    $this->postJson('/api/whatsapp-assistant/number', ['phone' => '01001234567'])->assertStatus(422)->assertJsonPath('error', 'bad_number');
+    $this->postJson('/api/whatsapp-assistant/number', ['phone' => '+20 100 123 4567'])->assertCreated()
+        ->assertJsonPath('assistant.mode', 'NUMBER')->assertJsonPath('assistant.recipient_phone', '201001234567');
+    expect($this->sent)->toBe([]);          // linking a number sends nothing
+    expect($this->watched)->toBe([]);       // and listens nowhere
+    $this->putJson('/api/whatsapp-assistant', ['digest_times' => ['15:00'], 'digest_show_status' => false, 'digest_trials' => false])
+        ->assertOk()->assertJsonPath('assistant.digest_show_status', false);
+    $this->postJson('/api/whatsapp-assistant/group', ['name' => 'G', 'members' => ['201001234567']])->assertStatus(409);
+
+    assistantLesson($this, '2026-11-03 08:00:00+00', 'ATTENDED');
+    assistantLesson($this, '2026-11-03 18:00:00+00');
+
+    expect(app(Assistant::class)->runDue())->toBe([$this->academy => 1]);
+    expect($this->sent)->toHaveCount(1);
+    expect($this->sent[0]['to'])->toBe('+201001234567');
+    expect($this->sent[0]['text'])->toContain("⏰ *10:00 ص*\n👤 Omar Pupil   🎓 Mona Teacher")->toContain('⏰ *8:00 م*')
+        ->not->toContain('حضر')->not->toContain('✅');
+
+    // A private chat is never read, even if the gateway passed something on.
+    expect(assistantAsk($this, '1', 'p1', ['group' => '']))->toBe(0);
+});

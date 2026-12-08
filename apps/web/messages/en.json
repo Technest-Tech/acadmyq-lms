@@ -13495,7 +13495,15 @@
       "members": "Members' numbers",
       "membersHint": "One number per line, with its country code (e.g. +201001234567). At least one; the rest can join later by the invite link.",
       "button": "Create the group",
-      "done": "The group was created and linked."
+      "done": "The group was created and linked.",
+      "target": {
+        "GROUP": "A new group",
+        "NUMBER": "One number"
+      },
+      "numberIntro": "The day's calendar is sent to this number at the hours you pick. The number only receives; nothing typed in the chat is read.",
+      "phone": "WhatsApp number with its country code",
+      "numberButton": "Link the number",
+      "numberDone": "The number is linked. Pick the hours."
     },
     "linkCopied": "Invite link copied.",
     "inviteHint": "Copy the link and send it to anyone you want in the group.",
@@ -13512,7 +13520,8 @@
       "lessons": "Lessons (time, student, teacher)",
       "trials": "Trials",
       "sendNow": "Send the summary now",
-      "sent": "The summary was sent to the group."
+      "sent": "The summary was sent to the group.",
+      "status": "Show each lesson's outcome and the totals"
     },
     "replies": {
       "title": "Answer requests",
@@ -13543,7 +13552,8 @@
       "confirm": "Nothing more is sent to or read in the group. The group itself stays on WhatsApp.",
       "yes": "Unlink",
       "cancel": "Cancel",
-      "done": "The group was unlinked."
+      "done": "The group was unlinked.",
+      "confirmNumber": "Nothing more is sent to this number."
     },
     "errors": {
       "not_connected": "Link the WhatsApp number first, then try again.",
@@ -13551,7 +13561,8 @@
       "bad_number": "A number is incomplete. Write each one with its country code.",
       "already_linked": "A group is already linked. Unlink it first.",
       "not_sent": "The summary did not go out. Check that the number is linked."
-    }
+    },
+    "numberHint": "Gets the day's calendar as a private message."
   },
   "whatsappPage": {
     "stepAssistant": "WhatsApp assistant",

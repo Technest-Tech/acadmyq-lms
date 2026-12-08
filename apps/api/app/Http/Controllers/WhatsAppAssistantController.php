@@ -71,6 +71,27 @@ final class WhatsAppAssistantController extends Controller
         return response()->json($this->present($ctx->academyId), 201);
     }
 
+    /** POST /api/whatsapp-assistant/number {phone} — send the day's calendar to one private number. */
+    public function linkNumber(Request $request): JsonResponse
+    {
+        Gate::authorize('settings.manage');
+        $ctx = $this->context();
+
+        $data = $request->validate(['phone' => ['required', 'string', 'max:30']]);
+        if ($this->assistant->row($ctx->academyId) !== null) {
+            return response()->json(['error' => 'already_linked', 'message' => 'This academy already has an assistant. Unlink it first.'], 409);
+        }
+        $digits = (string) preg_replace('/\D+/', '', (string) preg_replace('/^\s*00/', '', $data['phone']));
+        if (preg_match('/^[1-9]\d{7,14}$/', $digits) !== 1) {
+            return response()->json(['error' => 'bad_number', 'message' => "Not a full number with its country code: {$data['phone']}", 'number' => $data['phone']], 422);
+        }
+
+        $this->assistant->linkNumber($ctx->academyId, $digits, $ctx->userId, CarbonImmutable::now());
+        Audit::log('whatsapp_assistant.number_linked', 'academy', $ctx->academyId, $ctx->academyId, $ctx->userId, $ctx->role, after: ['phone' => $digits]);
+
+        return response()->json($this->present($ctx->academyId), 201);
+    }
+
     /** PUT /api/whatsapp-assistant — the summary's hours and parts, answers on/off, pause. */
     public function update(Request $request): JsonResponse
     {
@@ -82,6 +103,7 @@ final class WhatsAppAssistantController extends Controller
             'digest_times.*' => ['string', 'regex:/^([01]\d|2[0-3]):[0-5]\d$/'],
             'digest_lessons' => ['sometimes', 'boolean'],
             'digest_trials' => ['sometimes', 'boolean'],
+            'digest_show_status' => ['sometimes', 'boolean'],
             'replies_enabled' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
@@ -146,11 +168,14 @@ final class WhatsAppAssistantController extends Controller
 
         return [
             'assistant' => $row === null ? null : [
-                'group_name' => (string) $row->group_name,
+                'mode' => $row->group_jid !== null ? 'GROUP' : 'NUMBER',
+                'group_name' => $row->group_name,
+                'recipient_phone' => $row->recipient_phone,
                 'invite_link' => $row->invite_link,
                 'digest_times' => $this->assistant->times($row),
                 'digest_lessons' => (bool) $row->digest_lessons,
                 'digest_trials' => (bool) $row->digest_trials,
+                'digest_show_status' => (bool) $row->digest_show_status,
                 'replies_enabled' => (bool) $row->replies_enabled,
                 'is_active' => (bool) $row->is_active,
             ],

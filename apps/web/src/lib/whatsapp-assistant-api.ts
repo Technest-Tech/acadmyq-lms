@@ -21,12 +21,18 @@ export interface AssistantMessage {
 export interface AssistantState {
   /** Null until the academy makes its group. */
   assistant: {
-    group_name: string;
+    /** A group made from the panel, or one private number that only receives the day's calendar. */
+    mode: "GROUP" | "NUMBER";
+    group_name: string | null;
+    /** Digits with the country code, when the mode is NUMBER. */
+    recipient_phone: string | null;
     invite_link: string | null;
     /** The hours of the daily summary, "HH:MM" on the academy's clock. */
     digest_times: string[];
     digest_lessons: boolean;
     digest_trials: boolean;
+    /** Each lesson's outcome and the totals row in the calendar; off = who, with whom and when only. */
+    digest_show_status: boolean;
     replies_enabled: boolean;
     is_active: boolean;
   } | null;
@@ -37,7 +43,7 @@ export interface AssistantState {
   messages: AssistantMessage[];
 }
 
-export type AssistantPatch = Partial<Pick<NonNullable<AssistantState["assistant"]>, "digest_times" | "digest_lessons" | "digest_trials" | "replies_enabled" | "is_active">>;
+export type AssistantPatch = Partial<Pick<NonNullable<AssistantState["assistant"]>, "digest_times" | "digest_lessons" | "digest_trials" | "digest_show_status" | "replies_enabled" | "is_active">>;
 
 export function getAssistant(): Promise<AssistantState> {
   return apiFetch("/api/whatsapp-assistant");
@@ -45,6 +51,10 @@ export function getAssistant(): Promise<AssistantState> {
 
 export function createAssistantGroup(body: { name: string; members: string[] }): Promise<AssistantState> {
   return apiFetch("/api/whatsapp-assistant/group", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function linkAssistantNumber(phone: string): Promise<AssistantState> {
+  return apiFetch("/api/whatsapp-assistant/number", { method: "POST", body: JSON.stringify({ phone }) });
 }
 
 export function updateAssistant(body: AssistantPatch): Promise<AssistantState> {

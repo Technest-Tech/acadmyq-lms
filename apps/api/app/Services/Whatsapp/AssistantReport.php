@@ -63,11 +63,12 @@ final class AssistantReport
 
     /**
      * The day's calendar, for whoever arranges it: every lesson as time, student and teacher (with
-     * its outcome once it has one) under one line of totals, then the trials the same way.
+     * its outcome once it has one) under one line of totals, then the trials the same way. Without
+     * `$withStatus` it is the bare calendar: no outcomes and no totals.
      *
      * @return list<string>
      */
-    public function summary(string $academyId, CarbonImmutable $now, bool $lessons = true, bool $trials = true): array
+    public function summary(string $academyId, CarbonImmutable $now, bool $lessons = true, bool $trials = true, bool $withStatus = true): array
     {
         $tz = $this->timezone($academyId);
         $messages = [];
@@ -80,13 +81,13 @@ final class AssistantReport
                 .'  🚫 ملغاة '.$n('CANCELLED_BY_TEACHER', 'CANCELLED_BY_STUDENT').'  🔁 مؤجلة '.$n('RESCHEDULED').'  ⏳ لم تُسجَّل '.$n('SCHEDULED');
             array_push($messages, ...$this->pages(
                 '📅 *جدول حصص اليوم*', $this->dayLabel($now, $tz), $rows->count(), 'حصة',
-                $rows->map(fn (object $r): string => $this->entry($r, $tz, $r->status === 'SCHEDULED' ? null : self::SESSION_LABELS[(string) $r->status] ?? null))->all(),
-                'لا توجد حصص اليوم.', $rows->isEmpty() ? null : $totals,
+                $rows->map(fn (object $r): string => $this->entry($r, $tz, ! $withStatus || $r->status === 'SCHEDULED' ? null : self::SESSION_LABELS[(string) $r->status] ?? null))->all(),
+                'لا توجد حصص اليوم.', $rows->isEmpty() || ! $withStatus ? null : $totals,
             ));
         }
 
         if ($trials) {
-            array_push($messages, ...$this->trialsToday($academyId, $now));
+            array_push($messages, ...$this->trialsToday($academyId, $now, $withStatus));
         }
 
         return $messages;
@@ -97,14 +98,14 @@ final class AssistantReport
      *
      * @return list<string>
      */
-    public function trialsToday(string $academyId, CarbonImmutable $now): array
+    public function trialsToday(string $academyId, CarbonImmutable $now, bool $withStatus = true): array
     {
         $tz = $this->timezone($academyId);
         $rows = $this->trials($academyId, $now, $tz);
 
         return $this->pages(
             '🎯 *حصص التجريبي اليوم*', $this->dayLabel($now, $tz), $rows->count(), 'حصة',
-            $rows->map(fn (object $r): string => $this->entry($r, $tz, $r->status === 'SCHEDULED' ? null : self::TRIAL_LABELS[(string) $r->status] ?? null))->all(),
+            $rows->map(fn (object $r): string => $this->entry($r, $tz, ! $withStatus || $r->status === 'SCHEDULED' ? null : self::TRIAL_LABELS[(string) $r->status] ?? null))->all(),
             'لا توجد حصص تجريبية اليوم.',
         );
     }
