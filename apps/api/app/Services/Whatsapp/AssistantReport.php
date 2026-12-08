@@ -18,41 +18,46 @@ use Illuminate\Support\Facades\DB;
  */
 final class AssistantReport
 {
-    /** Lines per message, and how many messages one answer may take. */
-    private const LINES_PER_MESSAGE = 40;
+    /** Lessons per message, and how many messages one answer may take. */
+    private const ITEMS_PER_MESSAGE = 20;
 
-    private const MAX_MESSAGES = 4;
+    private const MAX_MESSAGES = 6;
 
+    private const RULE = '━━━━━━━━━━━━━━';
+
+    /** Status → [emoji, words]. */
     private const SESSION_LABELS = [
-        'SCHEDULED' => 'لم تُسجَّل',
-        'ATTENDED' => 'حضر',
-        'FREE' => 'حضر (مجانية)',
-        'ABSENT_UNEXCUSED' => 'غياب بدون عذر',
-        'ABSENT_EXCUSED' => 'غياب بعذر',
-        'CANCELLED_BY_TEACHER' => 'ملغاة من المعلم',
-        'CANCELLED_BY_STUDENT' => 'ملغاة من الطالب',
-        'RESCHEDULED' => 'مؤجلة',
+        'SCHEDULED' => ['⏳', 'لم تُسجَّل'],
+        'ATTENDED' => ['✅', 'حضر'],
+        'FREE' => ['🎁', 'حضر (مجانية)'],
+        'ABSENT_UNEXCUSED' => ['❌', 'غياب بدون عذر'],
+        'ABSENT_EXCUSED' => ['❌', 'غياب بعذر'],
+        'CANCELLED_BY_TEACHER' => ['🚫', 'ملغاة من المعلم'],
+        'CANCELLED_BY_STUDENT' => ['🚫', 'ملغاة من الطالب'],
+        'RESCHEDULED' => ['🔁', 'مؤجلة'],
     ];
 
     private const TRIAL_LABELS = [
-        'SCHEDULED' => 'لم تُسجَّل',
-        'COMPLETED' => 'تمت',
-        'CONVERTED' => 'تمت واشترك',
-        'NO_SHOW' => 'لم يحضر',
-        'CANCELLED' => 'ملغاة',
+        'SCHEDULED' => ['⏳', 'لم تُسجَّل'],
+        'COMPLETED' => ['✅', 'تمت'],
+        'CONVERTED' => ['🎉', 'تمت واشترك'],
+        'NO_SHOW' => ['❌', 'لم يحضر'],
+        'CANCELLED' => ['🚫', 'ملغاة'],
     ];
 
     /** The list of what can be asked, sent on "قائمة" and when the group is made. */
     public function menu(): string
     {
         return implode("\n", [
-            '*مساعد الأكاديمية*',
+            '🤖 *مساعد الأكاديمية*',
+            self::RULE,
             'اكتب رقم الطلب أو اسمه:',
-            '1 - جدول حصص اليوم (الطالب والمعلم والوقت)',
-            '2 - حصص التجريبي اليوم',
-            '3 - حالة كل حصة اليوم',
-            '4 - الحصص التي انتهت ولم تُسجَّل',
-            '0 - هذه القائمة',
+            '',
+            '1️⃣ جدول حصص اليوم',
+            '2️⃣ حصص التجريبي اليوم',
+            '3️⃣ حالة كل حصة اليوم',
+            '4️⃣ حصص انتهت ولم تُسجَّل',
+            '0️⃣ هذه القائمة',
         ]);
     }
 
@@ -71,33 +76,24 @@ final class AssistantReport
             $rows = $this->lessons($academyId, $now, $tz);
             $by = $rows->countBy('status');
             $n = fn (string ...$statuses): int => (int) collect($statuses)->sum(fn (string $s) => $by[$s] ?? 0);
-            $title = '*حصص اليوم* - '.$this->dayLabel($now, $tz).' ('.$rows->count().')';
-            if ($rows->isEmpty()) {
-                $messages[] = $title.'
-'.'لا توجد حصص اليوم.';
-            } else {
-                $totals = 'حضر '.$n('ATTENDED', 'FREE').' | غياب '.$n('ABSENT_UNEXCUSED', 'ABSENT_EXCUSED')
-                    .' | ملغاة '.$n('CANCELLED_BY_TEACHER', 'CANCELLED_BY_STUDENT').' | مؤجلة '.$n('RESCHEDULED').' | لم تُسجَّل '.$n('SCHEDULED');
-                array_push($messages, ...$this->pages($title, $rows->map(fn (object $r): string => $this->calendarLine($r, $tz, self::SESSION_LABELS))->all(), $totals));
-            }
+            $totals = '✅ حضر '.$n('ATTENDED', 'FREE').'  ❌ غياب '.$n('ABSENT_UNEXCUSED', 'ABSENT_EXCUSED')
+                .'  🚫 ملغاة '.$n('CANCELLED_BY_TEACHER', 'CANCELLED_BY_STUDENT').'  🔁 مؤجلة '.$n('RESCHEDULED').'  ⏳ لم تُسجَّل '.$n('SCHEDULED');
+            array_push($messages, ...$this->pages(
+                '📅 *جدول حصص اليوم*', $this->dayLabel($now, $tz), $rows->count(), 'حصة',
+                $rows->map(fn (object $r): string => $this->entry($r, $tz, $r->status === 'SCHEDULED' ? null : self::SESSION_LABELS[(string) $r->status] ?? null))->all(),
+                'لا توجد حصص اليوم.', $rows->isEmpty() ? null : $totals,
+            ));
         }
 
         if ($trials) {
-            $rows = $this->trials($academyId, $now, $tz);
-            $title = '*تجريبي اليوم* - '.$this->dayLabel($now, $tz).' ('.$rows->count().')';
-            if ($rows->isEmpty()) {
-                $messages[] = $title.'
-'.'لا توجد حصص تجريبية اليوم.';
-            } else {
-                array_push($messages, ...$this->pages($title, $rows->map(fn (object $r): string => $this->calendarLine($r, $tz, self::TRIAL_LABELS))->all()));
-            }
+            array_push($messages, ...$this->trialsToday($academyId, $now));
         }
 
         return $messages;
     }
 
     /**
-     * Today's trials, one line each.
+     * Today's trials, one entry each.
      *
      * @return list<string>
      */
@@ -105,16 +101,16 @@ final class AssistantReport
     {
         $tz = $this->timezone($academyId);
         $rows = $this->trials($academyId, $now, $tz);
-        $title = '*تجريبي اليوم* - '.$this->dayLabel($now, $tz).' ('.$rows->count().')';
-        if ($rows->isEmpty()) {
-            return [$title."\n".'لا توجد حصص تجريبية اليوم.'];
-        }
 
-        return $this->pages($title, $rows->map(fn (object $r): string => $this->line($r, $tz, self::TRIAL_LABELS))->all());
+        return $this->pages(
+            '🎯 *حصص التجريبي اليوم*', $this->dayLabel($now, $tz), $rows->count(), 'حصة',
+            $rows->map(fn (object $r): string => $this->entry($r, $tz, $r->status === 'SCHEDULED' ? null : self::TRIAL_LABELS[(string) $r->status] ?? null))->all(),
+            'لا توجد حصص تجريبية اليوم.',
+        );
     }
 
     /**
-     * Every lesson of the day with where it stands.
+     * Every lesson of the day with where it stands right now.
      *
      * @return list<string>
      */
@@ -122,12 +118,12 @@ final class AssistantReport
     {
         $tz = $this->timezone($academyId);
         $rows = $this->lessons($academyId, $now, $tz);
-        $title = '*حالة حصص اليوم* - '.$this->dayLabel($now, $tz).' ('.$rows->count().')';
-        if ($rows->isEmpty()) {
-            return [$title."\n".'لا توجد حصص اليوم.'];
-        }
 
-        return $this->pages($title, $rows->map(fn (object $r): string => $this->line($r, $tz, self::SESSION_LABELS, $now))->all());
+        return $this->pages(
+            '📊 *حالة حصص اليوم*', $this->dayLabel($now, $tz), $rows->count(), 'حصة',
+            $rows->map(fn (object $r): string => $this->entry($r, $tz, $this->standing($r, $now)))->all(),
+            'لا توجد حصص اليوم.',
+        );
     }
 
     /**
@@ -141,12 +137,12 @@ final class AssistantReport
         $rows = $this->lessons($academyId, $now, $tz)
             ->filter(fn (object $r): bool => $r->status === 'SCHEDULED' && $this->endOf($r)->lessThanOrEqualTo($now))
             ->values();
-        $title = '*حصص انتهت ولم تُسجَّل* - '.$this->dayLabel($now, $tz).' ('.$rows->count().')';
-        if ($rows->isEmpty()) {
-            return [$title."\n".'كل الحصص التي انتهت مسجَّلة.'];
-        }
 
-        return $this->pages($title, $rows->map(fn (object $r): string => $this->time($r, $tz).' - '.$this->name($r->student).' - '.$this->name($r->teacher))->all());
+        return $this->pages(
+            '⚠️ *حصص انتهت ولم تُسجَّل*', $this->dayLabel($now, $tz), $rows->count(), 'حصة',
+            $rows->map(fn (object $r): string => $this->entry($r, $tz, null))->all(),
+            '✅ كل الحصص التي انتهت مسجَّلة.',
+        );
     }
 
     /** @return Collection<int, object> */
@@ -186,56 +182,64 @@ final class AssistantReport
     }
 
     /**
-     * @param  array<string, string>  $labels
+     * One lesson: its time and where it stands on the first line, who and with whom on the second.
+     *
+     * @param  array{0: string, 1: string}|null  $state
      */
-    private function line(object $row, string $tz, array $labels, ?CarbonImmutable $now = null): string
+    private function entry(object $row, string $tz, ?array $state): string
     {
-        $label = $labels[(string) $row->status] ?? (string) $row->status;
-        // A lesson with no outcome yet is not late until it is over.
-        if ($now !== null && $row->status === 'SCHEDULED') {
-            $start = CarbonImmutable::parse($row->scheduled_at_utc);
-            $label = match (true) {
-                $start->greaterThan($now) => 'لم تبدأ',
-                $this->endOf($row)->greaterThan($now) => 'جارية الآن',
-                default => 'انتهت ولم تُسجَّل',
-            };
+        return '⏰ *'.$this->time($row, $tz).'*'.($state !== null ? '  '.$state[0].' '.$state[1] : '')."\n"
+            .'👤 '.$this->name($row->student).'   🎓 '.$this->name($row->teacher);
+    }
+
+    /**
+     * Where a lesson stands at this moment: its outcome, or — with none yet — whether it is still
+     * to come, running, or over and waiting to be marked.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function standing(object $row, CarbonImmutable $now): array
+    {
+        if ($row->status !== 'SCHEDULED') {
+            return self::SESSION_LABELS[(string) $row->status] ?? ['▫️', (string) $row->status];
         }
 
-        return $this->time($row, $tz).' - '.$this->name($row->student).' - '.$this->name($row->teacher).' - '.$label;
+        return match (true) {
+            CarbonImmutable::parse($row->scheduled_at_utc)->greaterThan($now) => ['⏳', 'لم تبدأ'],
+            $this->endOf($row)->greaterThan($now) => ['🟢', 'جارية الآن'],
+            default => ['⚠️', 'انتهت ولم تُسجَّل'],
+        };
     }
 
     /**
-     * A calendar line: when, who, with whom — and the outcome only once there is one.
+     * The message(s) of one list: a headed card, cut into several when the day is long.
      *
-     * @param  array<string, string>  $labels
-     */
-    private function calendarLine(object $row, string $tz, array $labels): string
-    {
-        $line = $this->time($row, $tz).' - '.$this->name($row->student).' - '.$this->name($row->teacher);
-
-        return $row->status === 'SCHEDULED' ? $line : $line.' ('.($labels[(string) $row->status] ?? (string) $row->status).')';
-    }
-
-    /**
-     * @param  list<string>  $lines
+     * @param  list<string>  $entries
      * @return list<string>
      */
-    private function pages(string $title, array $lines, ?string $under = null): array
+    private function pages(string $title, string $day, int $count, string $unit, array $entries, string $empty, ?string $totals = null): array
     {
-        $chunks = array_chunk($lines, self::LINES_PER_MESSAGE);
+        $head = fn (string $page): string => $title.$page."\n".'🗓 '.$day.'  •  '.$count.' '.$unit."\n".self::RULE;
+        if ($entries === []) {
+            return [$head('')."\n".$empty];
+        }
+
+        $chunks = array_chunk($entries, self::ITEMS_PER_MESSAGE);
         $left = 0;
         if (count($chunks) > self::MAX_MESSAGES) {
-            $left = count($lines) - self::MAX_MESSAGES * self::LINES_PER_MESSAGE;
+            $left = count($entries) - self::MAX_MESSAGES * self::ITEMS_PER_MESSAGE;
             $chunks = array_slice($chunks, 0, self::MAX_MESSAGES);
         }
 
         $messages = [];
         foreach ($chunks as $i => $chunk) {
-            $head = count($chunks) > 1 ? $title.' ['.($i + 1).'/'.count($chunks).']' : $title;
-            $messages[] = $head.($under !== null && $i === 0 ? "\n".$under."\n" : '')."\n".implode("\n", $chunk);
+            $page = count($chunks) > 1 ? ' ('.($i + 1).'/'.count($chunks).')' : '';
+            $messages[] = $head($page)
+                .($totals !== null && $i === 0 ? "\n".$totals."\n".self::RULE : '')
+                ."\n".implode("\n\n", $chunk);
         }
         if ($left > 0) {
-            $messages[count($messages) - 1] .= "\n".'... و'.$left.' حصة أخرى، تجدها في صفحة الحضور.';
+            $messages[count($messages) - 1] .= "\n\n".'➕ و'.$left.' حصة أخرى، تجدها في صفحة الحضور.';
         }
 
         return $messages;
@@ -256,7 +260,10 @@ final class AssistantReport
 
     private function time(object $row, string $tz): string
     {
-        return CarbonImmutable::parse($row->scheduled_at_utc)->setTimezone($tz)->format('H:i');
+        $at = CarbonImmutable::parse($row->scheduled_at_utc)->setTimezone($tz);
+
+        // The 12-hour clock the office speaks in: "5:30 م".
+        return $at->format('g:i').' '.($at->hour < 12 ? 'ص' : 'م');
     }
 
     private function dayLabel(CarbonImmutable $now, string $tz): string

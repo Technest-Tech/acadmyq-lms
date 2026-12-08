@@ -125,7 +125,7 @@ it('makes the group from the panel, links it, listens in it and posts the menu',
     expect($res->json('assistant.invite_link'))->toBe('https://chat.whatsapp.com/ABC');
     expect($this->sent)->toHaveCount(1);
     expect($this->sent[0]['to'])->toBe('999-9@g.us');
-    expect($this->sent[0]['text'])->toContain('1 - جدول حصص اليوم');
+    expect($this->sent[0]['text'])->toContain('1️⃣ جدول حصص اليوم');
 
     // One group per academy.
     $this->postJson('/api/whatsapp-assistant/group', ['name' => 'Again', 'members' => ['201001234567']])->assertStatus(409);
@@ -159,16 +159,18 @@ it('posts the day summary once at its hour, with lessons and trials counted on t
     expect($assistant->runDue())->toBe([$this->academy => 2]);
     expect($assistant->runDue())->toBe([]);                       // the same hour again: nothing
 
-    // The day's calendar for whoever arranges it: lessons first, then trials, each with who and when.
+    // The day's calendar for whoever arranges it: lessons first, then trials, each with who and when,
+    // on the 12-hour clock.
     expect($this->sent)->toHaveCount(2);
-    expect($this->sent[0]['text'])->toContain('*حصص اليوم*')->toContain('(4)')
-        ->toContain('حضر 1 | غياب 1 | ملغاة 0 | مؤجلة 0 | لم تُسجَّل 2')
-        ->toContain('10:00 - Omar Pupil - Mona Teacher (حضر)')
-        ->toContain('11:00 - Omar Pupil - Mona Teacher (غياب بعذر)')
-        ->toContain("12:00 - Omar Pupil - Mona Teacher\n")->toContain('20:00 - Omar Pupil - Mona Teacher')
-        ->not->toContain('01:30');
-    expect($this->sent[1]['text'])->toContain('*تجريبي اليوم*')->toContain('(2)')
-        ->toContain('13:00 - Lead One - Mona Teacher (تمت)')->toContain('21:00 - Lead Two - Mona Teacher');
+    expect($this->sent[0]['text'])->toContain('📅 *جدول حصص اليوم*')->toContain('4 حصة')
+        ->toContain('✅ حضر 1  ❌ غياب 1  🚫 ملغاة 0  🔁 مؤجلة 0  ⏳ لم تُسجَّل 2')
+        ->toContain("⏰ *10:00 ص*  ✅ حضر\n👤 Omar Pupil   🎓 Mona Teacher")
+        ->toContain('⏰ *11:00 ص*  ❌ غياب بعذر')
+        ->toContain("⏰ *12:00 م*\n👤 Omar Pupil   🎓 Mona Teacher")
+        ->toContain('⏰ *8:00 م*')
+        ->not->toContain('1:30');
+    expect($this->sent[1]['text'])->toContain('🎯 *حصص التجريبي اليوم*')->toContain('2 حصة')
+        ->toContain("⏰ *1:00 م*  ✅ تمت\n👤 Lead One   🎓 Mona Teacher")->toContain("⏰ *9:00 م*\n👤 Lead Two");
 });
 
 it('sends nothing before the hour, and nothing once the hour is long past', function () {
@@ -215,7 +217,7 @@ it('answers a request typed in its group with the list asked for, once', functio
 
     expect($this->sent)->toHaveCount(1);
     expect($this->sent[0]['to'])->toBe('999-9@g.us');
-    expect($this->sent[0]['text'])->toContain('10:00 - Omar Pupil - Mona Teacher - حضر')->toContain('20:00 - Omar Pupil - Mona Teacher - لم تبدأ');
+    expect($this->sent[0]['text'])->toContain("⏰ *10:00 ص*  ✅ حضر\n👤 Omar Pupil   🎓 Mona Teacher")->toContain('⏰ *8:00 م*  ⏳ لم تبدأ');
 
     $row = assistantIn($this->academy, fn () => DB::table('whatsapp_assistant_messages')->where('kind', 'REPLY')->first());
     expect($row->command)->toBe('statuses')->and($row->asked_by_name)->toBe('Ahmed')->and($row->status)->toBe('SENT');
