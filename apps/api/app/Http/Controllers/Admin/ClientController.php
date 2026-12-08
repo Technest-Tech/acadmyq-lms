@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Jobs\RollSessionWindowJob;
 use App\Services\ClientPurge;
 use App\Services\FinanceLedger;
 use App\Services\ModuleBilling;
 use App\Services\ProfileSwitch;
+use App\Services\SessionGenerator;
 use App\Support\AcademyProfile;
 use App\Support\Audit;
 use App\Support\AuthContext;
@@ -355,6 +357,8 @@ final class ClientController extends Controller
                 abort(404, 'That module is not enabled for this client.');
             }
 
+            $wasByHand = in_array(SessionGenerator::MANUAL_CAPABILITY, (array) (json_decode((string) ($sub->overrides ?? ''), true)['enabled'] ?? []), true);
+
             if (array_key_exists('disabled', $data) || array_key_exists('enabled', $data)) {
                 $current = (array) (json_decode((string) ($sub->overrides ?? ''), true)['disabled'] ?? []);
                 $sub = $this->modules->setDisabledFeatures(
@@ -375,6 +379,13 @@ final class ClientController extends Controller
                 'enabled' => $data['enabled'] ?? null,
                 'limits' => $data['limits'] ?? null,
             ]);
+
+            // "Lessons by hand" switched on or off: roll the client's lessons now, not at tonight's
+            // run — on, the planned lessons not yet started go; off, the timetables fill in again.
+            $isByHand = in_array(SessionGenerator::MANUAL_CAPABILITY, (array) (json_decode((string) ($sub->overrides ?? ''), true)['enabled'] ?? []), true);
+            if ($isByHand !== $wasByHand) {
+                DB::afterCommit(fn () => RollSessionWindowJob::dispatch(null, null, $id));
+            }
 
             return $sub;
         });

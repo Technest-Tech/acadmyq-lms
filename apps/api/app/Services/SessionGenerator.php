@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\Entitlement;
 use App\Support\RecurrenceCalculator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -46,6 +47,12 @@ use Illuminate\Support\Str;
  */
 final class SessionGenerator
 {
+    /** The per-client switch (Super Admin → the client → Features): lessons are added by hand only. */
+    public const MANUAL_CAPABILITY = 'manual_lessons';
+
+    /** @var array<string, bool> academy id → adds its lessons by hand (looked up once per run) */
+    private array $byHand = [];
+
     public function __construct(private readonly Holidays $holidays = new Holidays) {}
 
     /**
@@ -83,6 +90,7 @@ final class SessionGenerator
         $now ??= Carbon::now();
         $created = 0;
         $removed = 0;
+        unset($this->byHand[$academyId]); // a full run reads the switch afresh
 
         $scheduleIds = DB::table('schedules')
             ->where('academy_id', $academyId)
@@ -126,7 +134,10 @@ final class SessionGenerator
         // before the wind-down existed kept a live timetable and went on getting lessons every month.
         $studentRemoved = $schedule->student_id !== null
             && DB::table('students')->where('id', $schedule->student_id)->whereNotNull('deleted_at')->exists();
-        if ($schedule->is_active && $schedule->deleted_at === null && ! $studentRemoved) {
+        // An academy that types every lesson by hand (`manual_lessons`): its timetables imply nothing,
+        // so the intended set stays empty — nothing is created, and the planned lessons not yet
+        // started go, exactly as for an ended timetable. Anything marked or recorded stays.
+        if ($schedule->is_active && $schedule->deleted_at === null && ! $studentRemoved && ! $this->byHand((string) $schedule->academy_id)) {
             $slots = DB::table('schedule_slots')
                 ->where('schedule_id', $scheduleId)
                 ->orderBy('id')
@@ -273,6 +284,12 @@ final class SessionGenerator
         }
 
         return ['created' => $created, 'removed' => $removed];
+    }
+
+    /** Does this academy add every lesson by hand? Then its timetables produce none. */
+    private function byHand(string $academyId): bool
+    {
+        return $this->byHand[$academyId] ??= in_array(self::MANUAL_CAPABILITY, Entitlement::resolve($academyId)['capabilities'], true);
     }
 
     /** Default rolling window: start of the current month through end of next month (§3.8). */

@@ -5374,6 +5374,7 @@
       "lesson40_price": "A fixed 40-minute price — an hourly teacher may carry their own price for a 40-minute lesson instead of two thirds of the hour",
       "group_pay_backdate": "Group pay on past lessons — changing what a group pays its teacher asks: new lessons only, or the lessons already paid too",
       "salary_rewards": "Rewards from the salary table — a “+” beside each teacher’s rewards adds to the salary being built, with no month to pick",
+      "manual_lessons": "Lessons by hand — timetables stop producing lessons: none is created ahead, planned lessons not yet started are removed, and the office or the teacher adds every lesson by hand",
       "profit_draws": "Draws from the profit (owner only) — the owner takes money out of an account against a month's profit, not as an expense, and reads the month: income, expenses, profit and how it was spent"
     }
   },
