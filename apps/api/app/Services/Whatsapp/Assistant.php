@@ -208,7 +208,7 @@ final class Assistant
         // Both parts switched off still says something when a person presses "send now".
         $lessons = (bool) $row->digest_lessons || ! $row->digest_trials;
 
-        return $this->send($academyId, $kind, 'summary', $this->report->summary($academyId, $now, $lessons, (bool) $row->digest_trials, (bool) ($row->digest_show_status ?? true)), $dedupeKey, [], $now);
+        return $this->send($academyId, $kind, 'summary', $this->report->summary($academyId, $now, $lessons, (bool) $row->digest_trials, (bool) ($row->digest_show_status ?? true), (bool) ($row->digest_compact ?? false)), $dedupeKey, [], $now);
     }
 
     // ── requests typed in the group ──────────────────────────────────────────
@@ -249,7 +249,7 @@ final class Assistant
         }
 
         $messages = match ($command) {
-            'summary' => $this->report->summary($academyId, $now, withStatus: (bool) ($row->digest_show_status ?? true)),
+            'summary' => $this->report->summary($academyId, $now, withStatus: (bool) ($row->digest_show_status ?? true), compact: (bool) ($row->digest_compact ?? false)),
             'trials' => $this->report->trialsToday($academyId, $now),
             'statuses' => $this->report->lessonStatuses($academyId, $now),
             'unmarked' => $this->report->unmarked($academyId, $now),

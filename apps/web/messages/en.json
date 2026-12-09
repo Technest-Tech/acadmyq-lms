@@ -13529,7 +13529,8 @@
       "trials": "Trials",
       "sendNow": "Send the summary now",
       "sent": "The summary was sent to the group.",
-      "status": "Show each lesson's outcome and the totals"
+      "status": "Show each lesson's outcome and the totals",
+      "compact": "Short layout: each hour, then [teacher],student"
     },
     "replies": {
       "title": "Answer requests",

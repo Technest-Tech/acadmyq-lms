@@ -27,6 +27,11 @@ final class AssistantReport
 
     private const RULE = '━━━━━━━━━━━━━━';
 
+    private const COMPACT_RULE = '------------------------';
+
+    /** The short layout goes out as one message until it is longer than this. */
+    private const COMPACT_MAX_CHARS = 6000;
+
     /** A timetable hour of a by-hand academy ({@see TimetablePlan}): on the calendar, never a lesson row. */
     private const PLAN = 'PLAN';
 
@@ -73,12 +78,14 @@ final class AssistantReport
      *
      * @return list<string>
      */
-    public function summary(string $academyId, CarbonImmutable $now, bool $lessons = true, bool $trials = true, bool $withStatus = true): array
+    public function summary(string $academyId, CarbonImmutable $now, bool $lessons = true, bool $trials = true, bool $withStatus = true, bool $compact = false): array
     {
         $tz = $this->timezone($academyId);
         $messages = [];
 
-        if ($lessons) {
+        if ($lessons && $compact) {
+            array_push($messages, ...$this->compact($this->lessons($academyId, $now, $tz), $tz));
+        } elseif ($lessons) {
             $rows = $this->lessons($academyId, $now, $tz);
             $by = $rows->countBy('status');
             $n = fn (string ...$statuses): int => (int) collect($statuses)->sum(fn (string $s) => $by[$s] ?? 0);
@@ -94,6 +101,41 @@ final class AssistantReport
         if ($trials) {
             array_push($messages, ...$this->trialsToday($academyId, $now, $withStatus));
         }
+
+        return $messages;
+    }
+
+    /**
+     * The short layout: one block per hour — "(7:00)", then "[teacher],student" for each lesson of
+     * that hour — and a rule under it. No outcomes, no totals; a long day is cut between hours.
+     *
+     * @param  Collection<int, object>  $rows
+     * @return list<string>
+     */
+    private function compact(Collection $rows, string $tz): array
+    {
+        if ($rows->isEmpty()) {
+            return ['لا توجد حصص اليوم.'];
+        }
+
+        $blocks = $rows
+            ->groupBy(fn (object $r): int => CarbonImmutable::parse($r->scheduled_at_utc)->getTimestamp())
+            ->sortKeys()
+            ->map(fn (Collection $hour): string => '('.CarbonImmutable::parse($hour->first()->scheduled_at_utc)->setTimezone($tz)->format('g:i').")\n"
+                .$hour->map(fn (object $r): string => '['.$this->name($r->teacher).'],'.$this->name($r->student))->implode("\n")
+                ."\n".self::COMPACT_RULE)
+            ->values();
+
+        $messages = [];
+        $current = '';
+        foreach ($blocks as $block) {
+            if ($current !== '' && mb_strlen($current) + mb_strlen($block) > self::COMPACT_MAX_CHARS) {
+                $messages[] = $current;
+                $current = '';
+            }
+            $current .= ($current === '' ? '' : "\n").$block;
+        }
+        $messages[] = $current;
 
         return $messages;
     }

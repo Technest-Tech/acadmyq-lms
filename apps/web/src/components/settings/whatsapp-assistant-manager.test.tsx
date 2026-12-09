@@ -39,6 +39,7 @@ const state = (
           digest_lessons: true,
           digest_trials: true,
           digest_show_status: true,
+          digest_compact: false,
           replies_enabled: true,
           is_active: true,
           ...over,
@@ -225,6 +226,11 @@ describe("WhatsAppAssistantManager", () => {
     await userEvent.click(screen.getByTestId("assistant-digest-status"));
     expect(api.updateAssistant).toHaveBeenLastCalledWith({
       digest_show_status: false,
+    });
+
+    await userEvent.click(screen.getByTestId("assistant-digest-compact"));
+    expect(api.updateAssistant).toHaveBeenLastCalledWith({
+      digest_compact: true,
     });
   });
 

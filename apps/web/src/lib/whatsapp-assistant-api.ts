@@ -33,6 +33,8 @@ export interface AssistantState {
     digest_trials: boolean;
     /** Each lesson's outcome and the totals row in the calendar; off = who, with whom and when only. */
     digest_show_status: boolean;
+    /** The short layout: one block per hour, a "[teacher],student" line per lesson. */
+    digest_compact: boolean;
     replies_enabled: boolean;
     is_active: boolean;
   } | null;
@@ -43,7 +45,7 @@ export interface AssistantState {
   messages: AssistantMessage[];
 }
 
-export type AssistantPatch = Partial<Pick<NonNullable<AssistantState["assistant"]>, "digest_times" | "digest_lessons" | "digest_trials" | "digest_show_status" | "replies_enabled" | "is_active">>;
+export type AssistantPatch = Partial<Pick<NonNullable<AssistantState["assistant"]>, "digest_times" | "digest_lessons" | "digest_trials" | "digest_show_status" | "digest_compact" | "replies_enabled" | "is_active">>;
 
 export function getAssistant(): Promise<AssistantState> {
   return apiFetch("/api/whatsapp-assistant");

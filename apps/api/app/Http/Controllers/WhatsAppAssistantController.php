@@ -104,6 +104,7 @@ final class WhatsAppAssistantController extends Controller
             'digest_lessons' => ['sometimes', 'boolean'],
             'digest_trials' => ['sometimes', 'boolean'],
             'digest_show_status' => ['sometimes', 'boolean'],
+            'digest_compact' => ['sometimes', 'boolean'],
             'replies_enabled' => ['sometimes', 'boolean'],
             'is_active' => ['sometimes', 'boolean'],
         ]);
@@ -176,6 +177,7 @@ final class WhatsAppAssistantController extends Controller
                 'digest_lessons' => (bool) $row->digest_lessons,
                 'digest_trials' => (bool) $row->digest_trials,
                 'digest_show_status' => (bool) $row->digest_show_status,
+                'digest_compact' => (bool) ($row->digest_compact ?? false),
                 'replies_enabled' => (bool) $row->replies_enabled,
                 'is_active' => (bool) $row->is_active,
             ],

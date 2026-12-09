@@ -459,6 +459,18 @@ export function WhatsAppAssistantManager({
                 />
                 {t("digest.status")}
               </label>
+              <label className="flex items-center gap-2 text-sm">
+                <Switch
+                  checked={a.digest_compact}
+                  disabled={busy !== null}
+                  onChange={(e) =>
+                    void patch("parts", { digest_compact: e.target.checked })
+                  }
+                  aria-label={t("digest.compact")}
+                  data-testid="assistant-digest-compact"
+                />
+                {t("digest.compact")}
+              </label>
               <Button
                 variant="outline"
                 size="sm"
