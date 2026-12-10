@@ -5138,6 +5138,8 @@ export interface InvoiceSummary {
     CLOSED: number;
     PAID: number;
     PARTIALLY_PAID: number;
+    /** Bills that still owe money, whatever their status: the count beside `due_minor`. */
+    owing: number;
   };
   money: InvoiceMoneyBucket[];
 }

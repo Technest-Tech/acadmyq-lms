@@ -634,11 +634,17 @@ final class InvoiceController extends Controller
             $counts[$row->status] = (int) $row->cnt;
             $counts['all'] += (int) $row->cnt;
         }
+        // The bills that still owe money, whatever their status: the number that belongs beside
+        // `due_minor`. `OPEN` alone is not it — a month's bill is CLOSED when its month is sealed and
+        // still owed, and an accruing bill with nothing on it yet is OPEN and owes nothing.
+        $counts['owing'] = (int) (clone $base)->where('status', '<>', 'VOID')
+            ->whereColumn('total_minor', '>', 'amount_paid_minor')->count();
 
         $moneyRows = (clone $base)
             ->select([
                 'currency',
-                DB::raw('coalesce(sum(total_minor), 0) as billed_minor'),
+                // A cancelled bill was never billed: it used to stay in the month's "billed" total.
+                DB::raw("coalesce(sum(case when status <> 'VOID' then total_minor else 0 end), 0) as billed_minor"),
                 DB::raw('coalesce(sum(amount_paid_minor), 0) as collected_minor'),
                 DB::raw("coalesce(sum(case when status in ('CLOSED', 'PARTIALLY_PAID') then total_minor - amount_paid_minor else 0 end), 0) as outstanding_minor"),
                 // Everything still owed: the unpaid balance of every non-VOID invoice, INCLUDING

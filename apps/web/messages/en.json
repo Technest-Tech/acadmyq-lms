@@ -91,7 +91,7 @@
         "todayDone": "{done} of {total} done",
         "unmarked": "{count} not marked",
         "due": "Owed by students",
-        "openBills": "{count, plural, one {# open bill} other {# open bills}}",
+        "unpaidBills": "{count, plural, one {# unpaid bill} other {# unpaid bills}}",
         "earnings": "My earnings this month"
       },
       "week": {
@@ -116,7 +116,7 @@
         "collectedOf": "of {amount} billed this month",
         "salaries": "Teacher salaries this month",
         "net": "Net profit this month",
-        "netNote": "Collected minus teacher salaries"
+        "netNote": "Collected minus teacher and team salaries and expenses"
       },
       "trials": {
         "attended": "Attended",
@@ -222,7 +222,7 @@
     },
     "invoiceStatus": {
       "OPEN": "Open",
-      "CLOSED": "Closed",
+      "CLOSED": "Awaiting payment",
       "PAID": "Paid",
       "PARTIALLY_PAID": "Partial"
     },
@@ -3799,7 +3799,7 @@
     "filterMonth": "Month",
     "status": {
       "OPEN": "Open",
-      "CLOSED": "Closed",
+      "CLOSED": "Awaiting payment",
       "PAID": "Paid",
       "PARTIALLY_PAID": "Partial",
       "VOID": "Void"

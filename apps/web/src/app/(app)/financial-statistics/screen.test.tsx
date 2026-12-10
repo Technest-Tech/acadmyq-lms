@@ -42,7 +42,7 @@ const egp = (minor: number) => formatMoney({ amount: minor, currency: "EGP" }, "
 const text = (el: HTMLElement) => el.textContent ?? "";
 
 function bills(money: InvoiceSummary["money"]): InvoiceSummary {
-  return { counts: { all: 4, OPEN: 1, CLOSED: 1, PAID: 2, PARTIALLY_PAID: 0 }, money };
+  return { counts: { all: 4, OPEN: 1, CLOSED: 1, PAID: 2, PARTIALLY_PAID: 0, owing: 2 }, money };
 }
 function bucket(currency: string, billed: number, collected: number, due: number): InvoiceSummary["money"][number] {
   return { currency, billed_minor: billed, collected_minor: collected, outstanding_minor: due, due_minor: due } as InvoiceSummary["money"][number];

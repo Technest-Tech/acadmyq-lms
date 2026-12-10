@@ -704,7 +704,7 @@ function AutomaticTab() {
       .catch(() => {
         if (!cancelled)
           setSummary({
-            counts: { all: 0, OPEN: 0, CLOSED: 0, PAID: 0, PARTIALLY_PAID: 0 },
+            counts: { all: 0, OPEN: 0, CLOSED: 0, PAID: 0, PARTIALLY_PAID: 0, owing: 0 },
             money: [],
           });
       });
@@ -917,7 +917,7 @@ function ManualTab({
       .catch(() => {
         if (!cancelled)
           setSummary({
-            counts: { all: 0, OPEN: 0, CLOSED: 0, PAID: 0, PARTIALLY_PAID: 0 },
+            counts: { all: 0, OPEN: 0, CLOSED: 0, PAID: 0, PARTIALLY_PAID: 0, owing: 0 },
             money: [],
           });
       });

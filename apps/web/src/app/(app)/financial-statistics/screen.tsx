@@ -20,7 +20,6 @@ import {
   getInvoiceSummary,
   getProfitSummary,
   getRunningExpenses,
-  listStaff,
   updateRunningExpense,
   type InvoiceSummary,
   type ProfitSummary,
@@ -40,6 +39,7 @@ import {
   type MoneyTotal,
 } from "@/lib/dashboard-money";
 import { formatMoney } from "@/lib/money";
+import { loadTeamSalaries } from "@/lib/month-costs";
 import { cn } from "@/lib/utils";
 
 /**
@@ -63,7 +63,7 @@ import { cn } from "@/lib/utils";
 
 const MONTHS_12 = Array.from({ length: 12 }, (_, i) => i + 1);
 
-const EMPTY_SUMMARY: InvoiceSummary = { counts: { all: 0, OPEN: 0, CLOSED: 0, PAID: 0, PARTIALLY_PAID: 0 }, money: [] };
+const EMPTY_SUMMARY: InvoiceSummary = { counts: { all: 0, OPEN: 0, CLOSED: 0, PAID: 0, PARTIALLY_PAID: 0, owing: 0 }, money: [] };
 
 const CATEGORY_TONE: Record<RunningExpenseCategory, string> = {
   ADS: "bg-rose-100 text-rose-800 dark:bg-rose-500/15 dark:text-rose-300",
@@ -422,12 +422,9 @@ export function FinancialStatisticsScreen() {
     getInvoiceSummary({})
       .then((r) => !cancelled && setAllTime(r))
       .catch(() => !cancelled && setAllTime(EMPTY_SUMMARY));
-    (readsStaff ? listStaff({ pageSize: 500, filter: { status: "active" } }) : Promise.resolve({ rows: [] }))
-      .then((r) => {
-        if (cancelled) return;
-        const paid = r.rows.filter((m) => m.salary_minor !== null && m.salary_minor > 0 && m.currency);
-        setTeam({ amounts: paid.map((m) => ({ currency: m.currency as string, minor: m.salary_minor as number })), count: paid.length });
-      })
+    // The same reader the dashboard's net profit uses (lib/month-costs).
+    (readsStaff ? loadTeamSalaries() : Promise.resolve({ amounts: [], count: 0 }))
+      .then((r) => !cancelled && setTeam(r))
       .catch(() => !cancelled && setTeam({ amounts: [], count: 0 }));
     return () => {
       cancelled = true;

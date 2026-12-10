@@ -73,6 +73,7 @@ import {
   type MoneyTotal,
 } from "@/lib/dashboard-money";
 import { formatMoney, formatNumber } from "@/lib/money";
+import { loadMonthExpenses, loadTeamSalaries } from "@/lib/month-costs";
 import { numeralLocale } from "@/lib/numerals";
 import { formatRelativeTime } from "@/lib/time";
 import { bookedTrialsAsLessons, mergeWeekTrials, type WeekTrial } from "@/lib/week-trials";
@@ -147,6 +148,8 @@ export function ModernDashboard() {
   // work the bills without reading what the academy made.
   const seesTotals = can("finance.overview") && !isTeacher;
   const statsOn = useCapability("financial_statistics") && can("invoice.read") && seesTotals;
+  // Running expenses live on that page, unless the client keeps them in the treasury (accounts).
+  const expensesOn = statsOn && !accountingOn;
   // Opt-in, so strict: no capability list means the Quran picture.
   const coursesArt = session?.capabilities?.includes("courses_art") ?? false;
   const readsLessons = can("schedule.read") || can("session.read");
@@ -164,6 +167,10 @@ export function ModernDashboard() {
   const [trialIds, setTrialIds] = useState<Set<string>>(new Set());
   const [bookedTrials, setBookedTrials] = useState<WeekTrial[]>([]);
   const [revenue, setRevenue] = useState<(ProfitSummary | null)[] | null>(null);
+  // What the month costs besides the teachers (lib/month-costs): the team's salaries and the
+  // running expenses, so the net below is the financial-statistics page's net.
+  const [teamSalaries, setTeamSalaries] = useState<CurrencyAmount[]>([]);
+  const [monthExpenses, setMonthExpenses] = useState<CurrencyAmount[]>([]);
   const [earnings, setEarnings] = useState<{ amount: number; currency: string | null } | null>(null);
   const [followed, setFollowed] = useState<Record<string, FollowInfo>>({});
   const [followError, setFollowError] = useState<string | null>(null);
@@ -207,6 +214,17 @@ export function ModernDashboard() {
       seesTotals && can("payout.read")
         ? Promise.all(months.map((m) => getProfitSummary(m.year, m.month).catch(() => null))).then(setRevenue)
         : Promise.resolve(),
+      // The rest of what the month costs, for the net (only someone who sees the net needs it).
+      seesTotals && can("invoice.read") && can("payout.read") && can("staff.read")
+        ? loadTeamSalaries()
+            .then((r) => setTeamSalaries(r.amounts))
+            .catch(() => setTeamSalaries([]))
+        : Promise.resolve(),
+      seesTotals && can("invoice.read") && can("payout.read") && expensesOn
+        ? loadMonthExpenses(Number(academyToday().slice(0, 4)), Number(academyToday().slice(5, 7)))
+            .then(setMonthExpenses)
+            .catch(() => setMonthExpenses([]))
+        : Promise.resolve(),
       can("payout.read_own")
         ? listMyPayouts({ pageSize: 50, sort: "-period" })
             .then((r) => {
@@ -217,7 +235,7 @@ export function ModernDashboard() {
         : Promise.resolve(),
     ]);
     setLoading(false);
-  }, [can, isTeacher, groupsOn, marksLessons, readsLessons, trialsOn]);
+  }, [can, isTeacher, groupsOn, marksLessons, readsLessons, trialsOn, expensesOn]);
 
   useEffect(() => {
     void load();
@@ -251,7 +269,7 @@ export function ModernDashboard() {
   const { fx, pending: fxPending } = useDashboardRates([
     ...invMoney.filter((m) => m.due_minor !== 0).map((m) => m.currency),
     ...revenueAmounts.filter((a) => a.minor !== 0).map((a) => a.currency),
-    ...[...monthCollected, ...monthBilled, ...monthPayouts].filter((a) => a.minor !== 0).map((a) => a.currency),
+    ...[...monthCollected, ...monthBilled, ...monthPayouts, ...teamSalaries, ...monthExpenses].filter((a) => a.minor !== 0).map((a) => a.currency),
   ]);
   const money = (minor: number, cur = currency) => formatMoney({ amount: minor, currency: cur }, locale, { trimZeroDecimals: true });
   const timeOf = (iso: string) =>
@@ -369,9 +387,11 @@ export function ModernDashboard() {
   const collectedMonth = monthInvoices === null ? null : totalIn(monthCollected, currency, fx);
   const billedMonth = monthInvoices === null ? null : totalIn(monthBilled, currency, fx);
   const salariesMonth = revenue === null ? null : totalIn(monthPayouts, currency, fx);
-  // Net = collected this month − teacher salaries this month, in ONE currency (never per currency:
-  // dollars in minus pounds out is not a dollar profit and a pound loss).
-  const netCurrency = commonCurrency([...monthCollected, ...monthPayouts], currency, fx);
+  // Net = collected this month − everything the month costs (teacher salaries, team salaries,
+  // running expenses): the financial-statistics page's own sum, so the two screens agree. In ONE
+  // currency (never per currency: dollars in minus pounds out is not a dollar profit and a pound loss).
+  const monthOut = [...monthPayouts, ...teamSalaries, ...monthExpenses];
+  const netCurrency = commonCurrency([...monthCollected, ...monthOut], currency, fx);
   const netMonth: MoneyTotal | null =
     monthInvoices === null || revenue === null
       ? null
@@ -379,8 +399,8 @@ export function ModernDashboard() {
         ? { currency, minor: null, converted: true, parts: [], missing: [] }
         : {
             currency: netCurrency,
-            minor: sumAs(monthCollected, netCurrency, fx) - sumAs(monthPayouts, netCurrency, fx),
-            converted: new Set([...monthCollected, ...monthPayouts].filter((a) => a.minor !== 0).map((a) => a.currency)).size > 1,
+            minor: sumAs(monthCollected, netCurrency, fx) - sumAs(monthOut, netCurrency, fx),
+            converted: new Set([...monthCollected, ...monthOut].filter((a) => a.minor !== 0).map((a) => a.currency)).size > 1,
             parts: [],
             missing: [],
           };
@@ -407,7 +427,8 @@ export function ModernDashboard() {
       tone: "rose",
       label: t("kpi.due"),
       ...moneyFigure(due),
-      note: joinNotes(invoices && invoices.counts.OPEN > 0 ? t("kpi.openBills", { count: invoices.counts.OPEN }) : null),
+      // The bills that owe this money, whatever their status (not `OPEN`: a sealed month still owed is CLOSED).
+      note: joinNotes(invoices && invoices.counts.owing > 0 ? t("kpi.unpaidBills", { count: invoices.counts.owing }) : null),
       breakdown: breakdownOf(due),
       loading: moneyLoading,
       href: accountingOn ? "/accounting/arrears" : "/invoices",

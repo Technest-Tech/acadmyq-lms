@@ -1015,7 +1015,8 @@ export function AcademyDashboard() {
 
   // Derived values
   const pendingCount = (pending?.length ?? 0) + groupOwed;
-  const openInvoices = invoiceSummary?.counts.OPEN ?? 0;
+  // The bills still owed ("awaiting payment"), whatever their status: a sealed month's bill is CLOSED, not OPEN.
+  const openInvoices = invoiceSummary?.counts.owing ?? 0;
 
   // ── Money, in ONE currency ──
   // The cards used to read `money[0]`, the currency with the biggest RAW sum: Egyptian pounds beat

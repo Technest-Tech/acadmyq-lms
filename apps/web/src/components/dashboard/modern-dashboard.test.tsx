@@ -39,6 +39,8 @@ const api = {
   getProfitSummary: vi.fn(),
   listMyPayouts: vi.fn(),
   listTrials: vi.fn(),
+  listStaff: vi.fn(),
+  getRunningExpenses: vi.fn(),
   rates: vi.fn(),
 };
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -57,6 +59,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
     getProfitSummary: (y: number, m: number) => api.getProfitSummary(y, m),
     listMyPayouts: (q: unknown) => api.listMyPayouts(q),
     listTrials: (q: unknown) => api.listTrials(q),
+    listStaff: (q: unknown) => api.listStaff(q),
+    getRunningExpenses: (y: number, m: number) => api.getRunningExpenses(y, m),
     getMySubscription: vi.fn(async () => ({ subscription: null })),
     getSessionsByDay: vi.fn(async () => ({ sessions: [] })),
   };
@@ -99,7 +103,7 @@ beforeEach(() => {
   });
   api.getOverdueSessions.mockReset().mockResolvedValue({ sessions: [], count: 0, grace_hours: 4 });
   api.getInvoiceSummary.mockReset().mockResolvedValue({
-    counts: { all: 30, OPEN: 3, CLOSED: 5, PAID: 20, PARTIALLY_PAID: 2 },
+    counts: { all: 30, OPEN: 3, CLOSED: 5, PAID: 20, PARTIALLY_PAID: 2, owing: 7 },
     money: [{ currency: "EGP", billed_minor: 9_000_000, collected_minor: 6_000_000, outstanding_minor: 1_000_000, due_minor: 2_500_000 }],
   });
   api.getCalendar.mockReset().mockResolvedValue({
@@ -119,14 +123,16 @@ beforeEach(() => {
   api.getInvoiceSummary.mockImplementation(async (q?: { period_month?: string }) =>
     q?.period_month
       ? // This month's bills only.
-        { counts: { all: 8, OPEN: 3, CLOSED: 0, PAID: 5, PARTIALLY_PAID: 0 }, money: [{ currency: "EGP", billed_minor: 2_000_000, collected_minor: 1_500_000, outstanding_minor: 0, due_minor: 500_000 }] }
+        { counts: { all: 8, OPEN: 3, CLOSED: 0, PAID: 5, PARTIALLY_PAID: 0, owing: 3 }, money: [{ currency: "EGP", billed_minor: 2_000_000, collected_minor: 1_500_000, outstanding_minor: 0, due_minor: 500_000 }] }
       : {
-          counts: { all: 30, OPEN: 3, CLOSED: 5, PAID: 20, PARTIALLY_PAID: 2 },
+          counts: { all: 30, OPEN: 3, CLOSED: 5, PAID: 20, PARTIALLY_PAID: 2, owing: 7 },
           money: [{ currency: "EGP", billed_minor: 9_000_000, collected_minor: 6_000_000, outstanding_minor: 1_000_000, due_minor: 2_500_000 }],
         },
   );
   api.listMyPayouts.mockReset().mockResolvedValue({ rows: [] });
   api.listTrials.mockReset().mockResolvedValue({ rows: [], total: 0 });
+  api.listStaff.mockReset().mockResolvedValue({ rows: [], total: 0 });
+  api.getRunningExpenses.mockReset().mockResolvedValue({ year: 2026, month: 12, default_currency: "EGP", rows: [], by_month: [] });
   api.rates.mockReset().mockResolvedValue({ home: "EGP", available: true, stale: false, as_of: 1, source: "x", rates: [{ currency: "USD", to_home: 50 }] });
 });
 
@@ -148,6 +154,10 @@ describe("DashboardHome — the modern look for a Quran academy", () => {
     const owed = formatMoney({ amount: 2_500_000, currency: "EGP" }, "ar", { trimZeroDecimals: true });
     const dueCard = (await screen.findByText(t.kpi.due)).closest("[data-testid=kpi-card]") as HTMLElement;
     await vi.waitFor(() => expect(dueCard.textContent).toContain(owed));
+    // The bills that owe it: 7, whatever their status. `OPEN` (3) is not that number: it leaves out
+    // a sealed month still owed and counts an accruing bill with nothing on it.
+    expect(dueCard.textContent).toContain("7 فواتير لم تُسدَّد");
+    expect(dueCard.textContent).not.toContain("مفتوحة");
     // Today: three lessons on the calendar (the trial too), one of them done, one still to mark.
     expect(screen.getByText(t.kpi.todayDone.replace("{done}", formatNumber(1, "ar")).replace("{total}", formatNumber(3, "ar")))).toBeInTheDocument();
     expect(screen.getByText(t.kpi.unmarked.replace("{count}", formatNumber(1, "ar")))).toBeInTheDocument();
@@ -162,7 +172,7 @@ describe("DashboardHome — the modern look for a Quran academy", () => {
 
   it("adds dollars and pounds up in the academy's currency, never one currency's slice", async () => {
     api.getInvoiceSummary.mockResolvedValue({
-      counts: { all: 30, OPEN: 3, CLOSED: 5, PAID: 20, PARTIALLY_PAID: 2 },
+      counts: { all: 30, OPEN: 3, CLOSED: 5, PAID: 20, PARTIALLY_PAID: 2, owing: 7 },
       money: [
         { currency: "EGP", billed_minor: 9_000_000, collected_minor: 6_000_000, outstanding_minor: 1_000_000, due_minor: 2_500_000 },
         { currency: "USD", billed_minor: 400_000, collected_minor: 300_000, outstanding_minor: 50_000, due_minor: 100_000 },
@@ -250,6 +260,52 @@ describe("DashboardHome — the modern look for a Quran academy", () => {
     const top = screen.getByTestId("kpi-row");
     expect(within(top).queryByText(t.kpi.due)).toBeNull();
     expect(within(top).getByText(t.kpi.today)).toBeInTheDocument();
+  });
+
+  it("takes the team's salaries and the month's expenses off the net, like the financial-statistics page", async () => {
+    // The dashboard took off the teachers alone, so its "net profit" stood thousands above the
+    // statistics page's for the same month (Alrayan, 12-10).
+    api.getProfitSummary.mockImplementation(async (year: number, month: number) => ({
+      year,
+      month,
+      rows: [{ currency: "EGP", revenue_minor: 1_000_000, payouts_minor: 400_000, profit_minor: 600_000 }],
+    }));
+    api.listStaff.mockResolvedValue({
+      rows: [
+        { id: "s1", salary_minor: 300_000, currency: "EGP" },
+        { id: "s2", salary_minor: null, currency: null },
+      ],
+      total: 2,
+    });
+    api.getRunningExpenses.mockResolvedValue({
+      year: 2026,
+      month: 12,
+      default_currency: "EGP",
+      rows: [{ id: "e1", currency: "EGP", amount_minor: 100_000 }],
+      by_month: [],
+    });
+    render(
+      withAuth(
+        makeSession("ACADEMY_OWNER", {
+          academy: quran,
+          capabilities: ["invoicing", "packages", "payroll", "modern_look", "financial_statistics"],
+          permissions: [...ownerPermissions, "staff.read"],
+        }),
+        <DashboardHome />,
+      ),
+    );
+    const egp = (minor: number) => formatMoney({ amount: minor, currency: "EGP" }, "ar", { trimZeroDecimals: true });
+
+    const moneyRow = await screen.findByTestId("money-row");
+    await vi.waitFor(() => {
+      const [, , salaries, net] = within(moneyRow).getAllByTestId("kpi-card").map((c) => c.textContent ?? "");
+      // The salaries card stays the teachers' (it opens the payroll page).
+      expect(salaries).toContain(egp(400_000));
+      // 15,000 collected − 4,000 teachers − 3,000 team − 1,000 expenses.
+      expect(net).toContain(egp(700_000));
+      expect(net).toContain(t.money.netNote);
+    });
+    expect(api.listStaff).toHaveBeenCalledWith({ pageSize: 500, filter: { status: "active" } });
   });
 
   it("shows no money row to a reader of neither bills nor salaries", async () => {

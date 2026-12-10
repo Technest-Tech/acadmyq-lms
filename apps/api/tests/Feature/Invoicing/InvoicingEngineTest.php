@@ -1262,6 +1262,36 @@ it('TC-7.36: summary outstanding reflects the unpaid balance of CLOSED invoices'
         ->and($res2->json('counts.PARTIALLY_PAID'))->toBe(1);
 });
 
+it('summary counts the bills that owe money, and leaves a cancelled bill out of billed', function () {
+    // The dashboard read `counts.OPEN` as "open bills": that missed every sealed month still owed
+    // (CLOSED) and counted accruing bills with nothing on them. And a VOID bill stayed in "billed".
+    $session = ($this->juneSession)();
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/sessions/{$session}/attendance", ['status' => 'ATTENDED'])->assertOk();
+
+    $this->asAcademy($this->academy);
+    $invoice = DB::table('invoices')->where('academy_id', $this->academy)->where('period_year', 2026)->where('period_month', 6)->first();
+    app(Invoicing::class)->closeInvoice($invoice->id, $this->academy, $this->owner->id, 'ACADEMY_OWNER');
+
+    $this->asAcademy($this->academy);
+    $copy = fn (array $over) => DB::table('invoices')->insert(array_merge((array) $invoice, [
+        'id' => (string) Str::uuid(), 'public_token' => Str::random(40), 'kind' => 'MANUAL', 'period_month' => 5,
+    ], $over));
+    $copy(['status' => 'OPEN', 'total_minor' => 0, 'subtotal_minor' => 0]);           // accruing, nothing on it
+    $copy(['status' => 'VOID', 'total_minor' => 7000, 'subtotal_minor' => 7000]);     // cancelled
+    $copy(['status' => 'OPEN', 'total_minor' => 5000, 'subtotal_minor' => 5000, 'amount_paid_minor' => 2000]);
+
+    Sanctum::actingAs($this->owner);
+    $res = $this->getJson('/api/invoices/summary')->assertOk();
+    $bucket = collect($res->json('money'))->firstWhere('currency', 'EGP');
+
+    // Owing: the sealed June bill and the part-paid one. Not the empty one, not the cancelled one.
+    expect($res->json('counts.owing'))->toBe(2)
+        ->and($res->json('counts.OPEN'))->toBe(2)
+        ->and((int) $bucket['billed_minor'])->toBe(15000)
+        ->and((int) $bucket['due_minor'])->toBe(13000);
+});
+
 // ─── TC-7.36b ────────────────────────────────────────────────────────────────
 
 it('TC-7.36b: summary due_minor counts unpaid OPEN invoices, which outstanding_minor excludes', function () {
