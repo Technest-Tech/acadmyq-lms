@@ -109,3 +109,27 @@ it('marks a whole section by type, past the rows the page loaded, and never the 
         ->and(($this->readAt)($attended))->toBeNull()
         ->and(($this->readAt)($theirs, $this->other))->toBeNull();
 });
+
+it('lists every unread alert, however many newer ones were already read', function () {
+    // The page read the newest 200 rows, read or not: an older unread alert was counted on the bell
+    // and shown nowhere (Alrayan, 12-10: 50 of 139).
+    $old = ($this->alert)($this->academy, 'NO_ACTIVE_PACKAGE', 'PACKAGES');
+    $this->asAcademy($this->academy);
+    DB::table('notifications')->where('id', $old)->update(['created_at' => now()->subDays(30)->toIso8601String()]);
+    DB::table('notifications')->insert(array_map(fn () => [
+        'id' => (string) Str::uuid(), 'academy_id' => $this->academy, 'type' => 'PACKAGE_LOW', 'category' => 'PACKAGES',
+        'audience_role' => 'ACADEMY_OWNER', 'subject_id' => (string) Str::uuid(), 'data' => '{}',
+        'read_at' => now()->toIso8601String(), 'created_at' => now()->toIso8601String(),
+    ], range(1, 230)));
+    $this->clearTenantContext();
+
+    Sanctum::actingAs($this->owner);
+    $rows = collect($this->getJson('/api/notifications')->assertOk()->json('notifications'));
+
+    // The unread one, and the newest 200 of the read ones, newest first.
+    expect($rows->pluck('id'))->toContain($old)
+        ->and($rows)->toHaveCount(201)
+        ->and($rows->last()['id'])->toBe($old)
+        ->and($this->getJson('/api/notifications/summary')->json('packages'))->toBe(1);
+});
+

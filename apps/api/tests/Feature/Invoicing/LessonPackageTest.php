@@ -1131,6 +1131,43 @@ it('flags the owner when a new package opens with an earlier one unpaid', functi
     expect(DB::table('notifications')->where('type', 'PACKAGE_UNPAID')->count())->toBe(1);
 });
 
+it('drops the earlier-package alert from the page and the bell once that bill is paid', function () {
+    // The alert was a snapshot: written when the new block opened and never looked at again, so a
+    // bill paid two days later stayed under "needs your decision" (Alrayan, 12-10).
+    $first = ($this->openPackage)(1, 20000);
+    ($this->attend)(($this->lesson)(60));
+    ($this->openPackage)(4, 80000);
+
+    Sanctum::actingAs($this->owner);
+    $alert = collect($this->getJson('/api/notifications')->assertOk()->json('notifications'))->firstWhere('type', 'PACKAGE_UNPAID');
+    expect($alert)->not->toBeNull()
+        ->and($alert['data']['outstanding_minor'])->toBe(20000)
+        ->and($this->getJson('/api/notifications/summary')->json('packages'))->toBeGreaterThanOrEqual(1);
+    $before = $this->getJson('/api/notifications/summary')->json('packages');
+
+    $this->post("/api/invoices/{$first['invoice_id']}/mark-paid", ['payment_method' => 'CASH'])->assertOk();
+
+    $types = collect($this->getJson('/api/notifications')->assertOk()->json('notifications'))->pluck('type');
+    expect($types)->not->toContain('PACKAGE_UNPAID')
+        ->and($this->getJson('/api/notifications/summary')->json('packages'))->toBe($before - 1);
+
+    // The row itself is kept: the alert is read against the bill, so an undone payment brings it back.
+    $this->asAcademy($this->academy);
+    expect(DB::table('notifications')->where('type', 'PACKAGE_UNPAID')->count())->toBe(1);
+});
+
+it('drops the earlier-package alert when that bill is cancelled', function () {
+    $first = ($this->openPackage)(1, 20000);
+    ($this->attend)(($this->lesson)(60));
+    ($this->openPackage)(4, 80000);
+
+    $this->asAcademy($this->academy);
+    DB::table('invoices')->where('id', $first['invoice_id'])->update(['status' => 'VOID']);
+
+    Sanctum::actingAs($this->owner);
+    expect(collect($this->getJson('/api/notifications')->assertOk()->json('notifications'))->pluck('type'))->not->toContain('PACKAGE_UNPAID');
+});
+
 it('bills a package in the currency it was sold in, not the student\'s default', function () {
     // The student's subscription is EGP; this block was agreed in USD. Every figure the package
     // owns — its invoice, its snapshotted hourly rate, and any later overdraft — follows the

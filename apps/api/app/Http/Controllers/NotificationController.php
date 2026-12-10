@@ -12,6 +12,7 @@ use App\Support\MoneyPolicy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
@@ -63,6 +64,44 @@ final class NotificationController extends Controller
      */
     private const SUBSCRIPTIONS = 'SUBSCRIPTIONS';
 
+    /** The newest read alerts (or log rows) one page carries. */
+    private const PAGE = 200;
+
+    /** Every unread alert is on the page; this only bounds a runaway inbox. */
+    private const UNREAD_CAP = 1000;
+
+    /**
+     * The alerts that say "an earlier block is still unpaid": the key in `data` that lists those
+     * blocks, and the table they live in.
+     */
+    private const DEBT_ALERTS = [
+        'PACKAGE_UNPAID' => ['unpaid_packages', 'lesson_packages'],
+        'SUBSCRIPTION_UNPAID' => ['unpaid_subscriptions', 'centre_subscriptions'],
+    ];
+
+    /**
+     * "An earlier package is unpaid" is true only while it is: the alert is written once, when the
+     * new block opens, and nothing came back for it when the bill was paid or cancelled — it sat
+     * under "needs your decision" for good. Read against the bills as they stand, it leaves the page
+     * and the bell the moment no named block owes anything, whichever way the money came in (desk
+     * mark, card webhook, receipt, void), and comes back if that payment is undone.
+     */
+    private const STILL_OWED_SQL = <<<'SQL'
+        (n.type not in ('PACKAGE_UNPAID', 'SUBSCRIPTION_UNPAID')
+         or exists (
+            select 1
+              from jsonb_array_elements(case when jsonb_typeof(n.data->'unpaid_packages') = 'array' then n.data->'unpaid_packages' else '[]'::jsonb end) as up
+              join lesson_packages as owed_lp on owed_lp.id::text = up->>'id'
+              join invoices as owed_li on owed_li.id = owed_lp.invoice_id
+             where owed_li.status <> 'VOID' and owed_li.total_minor > owed_li.amount_paid_minor)
+         or exists (
+            select 1
+              from jsonb_array_elements(case when jsonb_typeof(n.data->'unpaid_subscriptions') = 'array' then n.data->'unpaid_subscriptions' else '[]'::jsonb end) as us
+              join centre_subscriptions as owed_cs on owed_cs.id::text = us->>'id'
+              join invoices as owed_ci on owed_ci.id = owed_cs.invoice_id
+             where owed_ci.status <> 'VOID' and owed_ci.total_minor > owed_ci.amount_paid_minor))
+        SQL;
+
     /**
      * GET /api/notifications — the report alerts visible to the caller, newest first.
      * notification.read.
@@ -84,18 +123,61 @@ final class NotificationController extends Controller
                     fn ($qq) => $qq->whereNotIn('n.category', [self::SUBSCRIPTIONS, ...self::LOGS]),
                 ),
             )
-            ->orderByDesc('n.created_at')
-            ->limit(200)
-            ->get(['n.id', 'n.type', 'n.category', 'n.session_id', 'n.subject_id', 'n.data', 'n.read_at', 'n.created_at'])
-            ->map(function ($n) {
-                $n->data = $n->data !== null ? (json_decode($n->data, true) ?: []) : [];
-                $n->read_at = $n->read_at !== null ? Carbon::parse($n->read_at)->utc()->toIso8601String() : null;
-                $n->created_at = Carbon::parse($n->created_at)->utc()->toIso8601String();
+            ->orderByDesc('n.created_at');
+        $columns = ['n.id', 'n.type', 'n.category', 'n.session_id', 'n.subject_id', 'n.data', 'n.read_at', 'n.created_at'];
 
-                return $n;
-            });
+        // The alerts feed carries EVERY unread alert, then the newest read ones. It used to be the
+        // newest 200 rows of both: past that, an unread alert was on the bell's count and on no page.
+        // A log (attended lessons, cancelled group lessons) is a record to scroll, not a to-do list:
+        // it keeps the plain newest-first page.
+        $rows = $log !== null
+            ? $rows->limit(self::PAGE)->get($columns)
+            : (clone $rows)->whereNull('n.read_at')->limit(self::UNREAD_CAP)->get($columns)
+                ->concat((clone $rows)->whereNotNull('n.read_at')->limit(self::PAGE)->get($columns));
 
-        return response()->json(['notifications' => $rows]);
+        $rows = $rows->map(function ($n) {
+            $n->data = $n->data !== null ? (json_decode($n->data, true) ?: []) : [];
+            $n->read_at = $n->read_at !== null ? Carbon::parse($n->read_at)->utc()->toIso8601String() : null;
+            $n->created_at = Carbon::parse($n->created_at)->utc()->toIso8601String();
+
+            return $n;
+        })->sortByDesc('created_at')->values();
+
+        return response()->json(['notifications' => $this->withLiveDebt($rows)]);
+    }
+
+    /**
+     * "An earlier package is unpaid" was written with the amount owed that day. The alert now says
+     * what is owed today: the earlier blocks still unpaid, and their sum (a block paid since leaves
+     * the list; the alert itself leaves the feed when none is left, see STILL_OWED_SQL).
+     *
+     * @param  Collection<int, object>  $rows
+     * @return Collection<int, object>
+     */
+    private function withLiveDebt(Collection $rows): Collection
+    {
+        foreach (self::DEBT_ALERTS as $type => [$key, $table]) {
+            $ids = $rows->where('type', $type)->flatMap(fn ($n) => array_column((array) ($n->data[$key] ?? []), 'id'))->unique()->values();
+            if ($ids->isEmpty()) {
+                continue;
+            }
+            $owed = DB::table("{$table} as b")->join('invoices as i', 'i.id', '=', 'b.invoice_id')
+                ->whereIn('b.id', $ids->all())->where('i.status', '<>', 'VOID')
+                ->whereColumn('i.total_minor', '>', 'i.amount_paid_minor')
+                ->get(['b.id', DB::raw('i.total_minor - i.amount_paid_minor as owed_minor'), 'i.currency'])
+                ->keyBy('id');
+            foreach ($rows->where('type', $type) as $n) {
+                $still = array_values(array_filter((array) ($n->data[$key] ?? []), fn ($b) => $owed->has($b['id'] ?? '')));
+                if ($still === []) {
+                    continue;
+                }
+                $n->data[$key] = $still;
+                $n->data['outstanding_minor'] = (int) array_sum(array_map(fn ($b) => (int) $owed[$b['id']]->owed_minor, $still));
+                $n->data['currency'] = (string) $owed[$still[0]['id']]->currency;
+            }
+        }
+
+        return $rows;
     }
 
     /**
@@ -253,6 +335,7 @@ final class NotificationController extends Controller
             ->whereNotExists(fn ($q) => $q->select(DB::raw(1))->from('students as rm_st')
                 ->whereNotNull('rm_st.deleted_at')
                 ->where(fn ($w) => $w->whereColumn('rm_st.id', 'n.subject_id')
-                    ->orWhereRaw("rm_st.id::text = n.data->>'student_id'")));
+                    ->orWhereRaw("rm_st.id::text = n.data->>'student_id'")))
+            ->whereRaw(self::STILL_OWED_SQL);
     }
 }
