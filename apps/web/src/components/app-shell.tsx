@@ -106,6 +106,7 @@ import { roleLabel } from "@/lib/roles";
 import { getSubscriptionsSummary } from "@/lib/subscriptions-api";
 import { getSupportInboxSummary, getSupportSummary } from "@/lib/support-api";
 import { WhatsAppDownNotice } from "@/components/whatsapp/whatsapp-down-notice";
+import { TermBreakNotice } from "@/components/term-break/term-break-notice";
 import { cn } from "@/lib/utils";
 
 type NavKey =
@@ -2432,6 +2433,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <DeviceClockNotice className="mb-3" />
               <ClockChangeNotice pathname={pathname} className="mb-3" />
               <WhatsAppDownNotice pathname={pathname} className="mb-3" />
+              {/* Work is stopped between two terms, and the day it resumes (`term_break`). */}
+              <TermBreakNotice pathname={pathname} className="mb-4" />
               {children}
             </div>
           </main>

@@ -55,7 +55,8 @@ export function HolidaysManager() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setHolidays((await listHolidays()).holidays);
+      // The break between two terms is a holiday row too, but it has its own card (TermBreakCard).
+      setHolidays((await listHolidays()).holidays.filter((h) => h.kind !== "TERM_BREAK"));
       setError(null);
     } catch (err) {
       setError(apiErrorMessage(err, t("loadFailed")));

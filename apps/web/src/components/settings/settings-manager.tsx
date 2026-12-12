@@ -2,9 +2,10 @@
 
 import { BookOpen, CalendarOff, ClipboardList, DatabaseBackup, ScrollText, Settings, SlidersHorizontal, Wallet, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { HolidaysManager } from "@/components/holidays/holidays-manager";
+import { TermBreakCard } from "@/components/term-break/term-break-card";
 import { AcademyNameCard } from "@/components/settings/academy-name-card";
 import { AdminsCard } from "@/components/settings/admins-card";
 import { BillingModeCard } from "@/components/settings/billing-mode-card";
@@ -17,7 +18,7 @@ import { PaymentMethodsManager } from "@/components/settings/payment-methods-man
 import { ReportCardManager } from "@/components/settings/report-card-manager";
 import { RoomsManager } from "@/components/settings/rooms-manager";
 import { SpecializationsManager } from "@/components/settings/specializations-manager";
-import { useCapability } from "@/lib/capabilities";
+import { useCapability, useTermBreak } from "@/lib/capabilities";
 import { cn } from "@/lib/utils";
 
 type TabKey = "courses" | "lessonReport" | "reportCard" | "payments" | "holidays" | "controls" | "account";
@@ -57,12 +58,14 @@ export function SettingsManager() {
   // A learning centre keeps a list of levels / grades next to its courses.
   const hasCentre = useCapability("centre");
   const isCentre = useCapability("centre");
+  // The break between two terms (`term_break`, opt-in): its card sits with the holidays.
+  const hasTermBreak = useTermBreak();
   const tabs = TABS.filter(
     (tab) =>
       can(tab.permission) &&
       (tab.key !== "reportCard" || hasReportCard) &&
       (tab.key !== "lessonReport" || hasLessonReport) &&
-      (tab.key !== "holidays" || isCentre) &&
+      (tab.key !== "holidays" || isCentre || hasTermBreak) &&
       (tab.key !== "payments" || !isCentre) &&
       (tab.key !== "account" || isAdmin),
   );
@@ -70,6 +73,12 @@ export function SettingsManager() {
   // The holidays tab names itself from its own namespace (one namespace per feature).
   const tabLabel = (key: TabKey) => (key === "holidays" ? tHolidays("tab") : t(`tabs.${key}`));
   const setActive = setChosen;
+
+  // A link may open a tab straight away (`/settings?tab=holidays`, from the term-break notice).
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("tab");
+    if (wanted !== null && TABS.some((tab) => tab.key === wanted)) setChosen(wanted as TabKey);
+  }, []);
 
   return (
     <div className="w-full space-y-6">
@@ -140,7 +149,12 @@ export function SettingsManager() {
             <PaymentMethodsManager />
           </div>
         )}
-        {active === "holidays" && <HolidaysManager />}
+        {active === "holidays" && (
+          <div className="space-y-6">
+            {hasTermBreak && <TermBreakCard />}
+            {isCentre && <HolidaysManager />}
+          </div>
+        )}
         {active === "controls" && <ControlsManager />}
         {active === "account" && (
           <div className="space-y-6">

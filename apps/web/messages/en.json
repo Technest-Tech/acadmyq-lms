@@ -5383,6 +5383,7 @@
       "lesson40_price": "A fixed 40-minute price — an hourly teacher may carry their own price for a 40-minute lesson instead of two thirds of the hour",
       "group_pay_backdate": "Group pay on past lessons — changing what a group pays its teacher asks: new lessons only, or the lessons already paid too",
       "salary_rewards": "Rewards from the salary table — a “+” beside each teacher’s rewards adds to the salary being built, with no month to pick",
+      "term_break": "Term break — the office sets the term’s last day and the resume day: no lessons and no new charges between them, and a month the term’s end cuts short is charged for its remaining lessons only",
       "manual_lessons": "Lessons by hand — timetables stop producing lessons: none is created ahead, planned lessons not yet started are removed, and the office or the teacher adds every lesson by hand",
       "profit_draws": "Draws from the profit (owner only) — the owner takes money out of an account against a month's profit, not as an expense, and reads the month: income, expenses, profit and how it was spent"
     }
@@ -12771,6 +12772,59 @@
       "label": "{word, select, GRADE {Grades they teach} YEAR {Years they teach} other {Levels they teach}}",
       "hint": "{word, select, GRADE {Pick one or more — shown on the teachers list and when choosing a student's teacher.} YEAR {Pick one or more — shown on the teachers list and when choosing a student's teacher.} other {Pick one or more — shown on the teachers list and when choosing a student's teacher.}}",
       "column": "{word, select, GRADE {Grades} YEAR {Years} other {Levels}}"
+    }
+  },
+  "termBreak": {
+    "title": "Term end and resume day",
+    "description": "Set the term’s last day of work and the day the new term starts: between them no lessons are created and no new charges are raised.",
+    "empty": "No term break is set.",
+    "set": "Set the term’s end",
+    "edit": "Change the dates",
+    "termEndsOn": "Last day of the term",
+    "termEndsHint": "That day’s lessons are held as usual; the break starts the day after.",
+    "resumesOn": "Resume day",
+    "resumesHint": "The first day of work in the new term.",
+    "next": "Next",
+    "back": "Back",
+    "cancel": "Cancel",
+    "loading": "Loading…",
+    "loadFailed": "Could not load the term dates.",
+    "actionFailed": "Could not complete that.",
+    "state": {
+      "UPCOMING": "Term running",
+      "STOPPED": "Work stopped"
+    },
+    "cancelled": "{count} lessons cancelled in the break",
+    "groupsEnding": "{count} groups carry an end date of their own before the resume day: their lessons will not come back by themselves — renew them from the group’s page.",
+    "rules": {
+      "lessons": "Between the two dates no lessons are created, for groups or private students, and a private subscription’s balance stays as it is until work resumes.",
+      "cut": "A month the term’s end cuts short is charged for the lessons left before it only: 6 of 8 lessons left ⇒ 6/8 of the month’s price.",
+      "wait": "No new month is charged during the break; on the resume day a whole month is charged.",
+      "paid": "Nothing already charged or paid changes: lessons paid for and not taken are taken after the break, and what is owed is collected as usual."
+    },
+    "confirm": {
+      "title": "Confirm the term dates",
+      "willCancel": "{count} lessons in the break will be cancelled:",
+      "groups": "{count} group lessons",
+      "sessions": "{count} private lessons",
+      "none": "No lessons are scheduled in the break yet.",
+      "moneyNote": "Past lessons and lessons already marked are not touched, and charges already raised do not change.",
+      "submit": "Confirm"
+    },
+    "saved": "Term dates saved; {count} lessons cancelled.",
+    "remove": {
+      "action": "Remove the term break",
+      "actionStopped": "Resume work now",
+      "title": "Remove the term break",
+      "hint": "The cancelled lessons still to come go back on the timetable, and whoever was waiting for the resume day is charged their new month at once.",
+      "confirm": "Confirm",
+      "done": "Term break removed; {count} lessons restored."
+    },
+    "notice": {
+      "stoppedTitle": "Work is stopped — term break",
+      "stoppedBody": "No lessons and no new charges until work resumes on {resumes}.",
+      "upcoming": "The term ends on {ends} — work resumes on {resumes}.",
+      "action": "Term dates"
     }
   },
   "holidays": {

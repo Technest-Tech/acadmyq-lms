@@ -51,6 +51,7 @@ use App\Http\Controllers\BillingModeController;
 use App\Http\Controllers\Centre\CentreSubscriptionController;
 use App\Http\Controllers\Centre\GroupDefaultsController;
 use App\Http\Controllers\Centre\HolidayController;
+use App\Http\Controllers\Centre\TermBreakController;
 use App\Http\Controllers\CentreDashboardController;
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\ClientErrorController;
@@ -1201,6 +1202,17 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::post('/holidays', [HolidayController::class, 'store']);
         Route::delete('/holidays/{id}', [HolidayController::class, 'destroy'])->whereUuid('id');
         Route::middleware('entitled:groups')->post('/group-lessons/{id}/substitute', [SubstituteController::class, 'set'])->whereUuid('id');
+    });
+
+    // ── The break between two terms (`term_break`, opt-in — Lingo, 2026-12-12) ────────────────────
+    // Two dates: the term's last day and the day work resumes. Between them no lesson is generated
+    // and no new month is charged; a month the term's end cuts short is charged for its lessons
+    // before that day only. Reads for anyone signed in (the notice), writes are settings.manage.
+    Route::middleware('entitled:term_break')->group(function () {
+        Route::get('/term-break', [TermBreakController::class, 'show']);
+        Route::get('/term-break/preview', [TermBreakController::class, 'preview']);
+        Route::put('/term-break', [TermBreakController::class, 'update']);
+        Route::delete('/term-break', [TermBreakController::class, 'destroy']);
     });
 
     // ── Centre private subscriptions (docs/centre-profile/01-PRIVATE-SUBSCRIPTION-SPLIT.md) ──────

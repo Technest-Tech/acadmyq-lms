@@ -59,17 +59,19 @@ final class HolidayClosures
     }
 
     /**
-     * Insert the holiday and cancel the pending lessons inside it.
+     * Insert the holiday and cancel the pending lessons inside it. `$kind` TERM_BREAK is the break
+     * between two terms ({@see TermBreak}): the same closed days, plus its own rule for the money.
      *
      * @return array{id:string, group_lessons:int, sessions:int}
      */
-    public function apply(string $academyId, string $name, string $startsOn, string $endsOn, string $actorUserId, string $actorRole): array
+    public function apply(string $academyId, string $name, string $startsOn, string $endsOn, string $actorUserId, string $actorRole, string $kind = 'HOLIDAY'): array
     {
         $id = (string) Str::uuid();
         DB::table('academy_holidays')->insert([
             'id' => $id,
             'academy_id' => $academyId,
             'name' => $name,
+            'kind' => $kind,
             'starts_on' => $startsOn,
             'ends_on' => $endsOn,
             'created_by' => DB::table('users')->where('id', $actorUserId)->exists() ? $actorUserId : null,
@@ -77,20 +79,10 @@ final class HolidayClosures
             'updated_at' => now(),
         ]);
 
-        $groupLessons = 0;
-        foreach ($this->pendingGroupLessons($academyId, $startsOn, $endsOn)->orderBy('scheduled_at_utc')->get() as $lesson) {
-            $this->groups->cancel($lesson, self::REASON, $actorUserId, $actorRole);
-            $groupLessons++;
-        }
-
-        $sessions = 0;
-        foreach ($this->pendingSessions($academyId, $startsOn, $endsOn)->orderBy('scheduled_at_utc')->get() as $session) {
-            $this->attendance->record($session, SessionStatus::CancelledByTeacher, self::REASON, $actorUserId, $actorRole, false, false);
-            $sessions++;
-        }
+        ['group_lessons' => $groupLessons, 'sessions' => $sessions] = $this->cancelInside($academyId, $startsOn, $endsOn, $actorUserId, $actorRole);
 
         Audit::log('academy_holiday.created', 'academy_holiday', $id, $academyId, $actorUserId, $actorRole, after: [
-            'name' => $name, 'starts_on' => $startsOn, 'ends_on' => $endsOn,
+            'name' => $name, 'kind' => $kind, 'starts_on' => $startsOn, 'ends_on' => $endsOn,
             'cancelled' => ['group_lessons' => $groupLessons, 'sessions' => $sessions],
         ]);
 
@@ -111,6 +103,48 @@ final class HolidayClosures
 
         DB::table('academy_holidays')->where('id', $holiday->id)->delete();
 
+        ['group_lessons' => $groupLessons, 'sessions' => $sessions] = $this->restoreInside($academyId, $startsOn, $endsOn, $actorUserId, $actorRole);
+
+        Audit::log('academy_holiday.deleted', 'academy_holiday', (string) $holiday->id, $academyId, $actorUserId, $actorRole,
+            before: ['name' => (string) $holiday->name, 'starts_on' => $startsOn, 'ends_on' => $endsOn],
+            after: ['restored' => ['group_lessons' => $groupLessons, 'sessions' => $sessions]]);
+
+        return ['group_lessons' => $groupLessons, 'sessions' => $sessions];
+    }
+
+    /**
+     * Cancel the pending lessons dated inside the range, today or later — the half of declaring a
+     * holiday that touches the board. On its own for a holiday whose dates are moved
+     * ({@see TermBreak::set()}): the row is rewritten first, then this closes what the new dates cover.
+     *
+     * @return array{group_lessons:int, sessions:int}
+     */
+    public function cancelInside(string $academyId, string $startsOn, string $endsOn, string $actorUserId, string $actorRole): array
+    {
+        $groupLessons = 0;
+        foreach ($this->pendingGroupLessons($academyId, $startsOn, $endsOn)->orderBy('scheduled_at_utc')->get() as $lesson) {
+            $this->groups->cancel($lesson, self::REASON, $actorUserId, $actorRole);
+            $groupLessons++;
+        }
+
+        $sessions = 0;
+        foreach ($this->pendingSessions($academyId, $startsOn, $endsOn)->orderBy('scheduled_at_utc')->get() as $session) {
+            $this->attendance->record($session, SessionStatus::CancelledByTeacher, self::REASON, $actorUserId, $actorRole, false, false);
+            $sessions++;
+        }
+
+        return ['group_lessons' => $groupLessons, 'sessions' => $sessions];
+    }
+
+    /**
+     * Bring back what a holiday cancelled inside the range that is still to come and is not inside a
+     * holiday still standing — the half of removing one that touches the board. Reads the table as
+     * it stands, so the caller deletes (or moves) the holiday's row first.
+     *
+     * @return array{group_lessons:int, sessions:int}
+     */
+    public function restoreInside(string $academyId, string $startsOn, string $endsOn, string $actorUserId, string $actorRole): array
+    {
         $groupLessons = 0;
         $lessons = DB::table('class_group_lessons')
             ->where('academy_id', $academyId)
@@ -147,17 +181,13 @@ final class HolidayClosures
             $sessions++;
         }
 
-        Audit::log('academy_holiday.deleted', 'academy_holiday', (string) $holiday->id, $academyId, $actorUserId, $actorRole,
-            before: ['name' => (string) $holiday->name, 'starts_on' => $startsOn, 'ends_on' => $endsOn],
-            after: ['restored' => ['group_lessons' => $groupLessons, 'sessions' => $sessions]]);
-
         return ['group_lessons' => $groupLessons, 'sessions' => $sessions];
     }
 
     /**
      * The holidays as the settings card lists them, each with what still stands cancelled in its days.
      *
-     * @return list<array{id:string, name:string, starts_on:string, ends_on:string, cancelled:array{group_lessons:int, sessions:int}, created_at:string}>
+     * @return list<array{id:string, name:string, kind:string, starts_on:string, ends_on:string, cancelled:array{group_lessons:int, sessions:int}, created_at:string}>
      */
     public function listFor(string $academyId): array
     {
@@ -165,7 +195,7 @@ final class HolidayClosures
 
         return DB::table('academy_holidays as h')
             ->where('h.academy_id', $academyId)
-            ->select(['h.id', 'h.name', 'h.starts_on', 'h.ends_on', 'h.created_at'])
+            ->select(['h.id', 'h.name', 'h.kind', 'h.starts_on', 'h.ends_on', 'h.created_at'])
             ->selectRaw(<<<'SQL'
                 (select count(*) from class_group_lessons l
                   where l.academy_id = h.academy_id and l.status = 'CANCELLED' and l.cancel_reason = ?
@@ -181,6 +211,8 @@ final class HolidayClosures
             ->map(fn ($h) => [
                 'id' => (string) $h->id,
                 'name' => (string) $h->name,
+                // HOLIDAY, or TERM_BREAK — the break between two terms ({@see TermBreak}).
+                'kind' => (string) $h->kind,
                 'starts_on' => substr((string) $h->starts_on, 0, 10),
                 'ends_on' => substr((string) $h->ends_on, 0, 10),
                 'cancelled' => ['group_lessons' => (int) $h->group_lessons, 'sessions' => (int) $h->sessions],

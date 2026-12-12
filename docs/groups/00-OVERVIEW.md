@@ -374,3 +374,29 @@ Since 2026-11-05 a centre's rooms are a list (`academy_rooms`, Settings → Room
 at one (`class_groups.room_id`; `location` is written as its name); the filter, "set the room" and
 the clash work by id. See `docs/centre-profile/02-COHERENCE-AUDIT.md` §7, which also covers the
 centre's group defaults (open questions 1 and 2 above are now a per-centre setting).
+
+## The break between two terms (`term_break`, opt-in — Lingo 2026-12-12)
+
+The office types two dates in Settings → الأجازات: the term's last day of work and the day work
+resumes (`PUT /api/term-break`, `App\Services\TermBreak`). The break is a row of `academy_holidays`
+with `kind = 'TERM_BREAK'` covering the days between, so lessons behave exactly as in a holiday:
+nothing is generated on those days, what stood on them is cancelled (reason `HOLIDAY`), and moving
+or removing the break brings back what the new dates free. A notice across the panel says work is
+stopped and names the resume day.
+
+What the kind adds is the money (`GroupBilling::termCut`, `termClosedLessons`):
+
+- A month sold as hours/lessons that the term's end cuts short is charged for the lessons left
+  before the term's last day only (6 of 8 left ⇒ 6/8 of the price) and buys those minutes. Lessons
+  the timetable gives after the last generated date count too, so a term ending past the board cuts
+  nothing it should not.
+- With no lesson left before the break, no month is raised until the resume day; then a whole month,
+  dated that day. A member's very first month for lessons that all lie in the new term is the
+  exception: charged in full on enrolling.
+- A calendar month is pro-rated by the timetable lessons the break takes out of it.
+- Nothing already charged is rewritten: lessons paid for and not taken are taken after the break.
+- The two-month offer on a cut month adds one whole month to the lessons it bought.
+
+A group that carries an end date of its own before the resume day stops there and does not come
+back by itself; the card counts those (`groups_ending`). Tests: `tests/Feature/Centre/TermBreakTest.php`,
+web `components/term-break/term-break.test.tsx`.

@@ -17,6 +17,8 @@ export interface HolidayCounts {
 export interface Holiday {
   id: string;
   name: string;
+  /** TERM_BREAK is the break between two terms (term-break-api); absent on older answers = HOLIDAY. */
+  kind?: "HOLIDAY" | "TERM_BREAK";
   /** YYYY-MM-DD in the academy's own calendar. */
   starts_on: string;
   ends_on: string;

@@ -52,6 +52,7 @@ final class FeatureCatalog
         'lesson40_price' => 'A fixed 40-minute price — an hourly teacher may carry their own price for a 40-minute lesson, paid instead of two thirds of the hour',
         'group_pay_backdate' => 'Group pay on past lessons — changing what a group pays its teacher asks whether the lessons already paid follow the new price too, or only the lessons from now',
         'salary_rewards' => 'Rewards from the salary table — a "+" beside each teacher\'s rewards adds a reward or deduction to the salary being built, with no month to pick',
+        'term_break' => 'Term break — the office types the term\'s last day and the day work resumes: no lessons and no new charges between them, and a month the term\'s end cuts short is charged for its lessons before it only',
         'profit_draws' => 'Draws from the profit (owner only) — the owner takes money out of an account against a month\'s profit, not as an expense, and reads the month: income, expenses, profit and how it was spent',
         'manual_lessons' => 'Lessons by hand — timetables stop producing lessons: none is created ahead, the planned ones not yet started are removed, and the office or the teacher adds every lesson by hand',
         'modern_look' => 'Modern look — the new workspace design (cards, sidebar, slim dashboard) in the academy\'s own colours',
@@ -204,6 +205,7 @@ final class FeatureCatalog
             'group_pay_backdate',
             'salary_rewards',
             'profit_draws',
+            'term_break',
             'manual_lessons',
             'modern_look',
             'courses_art',
@@ -260,6 +262,10 @@ final class FeatureCatalog
         'salary_rewards',
         // The owner's draws from the profit and her month's report, seen by her alone (Lingo, 2026-11-30).
         'profit_draws',
+        // The break between two terms: lessons and new charges stop between two dates, and the month
+        // the term's end cuts is charged by its lessons (Lingo, 2026-12-12). Changes what a month
+        // costs, so only where it is asked for.
+        'term_break',
         // Every lesson typed by hand, none made from the timetable (الإحسان, 2026-12-08): how that one
         // client works. Ahmed keeps it to them.
         'manual_lessons',

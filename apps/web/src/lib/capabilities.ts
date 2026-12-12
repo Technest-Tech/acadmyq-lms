@@ -69,6 +69,15 @@ export function useSalaryRewards(): boolean {
 }
 
 /**
+ * The break between two terms: the office types the term's last day and the day work resumes
+ * (`term_break`, Lingo 2026-12-12). Strict: only a session that lists it.
+ */
+export function useTermBreak(): boolean {
+  const { session } = useAuth();
+  return session?.capabilities?.includes("term_break") ?? false;
+}
+
+/**
  * صرف من الأرباح — the owner's draws and her month's report (`profit_draws`, Lingo 2026-11-30).
  * The academy's owner alone, whatever a role was handed: "لا بتبان للحسابات ولا … لأي حد".
  */

@@ -6,10 +6,12 @@ namespace App\Services;
 
 use App\Support\Audit;
 use App\Support\Entitlement;
+use App\Support\RecurrenceCalculator;
 use App\Support\StudentStatus;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * What group-class members pay (docs/groups §Money) — the student side. Every charge is a
@@ -29,6 +31,9 @@ use Illuminate\Support\Facades\DB;
  * A MONTHLY member pays one month or two at a time (`months_per_charge`): a two-month charge covers
  * the next calendar month too (or buys twice the hours), priced at the group's two-month offer
  * (`two_month_price_minor`, else twice the month) — see {@see chargeTerms}.
+ *
+ * The break between two terms (`term_break`, {@see TermBreak}) cuts the month it falls in: charged
+ * for the lessons before the term's last day only, and no new month until the day work resumes.
  *
  * A member's own `price_minor` beats the group's. A group with no price bills nothing. Trial
  * students are never billed (as Invoicing). None of this runs for an academy without `invoicing`.
@@ -166,7 +171,7 @@ final class GroupBilling
     public function applyTwoMonthOffer(string $lineId, ?int $amountMinor, ?string $actorUserId, ?string $actorRole, ?int $offerDiscountMinor = null): object
     {
         $line = DB::table('invoice_line_items')->where('id', $lineId)->lockForUpdate()->first();
-        $refuse = fn (string $msg) => throw \Illuminate\Validation\ValidationException::withMessages(['two_month_offers' => [$msg]]);
+        $refuse = fn (string $msg) => throw ValidationException::withMessages(['two_month_offers' => [$msg]]);
         if ($line === null) {
             $refuse('The two-month offer is for a monthly group charge. / عرض الشهرين لرسوم مجموعة شهرية فقط.');
         }
@@ -196,7 +201,7 @@ final class GroupBilling
             'discount_minor' => $list - $amountMinor,
             'discount_label' => $list > $amountMinor && $label !== '' ? mb_substr($label, 0, 255) : null,
             'group_months' => 2,
-            'group_minutes' => $line->group_minutes !== null ? 2 * (int) $line->group_minutes : null,
+            'group_minutes' => $line->group_minutes !== null ? $this->twoMonthMinutes($line) : null,
             'description' => mb_substr((string) $line->description.$suffix, 0, 500),
         ]);
         DB::table('invoices')->where('id', $line->invoice_id)->update([
@@ -297,6 +302,9 @@ final class GroupBilling
             return 0;
         }
 
+        // The break between two terms: the lessons it takes out of this month are not paid for.
+        $termClosed = $this->termClosedLessons($group, $monthStart, $monthEnd);
+
         $members = $this->billableMembers($group, $studentIds)
             ->filter(fn ($m) => Carbon::parse($m->joined_on)->format('Y-m-d') <= $monthEnd
                 && ($m->left_on === null || Carbon::parse($m->left_on)->format('Y-m-d') > $monthStart));
@@ -337,14 +345,15 @@ final class GroupBilling
                 ? "{$group->name} — ".Carbon::create($year, $month, 1)->locale('en')->translatedFormat('F').'–'.Carbon::create($year, $month, 1)->addMonth()->locale('en')->translatedFormat('F Y')
                 : "{$group->name} — {$label}";
 
-            if ($group->prorate_join && $joined > $monthStart && $joined > $groupStart) {
-                $remaining = count(array_filter($lessonDates, fn ($d) => $d >= $joined));
-                $total = count($lessonDates);
-                if ($remaining < $total) {
-                    // Only the joining month is pro-rated; a two-month charge's second month is whole.
-                    $price = (int) round($price * ($remaining / $total + $months - 1) / $months);
-                    $description .= " ({$remaining}/{$total})";
-                }
+            $remaining = $group->prorate_join && $joined > $monthStart && $joined > $groupStart
+                ? count(array_filter($lessonDates, fn ($d) => $d >= $joined))
+                : count($lessonDates);
+            $total = count($lessonDates) + $termClosed;
+            if ($remaining < $total) {
+                // Only the joining month (or the one a term break cuts) is pro-rated; a two-month
+                // charge's second month is whole.
+                $price = (int) round($price * ($remaining / $total + $months - 1) / $months);
+                $description .= " ({$remaining}/{$total})";
             }
 
             $lineId = $this->invoicing->addGroupLine((string) $group->academy_id, (string) $m->student_id, (string) $group->currency, $year, $month, [
@@ -412,6 +421,8 @@ final class GroupBilling
         $added = 0;
         $months = [];
         $payFirst = RenewalPolicy::payingFirst((string) $group->academy_id, $members->keys()->map(fn ($id) => (string) $id)->all());
+        $breaks = TermBreak::rangesFor((string) $group->academy_id);
+        $unit = self::lessonUnit($group);
         foreach ($members as $studentId => $rows) {
             $state = $this->hourState($rows, $lessons, $bought[$studentId] ?? null, $from);
             $latest = $rows->sortByDesc(fn ($m) => Carbon::parse($m->joined_on)->format('Y-m-d'))->first();
@@ -428,6 +439,24 @@ final class GroupBilling
                 // Dated by the lesson that used up what was bought (the member's start, for the
                 // first) — never later than today, so no bill lands in a month not yet begun.
                 $on = min($today, $this->dateMinutesReached($state['held'], $paid) ?? $state['start']);
+
+                // The break between two terms: a month it cuts short buys the lessons before the
+                // term's last day only; one with none left before it waits for the day work resumes.
+                $lineMinutes = $chargeMinutes;
+                $linePrice = $price;
+                $termEnds = null;
+                if ($breaks !== []) {
+                    $term = $this->termCut($group, $breaks, $state, $paid, $chargeMinutes, $on, $today);
+                    if ($term['wait']) {
+                        break;
+                    }
+                    $on = $term['on'];
+                    if ($term['minutes'] !== null) {
+                        $lineMinutes = $term['minutes'];
+                        $linePrice = (int) round($price * $lineMinutes / $chargeMinutes);
+                        $termEnds = $term['ends'];
+                    }
+                }
                 $date = Carbon::parse($on);
 
                 // Pay first: the next month waits until the ones before it are paid (never the first).
@@ -442,12 +471,16 @@ final class GroupBilling
                     'group_charge' => self::MONTHLY,
                     'group_period' => $on,
                     'group_cycle' => $cycle,
-                    'group_minutes' => $chargeMinutes,
+                    'group_minutes' => $lineMinutes,
                     'group_months' => $chargeMonths === 2 ? 2 : null,
-                    'description' => $chargeMonths === 2
-                        ? "{$group->name} — payment {$cycle}, 2 months (".self::hoursText($chargeMinutes).' h)'
-                        : "{$group->name} — month {$cycle} ({$hours} h)",
-                    'amount_minor' => $price,
+                    'description' => match (true) {
+                        $termEnds !== null => "{$group->name} — month {$cycle} (".($unit !== null
+                            ? intdiv($lineMinutes, $unit).'/'.intdiv($chargeMinutes, $unit).' lessons'
+                            : self::hoursText($lineMinutes).'/'.self::hoursText($chargeMinutes).' h')." — term ends {$termEnds} / حتى نهاية الترم)",
+                        $chargeMonths === 2 => "{$group->name} — payment {$cycle}, 2 months (".self::hoursText($chargeMinutes).' h)',
+                        default => "{$group->name} — month {$cycle} ({$hours} h)",
+                    },
+                    'amount_minor' => $linePrice,
                     'session_date' => $on,
                 ]);
                 if ($lineId === null) {
@@ -455,7 +488,7 @@ final class GroupBilling
                 }
 
                 $added++;
-                $paid += $chargeMinutes;
+                $paid += $lineMinutes;
                 $months[$date->format('Y-m')] = [(int) $date->year, (int) $date->month];
             }
         }
@@ -629,7 +662,7 @@ final class GroupBilling
      *
      * @param  Collection<int, object>  $memberships
      * @param  Collection<int, object{date:string, minutes:int, held:bool}>  $lessons
-     * @return array{months:int, bought_minutes:int, used_minutes:int, to_come:bool, start:string, held:Collection<int, object>}
+     * @return array{months:int, bought_minutes:int, used_minutes:int, to_come:bool, start:string, held:Collection<int, object>, lessons:Collection<int, object>}
      */
     private function hourState(Collection $memberships, Collection $lessons, ?object $bought, ?string $from): array
     {
@@ -659,7 +692,160 @@ final class GroupBilling
             'to_come' => $mine->contains(fn ($l) => ! $l->held),
             'start' => max($from ?? '', (string) min(array_column($ranges, 0))),
             'held' => $held,
+            'lessons' => $mine,
         ];
+    }
+
+    // ── The break between two terms ──────────────────────────────────────────
+
+    /**
+     * What a term break makes of an hour-month about to be raised on `$on` ({@see TermBreak}).
+     *
+     *   - A break that came and went since the month before ran out: this month opens the new term,
+     *     so it is dated the day work resumed.
+     *   - A break still ahead, or running: the month buys what is left before the term's last day —
+     *     lessons taken beyond what was paid, the lessons still on the board from `$on`, and the
+     *     ones the timetable gives after the last date generated. As much as a whole month or more:
+     *     nothing is cut. Less: the charge is for those minutes (`minutes`, `ends`). None: the
+     *     month waits for the resume day (`wait`) — except a member's very first, whose lessons all
+     *     lie in the new term: they enrolled for it, and pay on enrolling as anyone does.
+     *
+     * @param  list<array{term_ends_on:string, resumes_on:string}>  $breaks  oldest first
+     * @param  array{used_minutes:int, lessons:Collection<int, object>}  $state
+     * @return array{on:string, minutes:?int, ends:?string, wait:bool}
+     */
+    private function termCut(object $group, array $breaks, array $state, int $paid, int $chargeMinutes, string $on, string $today): array
+    {
+        $cut = ['on' => $on, 'minutes' => null, 'ends' => null, 'wait' => false];
+
+        foreach ($breaks as $break) {
+            if ($break['resumes_on'] <= $cut['on']) {
+                continue; // over before this month began
+            }
+            if ($break['resumes_on'] <= $today) {
+                $cut['on'] = $break['resumes_on'];
+
+                continue;
+            }
+
+            $from = $cut['on'];
+            $ahead = (int) $state['lessons']
+                ->filter(fn ($l) => ! $l->held && $l->date >= $from && $l->date < $break['resumes_on'])
+                ->sum('minutes');
+            $minutes = max(0, $state['used_minutes'] - $paid) + $ahead;
+            if ($minutes < $chargeMinutes) {
+                $minutes += $this->minutesNotYetGenerated($group, $from, $break['term_ends_on']);
+            }
+
+            if ($minutes >= $chargeMinutes) {
+                break; // the month fits before the term ends
+            }
+            if ($minutes <= 0) {
+                $cut['wait'] = $paid > 0;
+
+                break;
+            }
+            $cut['minutes'] = $minutes;
+            $cut['ends'] = $break['term_ends_on'];
+
+            break;
+        }
+
+        return $cut;
+    }
+
+    /**
+     * The minutes the group's timetable gives from `$from` through `$until` on dates lessons were
+     * not generated for yet (the board runs to the end of next month; a term may end later). Without
+     * this a term ending past the board would cut every month raised today.
+     */
+    private function minutesNotYetGenerated(object $group, string $from, string $until): int
+    {
+        $generated = DB::table('class_group_lessons')
+            ->where('group_id', $group->id)
+            ->whereNotNull('slot_id')
+            ->max('occurrence_local_date');
+        $generatedTo = $generated !== null
+            ? Carbon::parse($generated)->format('Y-m-d')
+            : SessionGenerator::defaultWindow()[1]->format('Y-m-d');
+        $start = max($from, Carbon::parse($generatedTo)->addDay()->format('Y-m-d'));
+
+        $unit = self::lessonUnit($group);
+
+        return array_sum(array_map(
+            fn (array $o): int => $unit ?? (int) $o['duration_minutes'],
+            $this->timetableLessons($group, $start, $until),
+        ));
+    }
+
+    /**
+     * How many of the group's timetable lessons in this range fall on the closed days of a term
+     * break — the lessons a calendar month loses to it. 0 without the switch or a break.
+     */
+    private function termClosedLessons(object $group, string $from, string $to): int
+    {
+        $closed = 0;
+        foreach (TermBreak::rangesFor((string) $group->academy_id) as $break) {
+            [$first, $last] = TermBreak::closedDays($break['term_ends_on'], $break['resumes_on']);
+            $first = max($first, $from);
+            $last = min($last, $to);
+            if ($first <= $last) {
+                $closed += count($this->timetableLessons($group, $first, $last, skipClosed: false));
+            }
+        }
+
+        return $closed;
+    }
+
+    /**
+     * The lessons the group's weekly slots imply between two local dates, inside the group's own
+     * dates — read from the timetable, not the board. `$skipClosed` drops the academy's closed days,
+     * as generation does.
+     *
+     * @return list<array{occurrence_local_date:string, duration_minutes:int}>
+     */
+    private function timetableLessons(object $group, string $from, string $to, bool $skipClosed = true): array
+    {
+        $from = max($from, Carbon::parse($group->start_date)->format('Y-m-d'));
+        if (($group->end_date ?? null) !== null) {
+            $to = min($to, Carbon::parse($group->end_date)->format('Y-m-d'));
+        }
+        if ($from > $to) {
+            return [];
+        }
+
+        $slots = DB::table('class_group_slots')
+            ->where('group_id', $group->id)
+            ->orderBy('id')
+            ->get(['id', 'weekday', 'start_time_local', 'duration_minutes'])
+            ->map(fn ($s) => [
+                'id' => (string) $s->id,
+                'weekday' => (int) $s->weekday,
+                'start_time_local' => (string) $s->start_time_local,
+                'duration_minutes' => (int) $s->duration_minutes,
+            ])->all();
+        $lessons = RecurrenceCalculator::occurrences($slots, (string) $group->timezone, $from, $to);
+        if ($skipClosed) {
+            $holidays = new Holidays;
+            $lessons = array_filter($lessons, fn ($o) => ! $holidays->isClosed((string) $group->academy_id, $o['occurrence_local_date']));
+        }
+
+        return array_values($lessons);
+    }
+
+    /**
+     * The minutes a charge buys once it takes the two-month offer. Twice its own — except a month a
+     * term break cut short, which adds one whole month to the lessons it already bought.
+     */
+    private function twoMonthMinutes(object $line): int
+    {
+        $own = (int) $line->group_minutes;
+        if (! TermBreak::enabledFor((string) $line->academy_id)) {
+            return 2 * $own;
+        }
+        $month = (int) (DB::table('class_groups')->where('id', $line->class_group_id)->value('month_minutes') ?? 0);
+
+        return $own + ($month > $own ? $month : $own);
     }
 
     /**
