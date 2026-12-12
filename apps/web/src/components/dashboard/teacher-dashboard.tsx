@@ -192,7 +192,7 @@ export function TeacherDashboard() {
   const money = (minor: number, currency: string | null) =>
     formatMoney({ amount: minor, currency: currency ?? session?.academy?.defaultCurrency ?? "EGP" }, locale, { trimZeroDecimals: true });
 
-  const kpis: { key: string; Icon: LucideIcon; tone: CentreTone; label: string; value: number | null; display?: string; note?: string; href?: string }[] = [
+  const kpis: { key: string; Icon: LucideIcon; tone: CentreTone; label: string; value: number | null; display?: string; note?: string; noteOnPhone?: boolean; href?: string }[] = [
     {
       key: "taught",
       Icon: ClipboardCheck,
@@ -200,6 +200,8 @@ export function TeacherDashboard() {
       label: t("kpi.taught"),
       value: lessons === null ? null : taught.count,
       note: lessons === null ? undefined : t("kpi.taughtHours", { hours: formatNumber(hours, locale), minutes: formatNumber(mins, locale) }),
+      // The figure counts lessons: without this line a phone reads "15" as fifteen hours, halves and quarters lost.
+      noteOnPhone: true,
       href: "/attendance",
     },
     {

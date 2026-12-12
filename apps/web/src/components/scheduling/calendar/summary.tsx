@@ -7,9 +7,10 @@ import {
   type LucideIcon,
   Users,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
 import type { TimetableSummary } from "@/lib/api";
+import { formatHours } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 /** Shared tile shape for the summary strip. */
@@ -69,6 +70,7 @@ export function TimetablesSummary({
   timetables: TimetableSummary[];
 }) {
   const t = useTranslations("scheduling");
+  const locale = useLocale();
 
   const { slots, minutes, teachers } = useMemo(() => {
     let slots = 0;
@@ -104,7 +106,7 @@ export function TimetablesSummary({
     {
       key: "weekly-hours",
       label: t("timetables.summary.weeklyHours"),
-      value: Math.round((minutes / 60) * 10) / 10,
+      value: formatHours(minutes, locale),
       Icon: Clock,
       tint: "text-emerald-600 dark:text-emerald-400",
       plate: "bg-emerald-500/10 ring-emerald-500/20",

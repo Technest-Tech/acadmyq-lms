@@ -15,7 +15,7 @@ import { StudentClocksButton } from "@/components/scheduling/clock-notices";
 import { Button } from "@/components/ui/button";
 import type { TimetableSummary } from "@/lib/api";
 import { clockName } from "@/lib/clock-api";
-import { formatHm12 } from "@/lib/time";
+import { formatHm12, formatHours } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 /** A "17:00:00" wall-clock rendered as a 12-hour time (am/pm) in the locale. */
@@ -145,7 +145,7 @@ export function TimetablesView({
                       </p>
                       <span className="text-muted-foreground inline-flex items-center gap-1 text-[10px] tabular-nums">
                         <Clock className="size-3" aria-hidden />
-                        {Math.round((mins / 60) * 10) / 10} {t("timetables.hoursShort")} / {t("timetables.perWeek")}
+                        {formatHours(mins, locale)} / {t("timetables.perWeek")}
                       </span>
                     </div>
                     {tt.slots.length === 0 ? (

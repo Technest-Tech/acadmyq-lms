@@ -58,6 +58,7 @@ export function KpiCard({
   display,
   chip,
   note,
+  noteOnPhone = false,
   breakdown,
   loading,
   href,
@@ -72,6 +73,8 @@ export function KpiCard({
   display?: string;
   chip?: ReactNode;
   note?: string;
+  /** The note is hidden on a phone to keep the cards short; set when the figure is misread without it. */
+  noteOnPhone?: boolean;
   /** Spelled-out detail under the figure (the currencies behind a money total), on every screen size. */
   breakdown?: ReactNode;
   loading: boolean;
@@ -104,7 +107,7 @@ export function KpiCard({
       {!loading && breakdown && <div className="mt-3 border-t pt-3">{breakdown}</div>}
       {!loading && (chip || note) && (
         <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 sm:mt-3">
-          {note && <span className="text-muted-foreground hidden text-xs sm:inline">{note}</span>}
+          {note && <span className={cn("text-muted-foreground text-xs", !noteOnPhone && "hidden sm:inline")}>{note}</span>}
           {chip}
         </div>
       )}

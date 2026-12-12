@@ -146,6 +146,18 @@ describe("TeacherDashboard — a teacher's own home", () => {
     expect(monthQuery?.filter?.from).toBeTruthy();
   });
 
+  it("spells the month's hours out on a phone too, halves and quarters included", async () => {
+    const rows = [lesson("a", "ATTENDED", inDays(0, 0)), lesson("b", "ATTENDED", inDays(0, 0)), lesson("c", "SCHEDULED", inDays(0, 0))];
+    api.getCalendar.mockResolvedValue({
+      sessions: [{ ...rows[0], duration_minutes: 90 }, { ...rows[1], duration_minutes: 45 }, { ...rows[2], duration_minutes: 60 }],
+      group_lessons: [],
+    });
+    render(withAuth(teacher(), <DashboardHome />));
+
+    const hours = await screen.findByText(t.kpi.taughtHours.replace("{hours}", formatNumber(2, "ar")).replace("{minutes}", formatNumber(15, "ar")));
+    expect(hours).not.toHaveClass("hidden");
+  });
+
   it("opens a recent report in place, whole", async () => {
     render(withAuth(teacher(), <DashboardHome />));
     const recent = await screen.findByTestId("teacher-recent-reports");

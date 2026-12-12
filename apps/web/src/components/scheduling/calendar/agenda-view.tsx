@@ -4,6 +4,7 @@ import { CalendarX2, CalendarClock, ChevronRight, Clock, GraduationCap, Sparkles
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo } from "react";
 import type { CalendarSession } from "@/lib/api";
+import { formatHours } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import {
   addDays,
@@ -106,8 +107,7 @@ export function AgendaView({
               <span className="text-muted-foreground ms-auto shrink-0 text-xs font-medium tabular-nums">
                 {t("calendar.sessionCount", { count: items.length })}
                 <span className="text-muted-foreground/50 mx-1.5">·</span>
-                {Math.round((totalMin / 60) * 10) / 10}
-                {t("timetables.hoursShort")}
+                {formatHours(totalMin, locale)}
               </span>
             </header>
 
