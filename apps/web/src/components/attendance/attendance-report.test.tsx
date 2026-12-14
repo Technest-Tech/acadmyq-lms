@@ -1051,3 +1051,100 @@ describe("AttendanceReport — report required before a teacher records the less
     expect(screen.getByTestId("save-report")).toBeEnabled();
   });
 });
+
+// Settings → سياسة الحصص: an academy that wrote down what an absence or a cancellation costs and
+// pays. Without one nothing here changes; with one, absence is an outcome and the money questions
+// open on the academy's own answers.
+describe("AttendanceReport — an academy with a lesson policy", () => {
+  const rules = {
+    ABSENT_UNEXCUSED: { student: true, teacher: 50 },
+    ABSENT_EXCUSED: { student: false, teacher: 0 },
+    CANCELLED_BY_STUDENT: { student: true, teacher: 25 },
+    CANCELLED_BY_TEACHER: { student: false, teacher: 0 },
+  } as const;
+  const academy = { name: "Noor", displayName: "Noor", logoUrl: null, country: "EG", defaultCurrency: "EGP" };
+  const office = (lessonPolicy: typeof rules | null) =>
+    makeSession("ACADEMY_OWNER", {
+      permissions: ["session.read", "session.mark_attendance", "session.write_report", "session.cancel", "session.bill_override"],
+      academy: { ...academy, lessonPolicy },
+    });
+  const teacher = (lessonPolicy: typeof rules | null) =>
+    makeSession("TEACHER", {
+      permissions: ["session.read", "session.mark_attendance", "session.write_report", "session.cancel_request"],
+      academy: { ...academy, lessonPolicy },
+    });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(api.getSession).mockResolvedValue(detail());
+    vi.mocked(api.markAttendance).mockResolvedValue({
+      status: "ABSENT_UNEXCUSED",
+      billed: true,
+      classification: { billableToStudent: true, countsForTeacher: true },
+    });
+    vi.mocked(api.putSessionReport).mockResolvedValue({ ok: true, values: {} });
+  });
+
+  it("offers no absence, and opens a cancellation on No / No, where the academy has no policy", async () => {
+    const user = userEvent.setup();
+    renderPanel(office(null));
+
+    await screen.findByTestId("outcome-ATTENDED");
+    expect(screen.queryByTestId("outcome-ABSENT_UNEXCUSED")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("outcome-ABSENT_EXCUSED")).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("outcome-CANCELLED_BY_STUDENT"));
+    expect(await screen.findByTestId("teacher-share-0")).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByTestId("cancel-billing-policy")).not.toBeInTheDocument();
+  });
+
+  it("opens the office's cancellation on the policy's answers, still theirs to change", async () => {
+    const user = userEvent.setup();
+    renderPanel(office(rules));
+
+    await user.click(await screen.findByTestId("outcome-CANCELLED_BY_STUDENT"));
+    expect(await screen.findByTestId("cancel-billing-policy")).toBeInTheDocument();
+    expect(screen.getByTestId("teacher-share-25")).toHaveAttribute("aria-checked", "true");
+    await user.click(screen.getByTestId("cancel-billing-confirm"));
+
+    await waitFor(() =>
+      expect(api.markAttendance).toHaveBeenCalledWith(
+        "se1",
+        expect.objectContaining({ status: "CANCELLED_BY_STUDENT", charge_student: true, pay_teacher: true, teacher_pay_percent: 25 }),
+      ),
+    );
+  });
+
+  it("lets the office record an absence through the same popup, on the policy's answers", async () => {
+    const user = userEvent.setup();
+    renderPanel(office(rules));
+
+    await user.click(await screen.findByTestId("outcome-ABSENT_UNEXCUSED"));
+    expect(await screen.findByText(enMessages.attendance.cancelBilling.absenceTitle)).toBeInTheDocument();
+    expect(screen.getByTestId("teacher-share-50")).toHaveAttribute("aria-checked", "true");
+    // For this one lesson the office pays the teacher nothing.
+    await user.click(screen.getByTestId("teacher-share-0"));
+    await user.click(screen.getByTestId("cancel-billing-confirm"));
+
+    await waitFor(() =>
+      expect(api.markAttendance).toHaveBeenCalledWith(
+        "se1",
+        expect.objectContaining({ status: "ABSENT_UNEXCUSED", charge_student: true, pay_teacher: false }),
+      ),
+    );
+  });
+
+  it("lets a teacher record an absence directly, with no money question", async () => {
+    const user = userEvent.setup();
+    renderPanel(teacher(rules));
+
+    await user.click(await screen.findByTestId("outcome-ABSENT_EXCUSED"));
+    expect(screen.queryByTestId("cancel-billing-confirm")).not.toBeInTheDocument();
+    expect(api.markAttendance).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("save-report"));
+
+    await waitFor(() =>
+      expect(api.markAttendance).toHaveBeenCalledWith("se1", { status: "ABSENT_EXCUSED", override_timing: true }),
+    );
+  });
+});

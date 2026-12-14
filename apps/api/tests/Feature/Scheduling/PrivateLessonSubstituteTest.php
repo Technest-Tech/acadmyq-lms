@@ -285,3 +285,123 @@ it('drops the paid-by-hand mark when the lesson leaves the substitute', function
         ->and((int) $p->deductions_minor)->toBe(0)
         ->and(DB::table('payout_adjustments')->where('session_id', $lesson)->count())->toBe(0);
 });
+
+// أنا مسلم, support request #2 follow-up (2026-12-05): what covering a lesson pays differs by student
+// and by teacher, so one lesson may carry its own hourly price; the week's summary is copied with
+// each kind's price and where the substitute's money goes.
+
+it('pays a substitute lesson the price typed for it, and drops that price with the substitute', function () {
+    ($this->rates)(4000, 7000);
+    $lesson = ($this->lesson)();
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/sessions/{$lesson}/substitute", ['teacher_id' => $this->sub, 'kind' => 'LEAVE', 'rate_minor' => 6000])
+        ->assertOk()->assertJsonPath('session.substitute_rate_minor', 6000);
+    $this->postJson("/api/sessions/{$lesson}/attendance", ['status' => 'ATTENDED'])->assertOk();
+    expect((int) ($this->lineFor)($lesson)->amount_minor)->toBe(6000); // not the leave rate's 70
+
+    // Saving the same substitute again without a price keeps the one typed.
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/sessions/{$lesson}/substitute", ['teacher_id' => $this->sub, 'kind' => 'LEAVE'])
+        ->assertOk()->assertJsonPath('session.substitute_rate_minor', 6000);
+
+    // Another substitute starts without it; handing the lesson back clears it.
+    $this->asAcademy($this->academy);
+    $other = $this->createTeacher($this->academy, ['full_name' => 'Other Sub', 'session_rate_minor' => 5000, 'currency' => 'EGP']);
+    $this->clearTenantContext();
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/sessions/{$lesson}/substitute", ['teacher_id' => $other, 'kind' => 'LEAVE'])
+        ->assertOk()->assertJsonPath('session.substitute_rate_minor', null);
+    expect((int) ($this->lineFor)($lesson)->amount_minor)->toBe(7000);
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/sessions/{$lesson}/substitute", ['teacher_id' => null])->assertOk();
+    $this->asAcademy($this->academy);
+    expect(DB::table('sessions')->where('id', $lesson)->value('substitute_rate_minor'))->toBeNull();
+});
+
+it('re-prices a paid substitute lesson from the substitutes page, and back, but not one paid by hand', function () {
+    ($this->rates)(null, null);
+    $lesson = ($this->lesson)(['duration_minutes' => 40]);
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/sessions/{$lesson}/substitute", ['teacher_id' => $this->sub, 'kind' => 'LEAVE'])->assertOk();
+    $this->postJson("/api/sessions/{$lesson}/attendance", ['status' => 'ATTENDED'])->assertOk();
+    expect((int) ($this->lineFor)($lesson)->amount_minor)->toBe(4000); // the substitute's own 60 an hour
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson('/api/substitutes/rate', ['session_id' => $lesson, 'rate_minor' => 7000])
+        ->assertOk()->assertJsonPath('pay_minor', 4667);
+    $line = ($this->lineFor)($lesson);
+    expect((int) $line->amount_minor)->toBe(4667)->and($line->teacher_id)->toBe($this->sub);
+    $this->asAcademy($this->academy);
+    expect((int) DB::table('payouts')->where('teacher_id', $this->sub)->value('total_minor'))->toBe(4667)
+        ->and(DB::table('payout_line_items')->where('session_id', $lesson)->count())->toBe(1);
+
+    Sanctum::actingAs($this->owner);
+    $report = $this->getJson('/api/substitutes/report?from=2026-06-06&to=2026-06-12')->assertOk();
+    expect($report->json('lessons.0.rate_minor'))->toBe(7000)
+        ->and($report->json('lessons.0.hourly_minor'))->toBe(7000)
+        ->and($report->json('teachers.0.rates'))->toBe(['backup' => [], 'leave' => [7000]]);
+
+    // Paid by hand at that price: it stays until that is undone.
+    $this->postJson('/api/substitutes/paid', ['session_ids' => [$lesson]])->assertOk();
+    $this->postJson('/api/substitutes/rate', ['session_id' => $lesson, 'rate_minor' => 5000])
+        ->assertUnprocessable()->assertJsonValidationErrors('rate_minor');
+    expect((int) ($this->lineFor)($lesson)->amount_minor)->toBe(4667);
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson('/api/substitutes/paid', ['session_ids' => [$lesson], 'paid' => false])->assertOk();
+    $this->postJson('/api/substitutes/rate', ['session_id' => $lesson, 'rate_minor' => null])
+        ->assertOk()->assertJsonPath('pay_minor', 4000);
+    expect((int) ($this->lineFor)($lesson)->amount_minor)->toBe(4000);
+});
+
+it('prices a lesson still to be marked, and keeps the price for whoever may not decide pay', function () {
+    ($this->rates)(4000, null);
+    $lesson = ($this->lesson)();
+    $main = ($this->lesson)(['scheduled_at_utc' => '2026-06-09 10:00:00+00']);
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/sessions/{$lesson}/substitute", ['teacher_id' => $this->sub, 'kind' => 'BACKUP'])->assertOk();
+    $this->postJson('/api/substitutes/rate', ['session_id' => $lesson, 'rate_minor' => 5500])->assertOk()->assertJsonPath('pay_minor', null);
+    // A lesson nobody substitutes has no such price.
+    $this->postJson('/api/substitutes/rate', ['session_id' => $main, 'rate_minor' => 5500])->assertNotFound();
+
+    $this->postJson("/api/sessions/{$lesson}/attendance", ['status' => 'ATTENDED'])->assertOk();
+    expect((int) ($this->lineFor)($lesson)->amount_minor)->toBe(5500);
+
+    // A teacher login reaches neither door.
+    Sanctum::actingAs($this->teacherUser);
+    $this->postJson('/api/substitutes/rate', ['session_id' => $lesson, 'rate_minor' => 9000])->assertForbidden();
+    expect((int) ($this->lineFor)($lesson)->amount_minor)->toBe(5500);
+});
+
+it('writes each kind\'s hourly price and where the money goes into the week\'s summary', function () {
+    ($this->rates)(4000, null);
+    $this->asAcademy($this->academy);
+    DB::table('teachers')->where('id', $this->sub)->update(['payout_method' => 'WALLET', 'payout_handle' => '01012345678']);
+    $this->clearTenantContext();
+
+    $b1 = ($this->lesson)(['scheduled_at_utc' => '2026-06-06 10:00:00+00']);
+    $l1 = ($this->lesson)(['scheduled_at_utc' => '2026-06-08 10:00:00+00', 'duration_minutes' => 40]);
+    $l2 = ($this->lesson)(['scheduled_at_utc' => '2026-06-09 10:00:00+00']);
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/sessions/{$b1}/substitute", ['teacher_id' => $this->sub, 'kind' => 'BACKUP'])->assertOk();
+    $this->postJson("/api/sessions/{$l1}/substitute", ['teacher_id' => $this->sub, 'kind' => 'LEAVE', 'rate_minor' => 7000])->assertOk();
+    $this->postJson("/api/sessions/{$l2}/substitute", ['teacher_id' => $this->sub, 'kind' => 'LEAVE'])->assertOk();
+    foreach ([$b1, $l1, $l2] as $id) {
+        $this->postJson("/api/sessions/{$id}/attendance", ['status' => 'ATTENDED'])->assertOk();
+    }
+
+    $t = $this->getJson('/api/substitutes/report?from=2026-06-06&to=2026-06-12')->assertOk()->json('teachers.0');
+    expect($t['payout_method'])->toBe('WALLET')
+        ->and($t['payout_handle'])->toBe('01012345678')
+        ->and($t['rates'])->toBe(['backup' => [4000], 'leave' => [6000, 7000]])
+        ->and($t['message'])->toContain('احتياطي: 1 حصة — 1 ساعة — 40 EGP (سعر الساعة 40 EGP)')
+        ->toContain('تغطية إجازة: 2 حصة')
+        ->toContain('(سعر الساعة 60 EGP / 70 EGP)')
+        ->toContain('الإجمالي المستحق: 146.67 EGP')
+        ->toContain('التحويل على: محفظة إلكترونية — 01012345678');
+});

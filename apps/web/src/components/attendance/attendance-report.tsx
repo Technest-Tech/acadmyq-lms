@@ -2,6 +2,7 @@
 
 import { academyTimeZone } from "@/lib/academy-clock";
 import {
+  CalendarOff,
   Check,
   CheckCircle2,
   Clock,
@@ -14,6 +15,7 @@ import {
   Pencil,
   Sparkles,
   Undo2,
+  UserMinus,
   UserX,
   XCircle,
 } from "lucide-react";
@@ -21,6 +23,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useCapability } from "@/lib/capabilities";
+import { isAbsence, useLessonPolicy } from "@/lib/lesson-policy";
 import { ReportCardModal } from "@/components/reports/report-card-modal";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -55,6 +58,16 @@ type LocalOutcome = AttendanceOutcome;
 
 const OUTCOMES: LocalOutcome[] = [
   "ATTENDED",
+  "FREE",
+  "CANCELLED_BY_TEACHER",
+  "CANCELLED_BY_STUDENT",
+];
+
+// An academy that wrote a lesson policy (Settings → سياسة الحصص) also records absence.
+const POLICY_OUTCOMES: LocalOutcome[] = [
+  "ATTENDED",
+  "ABSENT_UNEXCUSED",
+  "ABSENT_EXCUSED",
   "FREE",
   "CANCELLED_BY_TEACHER",
   "CANCELLED_BY_STUDENT",
@@ -99,6 +112,22 @@ const OUTCOME_CONFIG: Record<LocalOutcome, OutcomeConfig> = {
     idleIconClass: "text-rose-500",
     hoverClass:
       "hover:border-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20",
+  },
+  ABSENT_UNEXCUSED: {
+    icon: UserMinus,
+    activeClass:
+      "border-amber-500 bg-amber-500 text-white shadow-md shadow-amber-200/60 dark:shadow-amber-900/40",
+    idleIconClass: "text-amber-500",
+    hoverClass:
+      "hover:border-amber-400 hover:bg-amber-50 dark:hover:bg-amber-950/20",
+  },
+  ABSENT_EXCUSED: {
+    icon: CalendarOff,
+    activeClass:
+      "border-slate-500 bg-slate-500 text-white shadow-md shadow-slate-200/60 dark:shadow-slate-900/40",
+    idleIconClass: "text-slate-500",
+    hoverClass:
+      "hover:border-slate-400 hover:bg-slate-50 dark:hover:bg-slate-900/30",
   },
 };
 
@@ -149,8 +178,11 @@ export function AttendanceReport({
   // report is written. The API refuses it too; here it holds the save button and saves the report
   // before the attendance.
   const reportRequired = isTeacher && (auth?.academy?.teacherReportRequired ?? false);
-  const visibleOutcomes = OUTCOMES;
-  const outcomeGridClass = "grid grid-cols-2 gap-2 sm:grid-cols-4";
+  // …unless the academy wrote a lesson policy: then the two absences are outcomes too, recorded by
+  // whoever takes attendance, with the money the policy says.
+  const lessonPolicy = useLessonPolicy();
+  const visibleOutcomes = lessonPolicy !== null ? POLICY_OUTCOMES : OUTCOMES;
+  const outcomeGridClass = lessonPolicy !== null ? "grid grid-cols-2 gap-2 sm:grid-cols-3" : "grid grid-cols-2 gap-2 sm:grid-cols-4";
 
   const [data, setData] = useState<SessionDetailResponse | null>(null);
   const [reportText, setReportText] = useState("");
@@ -302,6 +334,12 @@ export function AttendanceReport({
     // is staged and turned into a free request in save().
     if (status === "FREE" && !freeRequestMode && canMark) {
       setFreeModalOpen(true);
+      return;
+    }
+    // An absence follows the academy's lesson policy. Whoever may decide money sees the policy's
+    // answer first and may change it for this lesson; anyone else (a teacher) just records it.
+    if (isAbsence(status) && canMark && can("session.bill_override")) {
+      setCancelModal({ status, type: "student" });
       return;
     }
     setSelectedStatus(status);
@@ -1110,6 +1148,7 @@ export function AttendanceReport({
         open={cancelModal !== null}
         onClose={() => setCancelModal(null)}
         cancelType={cancelModal?.type ?? "teacher"}
+        outcome={cancelModal !== null && cancelModal.status !== "ATTENDED" && cancelModal.status !== "FREE" ? cancelModal.status : undefined}
         defaultReason={shownReason("cancel")}
         busy={busy}
         onConfirm={confirmCancelBilling}

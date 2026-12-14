@@ -1,16 +1,19 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Loader2, Settings2, UserRoundCog } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Loader2, Pencil, Settings2, UserRoundCog } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { PayoutHandle } from "@/components/ui/payout-handle";
+import { academyTimeZone } from "@/lib/academy-clock";
 import {
   ApiError,
   getSubstituteReport,
   getSubstituteSettings,
   markSubstituteLessonsPaid,
+  setSubstituteLessonRate,
   type SubstituteReport,
   type SubstituteSettings,
   updateSubstituteSettings,
@@ -39,6 +42,10 @@ const CELL = "px-3 py-2 whitespace-nowrap";
  * Friday week, backup hours and leave-cover hours apart, each kind's total and the grand total —
  * the same figures payroll holds, and the statement each substitute gets on WhatsApp every Saturday
  * 10:00 when that is switched on. The gear opens the two hourly rates and that switch.
+ *
+ * Each row also carries where the substitute's money goes and a "copy" of the week's summary (each
+ * kind's count, hourly price and total, with the transfer details) to send by hand; opening a row
+ * lists its lessons, where one lesson may be given its own hourly price (2026-12-05 follow-up).
  */
 export function SubstitutesPanel({ canEdit, today }: { canEdit: boolean; today: string }) {
   const t = useTranslations("payroll.substitutes");
@@ -75,6 +82,19 @@ export function SubstitutesPanel({ canEdit, today }: { canEdit: boolean; today: 
   const money = (amount: number, currency: string) => formatMoney({ amount, currency }, locale, { trimZeroDecimals: true });
   const teachers = report?.teachers ?? [];
   const [settling, setSettling] = useState<string | null>(null);
+  // The substitute whose lessons are listed under their row.
+  const [openTeacher, setOpenTeacher] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  function copy(teacherId: string, text: string) {
+    void navigator.clipboard
+      ?.writeText(text)
+      .then(() => {
+        setCopied(teacherId);
+        window.setTimeout(() => setCopied((c) => (c === teacherId ? null : c)), 1500);
+      })
+      .catch(() => {});
+  }
 
   /** The teacher's paying lessons of the week, already paid by hand or not. */
   const lessonsOf = (teacherId: string, paid: boolean) =>
@@ -145,9 +165,21 @@ export function SubstitutesPanel({ canEdit, today }: { canEdit: boolean; today: 
             </thead>
             <tbody>
               {teachers.map((row) => (
-                <tr key={row.teacher_id} className="border-t" data-testid="substitutes-row">
+                <Fragment key={row.teacher_id}>
+                <tr className="border-t" data-testid="substitutes-row">
                   <td className={CELL}>
-                    <p className="font-medium">{row.teacher_name}</p>
+                    <button
+                      type="button"
+                      className="hover:text-primary flex items-center gap-1 font-medium"
+                      aria-expanded={openTeacher === row.teacher_id}
+                      title={t("showLessons")}
+                      data-testid="substitutes-toggle"
+                      onClick={() => setOpenTeacher((o) => (o === row.teacher_id ? null : row.teacher_id))}
+                    >
+                      <ChevronDown className={cn("size-3.5 shrink-0 transition-transform", openTeacher === row.teacher_id && "rotate-180")} aria-hidden />
+                      {row.teacher_name}
+                    </button>
+                    {row.payout_handle && <PayoutHandle method={row.payout_method} handle={row.payout_handle} className="mt-1" />}
                     {row.pending > 0 && <p className="text-[11px] text-amber-700 dark:text-amber-300">{t("pending", { count: row.pending })}</p>}
                   </td>
                   {(["backup", "leave"] as const).map((k) => (
@@ -160,6 +192,11 @@ export function SubstitutesPanel({ canEdit, today }: { canEdit: boolean; today: 
                           <p className="text-muted-foreground text-[11px]">
                             {t("lessonsHours", { count: row[k].lessons, hours: formatHours(row[k].minutes, locale) })}
                           </p>
+                          {row.rates[k].length > 0 && (
+                            <p className="text-muted-foreground text-[11px]" data-testid={`substitutes-rate-of-${k}`}>
+                              {t("perHour", { rates: row.rates[k].map((r) => money(r, row.currency)).join(" / ") })}
+                            </p>
+                          )}
                         </>
                       )}
                     </td>
@@ -167,6 +204,20 @@ export function SubstitutesPanel({ canEdit, today }: { canEdit: boolean; today: 
                   <td className={cn(CELL, "font-semibold tabular-nums")}>{money(row.total_minor, row.currency)}</td>
                   <td className={CELL}>
                     <div className="flex items-center gap-2">
+                      {row.total_minor > 0 && (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          className="gap-1"
+                          title={t("copyHint")}
+                          data-testid="substitutes-copy"
+                          onClick={() => copy(row.teacher_id, row.message)}
+                        >
+                          {copied === row.teacher_id ? <Check className="size-3 text-emerald-600" aria-hidden /> : <Copy className="size-3" aria-hidden />}
+                          {copied === row.teacher_id ? t("copied") : t("copy")}
+                        </Button>
+                      )}
                       {row.paid_minor > 0 && (
                         <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300" data-testid="substitutes-paid">
                           {row.paid_minor >= row.total_minor
@@ -206,6 +257,20 @@ export function SubstitutesPanel({ canEdit, today }: { canEdit: boolean; today: 
                     </div>
                   </td>
                 </tr>
+                {openTeacher === row.teacher_id && (
+                  <tr className="bg-muted/20 border-t" data-testid="substitutes-lessons">
+                    <td colSpan={5} className="px-3 py-2">
+                      <ul className="divide-y">
+                        {(report?.lessons ?? [])
+                          .filter((l) => l.teacher_id === row.teacher_id)
+                          .map((lesson) => (
+                            <SubstituteLessonRow key={lesson.id} lesson={lesson} canEdit={canEdit} money={money} onChanged={load} />
+                          ))}
+                      </ul>
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))}
             </tbody>
           </table>
@@ -222,6 +287,146 @@ export function SubstitutesPanel({ canEdit, today }: { canEdit: boolean; today: 
         }}
       />
     </section>
+  );
+}
+
+/**
+ * One substitute lesson under its teacher's row: when, whose lesson, what it paid — and its own
+ * hourly price, which whoever adjusts pay may type or take back. A lesson already paid by hand
+ * keeps the price it was paid at until that is undone.
+ */
+function SubstituteLessonRow({
+  lesson,
+  canEdit,
+  money,
+  onChanged,
+}: {
+  lesson: SubstituteReport["lessons"][number];
+  canEdit: boolean;
+  money: (amount: number, currency: string) => string;
+  onChanged: () => void;
+}) {
+  const t = useTranslations("payroll.substitutes");
+  const locale = useLocale();
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const when = new Intl.DateTimeFormat(locale, {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: academyTimeZone(),
+  }).format(new Date(lesson.scheduled_at_utc));
+
+  async function save(rate: number | null) {
+    setBusy(true);
+    setError(null);
+    try {
+      await setSubstituteLessonRate(lesson.id, rate);
+      setEditing(false);
+      onChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function submit() {
+    const minor = toMinor(value);
+    if (minor === "invalid" || minor === null) {
+      setError(t("invalidPrice"));
+      return;
+    }
+    void save(minor);
+  }
+
+  const shownRate = lesson.rate_minor ?? lesson.hourly_minor;
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2 text-xs" data-testid="substitutes-lesson">
+      <span className="font-medium tabular-nums">{when}</span>
+      <span className="min-w-0 truncate">{lesson.student_name ?? "—"}</span>
+      {lesson.original_teacher_name && <span className="text-muted-foreground">{t("insteadOf", { name: lesson.original_teacher_name })}</span>}
+      <span className="bg-muted rounded-full px-2 py-0.5 text-[10px] font-semibold">
+        {t(lesson.substitute_kind === "LEAVE" ? "leave" : "backup")}
+      </span>
+      <span className="text-muted-foreground">{t("minutes", { count: lesson.duration_minutes })}</span>
+      <span className="ms-auto flex flex-wrap items-center gap-2">
+        {editing ? (
+          <>
+            <input
+              inputMode="decimal"
+              dir="ltr"
+              autoFocus
+              className="border-input bg-background focus:border-primary h-7 w-24 rounded-lg border px-2 text-xs outline-none"
+              value={value}
+              disabled={busy}
+              aria-label={t("lessonPrice")}
+              data-testid="substitutes-price-input"
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && submit()}
+            />
+            <Button type="button" size="xs" disabled={busy} data-testid="substitutes-price-save" onClick={submit}>
+              {busy && <Loader2 className="size-3 animate-spin" aria-hidden />}
+              {t("save")}
+            </Button>
+            <Button type="button" size="xs" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
+              {t("cancel")}
+            </Button>
+          </>
+        ) : (
+          <>
+            {shownRate !== null && (
+              <span className="text-muted-foreground" data-testid="substitutes-lesson-rate">
+                {t("perHour", { rates: money(shownRate, lesson.currency) })}
+              </span>
+            )}
+            {lesson.rate_minor !== null && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+                {t("ownPrice")}
+              </span>
+            )}
+            <span className="font-semibold tabular-nums">
+              {lesson.pay_minor !== null ? money(lesson.pay_minor, lesson.currency) : t("notPaying")}
+            </span>
+            {canEdit && !lesson.paid_outside && (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                className="gap-1"
+                disabled={busy}
+                data-testid="substitutes-price-edit"
+                onClick={() => {
+                  setValue(fromMinor(shownRate));
+                  setError(null);
+                  setEditing(true);
+                }}
+              >
+                <Pencil className="size-3" aria-hidden />
+                {t("editPrice")}
+              </Button>
+            )}
+            {canEdit && !lesson.paid_outside && lesson.rate_minor !== null && (
+              <Button type="button" size="xs" variant="ghost" disabled={busy} data-testid="substitutes-price-reset" onClick={() => void save(null)}>
+                {t("resetPrice")}
+              </Button>
+            )}
+            {lesson.paid_outside && <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-300">{t("paidAll")}</span>}
+          </>
+        )}
+      </span>
+      {error && (
+        <p role="alert" className="text-destructive w-full text-[11px] font-medium">
+          {error}
+        </p>
+      )}
+    </li>
   );
 }
 

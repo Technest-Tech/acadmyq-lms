@@ -226,7 +226,27 @@ export interface SessionAcademy {
   onlineLessons?: boolean;
   /** Settings → Controls: a teacher writes the lesson report before recording attendance (API-enforced). */
   teacherReportRequired?: boolean;
+  /**
+   * Settings → سياسة الحصص: what an absence or a cancellation costs the student and pays the
+   * teacher, or null while the academy has no policy; read through `useLessonPolicy`.
+   */
+  lessonPolicy?: LessonPolicyRules | null;
 }
+
+/** The outcomes an academy's lesson policy answers for (API: App\Domain\LessonPolicy). */
+export type LessonPolicyOutcome =
+  | "ABSENT_UNEXCUSED"
+  | "ABSENT_EXCUSED"
+  | "CANCELLED_BY_STUDENT"
+  | "CANCELLED_BY_TEACHER";
+
+/** One row of the policy: is the lesson counted on the student, and how much of it the teacher is paid. */
+export interface LessonPolicyRule {
+  student: boolean;
+  teacher: 0 | 25 | 50 | 100;
+}
+
+export type LessonPolicyRules = Record<LessonPolicyOutcome, LessonPolicyRule>;
 
 export type AcademyKind = "QURAN" | "CENTRE";
 
@@ -4235,7 +4255,10 @@ export type AttendanceOutcome =
   | "ATTENDED"
   | "FREE"
   | "CANCELLED_BY_TEACHER"
-  | "CANCELLED_BY_STUDENT";
+  | "CANCELLED_BY_STUDENT"
+  // Only where the academy wrote a lesson policy (Settings → سياسة الحصص); refused elsewhere.
+  | "ABSENT_UNEXCUSED"
+  | "ABSENT_EXCUSED";
 
 export function markAttendance(
   sessionId: string,
@@ -4362,7 +4385,12 @@ export type SubstituteKind = "BACKUP" | "LEAVE";
  */
 export function setSessionSubstitute(
   sessionId: string,
-  input: { teacher_id: string | null; kind?: SubstituteKind | null },
+  input: {
+    teacher_id: string | null;
+    kind?: SubstituteKind | null;
+    /** This one lesson's own hourly price (minor units); left out = as it was, null = by the settings. Needs payout.adjust. */
+    rate_minor?: number | null;
+  },
 ): Promise<{
   session: {
     id: string;
@@ -4371,6 +4399,7 @@ export function setSessionSubstitute(
     original_teacher_id: string | null;
     original_teacher_name: string | null;
     substitute_kind: SubstituteKind | null;
+    substitute_rate_minor: number | null;
   };
   warnings: SchedulingWarning[];
 }> {
@@ -4417,6 +4446,13 @@ export interface SubstituteReport {
     currency: string;
     backup: SubstituteKindTotals;
     leave: SubstituteKindTotals;
+    /** The hourly prices each kind was paid at in the range (more than one when lessons differ). */
+    rates: { backup: number[]; leave: number[] };
+    /** Where their pay is sent, as on the teacher's file. */
+    payout_method: PayoutMethod | null;
+    payout_handle: string | null;
+    /** The week's summary as the office would send it: each kind's count, price and total, and the transfer details. */
+    message: string;
     total_minor: number;
     /** Of the total, what was already paid by hand and so is off the monthly salary. */
     paid_minor: number;
@@ -4436,9 +4472,24 @@ export interface SubstituteReport {
     currency: string;
     /** null while the lesson does not pay (still to mark, cancelled). */
     pay_minor: number | null;
+    /** The hourly price typed for this one lesson; null = by the kind's rate or the substitute's own. */
+    rate_minor: number | null;
+    /** The hourly price the lesson was actually paid at; null while it does not pay. */
+    hourly_minor: number | null;
     /** Paid by hand already (POST /api/substitutes/paid). */
     paid_outside: boolean;
   }[];
+}
+
+/**
+ * POST /api/substitutes/rate — one substitute lesson's own hourly price (minor units); null puts it
+ * back on the kind's rate or the substitute's own. A lesson already on a statement is re-priced there.
+ */
+export function setSubstituteLessonRate(
+  sessionId: string,
+  rateMinor: number | null,
+): Promise<{ ok: true; rate_minor: number | null; pay_minor: number | null }> {
+  return apiFetch("/api/substitutes/rate", { method: "POST", body: JSON.stringify({ session_id: sessionId, rate_minor: rateMinor }) });
 }
 
 /**

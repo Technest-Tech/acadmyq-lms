@@ -2288,6 +2288,29 @@
       "field_dua": "Closing du'a",
       "field_tagline": "Academy tagline"
     },
+    "lessonPolicy": {
+      "title": "Lesson policy",
+      "subtitle": "What an absence or a cancellation costs the student and pays the teacher, written down once.",
+      "enable": "Use a lesson policy",
+      "enabledHint": "Every absence or cancellation recorded from now on follows the table below.",
+      "disabledHint": "Off: lessons are recorded as before, and each cancellation's billing is decided when it is recorded.",
+      "student": "Counts on the student?",
+      "teacher": "What the teacher is paid",
+      "outcomes": {
+        "ABSENT_UNEXCUSED": "The student did not come and gave no excuse.",
+        "ABSENT_EXCUSED": "The student did not come and has an accepted excuse.",
+        "CANCELLED_BY_STUDENT": "The student or guardian cancelled the lesson.",
+        "CANCELLED_BY_TEACHER": "The teacher cancelled the lesson."
+      },
+      "notes": {
+        "attended": "An attended lesson always counts in full for the student and the teacher.",
+        "forward": "It applies to what is recorded after saving; lessons already recorded do not change.",
+        "override": "Whoever holds cancelled-lesson billing can still answer differently for one lesson as it is recorded.",
+        "teacher": "Teachers get \"Absent (unexcused)\" and \"Absent (excused)\" when recording a lesson, and the money follows this table. Cancelling a lesson stays a request the office approves."
+      },
+      "save": "Save policy",
+      "saved": "Saved"
+    },
     "billingMode": {
       "title": "How you bill",
       "desc": "When a monthly student's bill goes out.",
@@ -4766,6 +4789,7 @@
     "createClassWhen": "Date & time",
     "createClassDescription": "Lesson report (optional)",
     "createClassCancelBilling": "Cancelled lesson — decide how it is billed.",
+    "createClassAbsenceBilling": "Absence — the answers come from the lesson policy; you can change them for this lesson.",
     "createClassPartial": "The class was created, but:",
     "attendanceRecorded": "Attendance recorded.",
     "saved": "Report saved.",
@@ -4799,6 +4823,15 @@
       "cancel": "Cancel",
       "defaultVerdict": "The lesson is recorded with the standard verdict: the student is not charged and the teacher is not paid. Charging is decided by whoever holds cancelled-lesson billing.",
       "payTeacherShareHint": "How much of this lesson counts towards the teacher's pay.",
+      "absenceTitle": "Absence billing",
+      "absenceSubtitle": {
+        "ABSENT_UNEXCUSED": "Absent with no excuse — decide how it is billed.",
+        "ABSENT_EXCUSED": "Absent with an excuse — decide how it is billed."
+      },
+      "policyNote": "These answers come from the lesson policy in Settings; you can change them for this lesson only.",
+      "policyVerdict": "The lesson is recorded by the lesson policy: {student}; teacher: {teacher}.",
+      "policyCharged": "counts on the student",
+      "policyNotCharged": "does not count on the student",
       "share": {
         "0": "No",
         "25": "Quarter",
@@ -4934,6 +4967,9 @@
         "LEAVE": "The teacher is on leave or paused"
       },
       "payHint": "Each kind's hourly rate is set in Payroll → Substitutes → Settings. None set = the substitute's own rate.",
+      "price": "This lesson's hourly price (optional)",
+      "pricePlaceholder": "By the substitute settings",
+      "priceInvalid": "Type the hourly price as a number, or leave it empty.",
       "handBack": "Hand back to {name}",
       "cancel": "Cancel",
       "save": "Save",
@@ -5092,7 +5128,20 @@
       "weeklyHint": "For the week just ended (Saturday to Friday): backup hours, leave-cover hours, each kind's total and the grand total.",
       "invalidRate": "Type the rate as a number, or leave it empty.",
       "cancel": "Cancel",
-      "save": "Save"
+      "save": "Save",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyHint": "Copies the week's summary: each kind's lessons and price, the total, and the transfer details.",
+      "perHour": "{rates} an hour",
+      "showLessons": "Show this substitute's lessons",
+      "insteadOf": "for {name}",
+      "minutes": "{count} min",
+      "lessonPrice": "This lesson's hourly price",
+      "ownPrice": "Own price",
+      "editPrice": "Change price",
+      "resetPrice": "Back to the usual price",
+      "notPaying": "Not counted yet",
+      "invalidPrice": "Type the hourly price as a number."
     },
     "title": "Payroll",
     "subtitle": "Teacher payouts by period — paid per delivered session.",

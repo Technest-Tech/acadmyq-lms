@@ -374,6 +374,7 @@ export const HELP_TOPICS: readonly HelpTopicDef[] = [
       { id: "profile", anyOf: ["settings.manage"] },
       { id: "courses", anyOf: ["specialization.manage"] },
       { id: "controls", anyOf: ["settings.manage"] },
+      { id: "lesson-policy", anyOf: ["settings.manage"], profile: "QURAN" },
       { id: "export", anyOf: ["settings.manage"] },
     ],
   },

@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import enMessages from "../../../messages/en.json";
+import { AuthContext } from "@/components/auth-provider";
 import { weekOf } from "@/components/payroll/substitutes-panel";
+import { authValue, makeSession } from "@/test/auth";
 import { AwaitingTimeBoard } from "./awaiting-time-lessons";
 import { RescheduleModal } from "./reschedule-modal";
 import { SubstituteChip, SubstituteModal } from "./substitute-modal";
@@ -20,9 +22,10 @@ vi.mock("@/lib/api", async (importActual) => ({
 import * as api from "@/lib/api";
 import type { DaySession, TeacherRow } from "@/lib/api";
 
-const wrap = (node: React.ReactNode) => (
+// The office desk by default: it assigns substitutes but does not decide pay.
+const wrap = (node: React.ReactNode, permissions: string[] = ["session.cancel"]) => (
   <NextIntlClientProvider locale="en" messages={enMessages} timeZone="Africa/Cairo">
-    {node}
+    <AuthContext.Provider value={authValue(makeSession("ACADEMY_OWNER", { permissions }))}>{node}</AuthContext.Provider>
   </NextIntlClientProvider>
 );
 
@@ -55,6 +58,7 @@ const okSession = {
     original_teacher_id: "main",
     original_teacher_name: "Main Teacher",
     substitute_kind: "LEAVE" as const,
+    substitute_rate_minor: null,
   },
   warnings: [],
 };
@@ -77,6 +81,31 @@ describe("SubstituteModal", () => {
 
     await waitFor(() => expect(onDone).toHaveBeenCalled());
     expect(api.setSessionSubstitute).toHaveBeenCalledWith("s1", { teacher_id: "sub", kind: "LEAVE" });
+  });
+
+  it("lets whoever decides pay type this lesson's own hourly price, and nobody else", async () => {
+    vi.mocked(api.setSessionSubstitute).mockResolvedValue(okSession);
+    const first = render(wrap(<SubstituteModal session={lesson} teachers={teachers} open onClose={() => {}} onDone={() => {}} />));
+    expect(screen.queryByTestId("substitute-price")).not.toBeInTheDocument();
+    first.unmount();
+
+    const onDone = vi.fn();
+    render(
+      wrap(<SubstituteModal session={lesson} teachers={teachers} open onClose={() => {}} onDone={onDone} />, ["session.cancel", "payout.adjust"]),
+    );
+    fireEvent.change(screen.getByTestId("substitute-teacher"), { target: { value: "sub" } });
+    fireEvent.click(screen.getByTestId("substitute-kind-LEAVE"));
+
+    // Not a number: nothing is sent.
+    fireEvent.change(screen.getByTestId("substitute-price"), { target: { value: "sixty" } });
+    fireEvent.click(screen.getByTestId("substitute-save"));
+    expect(screen.getByTestId("substitute-error")).toBeInTheDocument();
+    expect(api.setSessionSubstitute).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("substitute-price"), { target: { value: "60" } });
+    fireEvent.click(screen.getByTestId("substitute-save"));
+    await waitFor(() => expect(onDone).toHaveBeenCalled());
+    expect(api.setSessionSubstitute).toHaveBeenCalledWith("s1", { teacher_id: "sub", kind: "LEAVE", rate_minor: 6000 });
   });
 
   it("asks for a teacher before saving", () => {

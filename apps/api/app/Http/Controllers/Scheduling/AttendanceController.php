@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Scheduling;
 
+use App\Domain\LessonPolicy;
 use App\Domain\OutcomeLock;
 use App\Domain\SessionClassifier;
 use App\Domain\StudentCancelCharge;
@@ -43,7 +44,8 @@ final class AttendanceController extends Controller
 
     /** The outcomes a human records post-session. SCHEDULED/RESCHEDULED are never set here. The
      *  former ABSENT_* outcomes were retired: the academy now expresses "no-show but still charge"
-     *  via a cancellation with a billing override instead. */
+     *  via a cancellation with a billing override instead — unless it wrote a lesson policy
+     *  ({@see LessonPolicy}), which brings the two absences back as outcomes of their own. */
     private const OUTCOME_STATUSES = [
         'ATTENDED',
         'FREE',
@@ -72,7 +74,8 @@ final class AttendanceController extends Controller
         $session = $this->findOwnedSession($sessionId);
 
         $data = $request->validate([
-            'status' => ['required', Rule::in(self::OUTCOME_STATUSES)],
+            // The two absences are outcomes only where the academy wrote a lesson policy (below).
+            'status' => ['required', Rule::in([...self::OUTCOME_STATUSES, ...LessonPolicy::ABSENCES])],
             'reason' => ['sometimes', 'nullable', 'string', 'max:500'],
             'override_timing' => ['sometimes', 'boolean'],
             // Per-cancellation billing decision (owner-only; ignored for non-cancel outcomes).
@@ -91,6 +94,15 @@ final class AttendanceController extends Controller
 
         $isCancel = in_array($data['status'], self::CANCEL_STATUSES, true);
         $isFree = $data['status'] === 'FREE';
+        $isAbsence = in_array($data['status'], LessonPolicy::ABSENCES, true);
+
+        // An absence says nothing about money by itself; the academy's lesson policy does. Without
+        // one, a no-show stays what it has been: a cancellation the office decides the billing of.
+        if ($isAbsence && LessonPolicy::rules($academyId) === null) {
+            throw ValidationException::withMessages([
+                'status' => ['Absence is recorded once the academy sets its lesson policy in Settings; until then record it as a cancellation. / الغياب يُسجَّل بعد تفعيل سياسة الحصص من الإعدادات؛ وحتى ذلك سجّله كإلغاء.'],
+            ]);
+        }
 
         // A cancel is not an attendance outcome: an actor without session.cancel (a Teacher) may
         // not cancel directly here — they must raise a cancellation request for the owner to
@@ -135,14 +147,22 @@ final class AttendanceController extends Controller
         // A student's cancellation is charged by default where the academy counts it as a lesson taken.
         $billOverride = $overridable ? StudentCancelCharge::charge($academyId, $next, StudentCancelCharge::chosen($data, $mayBill)) : null;
         $teacherOverride = $overridable ? ($mayBill && (bool) ($data['pay_teacher'] ?? false)) : null;
+        $shareBp = isset($data['teacher_pay_percent']) ? (int) $data['teacher_pay_percent'] * 100 : null;
+
+        // Where the academy wrote a lesson policy, an absence or a cancellation follows it: whatever
+        // the caller did not (or may not) answer is the policy's answer, stored on the lesson.
+        $policy = $isCancel || $isAbsence ? LessonPolicy::decide($academyId, $next, $data, $mayBill) : null;
+        if ($policy !== null) {
+            ['bill' => $billOverride, 'teacher' => $teacherOverride, 'shareBp' => $shareBp] = $policy;
+        }
 
         // One unit: a refusal from the books must not leave the lesson marked double.
-        $result = DB::transaction(function () use ($service, $session, $next, $data, $billOverride, $teacherOverride): array {
+        $result = DB::transaction(function () use ($service, $session, $next, $data, $billOverride, $teacherOverride, $shareBp): array {
             if (array_key_exists('package_lessons', $data)) {
                 $this->setPackageLessons($session, (int) ($data['package_lessons'] ?? 1));
             }
 
-            return $service->record($session, $next, $data['reason'] ?? null, $this->ctx()->userId, $this->ctx()->role, $billOverride, $teacherOverride, isset($data['teacher_pay_percent']) ? (int) $data['teacher_pay_percent'] * 100 : null);
+            return $service->record($session, $next, $data['reason'] ?? null, $this->ctx()->userId, $this->ctx()->role, $billOverride, $teacherOverride, $shareBp);
         });
 
         return response()->json([

@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useStudentCancelCharged } from "@/lib/capabilities";
+import { ABSENCE_OUTCOMES, isAbsence, policyRule, useLessonPolicy } from "@/lib/lesson-policy";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import {
@@ -76,6 +77,9 @@ export function CreateClassModal({
   const [duration, setDuration] = useState(60);
   const [status, setStatus] = useState<ClassStatus>("ATTENDED");
   const chargeByDefault = useStudentCancelCharged();
+  // Settings → سياسة الحصص: the academy's own answers for an absence or a cancellation. Then absence
+  // is an outcome here too, and the two money ticks start on what the policy says.
+  const lessonPolicy = useLessonPolicy();
   const [chargeStudent, setChargeStudent] = useState(false);
   const [payTeacher, setPayTeacher] = useState(false);
   const [description, setDescription] = useState("");
@@ -96,10 +100,11 @@ export function CreateClassModal({
   const statuses = useMemo(() => {
     const list: ClassStatus[] = ["ATTENDED"];
     if (can("session.free")) list.push("FREE");
+    if (lessonPolicy !== null) list.push(...(ABSENCE_OUTCOMES as ClassStatus[]));
     if (can("session.cancel")) list.push(...CANCEL_STATUSES);
     list.push("SCHEDULED");
     return list;
-  }, [can]);
+  }, [can, lessonPolicy]);
 
   // Re-arm the form each time the dialog opens.
   useEffect(() => {
@@ -147,6 +152,10 @@ export function CreateClassModal({
   }, [open, isTeacher, teacherId, centre]);
 
   const isCancel = CANCEL_STATUSES.includes(status);
+  const rule = policyRule(lessonPolicy, status);
+  // The two money ticks: a cancellation's, as always, and an absence's under a policy — and like
+  // the cancellation popup only for whoever may decide them (session.bill_override).
+  const decidesMoney = (isCancel || isAbsence(status)) && can("session.bill_override");
   // Settings → Controls "report required": a teacher adding a lesson that already happened writes
   // its report with it (the API refuses the attendance otherwise).
   const reportRequired = isTeacher && (auth?.academy?.teacherReportRequired ?? false);
@@ -185,7 +194,14 @@ export function CreateClassModal({
       if (status !== "SCHEDULED") {
         await markAttendance(sessionId, {
           status,
-          ...(isCancel && can("session.bill_override") ? { charge_student: chargeStudent, pay_teacher: payTeacher } : {}),
+          ...(decidesMoney
+            ? {
+                charge_student: chargeStudent,
+                pay_teacher: payTeacher,
+                // The policy's share (a quarter, a half) rides along with its own tick.
+                ...(payTeacher && rule !== null && rule.teacher !== 0 ? { teacher_pay_percent: rule.teacher } : {}),
+              }
+            : {}),
           ...(overrideTiming ? { override_timing: true } : {}),
         });
       }
@@ -351,8 +367,11 @@ export function CreateClassModal({
             onChange={(e) => {
               const next = e.target.value as ClassStatus;
               setStatus(next);
-              // Where a student's cancellation counts as a lesson taken, it starts charged.
-              setChargeStudent(next === "CANCELLED_BY_STUDENT" && chargeByDefault);
+              // Under a lesson policy both ticks start on its answer; otherwise, where a student's
+              // cancellation counts as a lesson taken, it starts charged.
+              const nextRule = policyRule(lessonPolicy, next);
+              setChargeStudent(nextRule !== null ? nextRule.student : next === "CANCELLED_BY_STUDENT" && chargeByDefault);
+              setPayTeacher(nextRule !== null ? nextRule.teacher > 0 : false);
             }}
           >
             {statuses.map((s) => (
@@ -365,9 +384,9 @@ export function CreateClassModal({
 
         {/* Cancellation billing — the same two decisions the cancellation popup asks for, and like
             there only for whoever may make them (session.bill_override). */}
-        {isCancel && can("session.bill_override") && (
+        {decidesMoney && (
           <div className="border-destructive/20 bg-destructive/5 space-y-2 rounded-xl border p-3">
-            <p className="text-muted-foreground text-xs">{t("createClassCancelBilling")}</p>
+            <p className="text-muted-foreground text-xs">{t(isAbsence(status) ? "createClassAbsenceBilling" : "createClassCancelBilling")}</p>
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"

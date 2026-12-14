@@ -3,6 +3,7 @@
 import { Loader2, TriangleAlert, Undo2, UserRoundCog } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import {
@@ -42,8 +43,11 @@ export function SubstituteModal({
   onDone: () => void;
 }) {
   const t = useTranslations("attendance.substitute");
+  // This one lesson's own hourly price is a payroll decision: asked only of whoever may adjust pay.
+  const canPrice = useAuth().can("payout.adjust");
   const [teacherId, setTeacherId] = useState("");
   const [kind, setKind] = useState<SubstituteKind>("BACKUP");
+  const [price, setPrice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<SchedulingWarning[]>([]);
@@ -55,6 +59,7 @@ export function SubstituteModal({
     if (!session) return;
     setTeacherId(session.original_teacher_id ? session.teacher_id : "");
     setKind(session.substitute_kind ?? "BACKUP");
+    setPrice("");
     setError(null);
     setWarnings([]);
   }, [session]);
@@ -73,12 +78,22 @@ export function SubstituteModal({
       setError(t("pickTeacher"));
       return;
     }
+    // An empty box says nothing: a new substitute is priced by the settings, a lesson already
+    // covered keeps the price it has (it is changed from Payroll → Substitutes).
+    const typed = price.trim().replace(",", ".");
+    const rate = Number(typed);
+    if (!handBack && canPrice && typed !== "" && (!Number.isFinite(rate) || rate < 0)) {
+      setError(t("priceInvalid"));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const res = await setSessionSubstitute(
         session.id,
-        handBack ? { teacher_id: null } : { teacher_id: teacherId, kind },
+        handBack
+          ? { teacher_id: null }
+          : { teacher_id: teacherId, kind, ...(canPrice && typed !== "" ? { rate_minor: Math.round(rate * 100) } : {}) },
       );
       if (res.warnings?.length) {
         // Saved; the substitute has something else at that time — say so before closing.
@@ -177,6 +192,23 @@ export function SubstituteModal({
             ))}
           </div>
         </fieldset>
+
+        {canPrice && (
+          <label className="block space-y-1.5">
+            <span className="text-muted-foreground text-xs font-medium">{t("price")}</span>
+            <input
+              inputMode="decimal"
+              dir="ltr"
+              className={inputClass}
+              value={price}
+              disabled={busy || warnings.length > 0}
+              placeholder={t("pricePlaceholder")}
+              aria-label={t("price")}
+              data-testid="substitute-price"
+              onChange={(e) => setPrice(e.target.value)}
+            />
+          </label>
+        )}
 
         <p className="text-muted-foreground text-[11px]">{t("payHint")}</p>
 

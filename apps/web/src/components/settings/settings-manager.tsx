@@ -12,6 +12,7 @@ import { BillingModeCard } from "@/components/settings/billing-mode-card";
 import { ControlsManager } from "@/components/settings/controls-manager";
 import { DataExportCard } from "@/components/settings/data-export-card";
 import { GroupDefaultsManager } from "@/components/settings/group-defaults-manager";
+import { LessonPolicyCard } from "@/components/settings/lesson-policy-card";
 import { LessonReportManager } from "@/components/settings/lesson-report-manager";
 import { LevelsManager, LevelsSwitch } from "@/components/settings/levels-manager";
 import { PaymentMethodsManager } from "@/components/settings/payment-methods-manager";
@@ -155,7 +156,14 @@ export function SettingsManager() {
             {isCentre && <HolidaysManager />}
           </div>
         )}
-        {active === "controls" && <ControlsManager />}
+        {active === "controls" && (
+          <div className="space-y-6">
+            {/* What an absence or a cancellation costs and pays, written down once. A Quran
+                academy's card; a centre charges by its own subscriptions. */}
+            {!isCentre && <LessonPolicyCard />}
+            <ControlsManager />
+          </div>
+        )}
         {active === "account" && (
           <div className="space-y-6">
             <AdminsCard />

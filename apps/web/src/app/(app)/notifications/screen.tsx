@@ -724,6 +724,7 @@ function RequestCard({
         open={billingOpen}
         onClose={() => setBillingOpen(false)}
         cancelType={r.cancel_type ?? "teacher"}
+        outcome={isFree ? undefined : r.cancel_type === "student" ? "CANCELLED_BY_STUDENT" : "CANCELLED_BY_TEACHER"}
         defaultReason={r.reason ?? ""}
         busy={busy}
         onConfirm={confirmApprove}

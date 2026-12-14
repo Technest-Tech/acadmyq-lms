@@ -87,6 +87,7 @@ use App\Http\Controllers\Learner\QuizController as LearnerQuizController;
 use App\Http\Controllers\Learner\RedemptionController as LearnerRedemptionController;
 use App\Http\Controllers\Learner\SiteController as LearnerSiteController;
 use App\Http\Controllers\LessonPackageController;
+use App\Http\Controllers\LessonPolicyController;
 use App\Http\Controllers\LessonReminderController;
 use App\Http\Controllers\LessonReportController;
 use App\Http\Controllers\Levels\LevelController;
@@ -913,6 +914,11 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::get('/academy/settings', [AcademySettingsController::class, 'show']);
     Route::put('/academy/settings', [AcademySettingsController::class, 'update']);
 
+    // Settings → سياسة الحصص: what an absence or a cancellation costs the student and pays the
+    // teacher (App\Domain\LessonPolicy). Off until the academy switches it on. settings.manage.
+    Route::get('/academy/lesson-policy', [LessonPolicyController::class, 'show']);
+    Route::put('/academy/lesson-policy', [LessonPolicyController::class, 'update']);
+
     // Settings → طريقة التحصيل: bill after the lessons (default) or monthly in advance
     // (App\Services\PrepaidMonthly). settings.manage; issuing also needs invoice.create.
     Route::middleware('entitled:invoicing')->group(function () {
@@ -1679,6 +1685,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::put('/substitutes/settings', [SessionSubstituteController::class, 'updateSettings']);
         Route::get('/substitutes/report', [SessionSubstituteController::class, 'report']);
         Route::post('/substitutes/paid', [SessionSubstituteController::class, 'markPaid']);
+        Route::post('/substitutes/rate', [SessionSubstituteController::class, 'rate']);
 
         // Teacher quality + Discounts & Awards — payroll's two management surfaces, so they sit
         // under the SAME plan gate as the statements they move money on. RBAC splits by page:

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Scheduling;
 
+use App\Domain\LessonPolicy;
 use App\Domain\StudentCancelCharge;
 use App\Enums\SessionStatus;
 use App\Http\Controllers\Controller;
@@ -223,6 +224,8 @@ final class CancellationRequestController extends Controller
             teacherOverride: $mayBill && (bool) ($data['pay_teacher'] ?? false),
             reasonOverride: $data['reason'] ?? null,
             teacherShareBp: isset($data['teacher_pay_percent']) ? (int) $data['teacher_pay_percent'] * 100 : null,
+            choices: $data,
+            mayBill: $mayBill,
         );
     }
 
@@ -249,10 +252,12 @@ final class CancellationRequestController extends Controller
         bool $teacherOverride = false,
         ?string $reasonOverride = null,
         ?int $teacherShareBp = null,
+        array $choices = [],
+        bool $mayBill = false,
     ): JsonResponse {
         $academyId = $this->currentAcademyId();
 
-        return DB::transaction(function () use ($requestId, $approve, $note, $academyId, $service, $billOverride, $teacherOverride, $reasonOverride, $teacherShareBp) {
+        return DB::transaction(function () use ($requestId, $approve, $note, $academyId, $service, $billOverride, $teacherOverride, $reasonOverride, $teacherShareBp, $choices, $mayBill) {
             $req = DB::table('session_cancellation_requests')->where('id', $requestId)->lockForUpdate()->first();
             if ($req === null) {
                 abort(404, 'Request not found.');
@@ -289,6 +294,12 @@ final class CancellationRequestController extends Controller
 
                 // Nobody chose (null): a student's cancellation follows the academy's default.
                 $billOverride = $isFree ? (bool) $billOverride : StudentCancelCharge::charge($academyId, SessionStatus::from($sessionStatus), $billOverride);
+                // …and where the academy wrote a lesson policy, a cancellation follows it wherever
+                // the approver left the money unanswered.
+                $policy = $isFree ? null : LessonPolicy::decide($academyId, SessionStatus::from($sessionStatus), $choices, $mayBill);
+                if ($policy !== null) {
+                    ['bill' => $billOverride, 'teacher' => $teacherOverride, 'shareBp' => $teacherShareBp] = $policy;
+                }
                 $service?->record(
                     $session,
                     SessionStatus::from($sessionStatus),

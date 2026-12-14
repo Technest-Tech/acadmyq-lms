@@ -52,7 +52,10 @@ final class SubstituteStatements
             ->orderBy('se.id')
             ->get([
                 'se.id', 'se.scheduled_at_utc', 'se.duration_minutes', 'se.status', 'se.substitute_kind',
+                'se.substitute_rate_minor', 'se.teacher_pay_share_bp',
                 'se.teacher_id', 'te.full_name as teacher_name', 'te.currency', 'te.phone as teacher_phone',
+                // Where the office sends their pay (InstaPay / wallet + the address or number).
+                'te.payout_method', 'te.payout_handle',
                 'se.original_teacher_id', 'ot.full_name as original_teacher_name',
                 'st.full_name as student_name',
                 // The lesson's pay as payroll holds it: its latest line (a lesson undone on a sealed
@@ -75,14 +78,26 @@ final class SubstituteStatements
                 'teacher_name' => (string) $r->teacher_name,
                 'teacher_phone' => $r->teacher_phone,
                 'currency' => (string) $r->currency,
+                'payout_method' => $r->payout_method,
+                'payout_handle' => $r->payout_handle,
                 'backup' => ['lessons' => 0, 'minutes' => 0, 'amount_minor' => 0],
                 'leave' => ['lessons' => 0, 'minutes' => 0, 'amount_minor' => 0],
+                // The hourly prices each kind was paid at this week (more than one when they differ).
+                'rates' => ['backup' => [], 'leave' => []],
                 'total_minor' => 0,
                 'paid_minor' => 0,
                 'pending' => 0,
             ];
 
+            $ownRate = $r->substitute_rate_minor !== null ? (int) $r->substitute_rate_minor : null;
+            // A lesson paid at a share (a cancellation at half pay) says nothing about the hourly price.
+            $hourly = $counted && $r->teacher_pay_share_bp === null ? ($ownRate ?? self::hourlyOf((int) $r->pay_minor, $minutes)) : null;
+
             if ($counted) {
+                if ($hourly !== null && ! in_array($hourly, $teachers[$id]['rates'][$kind], true)) {
+                    $teachers[$id]['rates'][$kind][] = $hourly;
+                    sort($teachers[$id]['rates'][$kind]);
+                }
                 $teachers[$id][$kind]['lessons']++;
                 $teachers[$id][$kind]['minutes'] += $minutes;
                 $teachers[$id][$kind]['amount_minor'] += (int) $r->pay_minor;
@@ -106,6 +121,10 @@ final class SubstituteStatements
                 'student_name' => $r->student_name,
                 'currency' => (string) $r->currency,
                 'pay_minor' => $counted ? (int) $r->pay_minor : null,
+                // The price typed for this one lesson (null = by the kind's rate or the teacher's own),
+                // and the hourly price it was actually paid at.
+                'rate_minor' => $ownRate,
+                'hourly_minor' => $hourly,
                 'paid_outside' => (bool) $r->paid_outside,
             ];
         }
@@ -129,15 +148,40 @@ final class SubstituteStatements
             if ($k['lessons'] === 0) {
                 continue;
             }
-            $out[] = '• '.$label.': '.$k['lessons'].' حصة — '.$this->hours((int) $k['minutes']).' — '.AccountReminders::money((int) $k['amount_minor'], $currency);
+            $line = '• '.$label.': '.$k['lessons'].' حصة — '.$this->hours((int) $k['minutes']).' — '.AccountReminders::money((int) $k['amount_minor'], $currency);
+            $rates = array_map(fn (int $rate): string => AccountReminders::money($rate, $currency), $teacher['rates'][$key] ?? []);
+            if ($rates !== []) {
+                $line .= ' (سعر الساعة '.implode(' / ', $rates).')';
+            }
+            $out[] = $line;
         }
         $out[] = '*الإجمالي المستحق: '.AccountReminders::money((int) $teacher['total_minor'], $currency).'*';
+        $handle = trim((string) ($teacher['payout_handle'] ?? ''));
+        if ($handle !== '') {
+            $out[] = 'التحويل على: '.(($teacher['payout_method'] ?? null) === 'INSTAPAY' ? 'إنستاباي' : 'محفظة إلكترونية').' — '.$handle;
+        }
         if (trim($academyName) !== '') {
             $out[] = '';
             $out[] = trim($academyName);
         }
 
         return implode("\n", $out);
+    }
+
+    /**
+     * The hourly price a lesson was paid at, worked back from its line. A line is rounded to the
+     * minor unit, so the way back lands a hair off a round price (46.67 for 40 minutes at 70): the
+     * whole unit is taken when the line allows it.
+     */
+    private static function hourlyOf(int $payMinor, int $minutes): ?int
+    {
+        if ($minutes <= 0) {
+            return null;
+        }
+        $exact = $payMinor * 60 / $minutes;
+        $whole = (int) (round($exact / 100) * 100);
+
+        return abs($exact - $whole) <= 60 / $minutes ? $whole : (int) round($exact);
     }
 
     private function day(string $date): string

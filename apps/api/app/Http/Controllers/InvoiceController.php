@@ -838,6 +838,9 @@ final class InvoiceController extends Controller
             ->where(function ($q): void {
                 // Free / cancelled lessons for anyone, plus every outcome-bearing lesson of a trial learner.
                 $q->whereIn('sess.status', ['FREE', 'CANCELLED_BY_TEACHER', 'CANCELLED_BY_STUDENT'])
+                    // …and an absence recorded under the academy's lesson policy: it carries the
+                    // policy's answer, which an absence from before the policy never does.
+                    ->orWhere(fn ($a) => $a->whereIn('sess.status', ['ABSENT_EXCUSED', 'ABSENT_UNEXCUSED'])->whereNotNull('sess.bill_override'))
                     ->orWhereIn('s.status', ['TRIAL', 'TRIAL_BOOKED']);
             })
             ->whereRaw('extract(year from (sess.scheduled_at_utc at time zone ?)) = ?', [$tz, (int) $invoice->period_year])
@@ -896,6 +899,10 @@ final class InvoiceController extends Controller
     {
         if (in_array($row->student_status, ['TRIAL', 'TRIAL_BOOKED'], true)) {
             return 'Trial lesson';
+        }
+
+        if (in_array($row->session_status, ['ABSENT_EXCUSED', 'ABSENT_UNEXCUSED'], true)) {
+            return 'Missed lesson';
         }
 
         return $row->session_status === 'FREE' ? 'Free lesson' : 'Cancelled lesson';

@@ -58,6 +58,7 @@ import { StatusBadge } from "@/components/attendance/status-badge";
 import { useAuth } from "@/components/auth-provider";
 import { DeleteLessonDialog } from "@/components/teachers/teacher-lessons";
 import { useCapability, useCentreLook, useOnlineLessons } from "@/lib/capabilities";
+import { useLessonPolicy } from "@/lib/lesson-policy";
 import { actorLabel, DoneByCell, useTeamActorsState } from "@/components/team/done-by";
 import {
   addDays,
@@ -227,6 +228,8 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
   // The control belongs to the Supervision feature: an academy with it switched off (a learning
   // centre's preset) has no Supervision page to measure the click on, so the button is not offered.
   const hasSupervision = useCapability("supervision");
+  // Settings → سياسة الحصص: then absence is an outcome, and a status to filter by.
+  const hasLessonPolicy = useLessonPolicy() !== null;
   // A centre whose lessons are all in rooms has no Enter button (Settings → Academy).
   const onlineLessons = useOnlineLessons();
   // Only a centre loses it: every other academy's button stays as it was, whatever its switches.
@@ -1033,7 +1036,8 @@ export function AttendanceManager({ header }: { header?: React.ReactNode } = {})
               >
                 <option value="">{t("allStatuses")}</option>
                 {SESSION_STATUS.filter(
-                  (s) => s !== "ABSENT_UNEXCUSED" && s !== "ABSENT_EXCUSED",
+                  // Absence is an outcome only where the academy wrote a lesson policy.
+                  (s) => hasLessonPolicy || (s !== "ABSENT_UNEXCUSED" && s !== "ABSENT_EXCUSED"),
                 ).map((s) => (
                   <option key={s} value={s}>
                     {tSched(`status.${s}`)}

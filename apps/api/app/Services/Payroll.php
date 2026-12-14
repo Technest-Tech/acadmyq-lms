@@ -1368,13 +1368,21 @@ final class Payroll implements PayoutHook
             $studentId ??= $row?->student_id;
         }
 
-        // A substitute's lesson pays by why they covered it, when the academy set that kind's rate
-        // ({@see Substitutes}); otherwise their own rate, like any lesson of theirs. Read whole from
-        // the row when the caller's object does not carry it.
-        $kind = property_exists($session, 'substitute_kind')
-            ? $session->substitute_kind
-            : (DB::table('sessions')->where('id', $session->id)->first()?->substitute_kind ?? null);
-        $substitute = Substitutes::lessonPayMinor((string) $teacher->academy_id, $kind !== null ? (string) $kind : null, (int) ($durationMinutes ?? 0), (string) ($teacher->currency ?? ''));
+        // A substitute's lesson pays the price the office typed for that one lesson, when it did;
+        // else by why they covered it, when the academy set that kind's rate ({@see Substitutes});
+        // otherwise their own rate, like any lesson of theirs. Read whole from the row when the
+        // caller's object does not carry them.
+        if (property_exists($session, 'substitute_kind') && property_exists($session, 'substitute_rate_minor')) {
+            $kind = $session->substitute_kind;
+            $ownRate = $session->substitute_rate_minor;
+        } else {
+            $row = DB::table('sessions')->where('id', $session->id)->first();
+            $kind = $row?->substitute_kind ?? null;
+            $ownRate = $row?->substitute_rate_minor ?? null;
+        }
+        $substitute = $kind !== null && $ownRate !== null
+            ? (int) round((int) $ownRate * (int) ($durationMinutes ?? 0) / 60)
+            : Substitutes::lessonPayMinor((string) $teacher->academy_id, $kind !== null ? (string) $kind : null, (int) ($durationMinutes ?? 0), (string) ($teacher->currency ?? ''));
 
         $full = $substitute ?? $this->lessonPayMinor(
             $teacher,

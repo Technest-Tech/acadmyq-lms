@@ -37,6 +37,7 @@ use Illuminate\Validation\ValidationException;
  *
  * GET/PUT /api/substitutes/settings — the two hourly rates + the weekly WhatsApp (payroll managers).
  * GET /api/substitutes/report?from&to — the week's statement per substitute (payout.read).
+ * POST /api/substitutes/rate — one substitute lesson's own hourly price (payout.adjust).
  */
 final class SessionSubstituteController extends Controller
 {
@@ -58,6 +59,8 @@ final class SessionSubstituteController extends Controller
         $data = $request->validate([
             'teacher_id' => ['present', 'nullable', 'uuid'],
             'kind' => ['nullable', Rule::in(Substitutes::KINDS), 'required_unless:teacher_id,null'],
+            // This one lesson's own hourly price; null (or left out) = the kind's rate, else theirs.
+            'rate_minor' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:100000000'],
         ]);
 
         if ($session->hidden_at !== null) {
@@ -78,8 +81,21 @@ final class SessionSubstituteController extends Controller
 
         $isSubstitute = $target !== $original;
         $kind = $isSubstitute ? (string) $data['kind'] : null;
-        $before = ['teacher_id' => (string) $session->teacher_id, 'original_teacher_id' => $session->original_teacher_id, 'substitute_kind' => $session->substitute_kind];
-        $after = ['teacher_id' => $target, 'original_teacher_id' => $isSubstitute ? $original : null, 'substitute_kind' => $kind];
+
+        // The lesson's own price stays with the substitute it was typed for: a new substitute starts
+        // without one, and handing the lesson back clears it. Typing one is a payroll decision.
+        $storedRate = isset($session->substitute_rate_minor) ? (int) $session->substitute_rate_minor : null;
+        $rate = $isSubstitute && $target === (string) $session->teacher_id ? $storedRate : null;
+        if ($isSubstitute && array_key_exists('rate_minor', $data)) {
+            $typed = $data['rate_minor'] !== null ? (int) $data['rate_minor'] : null;
+            if ($typed !== $rate) {
+                Gate::authorize('payout.adjust');
+            }
+            $rate = $typed;
+        }
+
+        $before = ['teacher_id' => (string) $session->teacher_id, 'original_teacher_id' => $session->original_teacher_id, 'substitute_kind' => $session->substitute_kind, 'substitute_rate_minor' => $storedRate];
+        $after = ['teacher_id' => $target, 'original_teacher_id' => $isSubstitute ? $original : null, 'substitute_kind' => $kind, 'substitute_rate_minor' => $rate];
 
         if ($before !== $after) {
             DB::transaction(function () use ($session, $after): void {
@@ -105,7 +121,7 @@ final class SessionSubstituteController extends Controller
             ->leftJoin('teachers as te', 'te.id', '=', 'se.teacher_id')
             ->leftJoin('teachers as ot', 'ot.id', '=', 'se.original_teacher_id')
             ->where('se.id', $session->id)
-            ->first(['se.id', 'se.teacher_id', 'te.full_name as teacher_name', 'se.original_teacher_id', 'ot.full_name as original_teacher_name', 'se.substitute_kind', 'se.scheduled_at_utc', 'se.duration_minutes']);
+            ->first(['se.id', 'se.teacher_id', 'te.full_name as teacher_name', 'se.original_teacher_id', 'ot.full_name as original_teacher_name', 'se.substitute_kind', 'se.substitute_rate_minor', 'se.scheduled_at_utc', 'se.duration_minutes']);
 
         $warnings = $isSubstitute
             ? $this->schedulingWarnings($target, Carbon::parse($fresh->scheduled_at_utc)->utc(), (int) $fresh->duration_minutes, $this->academyTimezone((string) $session->academy_id), (string) $session->id)
@@ -119,6 +135,7 @@ final class SessionSubstituteController extends Controller
                 'original_teacher_id' => $fresh->original_teacher_id,
                 'original_teacher_name' => $fresh->original_teacher_name,
                 'substitute_kind' => $fresh->substitute_kind,
+                'substitute_rate_minor' => $fresh->substitute_rate_minor !== null ? (int) $fresh->substitute_rate_minor : null,
             ],
             'warnings' => $warnings,
         ]);
@@ -177,14 +194,80 @@ final class SessionSubstituteController extends Controller
         }
 
         $report = $this->statements->report($academyId, $from, $to);
-        // A phone is only needed to send; the page never shows it.
-        $report['teachers'] = array_map(function (array $t): array {
+        $academyName = (string) (DB::table('academies')->where('id', $academyId)->value('name') ?? '');
+        // Each substitute's week as the office would send it, for the row's "copy" button. A phone is
+        // only needed to send; the page never shows it.
+        $report['teachers'] = array_map(function (array $t) use ($from, $to, $academyName): array {
+            $t['message'] = $this->statements->message($t, $from, $to, $academyName);
             unset($t['teacher_phone']);
 
             return $t;
         }, $report['teachers']);
 
         return response()->json($report);
+    }
+
+    /**
+     * POST /api/substitutes/rate `{session_id, rate_minor}` — this one substitute lesson's own
+     * hourly price; `rate_minor: null` puts it back on the kind's rate (or the substitute's own).
+     *
+     * A lesson already on a statement is re-priced there, a sealed month included
+     * ({@see Payroll::correcting}); one paid out of the treasury refuses, as any correction does. A
+     * lesson the office already paid by hand keeps the price it was paid at: undo that first.
+     */
+    public function rate(Request $request): JsonResponse
+    {
+        Gate::authorize('payout.adjust');
+
+        $data = $request->validate([
+            'session_id' => ['required', 'uuid'],
+            'rate_minor' => ['present', 'nullable', 'integer', 'min:0', 'max:100000000'],
+        ]);
+
+        $academyId = $this->currentAcademyId();
+        $session = DB::table('sessions')
+            ->where('academy_id', $academyId)
+            ->where('id', $data['session_id'])
+            ->whereNotNull('original_teacher_id')
+            ->whereNull('hidden_at')
+            ->first();
+        if ($session === null) {
+            abort(404, 'Substitute lesson not found.');
+        }
+
+        $old = $session->substitute_rate_minor !== null ? (int) $session->substitute_rate_minor : null;
+        $new = $data['rate_minor'] !== null ? (int) $data['rate_minor'] : null;
+
+        if ($new !== $old) {
+            if (DB::table('payout_adjustments')->where('session_id', $session->id)->where('source', 'SUBSTITUTE_PAID')->exists()) {
+                throw ValidationException::withMessages([
+                    'rate_minor' => ['This lesson was already paid by hand. Undo that first, then change its price. / هذه الحصة تمّ حسابها يدويًا بالفعل. تراجع عن «تم الحساب» أولًا ثم غيّر السعر.'],
+                ]);
+            }
+
+            $paid = (bool) $session->paid_to_teacher;
+            $payoutId = $paid
+                ? DB::table('payout_line_items')->where('session_id', $session->id)->orderByDesc('created_at')->value('payout_id')
+                : null;
+
+            $this->payroll->correcting($payoutId !== null ? (string) $payoutId : null, function () use ($session, $new, $paid): void {
+                // A lesson already paid for leaves its statement at the old price and comes back at the new.
+                if ($paid) {
+                    $this->payroll->onSessionUnattended($session);
+                }
+                DB::table('sessions')->where('id', $session->id)->update(['substitute_rate_minor' => $new, 'updated_at' => now()]);
+                if ($paid) {
+                    $this->payroll->onSessionAttended(DB::table('sessions')->where('id', $session->id)->first());
+                }
+            });
+
+            Audit::log('session.substitute_rate_set', 'session', (string) $session->id, $academyId, $this->ctx()->userId, $this->ctx()->role,
+                before: ['substitute_rate_minor' => $old], after: ['substitute_rate_minor' => $new]);
+        }
+
+        $pay = DB::table('payout_line_items')->where('session_id', $session->id)->orderByDesc('created_at')->value('amount_minor');
+
+        return response()->json(['ok' => true, 'rate_minor' => $new, 'pay_minor' => $pay !== null ? (int) $pay : null]);
     }
 
     /**

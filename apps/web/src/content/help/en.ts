@@ -965,6 +965,16 @@ const en: HelpContent = {
           "Each change saves at once.",
         ],
       },
+      "lesson-policy": {
+        title: "How do I decide absence and cancellation billing once?",
+        steps: [
+          "Open the [[Controls]] tab.",
+          "Under [[Lesson policy]] switch on [[Use a lesson policy]].",
+          "For each case (absent unexcused, absent excused, cancelled by the student, cancelled by the teacher) choose whether it counts on the student and how much of it the teacher is paid.",
+          "Press [[Save policy]].",
+        ],
+        note: "It applies to what is recorded after saving, and whoever holds billing can still answer differently for one lesson. Left off, lessons are recorded as before.",
+      },
       export: {
         title: "How do I download a copy of my data?",
         steps: [

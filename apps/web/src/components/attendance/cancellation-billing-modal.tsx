@@ -7,7 +7,8 @@ import { useAuth } from "@/components/auth-provider";
 import { useStudentCancelCharged } from "@/lib/capabilities";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import type { TeacherPayPercent } from "@/lib/api";
+import type { LessonPolicyOutcome, TeacherPayPercent } from "@/lib/api";
+import { policyRule, useLessonPolicy } from "@/lib/lesson-policy";
 import { cn } from "@/lib/utils";
 
 export interface CancellationBillingValues {
@@ -106,12 +107,17 @@ export function YesNo({
  * academy decides whether to still charge the student (at the full session price) and/or pay the
  * teacher, plus a reason the parent sees on the invoice. The two toggles are identical for both
  * variants; only the title/subtitle differ.
+ *
+ * Where the academy wrote a lesson policy (Settings → سياسة الحصص) and `outcome` names the outcome
+ * being recorded, the questions open on the policy's answers — still the office's to change for
+ * this one lesson — and the same popup records an absence.
  */
 export function CancellationBillingModal({
   open,
   onClose,
   variant = "cancel",
   cancelType = "teacher",
+  outcome,
   defaultReason = "",
   busy = false,
   onConfirm,
@@ -122,6 +128,8 @@ export function CancellationBillingModal({
   variant?: "cancel" | "free";
   /** Only used to phrase the cancellation subtitle; ignored for the free variant. */
   cancelType?: "teacher" | "student";
+  /** The outcome being recorded, so the questions open on the academy's lesson policy for it. */
+  outcome?: LessonPolicyOutcome;
   defaultReason?: string;
   busy?: boolean;
   onConfirm: (values: CancellationBillingValues) => void | Promise<void>;
@@ -133,26 +141,31 @@ export function CancellationBillingModal({
   // lesson is recorded with the standard verdict: neither charged nor paid.
   const canBill = useAuth().can("session.bill_override");
   // Where a student's cancellation counts as a lesson taken, the question starts at Yes for one.
-  const chargeByDefault = useStudentCancelCharged() && !isFree && cancelType === "student";
+  const switchCharges = useStudentCancelCharged() && !isFree && cancelType === "student";
+  // The academy's own answer for this outcome, when it wrote one: both questions start on it.
+  const rule = policyRule(useLessonPolicy(), isFree ? null : outcome);
+  const isAbsence = outcome === "ABSENT_UNEXCUSED" || outcome === "ABSENT_EXCUSED";
+  const chargeByDefault = rule !== null ? rule.student : switchCharges;
+  const shareByDefault: TeacherShare = rule?.teacher ?? 0;
   const [chargeStudent, setChargeStudent] = useState(chargeByDefault);
-  const [teacherShare, setTeacherShare] = useState<TeacherShare>(0);
+  const [teacherShare, setTeacherShare] = useState<TeacherShare>(shareByDefault);
   const [reason, setReason] = useState(defaultReason);
 
   // Reset to defaults each time the modal is (re)opened so a prior cancellation never leaks in.
   useEffect(() => {
     if (open) {
       setChargeStudent(chargeByDefault);
-      setTeacherShare(0);
+      setTeacherShare(shareByDefault);
       setReason(defaultReason);
     }
-  }, [open, defaultReason, chargeByDefault]);
+  }, [open, defaultReason, chargeByDefault, shareByDefault]);
 
   return (
     <Modal
       open={open}
       onClose={onClose}
-      title={isFree ? t("freeTitle") : t("title")}
-      description={isFree ? t("freeSubtitle") : t(`subtitle.${cancelType}`)}
+      title={isFree ? t("freeTitle") : isAbsence ? t("absenceTitle") : t("title")}
+      description={isFree ? t("freeSubtitle") : isAbsence ? t(`absenceSubtitle.${outcome}`) : t(`subtitle.${cancelType}`)}
       size="md"
       footer={
         <div className="flex w-full items-center justify-end gap-2">
@@ -165,8 +178,10 @@ export function CancellationBillingModal({
             disabled={busy}
             onClick={() =>
               void onConfirm({
-                charge_student: canBill && chargeStudent,
-                pay_teacher: canBill && teacherShare > 0,
+                // Under a policy, someone who may not decide money sends its answers back as they
+                // are (the API applies the policy for them whatever is sent).
+                charge_student: (canBill || rule !== null) && chargeStudent,
+                pay_teacher: (canBill || rule !== null) && teacherShare > 0,
                 teacher_pay_percent: teacherShare === 0 ? 100 : teacherShare,
                 reason: reason.trim(),
               })
@@ -182,7 +197,14 @@ export function CancellationBillingModal({
       <div className="space-y-4">
         {!canBill && (
           <p className="bg-muted/50 text-muted-foreground rounded-xl px-3.5 py-2.5 text-xs" data-testid="cancel-billing-default">
-            {t("defaultVerdict")}
+            {rule !== null
+              ? t("policyVerdict", { student: t(rule.student ? "policyCharged" : "policyNotCharged"), teacher: t(`share.${rule.teacher}`) })
+              : t("defaultVerdict")}
+          </p>
+        )}
+        {canBill && rule !== null && (
+          <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200" data-testid="cancel-billing-policy">
+            {t("policyNote")}
           </p>
         )}
         {canBill && (

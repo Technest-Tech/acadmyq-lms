@@ -1060,6 +1060,15 @@ final class Invoicing implements BillingHook
             return $reason !== '' ? $base.' — '.$reason : $base;
         }
 
+        // A charged absence (the academy's lesson policy counts it) reads as a missed lesson, with
+        // the reason whoever recorded it gave.
+        if (in_array($status, ['ABSENT_UNEXCUSED', 'ABSENT_EXCUSED'], true)) {
+            $base = "Missed lesson {$localDate}";
+            $reason = isset($session->status_reason) ? trim((string) $session->status_reason) : '';
+
+            return $reason !== '' ? $base.' — '.$reason : $base;
+        }
+
         // A FREE lesson only reaches billing when the academy chose to charge it anyway (bill
         // override) — surface the reason the owner gave in the billing popup, as for a cancellation.
         if ($status === 'FREE') {

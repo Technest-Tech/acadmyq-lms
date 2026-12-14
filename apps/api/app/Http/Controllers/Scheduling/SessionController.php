@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Scheduling;
 
+use App\Domain\LessonPolicy;
 use App\Domain\OutcomeLock;
 use App\Domain\SessionClassifier;
 use App\Domain\StudentCancelCharge;
@@ -371,11 +372,16 @@ final class SessionController extends Controller
         $prevStatus = (string) $session->status;
 
         $shareBp = isset($data['teacher_pay_percent']) ? (int) $data['teacher_pay_percent'] * 100 : null;
+        // The academy's lesson policy, where it wrote one, answers whatever the caller left open.
+        $policy = LessonPolicy::decide((string) $session->academy_id, $next, $data, $mayBill);
+        if ($policy !== null) {
+            ['bill' => $billOverride, 'teacher' => $teacherOverride, 'shareBp' => $shareBp] = $policy;
+        }
         $result = $service->record($session, $next, $data['reason'] ?? null, $this->ctx()->userId, $this->ctx()->role, $billOverride, $teacherOverride, $shareBp);
 
         Audit::log('session.cancelled', 'session', $sessionId, $this->currentAcademyId(), $this->ctx()->userId, $this->ctx()->role,
             before: ['status' => $prevStatus],
-            after: ['status' => $result['status'], 'cancelled_by' => $data['cancelled_by'], 'reason' => $data['reason'] ?? null, 'charge_student' => $billOverride, 'pay_teacher' => $teacherOverride, 'teacher_pay_percent' => $teacherOverride ? ($data['teacher_pay_percent'] ?? 100) : null]);
+            after: ['status' => $result['status'], 'cancelled_by' => $data['cancelled_by'], 'reason' => $data['reason'] ?? null, 'charge_student' => $billOverride, 'pay_teacher' => $teacherOverride, 'teacher_pay_percent' => $teacherOverride ? ($shareBp !== null ? intdiv($shareBp, 100) : 100) : null]);
 
         return response()->json(['ok' => true, 'status' => $result['status'], 'billed' => $result['billed']]);
     }

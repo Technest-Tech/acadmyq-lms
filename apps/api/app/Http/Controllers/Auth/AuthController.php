@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Auth;
 
+use App\Domain\LessonPolicy;
 use App\Http\Controllers\Controller;
 use App\Support\AcademyLevelLabel;
 use App\Support\AcademyProfile;
@@ -224,6 +225,10 @@ final class AuthController extends Controller
             // Settings → Controls: teachers write the lesson report before recording attendance.
             // The API enforces it; the web only uses it to hold the save button until there is one.
             'teacherReportRequired' => AcademySettings::forAcademy($academyId)['teacher_report_required'],
+            // Settings → سياسة الحصص: the academy's own answer to what an absence or a cancellation
+            // costs and pays, or null when it has none. The web offers the two absence outcomes
+            // and opens the billing questions on these answers; the API applies them regardless.
+            'lessonPolicy' => LessonPolicy::rules($academyId),
             // The academy's own handle, so the shell can tell whether the host the browser is on is
             // this academy's address. One session covers every `*.<root>` host, so without it a
             // signed-in user can sit on another client's subdomain looking at their OWN data under
