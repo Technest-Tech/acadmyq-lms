@@ -97,14 +97,7 @@ final class AccountReminders
             $byClient[$due->client_id][] = $due;
         }
 
-        // A deleted client (ClientTrash) is not written to: it is closed, and whoever deleted it did
-        // not mean to keep messaging it. What it owes stays in the book and in the owner's digest.
-        $deleted = ClientTrash::deleted();
-
         foreach ($byClient as $clientId => $clientDues) {
-            if ($clientDues[0]->academy_id !== null && isset($deleted[(string) $clientDues[0]->academy_id])) {
-                continue;
-            }
             $keys = [];
             foreach ($clientDues as $due) {
                 $step = self::stepFor($due->days_late);

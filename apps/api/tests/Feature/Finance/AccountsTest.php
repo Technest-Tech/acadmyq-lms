@@ -397,7 +397,7 @@ it('reminds the client once per step and sends the owner one digest', function (
     expect($message)->toContain('600 EGP')->toContain('https://x/a/t');
 });
 
-it('does not message a client that was deleted, and still tells the owner what it owes', function () {
+it('does not message a client that was deleted, nor list it in the owner\'s digest', function () {
     Http::fake(['*' => Http::response(['data' => ['msgId' => 'wamid.1']], 200)]);
 
     $sender = $this->createAcademy(overrides: ['name' => 'Owner WhatsApp', 'client_type' => 'WHATSAPP']);
@@ -423,12 +423,183 @@ it('does not message a client that was deleted, and still tells the owner what i
     $this->postJson("/api/admin/clients/{$academyId}/trash")->assertOk();
 
     $run = (new AccountsDailyJob)->handle(app(FinanceLedger::class), app(AccountReminders::class));
+    // Its dues are out of the book's open dues altogether, so there is nothing to send or to list.
     expect($run['reminders']['sent'])->toBe(0)
         ->and($run['reminders']['clients'])->toBe(0)
-        ->and($run['reminders']['digest'])->toBeTrue();
+        ->and($run['reminders']['digest'])->toBeFalse();
 
     $this->asSuperAdmin();
     expect(DB::table('finance_reminder_log')->where('client_id', $clientId)->exists())->toBeFalse();
+});
+
+// ── A deleted client's contracts (ClientTrash) ───────────────────────────────
+
+/** A platform client on a monthly agreement of 600 EGP, first due $daysAgo days ago. Returns [academy, account]. */
+function acctClientOnAgreement(object $test, string $name, int $daysAgo): array
+{
+    return (function () use ($name, $daysAgo): array {
+        $academyId = $this->createAcademy(overrides: ['name' => $name]);
+        Sanctum::actingAs($this->admin);
+        $this->putJson("/api/admin/clients/{$academyId}/agreement", acctMonthly(acctToday()->subDays($daysAgo)->toDateString(), 60000))->assertOk();
+        $this->asSuperAdmin();
+        $clientId = (string) DB::table('finance_clients')->where('linked_academy_id', $academyId)->value('id');
+        $this->clearTenantContext();
+
+        return [$academyId, $clientId];
+    })->call($test);
+}
+
+/** The EGP figures of the overview. */
+function acctEgp(object $test): array
+{
+    $overview = $test->getJson('/api/admin/finance/overview')->assertOk()->json();
+
+    return (collect($overview['totals'])->firstWhere('currency', 'EGP') ?? ['subscriptions' => 0, 'mrr_minor' => 0, 'outstanding_minor' => 0, 'overdue_minor' => 0, 'total_minor' => 0])
+        + ['clients' => $overview['counts']['clients'], 'active_subscriptions' => $overview['counts']['active_subscriptions']];
+}
+
+it('takes a deleted client\'s contracts out of every figure, and removes none of them', function () {
+    [$academyId, $clientId] = acctClientOnAgreement($this, 'Leaving Academy', 2);
+    [, $stayingId] = acctClientOnAgreement($this, 'Staying Academy', 2);
+    Sanctum::actingAs($this->admin);
+    $this->postJson("/api/admin/finance/clients/{$clientId}/payments", [
+        'currency' => 'EGP', 'paid_on' => acctToday()->toDateString(), 'amount_minor' => 10000, 'method' => 'CASH',
+    ])->assertSuccessful();
+
+    $before = acctEgp($this);
+    expect($before['subscriptions'])->toBe(2)->and($before['mrr_minor'])->toBe(120000);
+
+    $this->postJson("/api/admin/clients/{$academyId}/trash")->assertOk();
+
+    // The subscriptions, the monthly income, what is owed and what is late all lose it…
+    $after = acctEgp($this);
+    expect($after['subscriptions'])->toBe(1)
+        ->and($after['active_subscriptions'])->toBe($before['active_subscriptions'] - 1)
+        ->and($after['mrr_minor'])->toBe(60000)
+        ->and($after['outstanding_minor'])->toBe($before['outstanding_minor'] - 50000)
+        ->and($after['overdue_minor'])->toBe($before['overdue_minor'] - 50000)
+        ->and($after['clients'])->toBe($before['clients'] - 1)
+        // …but the money it paid was received, and stays received.
+        ->and($after['total_minor'])->toBe($before['total_minor']);
+
+    // It is in no list: the contracts, the lines, the dues.
+    $contracts = $this->getJson('/api/admin/finance/clients')->assertOk();
+    expect(collect($contracts->json('rows'))->pluck('id')->all())->toContain($stayingId)->not->toContain($clientId)
+        ->and($contracts->json('counts.hosted'))->toBe(1);
+    expect(collect($this->getJson('/api/admin/finance/clients/all')->json('clients'))->pluck('id')->all())->not->toContain($clientId);
+    $lines = $this->getJson('/api/admin/finance/deals')->assertOk();
+    expect(collect($lines->json('rows'))->pluck('client_id')->all())->toContain($stayingId)->not->toContain($clientId)
+        ->and($lines->json('counts.total'))->toBe(1)
+        ->and($lines->json('counts.ACTIVE'))->toBe(1);
+    expect(collect($this->getJson('/api/admin/finance/dues')->assertOk()->json('late'))->pluck('client_id')->all())->not->toContain($clientId);
+
+    // Nothing was removed: the line, its cycle and its payment are all there, and the client's own
+    // page still reads them. The morning's roll gives it no new cycle.
+    (new AccountsDailyJob(remind: false))->handle(app(FinanceLedger::class), app(AccountReminders::class));
+    $this->asSuperAdmin();
+    $deal = DB::table('finance_deals')->where('client_id', $clientId)->first();
+    expect($deal->status)->toBe('DELETED')
+        ->and(DB::table('finance_installments')->where('deal_id', $deal->id)->count())->toBe(1)
+        ->and(DB::table('finance_payments')->where('deal_id', $deal->id)->count())->toBe(1);
+    $this->clearTenantContext();
+    $own = $this->getJson("/api/admin/clients/{$academyId}/account")->assertOk();
+    expect($own->json('deals.0.status'))->toBe('DELETED')->and($own->json('payments'))->toHaveCount(1);
+
+    // No new agreement on a client that is closed.
+    $this->putJson("/api/admin/clients/{$academyId}/agreement", acctMonthly(acctToday()->toDateString(), 70000))->assertStatus(409);
+});
+
+it('brings the contracts back untouched when the client is restored before its next cycle', function () {
+    [$academyId, $clientId] = acctClientOnAgreement($this, 'Back Soon Academy', 2);
+    Sanctum::actingAs($this->admin);
+    $before = acctEgp($this);
+    $this->asSuperAdmin();
+    $dealId = DB::table('finance_deals')->where('client_id', $clientId)->value('id');
+    $this->clearTenantContext();
+
+    $this->postJson("/api/admin/clients/{$academyId}/trash")->assertOk();
+    $this->postJson("/api/admin/clients/{$academyId}/restore")->assertOk();
+
+    expect(acctEgp($this))->toBe($before);
+    $this->asSuperAdmin();
+    $deals = DB::table('finance_deals')->where('client_id', $clientId)->get();
+    expect($deals)->toHaveCount(1)
+        ->and($deals[0]->id)->toBe($dealId)
+        ->and($deals[0]->status)->toBe('ACTIVE')
+        ->and($deals[0]->ends_on)->toBeNull();
+});
+
+it('does not charge a restored client for the cycles that started while it was deleted', function () {
+    // Monthly since 130 days ago, nothing paid: five cycles have started by today.
+    [$academyId, $clientId] = acctClientOnAgreement($this, 'Long Gone Academy', 130);
+    Sanctum::actingAs($this->admin);
+    $this->postJson("/api/admin/clients/{$academyId}/trash")->assertOk();
+
+    // It was deleted 75 days ago: two cycles had started by then, three started after.
+    $this->asSuperAdmin();
+    DB::table('academies')->where('id', $academyId)->update(['deleted_at' => DB::raw("now() - interval '75 days'")]);
+    $oldId = (string) DB::table('finance_deals')->where('client_id', $clientId)->value('id');
+    $this->clearTenantContext();
+    $deletedOn = acctToday()->subDays(75)->toDateString();
+
+    $this->postJson("/api/admin/clients/{$academyId}/restore")->assertOk();
+
+    $this->asSuperAdmin();
+    // The old line ends the day it was deleted and keeps what was owed before that…
+    $old = DB::table('finance_deals')->where('id', $oldId)->first();
+    $oldCycles = DB::table('finance_installments')->where('deal_id', $oldId)->orderBy('due_on')->pluck('due_on')->all();
+    expect((string) $old->ends_on)->toBe($deletedOn)
+        ->and($old->status)->toBe('ACTIVE')
+        ->and($oldCycles)->toHaveCount(2)
+        ->and(max($oldCycles) < $deletedOn)->toBeTrue();
+
+    // …and the same agreement starts again today.
+    $again = DB::table('finance_deals')->where('client_id', $clientId)->where('id', '<>', $oldId)->first();
+    expect($again)->not->toBeNull()
+        ->and($again->status)->toBe('ACTIVE')
+        ->and((string) $again->started_on)->toBe(acctToday()->toDateString())
+        ->and((int) $again->amount_minor)->toBe(60000)
+        ->and($again->billing_interval)->toBe('MONTHLY')
+        ->and($again->ends_on)->toBeNull()
+        ->and(DB::table('finance_installments')->where('deal_id', $again->id)->pluck('due_on')->map(fn ($d) => (string) $d)->all())->toBe([acctToday()->toDateString()]);
+    $this->clearTenantContext();
+
+    // Owed: the two cycles from before, and today's.
+    $account = $this->getJson("/api/admin/clients/{$academyId}/account")->assertOk()->json('account');
+    expect($account['outstanding'])->toBe(['EGP' => 180000])
+        ->and($account['rec_deal_id'])->toBe($again->id);
+});
+
+it('cancels the held contracts of a deleted client that is wiped for good', function () {
+    [$academyId, $clientId] = acctClientOnAgreement($this, 'Wiped Academy', 2);
+    Sanctum::actingAs($this->admin);
+    $this->postJson("/api/admin/clients/{$academyId}/trash")->assertOk();
+    $this->deleteJson("/api/admin/clients/{$academyId}", ['confirm_name' => 'Wiped Academy'])->assertOk();
+
+    $this->asSuperAdmin();
+    expect(DB::table('finance_clients')->where('id', $clientId)->value('linked_academy_id'))->toBeNull()
+        ->and(DB::table('finance_deals')->where('client_id', $clientId)->value('status'))->toBe('CANCELLED');
+    $this->clearTenantContext();
+    expect(acctEgp($this)['subscriptions'])->toBe(0);
+});
+
+it('moves the contracts of clients already deleted when the migration runs', function () {
+    [$academyId, $clientId] = acctClientOnAgreement($this, 'Deleted Before Academy', 2);
+    acctClientOnAgreement($this, 'Running Academy', 2);
+    Sanctum::actingAs($this->admin);
+    $this->postJson("/api/admin/clients/{$academyId}/trash")->assertOk();
+
+    // As it was before this migration: the client deleted, its line still running.
+    $this->asSuperAdmin();
+    DB::table('finance_deals')->where('client_id', $clientId)->update(['status' => 'ACTIVE']);
+    $this->clearTenantContext();
+
+    $migration = require database_path('migrations/2026_12_15_000002_finance_deals_deleted_with_client.php');
+    expect($migration->fill())->toBe(1);
+
+    $this->asSuperAdmin();
+    expect(DB::table('finance_deals')->where('client_id', $clientId)->value('status'))->toBe('DELETED')
+        ->and(DB::table('finance_deals')->where('status', 'ACTIVE')->count())->toBe(1);
 });
 
 it('adopts a book entry the owner typed before the link existed', function () {

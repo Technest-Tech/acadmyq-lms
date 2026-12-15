@@ -10,6 +10,7 @@ use App\Services\ClientPurge;
 use App\Services\ClientTrash;
 use App\Services\FinanceLedger;
 use App\Services\ModuleBilling;
+use App\Services\PlatformAccounts;
 use App\Services\ProfileSwitch;
 use App\Services\SessionGenerator;
 use App\Support\AcademyProfile;
@@ -548,7 +549,7 @@ final class ClientController extends Controller
      * deleted what survives as a platform-level audit entry (academy_id null), since the client's
      * own audit history goes with it.
      */
-    public function destroy(Request $request, string $id, ClientPurge $purge): JsonResponse
+    public function destroy(Request $request, string $id, ClientPurge $purge, PlatformAccounts $accounts): JsonResponse
     {
         Gate::authorize('academy.delete');
         $this->assertAcademyExists($id);
@@ -562,6 +563,10 @@ final class ClientController extends Controller
                 'confirm_name' => ['Type the client name exactly as shown to delete it.'],
             ]);
         }
+
+        // The wipe unlinks the client's account from the book (the account and its money stay, as
+        // history). Lines held while it was deleted can never be restored now: they are cancelled.
+        $accounts->cancelDeleted($id);
 
         $counts = $purge->purge($id, $ctx);
 

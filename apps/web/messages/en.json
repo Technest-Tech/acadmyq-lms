@@ -535,12 +535,12 @@
       "deletedOnBy": "Deleted {date} · {name}",
       "restore": "Restore",
       "restoreTitle": "Restore {name}?",
-      "restoreBody": "The client returns to the clients list on the status it had before it was deleted. Its people can sign in again, and its reminders, bills and scheduled jobs resume.",
+      "restoreBody": "The client returns to the clients list on the status it had before it was deleted. Its people can sign in again, and its reminders, bills and scheduled jobs resume. Its contract returns to Accounts, and the cycles that started while it was deleted are not charged.",
       "restored": "{name} was restored.",
       "hint": "The client leaves the lists and nobody in it can sign in. All of its data is kept, and you can restore it at any time from Deleted clients.",
       "purgeHint": "Permanently erases this client and all of its data. It cannot be restored after that.",
       "title": "Delete {name}?",
-      "body": "<b>{name}</b> will leave the clients lists, nobody in it will be able to sign in, and its reminders, bills and scheduled jobs stop. Nothing is erased: students, teachers, lessons and invoices stay as they are, and you can restore it at any time from Deleted clients.",
+      "body": "<b>{name}</b> will leave the clients lists, nobody in it will be able to sign in, and its reminders, bills and scheduled jobs stop. Its contract leaves the subscriptions and the dues in Accounts, and comes back with it. Nothing is erased: students, teachers, lessons and invoices stay as they are, and you can restore it at any time from Deleted clients.",
       "confirm": "Delete",
       "done": "{name} was deleted. You will find it in Deleted clients.",
       "chip": "Deleted",
@@ -10912,7 +10912,8 @@
     "dealStatus": {
       "ACTIVE": "Active",
       "COMPLETED": "Completed",
-      "CANCELLED": "Cancelled"
+      "CANCELLED": "Cancelled",
+      "DELETED": "Deleted with the client"
     },
     "installmentStatus": {
       "PAID": "Paid",

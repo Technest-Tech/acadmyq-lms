@@ -37,7 +37,8 @@ final class DealController extends Controller
     {
         Gate::authorize('platform.manage');
 
-        $result = DataTable::paginate($this->ledger->dealsQuery(), $request, [
+        // A line deleted with its client is in no list (it is still read on that client's own page).
+        $result = DataTable::paginate($this->ledger->liveDealsQuery(), $request, [
             'searchable' => ['title', 'client_name', 'notes'],
             'sortable' => [
                 'title' => 'title',
@@ -336,7 +337,8 @@ final class DealController extends Controller
     /** @return array<string,int> */
     private function counts(): array
     {
-        $rows = DB::table('finance_deals')->selectRaw('status, count(*) as n')->groupBy('status')->get();
+        $rows = DB::table('finance_deals')->where('status', '<>', FinanceLedger::DELETED)
+            ->selectRaw('status, count(*) as n')->groupBy('status')->get();
 
         $counts = array_fill_keys(FinanceLedger::STATUSES, 0);
         $total = 0;

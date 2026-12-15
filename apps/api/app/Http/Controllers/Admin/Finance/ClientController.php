@@ -38,7 +38,8 @@ final class ClientController extends Controller
     {
         Gate::authorize('platform.manage');
 
-        $result = DataTable::paginate($this->ledger->clientsQuery(), $request, [
+        // A deleted client's account is in no list (it is still read on that client's own page).
+        $result = DataTable::paginate($this->ledger->liveClientsQuery(), $request, [
             'searchable' => ['name', 'phone', 'email', 'academy_name'],
             'sortable' => [
                 'name' => 'name',
@@ -61,10 +62,12 @@ final class ClientController extends Controller
         ]);
 
         $result['rows'] = $result['rows']->map(fn (object $row): object => $this->ledger->normalizeClient($row));
+        $hosted = $this->ledger->liveClientsQuery()->whereNotNull('academy_id')->count();
+        $external = DB::table('finance_clients')->whereNull('linked_academy_id')->count();
         $result['counts'] = [
-            'all' => DB::table('finance_clients')->count(),
-            'hosted' => DB::table('finance_clients')->whereNotNull('linked_academy_id')->count(),
-            'external' => DB::table('finance_clients')->whereNull('linked_academy_id')->count(),
+            'all' => $hosted + $external,
+            'hosted' => $hosted,
+            'external' => $external,
         ];
 
         return response()->json($result);
@@ -161,7 +164,7 @@ final class ClientController extends Controller
     {
         Gate::authorize('platform.manage');
 
-        $rows = DB::table('finance_clients')->orderBy('name')->get(['id', 'name', 'phone']);
+        $rows = $this->ledger->liveClientsQuery()->orderBy('name')->get(['id', 'name', 'phone']);
 
         return response()->json(['clients' => $rows]);
     }

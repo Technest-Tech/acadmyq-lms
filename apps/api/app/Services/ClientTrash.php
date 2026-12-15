@@ -17,11 +17,16 @@ use Illuminate\Support\Facades\DB;
  * runs for it, its public links stop answering. Restoring clears `deleted_at` and the client is
  * back where it stood, with every row it had. The permanent wipe stays {@see ClientPurge}.
  *
+ * Its contracts in the accounts book go and come back with it ({@see PlatformAccounts::holdForDeleted()}):
+ * kept, and counted in no figure while the client is deleted.
+ *
  * The Super Admin lists read every academy through cross-tenant SQL functions that know nothing of
  * `deleted_at`; they call {@see self::without()} on what comes back instead of each growing a filter.
  */
 final class ClientTrash
 {
+    public function __construct(private readonly PlatformAccounts $accounts) {}
+
     public function delete(string $academyId, AuthContext $actor): void
     {
         Tenancy::withContext($this->inside($academyId, $actor), function () use ($academyId, $actor): void {
@@ -34,8 +39,11 @@ final class ClientTrash
                 'updated_at' => DB::raw('now()'),
             ]);
 
+            // Its contracts go with it: kept in the book, counted nowhere, until it is restored.
+            $contracts = $this->accounts->holdForDeleted($academyId);
+
             Audit::log('client.trashed', 'academy', $academyId, $academyId, $actor->userId, 'SUPER_ADMIN',
-                after: ['deleted' => true],
+                after: ['deleted' => true, 'contracts' => $contracts],
                 before: ['status' => $before]);
         });
     }
@@ -44,14 +52,18 @@ final class ClientTrash
     public function restore(string $academyId, AuthContext $actor): string
     {
         return Tenancy::withContext($this->inside($academyId, $actor), function () use ($academyId, $actor): string {
+            // The day it was deleted, on the calendar the accounts book counts its cycles by.
+            $deletedOn = DB::table('academies')->where('id', $academyId)->selectRaw('deleted_at::date::text as d')->value('d');
+
             DB::table('academies')->where('id', $academyId)->update([
                 'deleted_at' => null,
                 'updated_at' => DB::raw('now()'),
             ]);
             $status = (string) DB::table('academies')->where('id', $academyId)->value('status');
+            $contracts = $deletedOn === null ? 0 : $this->accounts->resumeForRestored($academyId, (string) $deletedOn);
 
             Audit::log('client.restored', 'academy', $academyId, $academyId, $actor->userId, 'SUPER_ADMIN',
-                after: ['status' => $status],
+                after: ['status' => $status, 'contracts' => $contracts],
                 before: ['deleted' => true]);
 
             return $status;

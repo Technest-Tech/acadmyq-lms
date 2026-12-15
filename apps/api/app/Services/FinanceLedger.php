@@ -41,6 +41,13 @@ final class FinanceLedger
 
     public const STATUSES = ['ACTIVE', 'COMPLETED', 'CANCELLED'];
 
+    /**
+     * The state of a line whose client was deleted (ClientTrash): nothing is removed and no figure
+     * counts it — every sum here reads ACTIVE. Not one of STATUSES on purpose: nobody sets it by
+     * hand, and it goes back to ACTIVE when the client is restored (PlatformAccounts).
+     */
+    public const DELETED = 'DELETED';
+
     public const METHODS = ['CASH', 'BANK_TRANSFER', 'INSTAPAY', 'VODAFONE_CASH', 'PAYPAL', 'CARD', 'OTHER'];
 
     public const CURRENCIES = ['EGP', 'USD', 'SAR', 'AED', 'EUR', 'GBP'];
@@ -134,6 +141,7 @@ final class FinanceLedger
         select c.id, c.name, c.phone, c.email, c.notes, c.created_at, c.updated_at,
                c.linked_academy_id as academy_id, c.plan, c.pay_token,
                a.name as academy_name, a.status as academy_status, a.client_type,
+               (a.deleted_at is not null) as academy_deleted,
                rec.id as rec_deal_id, rec.amount_minor as rec_amount_minor, rec.list_amount_minor as rec_list_amount_minor,
                rec.billing_interval as rec_interval, rec.currency as rec_currency, rec.service as rec_service,
                nd.due_on as next_due_on, nd.remaining_minor as next_due_minor, nd.currency as next_due_currency,
@@ -207,6 +215,39 @@ final class FinanceLedger
     public function clientsQuery(): Builder
     {
         return DB::query()->fromSub(self::CLIENTS_SQL, 'c');
+    }
+
+    /** The accounts a list shows: not those of a deleted client (its own page still reads its account). */
+    public function liveClientsQuery(): Builder
+    {
+        return $this->clientsQuery()->where('academy_deleted', false);
+    }
+
+    /** The lines a list shows: not those deleted with their client. */
+    public function liveDealsQuery(): Builder
+    {
+        return $this->dealsQuery()->where('status', '<>', self::DELETED);
+    }
+
+    /**
+     * The dates a subscription's cycles fall on, from `$from` up to (not including) `$before` —
+     * whether or not a cycle was ever written for them.
+     *
+     * @return list<string>
+     */
+    public function cycleDates(object $deal, string $from, string $before): array
+    {
+        $anchor = CarbonImmutable::parse((string) $deal->started_on);
+        $dates = [];
+        $due = $anchor;
+        for ($i = 0; $i < self::MAX_ROLL * 2 && $due->toDateString() < $before; $i++) {
+            if ($due->toDateString() >= $from) {
+                $dates[] = $due->toDateString();
+            }
+            $due = $this->advance($due, (string) $deal->billing_interval, $anchor->day);
+        }
+
+        return $dates;
     }
 
     // ── One deal ─────────────────────────────────────────────────────────────
@@ -733,7 +774,8 @@ final class FinanceLedger
         }
 
         $counts = DB::selectOne(self::DUES_CTE.<<<'SQL'
-            select (select count(*) from finance_clients)::int as clients,
+            select (select count(*) from finance_clients c
+                     where not exists (select 1 from academies a where a.id = c.linked_academy_id and a.deleted_at is not null))::int as clients,
                    (select count(*) from finance_deals where status = 'ACTIVE')::int as active_deals,
                    (select count(*) from finance_deals where status = 'ACTIVE' and kind = 'SUBSCRIPTION')::int as active_subscriptions,
                    (select count(distinct dues.deal_id) from dues join finance_deals d on d.id = dues.deal_id
@@ -836,6 +878,7 @@ final class FinanceLedger
         $row->active_deals = (int) ($row->active_deals ?? 0);
         $row->pending_proofs = (int) ($row->pending_proofs ?? 0);
         $row->has_overdue = (bool) ($row->has_overdue ?? false);
+        $row->academy_deleted = (bool) ($row->academy_deleted ?? false);
         foreach (['rec_amount_minor', 'rec_list_amount_minor', 'next_due_minor'] as $col) {
             $row->$col = isset($row->$col) ? (int) $row->$col : null;
         }

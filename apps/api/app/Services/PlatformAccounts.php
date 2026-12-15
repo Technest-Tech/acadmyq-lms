@@ -183,6 +183,10 @@ final class PlatformAccounts
         if ($client === null) {
             abort(404, 'Client not found.');
         }
+        // A new line would be a running one, counted everywhere, on a client that is closed.
+        if ($client->linked_academy_id !== null && ClientTrash::isDeleted((string) $client->linked_academy_id)) {
+            abort(409, 'This client is deleted. Restore it before changing its agreement.');
+        }
 
         $recurring = isset($input['recurring']) && is_array($input['recurring']) ? $input['recurring'] : null;
         $oneTime = isset($input['one_time']) && is_array($input['one_time']) && ($input['one_time']['installments'] ?? []) !== []
@@ -315,6 +319,120 @@ final class PlatformAccounts
             return;
         }
         $this->ledger->settle($id);
+    }
+
+    // ── A deleted client (ClientTrash) ───────────────────────────────────────
+
+    /**
+     * The client was deleted: its running lines leave every figure in the book. Nothing is removed —
+     * the lines, their cycles and the money received on them all stay — but a line in
+     * {@see FinanceLedger::DELETED} is in no sum of what is owed or late, is not a subscription in
+     * the count or the monthly income, owes no new cycle, and is reminded of nothing.
+     *
+     * @return int lines taken out
+     */
+    public function holdForDeleted(string $academyId): int
+    {
+        $clientId = $this->accountIdFor($academyId);
+        if ($clientId === null) {
+            return 0;
+        }
+
+        return DB::table('finance_deals')
+            ->where('client_id', $clientId)
+            ->where('status', 'ACTIVE')
+            ->update(['status' => FinanceLedger::DELETED, 'updated_at' => DB::raw('now()')]);
+    }
+
+    /**
+     * The client was restored: its lines are back, as they were — with one exception. A
+     * subscription owes every cycle that has started, and the cycles that started while the client
+     * was deleted are not owed: nobody was served. So a subscription that missed a cycle ends on
+     * the day the client was deleted (what was owed before that stays owed) and the same agreement
+     * starts again today, the day the client is back. A client restored before its next cycle
+     * came round is untouched.
+     *
+     * @param  string  $deletedOn  the day it was deleted (Y-m-d)
+     * @return int lines brought back
+     */
+    public function resumeForRestored(string $academyId, string $deletedOn): int
+    {
+        $clientId = $this->accountIdFor($academyId);
+        if ($clientId === null) {
+            return 0;
+        }
+
+        return DB::transaction(function () use ($clientId, $deletedOn): int {
+            $held = DB::table('finance_deals')
+                ->where('client_id', $clientId)
+                ->where('status', FinanceLedger::DELETED)
+                ->orderBy('started_on')
+                ->orderBy('created_at')
+                ->get();
+            if ($held->isEmpty()) {
+                return 0;
+            }
+            DB::table('finance_deals')->whereIn('id', $held->pluck('id')->all())
+                ->update(['status' => 'ACTIVE', 'updated_at' => DB::raw('now()')]);
+
+            $today = $this->ledger->today();
+            foreach ($held as $deal) {
+                $id = (string) $deal->id;
+                if ($deal->kind !== 'SUBSCRIPTION' || $deal->ends_on !== null || ! $this->missedACycle($deal, $deletedOn, $today)) {
+                    $this->ledger->settle($id);
+
+                    continue;
+                }
+
+                $this->endRecurring($deal, $deletedOn);
+                $again = $this->ledger->createDeal([
+                    'client_id' => $clientId,
+                    'title' => $deal->title,
+                    'service' => $deal->service,
+                    'kind' => 'SUBSCRIPTION',
+                    'billing_interval' => $deal->billing_interval,
+                    'amount_minor' => (int) $deal->amount_minor,
+                    'list_amount_minor' => $deal->list_amount_minor,
+                    'currency' => $deal->currency,
+                    'started_on' => $today,
+                    'notes' => $deal->notes,
+                ]);
+                $this->ledger->settle($again);
+            }
+
+            return $held->count();
+        });
+    }
+
+    /**
+     * The client was wiped for good while deleted: its held lines can never come back, so they
+     * become what the book calls a line that stopped — CANCELLED, kept as history with its money.
+     */
+    public function cancelDeleted(string $academyId): void
+    {
+        $clientId = $this->accountIdFor($academyId);
+        if ($clientId !== null) {
+            DB::table('finance_deals')
+                ->where('client_id', $clientId)
+                ->where('status', FinanceLedger::DELETED)
+                ->update(['status' => 'CANCELLED', 'updated_at' => DB::raw('now()')]);
+        }
+    }
+
+    /** Did a cycle of this subscription start between the deletion and today that no money reached? */
+    private function missedACycle(object $deal, string $deletedOn, string $today): bool
+    {
+        $paid = [];
+        foreach ($this->ledger->schedule((string) $deal->id) as $inst) {
+            $paid[$inst->due_on] = $inst->paid_minor > 0;
+        }
+        foreach ($this->ledger->cycleDates($deal, $deletedOn, $today) as $date) {
+            if (! ($paid[$date] ?? false)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /** End every running trial of a platform client: it pays from now on. */
