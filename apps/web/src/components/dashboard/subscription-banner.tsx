@@ -1,8 +1,10 @@
 "use client";
 
 import { Hourglass, Wallet } from "lucide-react";
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
 import { getMySubscription, type AcademySubscription } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 
@@ -22,6 +24,7 @@ type MyAccount = NonNullable<Awaited<ReturnType<typeof getMySubscription>>["acco
 export function SubscriptionBanner() {
   const t = useTranslations("academySubscription");
   const locale = useLocale();
+  const { can } = useAuth();
   const [sub, setSub] = useState<AcademySubscription | null>(null);
   const [account, setAccount] = useState<MyAccount | null>(null);
 
@@ -76,16 +79,22 @@ export function SubscriptionBanner() {
   return (
     <div
       data-testid="dashboard-subscription-banner"
-      className={`flex items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm font-medium ${tone}`}
+      className={`flex flex-wrap items-center gap-2.5 rounded-xl border px-4 py-2.5 text-sm font-medium ${tone}`}
     >
       <Hourglass className="size-4 shrink-0" aria-hidden />
-      <span>
-        {expired
+      <span className="min-w-0 flex-1">
+        {!sub.is_trial
           ? t("trialExpired")
-          : trialDays !== null && trialDays > 0
-            ? `${t("trial")} — ${t("trialDaysLeft", { days: trialDays })}`
-            : t("trialExpired")}
+          : !expired && trialDays !== null && trialDays > 0
+            ? t("trialEndsSoon", { days: trialDays })
+            : t("trialEnded")}
       </span>
+      {/* The way to act on it, for whoever can write to us from inside the panel. */}
+      {sub.is_trial && can("support.manage") && (
+        <Link href="/support" className="font-semibold underline" data-testid="banner-activate">
+          {t("activateCta")}
+        </Link>
+      )}
     </div>
   );
 }

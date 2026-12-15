@@ -40,6 +40,7 @@ import {
 import { CurrencyBreakdown } from "@/components/dashboard/currency-breakdown";
 import { MyLessonsToday } from "@/components/dashboard/my-lessons-today";
 import { SubscriptionBanner } from "@/components/dashboard/subscription-banner";
+import { PlanUsageBanner } from "@/components/entitlements/plan-limit";
 import { MyQualityPanel } from "@/components/quality/my-quality-panel";
 import { MyNotesPanel } from "@/components/teacher-performance/my-notes-panel";
 import { CoursesHeroArt } from "@/components/courses-art";
@@ -482,6 +483,7 @@ export function ModernDashboard() {
   return (
     <div className="space-y-4 sm:space-y-5" data-testid="modern-dashboard">
       <SubscriptionBanner />
+      <PlanUsageBanner />
 
       {/* ── The opening banner: the centre's layout, with the mushaf, the mosque and the lantern ── */}
       <section className="centre-hero relative overflow-hidden rounded-[1.25rem] px-5 py-5 sm:px-8 sm:py-7" data-testid="modern-hero">

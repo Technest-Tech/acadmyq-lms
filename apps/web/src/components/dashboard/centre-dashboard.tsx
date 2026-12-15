@@ -45,6 +45,7 @@ import {
 } from "@/components/dashboard/centre-kit";
 import { MyLessonsToday } from "@/components/dashboard/my-lessons-today";
 import { SubscriptionBanner } from "@/components/dashboard/subscription-banner";
+import { PlanUsageBanner } from "@/components/entitlements/plan-limit";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { getAccountingOverview, type AccountingOverview } from "@/lib/accounting-api";
@@ -286,6 +287,7 @@ export function CentreDashboard() {
   return (
     <div className="space-y-4 sm:space-y-5" data-testid="centre-dashboard">
       <SubscriptionBanner />
+      <PlanUsageBanner />
 
       {/* ── The opening banner ── */}
       <section className="centre-hero relative overflow-hidden rounded-[1.25rem] px-5 py-5 sm:px-8 sm:py-7" data-testid="centre-hero">

@@ -5398,6 +5398,27 @@
     "students": "Students",
     "teachers": "Teachers",
     "atLimit": "At limit",
+    "limit": {
+      "nearTitle": {
+        "students": "You are close to your student limit",
+        "teachers": "You are close to your teacher limit"
+      },
+      "fullTitle": {
+        "students": "Your student limit is reached",
+        "teachers": "Your teacher limit is reached"
+      },
+      "nearBody": {
+        "students": "{used} of {limit} students are registered, with {left, plural, one {# place} other {# places}} left. Ask for a higher limit now so new registrations are not held up.",
+        "teachers": "{used} of {limit} teachers are registered, with {left, plural, one {# place} other {# places}} left. Ask for a higher limit now so adding teachers is not held up."
+      },
+      "fullBody": {
+        "students": "Your subscription covers {limit} students and all places are taken, so a new student cannot be added right now. Your current data and lessons keep working as they are.",
+        "teachers": "Your subscription covers {limit} teachers and all places are taken, so a new teacher cannot be added right now. Your current data and lessons keep working as they are."
+      },
+      "cta": "Ask for a higher limit",
+      "askOwner": "To raise the limit, the academy's manager contacts support.",
+      "dismiss": "Hide"
+    },
     "activeAddOns": "Active add-ons",
     "subscription": "Subscription",
     "trialDaysLeft": "{days} days left",
@@ -6298,6 +6319,9 @@
       "ENDED": "Ended"
     },
     "trialDaysLeft": "{days} days left",
+    "trialEndsSoon": "Your free trial ends {days, plural, one {within a day} other {in # days}}. Activate your subscription to carry on without a break; all your data stays as it is.",
+    "trialEnded": "Your free trial has ended. Your data is kept, and the academy is back the moment the subscription is activated.",
+    "activateCta": "Activate subscription",
     "trialExpired": "Trial expired",
     "plan": "Plan",
     "noPlan": "No plan",

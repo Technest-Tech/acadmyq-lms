@@ -84,6 +84,8 @@ trait InteractsWithPeople
 
         $cap = Entitlement::limit($ctx, $limitKey);
         $plan = Entitlement::resolve($academyId)['plan'];
+        // The web says this in its own words (PlanLimitNotice); these lines are for any other caller.
+        [$nounEn, $nounAr] = $resource === 'teachers' ? ['teachers', 'المعلمين'] : ['students', 'الطلاب'];
 
         throw ValidationException::withMessages([
             $resource => [json_encode([
@@ -92,8 +94,8 @@ trait InteractsWithPeople
                 'limit' => $cap,
                 'current' => $current,
                 'plan' => $plan,
-                'message_en' => "You've reached your plan's limit of {$cap} {$resource}. Upgrade your plan to add more.",
-                'message_ar' => "لقد وصلت إلى الحد الأقصى لباقتك وهو {$cap} {$resource}. قم بترقية باقتك لإضافة المزيد.",
+                'message_en' => "Your subscription covers {$cap} {$nounEn} and all places are taken. Contact us to raise the limit.",
+                'message_ar' => "الحد الأقصى لعدد {$nounAr} في اشتراككم {$cap} وقد اكتمل. تواصلوا معنا لزيادة العدد.",
             ])],
         ]);
     }

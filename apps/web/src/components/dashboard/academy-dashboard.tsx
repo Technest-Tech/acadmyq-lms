@@ -40,6 +40,7 @@ import { useCapability } from "@/lib/capabilities";
 import { groupLessonsAsSessions, attendedGroupLessons } from "@/lib/group-calendar";
 import { getGroupLessonsSummary } from "@/lib/groups-api";
 import { SubscriptionBanner } from "@/components/dashboard/subscription-banner";
+import { PlanUsageBanner } from "@/components/entitlements/plan-limit";
 import { MyQualityPanel } from "@/components/quality/my-quality-panel";
 import { MyNotesPanel } from "@/components/teacher-performance/my-notes-panel";
 import {
@@ -1226,6 +1227,7 @@ export function AcademyDashboard() {
       </header>
 
       <SubscriptionBanner />
+      <PlanUsageBanner />
 
       {/* ── Urgent: الحصص المعلقة ──
           The one block allowed to sit above the metrics, because it is the only thing on the page

@@ -12,6 +12,7 @@ import {
   payDraftToInput,
   TeacherPayEditor,
 } from "@/components/teachers/teacher-pay-editor";
+import { PlanLimitReached } from "@/components/entitlements/plan-limit";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,7 +22,9 @@ import {
 } from "@/components/ui/combobox";
 import {
   ApiError,
+  asPlanLimit,
   type AvailabilityWindow,
+  type PlanLimitPayload,
   createTeacher,
   listSpecializations,
   type Specialization,
@@ -86,6 +89,7 @@ export function TeacherForm({
   // login and whoever holds it gives them one from the teacher's file.
   const canCreateLogin = can("teacher.create_login");
   const [error, setError] = useState<string | null>(null);
+  const [planLimit, setPlanLimit] = useState<PlanLimitPayload | null>(null);
   const [busy, setBusy] = useState(false);
 
   const [fullName, setFullName] = useState("");
@@ -128,6 +132,7 @@ export function TeacherForm({
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setError(null);
+    setPlanLimit(null);
     setBusy(true);
     try {
       const input: TeacherInput = {
@@ -146,7 +151,10 @@ export function TeacherForm({
       const res = await createTeacher(input);
       onCreated(res.teacherId, fullName);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      // The subscription's teacher cap: its own notice, not a raw validation line.
+      const limit = asPlanLimit(err);
+      if (limit) setPlanLimit(limit);
+      else setError(err instanceof ApiError ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -154,6 +162,7 @@ export function TeacherForm({
 
   return (
     <form className="space-y-5" onSubmit={submit} data-testid="teacher-form">
+      {planLimit && <PlanLimitReached payload={planLimit} />}
       {error && <AlertBanner variant="error" message={error} />}
 
       <Field label={t("form.fullName")} required>

@@ -32,13 +32,16 @@ import {
   toTeacherInputs,
   type TeacherLinkDraft,
 } from "@/components/students/teacher-links-field";
+import { PlanLimitReached } from "@/components/entitlements/plan-limit";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Combobox, DialCodePicker, type ComboboxOption } from "@/components/ui/combobox";
 import { joinPhone, PhoneInput, type PhoneParts } from "@/components/ui/phone-input";
 import {
   ApiError,
+  asPlanLimit,
   createStudent,
+  type PlanLimitPayload,
   type GuardianRow,
   listGuardians,
   listTeachers,
@@ -271,6 +274,7 @@ export function StudentForm({
   const initialSplit = splitPhone(initialPhone, defaults.dialCountry);
   const [guardians, setGuardians] = useState<GuardianRow[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [planLimit, setPlanLimit] = useState<PlanLimitPayload | null>(null);
   const [busy, setBusy] = useState(false);
 
   // A new student is active by default (Ahmed, 2026-10-24); a trial is the deliberate choice.
@@ -599,6 +603,7 @@ export function StudentForm({
     if (!validate()) return;
     setBusy(true);
     setError(null);
+    setPlanLimit(null);
     const links = toTeacherInputs(teacherLinks);
     try {
       const res = await createStudent({
@@ -678,7 +683,10 @@ export function StudentForm({
       }
       onCreated(res.studentId, { packageOpened: Boolean(res.packageId ?? res.subscriptionId) });
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      // The subscription's student cap: its own notice, not a raw validation line.
+      const limit = asPlanLimit(err);
+      if (limit) setPlanLimit(limit);
+      else setError(err instanceof ApiError ? err.message : String(err));
     } finally {
       setBusy(false);
     }
@@ -782,6 +790,7 @@ export function StudentForm({
 
   return (
     <div className="space-y-4" data-testid="student-form">
+      {planLimit && <PlanLimitReached payload={planLimit} />}
       {error && (
         <AlertBanner variant="error" message={error} onDismiss={() => setError(null)} />
       )}

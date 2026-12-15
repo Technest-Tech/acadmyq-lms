@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { useAuth } from "@/components/auth-provider";
+import { PlanUsageBanner } from "@/components/entitlements/plan-limit";
 import { StudentManager } from "@/components/students/student-manager";
 
 /**
@@ -17,5 +18,10 @@ export function StudentsScreen() {
     return <p className="text-muted-foreground text-sm">{t("empty")}</p>;
   }
 
-  return <StudentManager />;
+  return (
+    <div className="space-y-4">
+      <PlanUsageBanner only="students" />
+      <StudentManager />
+    </div>
+  );
 }
