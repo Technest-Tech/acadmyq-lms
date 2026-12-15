@@ -1,14 +1,7 @@
 import type { Metadata } from "next";
-import { ProductPage } from "@/components/marketing/product-page";
 import { marketing, ROUTES } from "@/content/marketing";
+import { Showcase } from "@/components/marketing/showcase";
 import { pageMetadata } from "../page-meta";
-
-/**
- * The Course Platform landing page — the destination for course-creator advertising, so it stands
- * on its own: a visitor arriving here from an ad never has to pass through the homepage to
- * understand the offer, see the product, read the price or convert (the form is on the page).
- */
-
 export async function generateMetadata(): Promise<Metadata> {
   const { locale, t } = await marketing();
 
@@ -20,8 +13,7 @@ export async function generateMetadata(): Promise<Metadata> {
   });
 }
 
-export default async function CoursePlatformPage() {
-  const { locale, t } = await marketing();
-
-  return <ProductPage page={t.coursePlatform} t={t} locale={locale} product="COURSE_PLATFORM" />;
+export default async function Page() {
+  const { t, locale } = await marketing();
+  return <Showcase t={t} locale={locale} view="courses" />;
 }

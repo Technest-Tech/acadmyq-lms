@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * The marketing site's demo-request form (acadmyq.com → /contact and the product pages).
@@ -39,6 +40,7 @@ final class DemoRequestController extends Controller
     public function store(Request $request): JsonResponse
     {
         $data = $request->validate([
+            'slot' => ['nullable', 'integer', 'gt:'.time(), 'max:'.now()->addYear()->timestamp, 'multiple_of:1800'],
             'name' => ['required', 'string', 'min:2', 'max:120'],
             // Optional on purpose: in this market a phone number is the contact that always exists
             // and an email address often does not. Phone is the required one.
@@ -60,24 +62,35 @@ final class DemoRequestController extends Controller
             return $this->accepted();
         }
 
-        DB::table('demo_requests')->insert([
-            'name' => trim($data['name']),
-            'email' => $this->nullIfBlank($data['email'] ?? null),
-            'phone' => trim($data['phone']),
-            'country' => isset($data['country']) ? strtoupper($data['country']) : null,
-            'product' => $data['product'],
-            'role' => $this->nullIfBlank($data['role'] ?? null),
-            'message' => $this->nullIfBlank($data['message'] ?? null),
-            'consent' => true,
-            'locale' => $data['locale'] ?? null,
-            'source' => $this->nullIfBlank($data['source'] ?? null),
-            'ip' => $request->ip(),
-            // Truncated rather than rejected: a freak-long UA is a curiosity, not a reason to lose
-            // a lead someone took the trouble to type.
-            'user_agent' => mb_substr((string) $request->userAgent(), 0, 500) ?: null,
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+        DB::transaction(function () use ($data, $request): void {
+            if (isset($data['slot'])) {
+                $at = (int) $data['slot'];
+                $taken = DB::table('sales_demo_slots')->where('starts_at', gmdate('c', $at))->where('booked', false)->update(['booked' => true]);
+                if (! $taken) {
+                    throw ValidationException::withMessages(['slot' => 'Slot no longer available.']);
+                }
+                $data['message'] = '[Demo · '.gmdate('Y-m-d H:i', $at).' UTC] '.($data['message'] ?? '');
+            }
+            DB::table('demo_requests')->insert([
+                'name' => trim($data['name']),
+                'email' => $this->nullIfBlank($data['email'] ?? null),
+                'phone' => trim($data['phone']),
+                'country' => isset($data['country']) ? strtoupper($data['country']) : null,
+                'product' => $data['product'],
+                'role' => $this->nullIfBlank($data['role'] ?? null),
+                'message' => $this->nullIfBlank($data['message'] ?? null),
+                'consent' => true,
+                'locale' => $data['locale'] ?? null,
+                'source' => $this->nullIfBlank($data['source'] ?? null),
+                'ip' => $request->ip(),
+                // Truncated rather than rejected: a freak-long UA is a curiosity, not a reason to lose
+                // a lead someone took the trouble to type.
+                'user_agent' => mb_substr((string) $request->userAgent(), 0, 500) ?: null,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+        });
 
         return $this->accepted();
     }

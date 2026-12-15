@@ -1,8 +1,14 @@
 import { MessageCircle } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { market } from "@/content/marketing/market";
 import { LocaleSwitcher } from "@/components/locale-switcher";
-import { CONTACT, ROUTES, WHATSAPP, type MarketingContent } from "@/content/marketing";
+import {
+  CONTACT,
+  ROUTES,
+  WHATSAPP,
+  type MarketingContent,
+} from "@/content/marketing";
 
 /**
  * The site footer.
@@ -15,7 +21,7 @@ import { CONTACT, ROUTES, WHATSAPP, type MarketingContent } from "@/content/mark
  * already dynamic, so this is genuinely "now" rather than the year of the last deploy — which is
  * how the old page ended up printing © 2025 well into 2026.
  */
-export function SiteFooter({ t }: { t: MarketingContent }) {
+export function SiteFooter({ t, ar }: { t: MarketingContent; ar: boolean }) {
   const year = new Date().getFullYear();
 
   const columns = [
@@ -23,8 +29,15 @@ export function SiteFooter({ t }: { t: MarketingContent }) {
       heading: t.footer.productsHeading,
       links: [
         { href: ROUTES.academyManagement, label: t.nav.academyManagement },
+        {
+          href: "/#pricing",
+          label: ar ? "أسعار الإدارة" : "Management pricing",
+        },
         { href: ROUTES.coursePlatform, label: t.nav.coursePlatform },
-        { href: `${ROUTES.coursePlatform}#pricing`, label: t.nav.pricing },
+        {
+          href: `${ROUTES.coursePlatform}#pricing`,
+          label: ar ? "أسعار الكورسات" : "Course pricing",
+        },
       ],
     },
     {
@@ -71,9 +84,7 @@ export function SiteFooter({ t }: { t: MarketingContent }) {
 
           {columns.map((column) => (
             <nav key={column.heading} aria-label={column.heading}>
-              <h2 className="text-gold text-sm font-bold">
-                {column.heading}
-              </h2>
+              <h2 className="text-gold text-sm font-bold">{column.heading}</h2>
               <ul className="mt-4 flex flex-col gap-2.5">
                 {column.links.map((link) => (
                   <li key={link.href}>
@@ -111,7 +122,9 @@ export function SiteFooter({ t }: { t: MarketingContent }) {
                     >
                       <MessageCircle className="size-4" />
                     </span>
-                    <span className="text-ink-foreground/50 font-normal">{t.footer.whatsappLabel}:</span>
+                    <span className="text-ink-foreground/50 font-normal">
+                      {t.footer.whatsappLabel}:
+                    </span>
                     <span dir="ltr">{WHATSAPP.display}</span>
                   </a>
                 </li>
@@ -151,7 +164,8 @@ export function SiteFooter({ t }: { t: MarketingContent }) {
           </div>
 
           <p className="text-ink-foreground/50 mt-6 text-sm">
-            © {year} {t.brand.name}. {t.footer.rights}
+            © {year} {t.brand.name}. {t.footer.rights} ·{" "}
+            {market.label[ar ? "ar" : "en"]} · {market.currency}
           </p>
         </div>
       </div>

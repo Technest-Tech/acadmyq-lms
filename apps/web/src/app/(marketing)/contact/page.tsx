@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { DemoForm } from "@/components/marketing/demo-form";
-import { CheckItem, Container } from "@/components/marketing/ui";
+import { WHATSAPP } from "@/content/marketing/site";
+import Link from "next/link";
+import { market, money, priceFor } from "@/content/marketing/market";
 import { CONTACT, marketing, ROUTES } from "@/content/marketing";
 import { pageMetadata } from "../page-meta";
 
@@ -23,76 +25,104 @@ export async function generateMetadata(): Promise<Metadata> {
   });
 }
 
-export default async function ContactPage() {
+export default async function ContactPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const { locale, t } = await marketing();
-  const hasContact = Boolean(CONTACT.email || CONTACT.phone);
-
+  const ar = locale === "ar";
+  const q = await searchParams;
+  const courses = q.product === "courses";
+  const trial = !courses && q.intent === "trial";
+  const n = Number(q.students);
+  const annual = q.annual === "1",
+    wa = q.wa === "1";
+  const offer =
+    trial && Number.isInteger(n) && n > 0 && n <= 1000000
+      ? money(priceFor(n, annual, wa).total, locale) +
+        " · " +
+        n +
+        (ar ? " طالب" : " students") +
+        (annual
+          ? ar
+            ? " · سنوي"
+            : " · Annual"
+          : ar
+            ? " · شهري"
+            : " · Monthly") +
+        (wa ? (ar ? " · مع واتساب" : " · WhatsApp") : "")
+      : "";
   return (
-    <Container className="py-16 sm:py-24">
-      <div className="grid items-start gap-12 lg:grid-cols-[1fr_1.1fr] lg:gap-16">
+    <section className="aq-contact">
+      <div className="aq-width aq-pair">
         <div>
-          <h1 className="text-4xl leading-[1.2] font-extrabold text-balance sm:text-5xl">
-            {t.contact.hero.title}
+          <h1>
+            {trial
+              ? ar
+                ? "جرّب النظام باسم أكاديميتك"
+                : "Request your own academy trial"
+              : ar
+                ? "احجز شرحًا يناسب أكاديميتك"
+                : "Book your walkthrough"}
           </h1>
-          <p className="text-muted-foreground mt-5 text-lg leading-relaxed text-pretty">
-            {t.contact.hero.subtitle}
+          <p>
+            {trial
+              ? ar
+                ? "اكتب اسم الأكاديمية وبيانات التواصل عشان نجهّز لك التجربة. مش محتاج تبعت لوجو."
+                : "Share your academy and contact details to get started. No logo required."
+              : ar
+                ? "اختار وقت يناسبك أو سيب لنا رقمك عشان نرتب معاك موعد."
+                : "Choose a time or leave your number to arrange a call."}
           </p>
-
-          <section className="mt-10">
-            <h2 className="text-lg font-extrabold">{t.contact.expect.title}</h2>
-            <ul className="mt-4 flex flex-col gap-3">
-              {t.contact.expect.items.map((item) => (
-                <CheckItem key={item}>{item}</CheckItem>
-              ))}
-            </ul>
-          </section>
-
-          <section className="border-border mt-10 border-t pt-8">
-            <h2 className="text-lg font-extrabold">{t.contact.reach.title}</h2>
-            <p className="text-muted-foreground mt-3 leading-relaxed">
-              {t.contact.reach.body}
+          {offer && (
+            <p>
+              <b>{offer}</b>
             </p>
-
-            {hasContact ? (
-              <dl className="mt-5 flex flex-col gap-3 text-sm">
-                {CONTACT.email ? (
-                  <div className="flex flex-wrap items-baseline gap-2">
-                    <dt className="text-muted-foreground">
-                      {t.footer.emailLabel}
-                    </dt>
-                    <dd>
-                      <a
-                        href={`mailto:${CONTACT.email}`}
-                        className="text-primary focus-visible:outline-ring rounded font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-                      >
-                        {CONTACT.email}
-                      </a>
-                    </dd>
-                  </div>
-                ) : null}
-                {CONTACT.phone ? (
-                  <div className="flex flex-wrap items-baseline gap-2">
-                    <dt className="text-muted-foreground">
-                      {t.footer.phoneLabel}
-                    </dt>
-                    <dd>
-                      <a
-                        href={`tel:${CONTACT.phone.replace(/[^\d+]/g, "")}`}
-                        dir="ltr"
-                        className="text-primary focus-visible:outline-ring inline-block rounded font-medium underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
-                      >
-                        {CONTACT.phone}
-                      </a>
-                    </dd>
-                  </div>
-                ) : null}
-              </dl>
-            ) : null}
-          </section>
+          )}
+          <Link
+            href={trial ? "/contact" : "/contact?intent=trial"}
+            className="aq-text"
+          >
+            {trial
+              ? ar
+                ? "أفضل شرحًا شخصيًا"
+                : "Book a demo instead"
+              : ar
+                ? "اطلب تجربة نظام الإدارة"
+                : "Request a management trial"}
+          </Link>
+          <a
+            href={WHATSAPP.url}
+            className="aq-text"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {ar ? "تواصل معنا على واتساب" : "Chat on WhatsApp"}
+          </a>
+          {CONTACT.email && (
+            <a className="aq-text" href={"mailto:" + CONTACT.email}>
+              {CONTACT.email}
+            </a>
+          )}
+          {CONTACT.phone && (
+            <a className="aq-text" href={"tel:" + CONTACT.phone}>
+              {CONTACT.phone}
+            </a>
+          )}
+          <p>
+            {market.label[locale]} · {market.currency}
+          </p>
         </div>
-
-        <DemoForm t={t} locale={locale} defaultProduct="ACADEMY_MANAGEMENT" />
+        <DemoForm
+          key={String(trial) + offer + String(courses)}
+          t={t}
+          locale={locale}
+          trial={trial}
+          offer={offer}
+          defaultProduct={courses ? "COURSE_PLATFORM" : "ACADEMY_MANAGEMENT"}
+        />
       </div>
-    </Container>
+    </section>
   );
 }

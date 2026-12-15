@@ -1,5 +1,6 @@
 "use client";
 
+import { Slots } from "./slots";
 import { Inbox } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -77,7 +78,9 @@ export function DemoRequestsScreen() {
           <div className="min-w-0">
             <p className="truncate font-medium">{row.name}</p>
             {row.role ? (
-              <p className="text-muted-foreground truncate text-xs">{row.role}</p>
+              <p className="text-muted-foreground truncate text-xs">
+                {row.role}
+              </p>
             ) : null}
           </div>
         ),
@@ -89,7 +92,9 @@ export function DemoRequestsScreen() {
           <div className="min-w-0" dir="ltr">
             <p className="truncate text-sm">{row.phone}</p>
             {row.email ? (
-              <p className="text-muted-foreground truncate text-xs">{row.email}</p>
+              <p className="text-muted-foreground truncate text-xs">
+                {row.email}
+              </p>
             ) : null}
           </div>
         ),
@@ -149,6 +154,7 @@ export function DemoRequestsScreen() {
   return (
     <div className="space-y-5">
       <AdminPageHeader title={t("title")} subtitle={t("subtitle")} />
+      <Slots ar={locale === "ar"} />
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
         <StatTile
@@ -279,10 +285,13 @@ function DetailModal({
     }
   }
 
-  const received = new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", {
-    dateStyle: "full",
-    timeStyle: "short",
-  }).format(new Date(request.created_at));
+  const received = new Intl.DateTimeFormat(
+    locale === "ar" ? "ar-EG" : "en-GB",
+    {
+      dateStyle: "full",
+      timeStyle: "short",
+    },
+  ).format(new Date(request.created_at));
 
   return (
     <Modal
@@ -323,7 +332,9 @@ function DetailModal({
               </a>
             ) : null}
           </Row>
-          <Row label={t("columns.product")}>{t(`product.${request.product}`)}</Row>
+          <Row label={t("columns.product")}>
+            {t(`product.${request.product}`)}
+          </Row>
           <Row label={t("columns.country")}>
             {request.country
               ? (COUNTRY_NAME.get(request.country) ?? request.country)
@@ -367,7 +378,10 @@ function DetailModal({
           </div>
 
           <div className="sm:col-span-2">
-            <label htmlFor="demo-request-note" className="text-xs font-semibold">
+            <label
+              htmlFor="demo-request-note"
+              className="text-xs font-semibold"
+            >
               {t("detail.note")}
             </label>
             <textarea

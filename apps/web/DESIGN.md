@@ -1,0 +1,3 @@
+# Acadmyq public site
+A paper plane above a day at the academy. The open sky gives the Arabic headline space, followed by a working demonstration of the product grounded in an attendance ledger. Use Almarai with generous line heights, ink navy on white and a saturated blue action colour drawn from the logo. Reserve green for completed tasks. Use real product screenshots for deeper examination, labelled demo data for the interactive experience and a clear break between the management subscription and course offer.
+Keep navigation, visible focus, field labels and calls to action usable from a phone. Respect reduced motion and both reading directions. On mobile keep the task in view before secondary information.

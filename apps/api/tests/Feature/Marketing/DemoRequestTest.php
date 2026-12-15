@@ -2,9 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Jobs\BuildTrialAcademyJob;
 use Database\Seeders\DemoAcademySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\CreatesAuthUsers;
@@ -167,4 +170,46 @@ it('keeps leads out of reach of every academy context — the database says so, 
     $this->asAcademy($academy);
 
     expect(DB::table('demo_requests')->count())->toBe(0);
+});
+
+it('lets an admin publish a half-hour and allows only one valid booking', function () {
+    $at = now()->addDays(2)->startOfHour()->timestamp;
+    $this->asSuperAdmin();
+    DB::table('sales_demo_slots')->insert(['starts_at' => gmdate('c', $at)]);
+    $this->clearTenantContext();
+    $this->getJson('/api/public/demo-slots')->assertJsonPath('slots.0.at', $at);
+    $this->postJson('/api/public/demo-requests', demoPayload(['slot' => $at, 'consent' => false]))->assertUnprocessable();
+    $this->postJson('/api/public/demo-requests', demoPayload(['slot' => $at]))->assertCreated();
+    $this->postJson('/api/public/demo-requests', demoPayload(['slot' => $at]))->assertJsonValidationErrors('slot');
+    $this->getJson('/api/public/demo-slots')->assertJsonCount(0, 'slots');
+    $this->asSuperAdmin();
+    expect(DB::table('demo_requests')->where('message', 'like', '[Demo%')->count())->toBe(1);
+});
+it('protects the slot editor and removes only open times', function () {
+    $at = now()->addDays(2)->startOfHour()->timestamp;
+    $admin = $this->makeUser(null, 'SUPER_ADMIN', ['email' => 'slot@test.local']);
+    Sanctum::actingAs($admin);
+    $this->postJson('/api/admin/demo-slots', ['at' => $at, 'remove' => false])->assertOk();
+    $this->postJson('/api/admin/demo-slots', ['at' => $at, 'remove' => false])->assertUnprocessable();
+    $this->postJson('/api/admin/demo-slots', ['at' => $at, 'remove' => true])->assertJsonCount(0, 'slots');
+});
+it('requires verification before dispatching a new isolated trial and rejects replay', function () {
+    $url = '/api/public/self-trial';
+    $this->postJson($url.'/start', [])->assertNotFound();
+    config(['billing.web_trial' => true, 'mail.default' => 'smtp']);
+    Queue::fake();
+    $code = '';
+    Mail::shouldReceive('raw')->once()->andReturnUsing(function ($text) use (&$code) {
+        $code = explode("\n", $text)[1];
+    });
+    $nonce = $this->postJson($url.'/start', demoPayload(['academy' => 'Example School', 'kind' => 'quran']))->assertOk()->json('nonce');
+    $this->postJson($url.'/verify', ['nonce' => $nonce, 'code' => '000000'])->assertUnprocessable();
+    $ticket = $this->postJson($url.'/verify', compact('nonce', 'code'))->assertOk()->json('ticket');
+    $this->postJson($url.'/verify', compact('nonce', 'code'))->assertUnprocessable();
+    $this->postJson($url.'/progress', ['ticket' => str_repeat('x', 64)])->assertNotFound();
+    $this->postJson($url.'/progress', compact('ticket'))->assertExactJson(['status' => 'BUILDING']);
+    Queue::assertPushed(BuildTrialAcademyJob::class, 1);
+    $job = Queue::pushed(BuildTrialAcademyJob::class)->first();
+    app()->call([$job, 'handle']);
+    $this->postJson($url.'/progress', compact('ticket'))->assertJsonPath('status', 'READY')->assertJsonStructure(['user', 'password', 'url', 'expires']);
 });
