@@ -254,8 +254,8 @@ it('keeps a Quran family’s page exactly as it was — the same keys, nothing m
 
     $res = centrePortalPage($this, centrePortalToken($this))->assertOk();
 
-    expect(array_keys($res->json()))->toBe(['academy', 'guardian', 'children', 'upcoming', 'recent', 'progress_reports', 'invoices', 'balance']);
-    expect(array_keys($res->json('children.0')))->toBe(['id', 'name', 'teachers', 'groups', 'packages', 'month', 'next_lesson']);
+    expect(array_keys($res->json()))->toBe(['academy', 'guardian', 'children', 'upcoming', 'recent', 'homework', 'materials', 'progress_reports', 'invoices', 'balance']);
+    expect(array_keys($res->json('children.0')))->toBe(['id', 'name', 'teachers', 'groups', 'packages', 'month', 'attendance', 'next_lesson']);
     expect($res->json('children.0.groups'))->toBe([]);
     expect($res->json('balance'))->toBe([['currency' => 'EGP', 'due_minor' => 60000]]);
 });

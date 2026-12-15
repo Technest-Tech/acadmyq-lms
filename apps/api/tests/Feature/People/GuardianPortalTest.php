@@ -77,13 +77,14 @@ function portalPage($test, string $token)
 
 // ── The link ─────────────────────────────────────────────────────────────────
 
-it('makes one long private link per family, replaces it on demand and switches it off', function () {
+it('makes one short private link per family, replaces it on demand and switches it off', function () {
     Sanctum::actingAs($this->owner);
 
     $this->getJson("/api/guardians/{$this->parent}/portal")->assertOk()->assertJsonPath('url', null);
 
     $first = $this->postJson("/api/guardians/{$this->parent}/portal")->assertOk()->json('url');
-    expect($first)->toMatch('#/p/[A-Za-z0-9]{48}$#');
+    // Short enough to read off a screen: 12 characters, none of them easy to misread.
+    expect($first)->toMatch('#/p/[a-hjkmnp-z2-9]{12}$#');
     // Asking again does not change it — the link the family already has keeps working.
     expect($this->postJson("/api/guardians/{$this->parent}/portal")->json('url'))->toBe($first);
     expect($this->getJson("/api/guardians/{$this->parent}/portal")->json('url'))->toBe($first);
@@ -215,8 +216,14 @@ it('shows the family its own children, lessons, reports and bills — and nothin
     expect($recent[1]['report'])->toBeNull();
 
     // This month: Adam attended one 45-minute lesson; Sara missed one.
-    $res->assertJsonPath('children.0.month', ['attended' => 1, 'absent' => 0, 'minutes' => 45]);
-    $res->assertJsonPath('children.1.month', ['attended' => 0, 'absent' => 1, 'minutes' => 0]);
+    // `remaining` is what is still to come this month — the month's bar reads 1 of 2 for Adam.
+    $res->assertJsonPath('children.0.month', ['attended' => 1, 'absent' => 0, 'minutes' => 45, 'remaining' => 1]);
+    $res->assertJsonPath('children.1.month', ['attended' => 0, 'absent' => 1, 'minutes' => 0, 'remaining' => 0]);
+    // The last 30 days: the unmarked, moved and hidden lessons are nobody's attendance.
+    $res->assertJsonPath('children.0.attendance', ['attended' => 1, 'absent' => 0, 'rate' => 100]);
+    $res->assertJsonPath('children.1.attendance', ['attended' => 0, 'absent' => 1, 'rate' => 0]);
+    // Nothing was handed out yet: both lists are there, and empty.
+    $res->assertJsonPath('homework', [])->assertJsonPath('materials', []);
 
     expect(collect($res->json('progress_reports'))->pluck('title')->all())->toBe(['May progress']);
 
@@ -270,7 +277,9 @@ it('shows a group lesson like a private one, only on the dates the child was in 
     expect($recent[0])->toMatchArray(['kind' => 'GROUP', 'status' => 'LATE', 'child_id' => $this->sara,
         'topic' => 'Noon sakinah', 'homework' => 'Revise page 4']);
     $res->assertJsonPath('children.1.groups.0.name', 'Tajweed Juniors');
-    $res->assertJsonPath('children.1.month', ['attended' => 1, 'absent' => 0, 'minutes' => 60]);
+    // One taken, one still to come this month: the month's bar reads 1 of 2.
+    $res->assertJsonPath('children.1.month', ['attended' => 1, 'absent' => 0, 'minutes' => 60, 'remaining' => 1]);
+    $res->assertJsonPath('children.1.attendance', ['attended' => 1, 'absent' => 0, 'rate' => 100]);
 
     // The lesson's staff notes and the per-child note on the sheet stay inside the academy.
     expect($res->getContent())->not->toContain('Staff-only remark')->not->toContain('Private teacher note');
@@ -290,4 +299,29 @@ it('shows the hours left on a child’s package', function () {
         ->assertJsonPath('children.0.packages.0.total_minutes', 630)
         ->assertJsonPath('children.0.packages.0.remaining_minutes', 420);
     $res->assertJsonPath('children.1.packages', []);
+});
+
+it('keeps a family’s old long link working when the office’s next look turns it into the short one', function () {
+    $old = str_repeat('Ab3', 16);
+    $this->asAcademy($this->academy);
+    DB::table('guardians')->where('id', $this->parent)->update(['portal_token' => $old, 'portal_issued_at' => now()]);
+    $this->clearTenantContext();
+    portalPage($this, $old)->assertOk();
+
+    Sanctum::actingAs($this->owner);
+    $url = $this->getJson("/api/guardians/{$this->parent}/portal")->assertOk()->json('url');
+    expect($url)->toMatch('#/p/[a-hjkmnp-z2-9]{12}$#');
+    // Reading it again does not move it a second time.
+    expect($this->getJson("/api/guardians/{$this->parent}/portal")->json('url'))->toBe($url);
+    $short = substr($url, strrpos($url, '/p/') + 3);
+
+    // Both open the same page: the message the parent saved months ago, and the new short link.
+    portalPage($this, $old)->assertOk()->assertJsonPath('guardian.name', 'Umm Adam');
+    portalPage($this, $short)->assertOk()->assertJsonPath('guardian.name', 'Umm Adam');
+
+    // Replacing the link is a clean break — the old long one dies with the short one.
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/guardians/{$this->parent}/portal", ['rotate' => true])->assertOk();
+    portalPage($this, $old)->assertNotFound();
+    portalPage($this, $short)->assertNotFound();
 });

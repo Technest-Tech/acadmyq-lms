@@ -165,7 +165,10 @@ export interface PortalChild {
     lesson_minutes?: number | null;
     expires_on: string | null;
   }[];
-  month: { attended: number; absent: number; minutes: number };
+  /** This calendar month: lessons taken, missed, the minutes taken, and how many are still to come. */
+  month: { attended: number; absent: number; minutes: number; remaining: number };
+  /** The last 30 days, private and group lessons together; `rate` is null until a lesson counts. */
+  attendance: { attended: number; absent: number; rate: number | null };
   /** A centre's private subscriptions (docs/centre-profile/01): lessons left of sold per subject; replaces the package bars when present. */
   subscriptions?: PortalSubscription[];
   next_lesson: PortalLesson | null;
@@ -204,6 +207,46 @@ export interface PortalTermReport {
   published_at: string;
 }
 
+/** A file the teacher attached — opened through the page's own `/p/{token}/file/{id}`. */
+export interface PortalFile {
+  name: string;
+  size: number;
+  mime: string;
+}
+
+export type PortalHomeworkStatus = "ASSIGNED" | "DONE" | "PARTIAL" | "NOT_DONE";
+
+/** Homework the teacher handed a child (or the child's group — then `group_name` is set). */
+export interface PortalHomework {
+  id: string;
+  child_id: string;
+  title: string;
+  body: string | null;
+  /** "YYYY-MM-DD" */
+  due_on: string | null;
+  /** How it went once the teacher checked it; a group's homework stays ASSIGNED. */
+  status: PortalHomeworkStatus;
+  checked_at: string | null;
+  given_at: string;
+  teacher: string | null;
+  group_name: string | null;
+  link_url: string | null;
+  file: PortalFile | null;
+}
+
+/** Something to study from: a file, a link, or both. */
+export interface PortalMaterial {
+  id: string;
+  child_id: string;
+  title: string;
+  body: string | null;
+  given_at: string;
+  teacher: string | null;
+  group_name: string | null;
+  link_url: string | null;
+  file: PortalFile | null;
+}
+
 export interface PortalProgressReport {
   id: string;
   child_id: string;
@@ -239,6 +282,9 @@ export interface PortalPayload {
   children: PortalChild[];
   upcoming: PortalLesson[];
   recent: PortalLesson[];
+  /** Open homework first (soonest due on top), then what was checked in the last two months. */
+  homework: PortalHomework[];
+  materials: PortalMaterial[];
   progress_reports: PortalProgressReport[];
   invoices: PortalInvoice[];
   balance: { currency: string; due_minor: number }[];

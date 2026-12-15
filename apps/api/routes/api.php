@@ -119,6 +119,7 @@ use App\Http\Controllers\People\GuardianPortalController;
 use App\Http\Controllers\People\StaffController;
 use App\Http\Controllers\People\StaffSalaryController;
 use App\Http\Controllers\People\StudentController;
+use App\Http\Controllers\People\StudyItemController;
 use App\Http\Controllers\People\TeacherController;
 use App\Http\Controllers\People\TeamActorController;
 use App\Http\Controllers\Public\AcademyPaymentController;
@@ -232,6 +233,8 @@ Route::middleware(['throttle:60,1'])->group(function () {
     Route::get('/rc/{token}', [ReceiptController::class, 'publicShow']);
     // The parent's page — one private link per family: children, lessons, reports, bills (read-only).
     Route::get('/p/{token}', [GuardianPortalController::class, 'publicShow']);
+    // A file the teacher attached to a homework or a material: answers with a fresh signed address.
+    Route::get('/p/{token}/files/{id}', [GuardianPortalController::class, 'publicFile']);
     // One payment link per family: every child's due package bill and the total, on one page.
     Route::get('/f/{token}', [FamilyPayController::class, 'publicShow']);
     // ── Centre enrolment form (docs/centre-profile Phase 2 §6) ───────────────────────────────────
@@ -824,6 +827,12 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::post('/guardians/{id}/portal', [GuardianPortalController::class, 'issue']);
     Route::delete('/guardians/{id}/portal', [GuardianPortalController::class, 'revoke']);
     Route::post('/guardians/{id}/portal/send', [GuardianPortalController::class, 'send']);
+    // الواجبات والمواد — homework and study material a teacher hands a student or a group; the parent
+    // reads them on `/p/{token}`. A TEACHER is confined to their own students and groups.
+    Route::get('/study-items', [StudyItemController::class, 'index']);
+    Route::post('/study-items', [StudyItemController::class, 'store']);
+    Route::patch('/study-items/{id}', [StudyItemController::class, 'update']);
+    Route::delete('/study-items/{id}', [StudyItemController::class, 'destroy']);
 
     Route::get('/students', [StudentController::class, 'index']);
     Route::post('/students', [StudentController::class, 'store']);

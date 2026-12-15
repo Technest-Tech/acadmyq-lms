@@ -7,6 +7,7 @@ import {
   GraduationCap,
   Layers,
   ListChecks,
+  NotebookPen,
   Settings2,
   UserCheck,
   UserCircle2,
@@ -25,6 +26,7 @@ import { formatNameList } from "@/components/students/teacher-links-field";
 import { EnrollmentWizard } from "@/components/students/enrollment-wizard";
 import { StudentLessonLog } from "@/components/students/student-lesson-log";
 import { SubscriptionsCard } from "@/components/students/subscriptions-card";
+import { StudyItemsPanel } from "@/components/study/study-items-panel";
 import { FactCard } from "@/components/ui/profile-card";
 import { ScheduleTrialModal } from "@/components/students/schedule-trial-modal";
 import {
@@ -53,7 +55,7 @@ import { fetchRoster } from "@/lib/roster";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
-type TabKey = "profile" | "subscription" | "teacher" | "schedule" | "lessons" | "settings";
+type TabKey = "profile" | "subscription" | "teacher" | "schedule" | "lessons" | "study" | "settings";
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -88,7 +90,7 @@ export function StudentProfile({ studentId }: { studentId: string }) {
   const [notFound, setNotFound] = useState(false);
   const [tab, setTab] = useState<TabKey>(() => {
     const wanted = search?.get("tab");
-    return wanted === "subscription" || wanted === "teacher" || wanted === "schedule" || wanted === "lessons" || wanted === "settings" ? wanted : "profile";
+    return wanted === "subscription" || wanted === "teacher" || wanted === "schedule" || wanted === "lessons" || wanted === "study" || wanted === "settings" ? wanted : "profile";
   });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -144,6 +146,8 @@ export function StudentProfile({ studentId }: { studentId: string }) {
         icon: ListChecks,
       });
     }
+    // Homework and study material the teacher handed this student — what the parent's page shows.
+    list.push({ key: "study", label: t("profile.tabStudy"), icon: NotebookPen });
     if (canEdit) {
       list.push({
         key: "settings",
@@ -474,6 +478,12 @@ export function StudentProfile({ studentId }: { studentId: string }) {
       )}
 
       {tab === "lessons" && can("session.read") && <StudentLessonLog studentId={studentId} />}
+
+      {tab === "study" && (
+        <div className="bg-card rounded-2xl border p-4 sm:p-5">
+          <StudyItemsPanel target={{ studentId }} />
+        </div>
+      )}
 
       {tab === "settings" &&
         canEdit &&

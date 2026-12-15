@@ -15,6 +15,7 @@ import { FollowUpCard } from "@/components/students/follow-up-card";
 import { StudentForm } from "@/components/students/student-form";
 import { StudentsList } from "@/components/students/students-list";
 import { TeacherStudentSessions } from "@/components/students/teacher-student-sessions";
+import { StudyItemsPanel } from "@/components/study/study-items-panel";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -59,9 +60,12 @@ const SEGMENT_FILTERS: Record<SegmentKey, Record<string, string>> = {
 
 export function StudentManager() {
   const t = useTranslations("students");
+  const tStudy = useTranslations("studyItems");
   const router = useRouter();
   const { can, session } = useAuth();
   const isTeacher = session?.role === "TEACHER";
+  // The teacher's popup on one of their students opens on the lessons, every time.
+  const [teacherTab, setTeacherTab] = useState<"sessions" | "study">("sessions");
   // A learning centre's call list (follow-up-card) sits above the roll: the "group students" page
   // that a Quran academy keeps is hidden from a centre's sidebar (app-shell CENTRE_HIDDEN_KEYS).
   const centreLook = useCentreLook();
@@ -86,6 +90,7 @@ export function StudentManager() {
 
   const openStudent = (id: string, name: string) => {
     if (isTeacher) {
+      setTeacherTab("sessions");
       setModal({ kind: "teacher-sessions", id, name });
       return;
     }
@@ -255,10 +260,33 @@ export function StudentManager() {
         size="md"
       >
         {modal.kind === "teacher-sessions" && (
-          <TeacherStudentSessions
-            studentId={modal.id}
-            studentName={modal.name}
-          />
+          <div className="space-y-4">
+            {/* The teacher's two views of their student: the lessons, and what they handed them. */}
+            <div role="tablist" className="bg-muted flex gap-1 rounded-xl p-1">
+              {(["sessions", "study"] as const).map((key) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={teacherTab === key}
+                  onClick={() => setTeacherTab(key)}
+                  data-testid={`teacher-student-tab-${key}`}
+                  className={
+                    teacherTab === key
+                      ? "bg-background flex-1 rounded-lg px-3 py-2 text-sm font-semibold shadow-sm"
+                      : "text-muted-foreground hover:text-foreground flex-1 rounded-lg px-3 py-2 text-sm font-medium"
+                  }
+                >
+                  {key === "sessions" ? tStudy("lessonsTab") : tStudy("title")}
+                </button>
+              ))}
+            </div>
+            {teacherTab === "sessions" ? (
+              <TeacherStudentSessions studentId={modal.id} studentName={modal.name} />
+            ) : (
+              <StudyItemsPanel target={{ studentId: modal.id }} />
+            )}
+          </div>
         )}
       </Modal>
 

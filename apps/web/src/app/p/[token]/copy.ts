@@ -3,7 +3,7 @@
  * language is the PARENT's choice (`?lang=`), not the staff locale cookie that drives the app — the
  * same reason the report card keeps its own copy.
  */
-import type { PortalAttendanceMark, PortalInvoice, PortalLessonStatus } from "@/lib/portal-api";
+import type { PortalAttendanceMark, PortalHomeworkStatus, PortalInvoice, PortalLessonStatus } from "@/lib/portal-api";
 import { formatMoney } from "@/lib/money";
 import type { LevelLabel } from "@/lib/levels";
 
@@ -52,6 +52,18 @@ export function hours(minutes: number, lang: Lang): string {
   const h = Math.round((minutes / 60) * 10) / 10;
   if (!Number.isInteger(h)) return lang === "ar" ? `${num(h, lang)} ساعة` : `${num(h, lang)} hrs`;
   return counted(h, lang, { one: "ساعة واحدة", two: "ساعتان", few: "ساعات", many: "ساعة" }, ["hour", "hours"]);
+}
+
+function homeworks(n: number, lang: Lang): string {
+  return counted(n, lang, { one: "واجب واحد", two: "واجبان", few: "واجبات", many: "واجباً" }, ["homework", "homeworks"]);
+}
+
+/** "240 KB" / "1.4 MB" — a file's size beside its name. */
+export function fileSize(bytes: number, lang: Lang): string {
+  const mb = bytes / 1_048_576;
+  if (mb >= 1) return lang === "ar" ? `${num(Math.round(mb * 10) / 10, lang)} م.ب` : `${num(Math.round(mb * 10) / 10, lang)} MB`;
+  const kb = Math.max(1, Math.round(bytes / 1024));
+  return lang === "ar" ? `${num(kb, lang)} ك.ب` : `${num(kb, lang)} KB`;
 }
 
 export function minutesText(n: number, lang: Lang): string {
@@ -139,21 +151,53 @@ export function plainDate(ymd: string, lang: Lang, withYear = false): string {
 
 type Copy = {
   hello: (name: string) => string;
-  intro: (academy: string) => string;
   otherLang: string;
-  children: string;
+  /** The five pages, as the navigation names them. */
+  nav: { home: string; lessons: string; homework: string; reports: string; bills: string };
+  home: {
+    now: string;
+    homeworkOpen: (n: number) => string;
+    soonest: (date: string) => string;
+    homeworkClear: string;
+    homeworkDone: (done: number, total: number) => string;
+  };
+  /** The month as its lessons: taken, missed, still to come. */
+  track: { title: string; attended: string; absent: string; remaining: string; done: (n: number, total: number) => string; none: string };
+  attendanceRate: string;
+  /** A package's bar: how much was used of what was bought, and what is left. */
+  usedOf: (used: string, total: string) => string;
+  leftNote: (left: string) => string;
+  leftLow: (left: string) => string;
+  study: {
+    title: string;
+    note: string;
+    materials: string;
+    progress: string;
+    open: string;
+    checked: string;
+    fromLessons: string;
+    noHomework: string;
+    noOpen: string;
+    noMaterials: string;
+    dueToday: string;
+    dueTomorrow: string;
+    due: (date: string) => string;
+    late: (date: string) => string;
+    result: Record<PortalHomeworkStatus, string>;
+    openLink: string;
+  };
+  bills: { toPay: string; paid: string; paidSoFar: string; left: string };
   nextLesson: string;
   noNextLesson: string;
   outstanding: string;
   nothingDue: string;
-  thisMonth: string;
   attended: string;
   absent: string;
-  hoursLabel: string;
   /** Between names in a list. */
   comma: string;
+  /** After a label, before its value. */
+  colon: string;
   all: string;
-  tabs: { lessons: string; reports: string; invoices: string };
   comingUp: string;
   recent: string;
   noUpcoming: string;
@@ -161,9 +205,6 @@ type Copy = {
   today: string;
   tomorrow: string;
   group: string;
-  hoursLeft: (left: string, total: string) => string;
-  /** A centre's block: lessons left of the lessons sold. */
-  lessonsLeft: (left: number, total: number) => string;
   subscriptionFinished: string;
   expires: (date: string) => string;
   status: Record<PortalLessonStatus, string>;
@@ -241,30 +282,63 @@ type Copy = {
 export const COPY: Record<Lang, Copy> = {
   ar: {
     hello: (name) => `أهلاً، ${name}`,
-    intro: (academy) => `كل ما يخص أبناءك في ${academy}، في مكان واحد.`,
     otherLang: "English",
-    children: "الأبناء",
+    nav: { home: "الرئيسية", lessons: "الحصص", homework: "الواجبات", reports: "التقارير", bills: "الحساب" },
+    home: {
+      now: "المطلوب الآن",
+      homeworkOpen: (n) => `${homeworks(n, "ar")} بانتظار الحل`,
+      soonest: (date) => `أقرب موعد تسليم ${date}`,
+      homeworkClear: "لا توجد واجبات بانتظار الحل",
+      homeworkDone: (done, total) => `أُنجز ${num(done, "ar")} من ${num(total, "ar")}`,
+    },
+    track: {
+      title: "حصص هذا الشهر",
+      attended: "حضر",
+      absent: "غاب",
+      remaining: "قادمة",
+      done: (n, total) => `${num(n, "ar")} من ${lessons(total, "ar")}`,
+      none: "لا توجد حصص هذا الشهر",
+    },
+    attendanceRate: "نسبة الحضور",
+    usedOf: (used, total) => `${used} من ${total}`,
+    leftNote: (left) => `متبقٍ ${left}`,
+    leftLow: (left) => `متبقٍ ${left} فقط، قاربت الباقة على الانتهاء`,
+    study: {
+      title: "الواجبات والمواد",
+      note: "ما يطلبه المعلّم من واجبات، وما يرسله من ملفات وروابط للمذاكرة.",
+      materials: "مواد المذاكرة",
+      progress: "ما صحّحه المعلّم",
+      open: "بانتظار الحل",
+      checked: "تمّ تصحيحها",
+      fromLessons: "واجبات ذُكرت في الحصص",
+      noHomework: "لا توجد واجبات بعد. ستظهر هنا أول ما يضيفها المعلّم.",
+      noOpen: "لا يوجد واجب بانتظار الحل الآن.",
+      noMaterials: "لا توجد مواد بعد. ستظهر هنا الملفات والروابط التي يرسلها المعلّم.",
+      dueToday: "التسليم اليوم",
+      dueTomorrow: "التسليم غداً",
+      due: (date) => `التسليم ${date}`,
+      late: (date) => `متأخر، كان موعده ${date}`,
+      result: { ASSIGNED: "بانتظار الحل", DONE: "أُنجز", PARTIAL: "أُنجز جزئياً", NOT_DONE: "لم يُنجز" },
+      openLink: "افتح الرابط",
+    },
+    bills: { toPay: "بانتظار الدفع", paid: "مدفوعة", paidSoFar: "المدفوع حتى الآن", left: "المتبقي" },
     nextLesson: "الحصة القادمة",
     noNextLesson: "لا توجد حصص قريبة",
     outstanding: "المبلغ المستحق",
     nothingDue: "لا توجد مستحقات",
-    thisMonth: "هذا الشهر",
     attended: "حضور",
     absent: "غياب",
-    hoursLabel: "ساعات",
     comma: "، ",
-    all: "الكل",
-    tabs: { lessons: "الحصص", reports: "التقارير", invoices: "الفواتير" },
-    comingUp: "الحصص القادمة",
-    recent: "الحصص السابقة",
+    colon: ": ",
+    all: "كل الأبناء",
+    comingUp: "القادمة",
+    recent: "السابقة",
     noUpcoming: "لا توجد حصص في الأسبوعين القادمين.",
     noRecent: "لا توجد حصص مسجّلة في آخر شهرين.",
     today: "اليوم",
     tomorrow: "غداً",
     group: "مجموعة",
-    hoursLeft: (left, total) => `متبقٍ ${left} من ${total}`,
-    lessonsLeft: (left, total) => `متبقٍ ${num(left, "ar")} من ${lessons(total, "ar")}`,
-    subscriptionFinished: "انتهى الاشتراك — بانتظار التجديد",
+    subscriptionFinished: "انتهى الاشتراك، بانتظار التجديد",
     expires: (date) => `تنتهي ${date}`,
     status: {
       SCHEDULED: "قادمة",
@@ -346,30 +420,63 @@ export const COPY: Record<Lang, Copy> = {
   },
   en: {
     hello: (name) => `Hello, ${name}`,
-    intro: (academy) => `Everything about your children at ${academy}, in one place.`,
     otherLang: "العربية",
-    children: "Children",
+    nav: { home: "Home", lessons: "Lessons", homework: "Homework", reports: "Reports", bills: "Account" },
+    home: {
+      now: "Needs you now",
+      homeworkOpen: (n) => `${homeworks(n, "en")} to do`,
+      soonest: (date) => `Next one is due ${date}`,
+      homeworkClear: "No homework waiting",
+      homeworkDone: (done, total) => `${num(done, "en")} of ${num(total, "en")} done`,
+    },
+    track: {
+      title: "This month's lessons",
+      attended: "Attended",
+      absent: "Missed",
+      remaining: "To come",
+      done: (n, total) => `${num(n, "en")} of ${lessons(total, "en")}`,
+      none: "No lessons this month",
+    },
+    attendanceRate: "Attendance",
+    usedOf: (used, total) => `${used} of ${total}`,
+    leftNote: (left) => `${left} left`,
+    leftLow: (left) => `Only ${left} left, the package is nearly used up`,
+    study: {
+      title: "Homework and material",
+      note: "The homework the teacher sets, and the files and links they send to study from.",
+      materials: "Study material",
+      progress: "Checked by the teacher",
+      open: "To do",
+      checked: "Checked",
+      fromLessons: "Homework set in lessons",
+      noHomework: "No homework yet. It shows here as soon as the teacher adds it.",
+      noOpen: "No homework waiting right now.",
+      noMaterials: "No material yet. Files and links the teacher sends show here.",
+      dueToday: "Due today",
+      dueTomorrow: "Due tomorrow",
+      due: (date) => `Due ${date}`,
+      late: (date) => `Late, was due ${date}`,
+      result: { ASSIGNED: "To do", DONE: "Done", PARTIAL: "Partly done", NOT_DONE: "Not done" },
+      openLink: "Open the link",
+    },
+    bills: { toPay: "To pay", paid: "Paid", paidSoFar: "Paid so far", left: "Left to pay" },
     nextLesson: "Next lesson",
     noNextLesson: "No lessons coming up",
     outstanding: "Amount due",
     nothingDue: "Nothing due",
-    thisMonth: "This month",
     attended: "Attended",
     absent: "Absent",
-    hoursLabel: "Hours",
     comma: ", ",
-    all: "All",
-    tabs: { lessons: "Lessons", reports: "Reports", invoices: "Invoices" },
+    colon: ": ",
+    all: "All children",
     comingUp: "Coming up",
-    recent: "Recent lessons",
+    recent: "Past",
     noUpcoming: "No lessons in the next two weeks.",
     noRecent: "No lessons recorded in the last two months.",
     today: "Today",
     tomorrow: "Tomorrow",
     group: "Group",
-    hoursLeft: (left, total) => `${left} left of ${total}`,
-    lessonsLeft: (left, total) => `${num(left, "en")} left of ${lessons(total, "en")}`,
-    subscriptionFinished: "Subscription finished — awaiting renewal",
+    subscriptionFinished: "Subscription finished, awaiting renewal",
     expires: (date) => `Expires ${date}`,
     status: {
       SCHEDULED: "Upcoming",

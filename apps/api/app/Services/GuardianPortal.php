@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Support\AcademyUrl;
 use App\Support\StudentTeachers;
+use App\Support\StudyItems;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -13,7 +14,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * What a parent sees on their page (`/p/{token}`): their children, the lessons coming up, the
- * lessons just taken with their reports, the approved monthly reports, and the family's bills.
+ * lessons just taken with their reports, the homework and study material the teacher handed them,
+ * the approved monthly reports, and the family's bills.
  *
  * Runs inside the family's tenant context (GuardianPortalController sets it), so RLS scopes every
  * read; this class only decides WHICH rows a parent is shown and in what shape. The payload is an
@@ -38,6 +40,14 @@ final class GuardianPortal
     private const PROGRESS_LIMIT = 12;
 
     private const INVOICE_LIMIT = 24;
+
+    /** The attendance rate's window on a child's card. */
+    private const ATTENDANCE_DAYS = 30;
+
+    /** Homework already checked stays on the page this long; open homework stays until it is. */
+    private const HOMEWORK_DAYS = 60;
+
+    private const STUDY_LIMIT = 80;
 
     /** A private lesson's status as the parent reads it. RESCHEDULED never shows: its successor does. */
     private const PRIVATE_STATUS = [
@@ -98,6 +108,7 @@ final class GuardianPortal
             ),
             'upcoming' => $upcoming,
             'recent' => $recent,
+            ...$this->study($ids, $now),
             'progress_reports' => $this->progressReports($ids),
             ...$this->invoices($guardianId, $academyId, $tz, $now),
             ...$centre['family'],
@@ -171,9 +182,30 @@ final class GuardianPortal
             ->get()
             ->keyBy('student_id');
 
+        // What is still to come this month — with the lessons taken it makes the month's bar.
+        $at = $now->toIso8601String();
+        $privateLeft = DB::table('sessions')
+            ->whereIn('student_id', $ids)
+            ->whereNull('hidden_at')
+            ->where('status', 'SCHEDULED')
+            ->where('scheduled_at_utc', '>', $at)
+            ->where('scheduled_at_utc', '<', $to)
+            ->groupBy('student_id')
+            ->selectRaw('student_id, count(*) as n')
+            ->pluck('n', 'student_id');
+        $groupLeft = $this->groupLessons($ids)
+            ->where('g.status', 'ACTIVE')
+            ->where('l.status', 'SCHEDULED')
+            ->where('l.scheduled_at_utc', '>', $at)
+            ->where('l.scheduled_at_utc', '<', $to)
+            ->groupBy('m.student_id')
+            ->selectRaw('m.student_id, count(*) as n')
+            ->pluck('n', 'student_id');
+
+        $attendance = $this->attendance($ids, $now);
         $lessons = app(LessonPackages::class);
 
-        return $children->map(function (object $child) use ($groups, $packages, $private, $group, $upcoming, $lessons): array {
+        return $children->map(function (object $child) use ($groups, $packages, $private, $group, $upcoming, $lessons, $privateLeft, $groupLeft, $attendance): array {
             $id = (string) $child->id;
             $p = $private->get($id);
             $g = $group->get($id);
@@ -201,10 +233,114 @@ final class GuardianPortal
                     'attended' => (int) ($p->attended ?? 0) + (int) ($g->attended ?? 0),
                     'absent' => (int) ($p->absent ?? 0) + (int) ($g->absent ?? 0),
                     'minutes' => (int) ($p->minutes ?? 0) + (int) ($g->minutes ?? 0),
+                    'remaining' => (int) ($privateLeft[$id] ?? 0) + (int) ($groupLeft[$id] ?? 0),
                 ],
+                'attendance' => $attendance[$id] ?? ['attended' => 0, 'absent' => 0, 'rate' => null],
                 'next_lesson' => $next,
             ];
         })->values()->all();
+    }
+
+    /**
+     * Each child's attendance over the last ATTENDANCE_DAYS days, private and group lessons
+     * together: came (late counts — the child was there) against did not come, excused or not. A
+     * cancelled lesson is nobody's absence, so it is in neither. `rate` is null until a lesson counts.
+     *
+     * @param  list<string>  $ids
+     * @return array<string, array{attended: int, absent: int, rate: ?int}>
+     */
+    private function attendance(array $ids, Carbon $now): array
+    {
+        $since = $now->copy()->subDays(self::ATTENDANCE_DAYS)->toIso8601String();
+        $at = $now->toIso8601String();
+
+        $private = DB::table('sessions')
+            ->whereIn('student_id', $ids)
+            ->whereNull('hidden_at')
+            ->where('scheduled_at_utc', '>=', $since)
+            ->where('scheduled_at_utc', '<=', $at)
+            ->groupBy('student_id')
+            ->selectRaw("student_id,
+                count(*) filter (where status in ('ATTENDED','FREE')) as attended,
+                count(*) filter (where status in ('ABSENT_UNEXCUSED','ABSENT_EXCUSED')) as absent")
+            ->get();
+
+        $group = DB::table('class_group_attendance as a')
+            ->join('class_group_lessons as l', 'l.id', '=', 'a.lesson_id')
+            ->whereIn('a.student_id', $ids)
+            ->where('l.status', 'HELD')
+            ->where('l.scheduled_at_utc', '>=', $since)
+            ->where('l.scheduled_at_utc', '<=', $at)
+            ->groupBy('a.student_id')
+            ->selectRaw("a.student_id,
+                count(*) filter (where a.status in ('PRESENT','LATE')) as attended,
+                count(*) filter (where a.status in ('ABSENT','EXCUSED')) as absent")
+            ->get();
+
+        $out = [];
+        foreach ($private->concat($group) as $row) {
+            $id = (string) $row->student_id;
+            $out[$id] ??= ['attended' => 0, 'absent' => 0, 'rate' => null];
+            $out[$id]['attended'] += (int) $row->attended;
+            $out[$id]['absent'] += (int) $row->absent;
+        }
+        foreach ($out as $id => $counts) {
+            $total = $counts['attended'] + $counts['absent'];
+            $out[$id]['rate'] = $total > 0 ? (int) round($counts['attended'] * 100 / $total) : null;
+        }
+
+        return $out;
+    }
+
+    /**
+     * What the teacher handed each child (StudyItems): homework — everything still open, and what
+     * was checked in the last HOMEWORK_DAYS days — and the study material. Open homework comes
+     * first, soonest due on top. A file is named and sized here; its address is the page's own
+     * `/p/{token}/files/{id}`, which signs it on the click.
+     *
+     * @param  list<string>  $ids
+     * @return array{homework: list<array<string, mixed>>, materials: list<array<string, mixed>>}
+     */
+    private function study(array $ids, Carbon $now): array
+    {
+        $since = $now->copy()->subDays(self::HOMEWORK_DAYS);
+
+        $rows = StudyItems::forStudents($ids)->map(fn (object $r): array => [
+            'id' => (string) $r->id,
+            'child_id' => (string) $r->student_id,
+            'kind' => (string) $r->kind,
+            'title' => (string) $r->title,
+            'body' => $r->body,
+            'due_on' => $r->due_on,
+            // A group's homework has no single child's result: it reads as given, never as late.
+            'status' => $r->group_id !== null ? 'ASSIGNED' : (string) $r->status,
+            'checked_at' => $r->status_at !== null ? Carbon::parse($r->status_at)->utc()->toIso8601String() : null,
+            'given_at' => Carbon::parse($r->created_at)->utc()->toIso8601String(),
+            'teacher' => $r->teacher_name,
+            'group_name' => $r->group_name,
+            'link_url' => $r->link_url,
+            'file' => StudyItems::fileOf($r),
+        ]);
+
+        $homework = $rows->where('kind', 'HOMEWORK')
+            ->filter(fn (array $h): bool => $h['status'] === 'ASSIGNED'
+                ? ($h['group_name'] === null || Carbon::parse($h['given_at'])->gte($since))
+                : Carbon::parse($h['checked_at'] ?? $h['given_at'])->gte($since))
+            ->sortBy(fn (array $h): string => ($h['status'] === 'ASSIGNED' ? '0' : '1')
+                .($h['status'] === 'ASSIGNED' ? ($h['due_on'] ?? '9999-99-99') : ''))
+            ->values();
+        // Stable within the two halves: open by due date, checked newest first (forStudents' order).
+        $open = $homework->where('status', 'ASSIGNED')->values();
+        $checked = $homework->where('status', '<>', 'ASSIGNED')->values();
+
+        $strip = fn (array $row): array => array_diff_key($row, ['kind' => true]);
+
+        return [
+            'homework' => $open->concat($checked)->take(self::STUDY_LIMIT)->map($strip)->values()->all(),
+            'materials' => $rows->where('kind', 'MATERIAL')->take(self::STUDY_LIMIT)
+                ->map(fn (array $row): array => array_diff_key($row, ['kind' => true, 'due_on' => true, 'status' => true, 'checked_at' => true]))
+                ->values()->all(),
+        ];
     }
 
     /**

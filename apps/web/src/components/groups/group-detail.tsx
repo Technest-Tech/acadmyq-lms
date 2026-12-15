@@ -25,8 +25,10 @@ import {
   UsersRound,
   Video,
   Wallet,
+  NotebookPen,
 } from "lucide-react";
 import Link from "next/link";
+import { StudyItemsPanel } from "@/components/study/study-items-panel";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState, type ComponentType, type ReactNode } from "react";
@@ -59,14 +61,15 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useLevelWord } from "@/lib/levels";
 
-type Tab = "lessons" | "members" | "grades" | "reports" | "money" | "accounts" | "overview";
-const TABS: Tab[] = ["lessons", "members", "grades", "reports", "money", "accounts", "overview"];
+type Tab = "lessons" | "members" | "study" | "grades" | "reports" | "money" | "accounts" | "overview";
+const TABS: Tab[] = ["lessons", "members", "study", "grades", "reports", "money", "accounts", "overview"];
 /** A centre's tabs (docs/centre-profile, Phase 2 §5): the grade sheet and the term reports. */
 const CENTRE_TABS: Tab[] = ["grades", "reports"];
 /** A centre's tabs carry an icon each. */
 const TAB_ICONS: Record<Tab, LucideIcon> = {
   lessons: CalendarDays,
   members: UsersRound,
+  study: NotebookPen,
   grades: BookOpenCheck,
   reports: FileText,
   money: Wallet,
@@ -85,6 +88,7 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
   const tTerm = useTranslations("courseTerm");
   const word = useLevelWord();
   const tg = useTranslations("grades");
+  const tStudy = useTranslations("studyItems");
   const { can } = useAuth();
   const router = useRouter();
   const search = useSearchParams();
@@ -420,7 +424,7 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
                 data-testid={`group-tab-${key}`}
               >
                 <Icon className="size-4" aria-hidden />
-                {CENTRE_TABS.includes(key) ? tg(`tabs.${key}`) : t(`detail.tabs.${key}`)}
+                {key === "study" ? tStudy("title") : CENTRE_TABS.includes(key) ? tg(`tabs.${key}`) : t(`detail.tabs.${key}`)}
                 {key === "lessons" && group.lessons.overdue > 0 && (
                   <span className="rounded-full bg-rose-500 px-1.5 text-xs font-bold text-white tabular-nums">{group.lessons.overdue}</span>
                 )}
@@ -446,7 +450,7 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
                 )}
                 data-testid={`group-tab-${key}`}
               >
-                {CENTRE_TABS.includes(key) ? tg(`tabs.${key}`) : t(`detail.tabs.${key}`)}
+                {key === "study" ? tStudy("title") : CENTRE_TABS.includes(key) ? tg(`tabs.${key}`) : t(`detail.tabs.${key}`)}
                 {key === "lessons" && group.lessons.overdue > 0 && (
                   <span className="ms-1.5 rounded-full bg-rose-500 px-1.5 text-xs font-bold text-white tabular-nums">{group.lessons.overdue}</span>
                 )}
@@ -462,6 +466,12 @@ export function GroupDetailScreen({ groupId }: { groupId: string }) {
           <GroupMembersPanel group={group} onChanged={setGroup} />
           {centre && <WaitlistPanel group={group} onGroupChanged={setGroup} />}
         </>
+      )}
+      {/* Homework and material handed to the whole group — every member's parent reads them. */}
+      {tab === "study" && (
+        <div className="bg-card rounded-2xl border p-4 sm:p-5">
+          <StudyItemsPanel target={{ groupId: group.id }} />
+        </div>
       )}
       {tab === "grades" && <GradeSheet groupId={group.id} />}
       {tab === "reports" && <TermReportsPanel groupId={group.id} />}
