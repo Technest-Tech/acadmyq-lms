@@ -8,7 +8,6 @@ declare(strict_types=1);
 | invoicing engine.
 */
 return [
-    'web_trial' => (bool) env('WEB_SELF_TRIAL', false),
 
     // Default free-trial length for a new academy subscription (days). The FREE plan is sold as
     // a 5-day, full-feature trial; on expiry the subscription pauses (and per

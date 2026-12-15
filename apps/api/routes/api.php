@@ -56,7 +56,6 @@ use App\Http\Controllers\CentreDashboardController;
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\ClientErrorController;
 use App\Http\Controllers\Crm\LeadController;
-use App\Http\Controllers\DemoSlotController;
 use App\Http\Controllers\Enrolment\EnrolmentFormController;
 use App\Http\Controllers\Enrolment\EnrolmentRequestController;
 use App\Http\Controllers\EntitlementController;
@@ -127,8 +126,6 @@ use App\Http\Controllers\Public\AcademyPaymentController;
 use App\Http\Controllers\Public\BrandAssetController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use App\Http\Controllers\Public\EnrolmentController as PublicEnrolmentController;
-use App\Http\Controllers\Public\SelfTrialController;
-use App\Http\Controllers\Public\ShowcaseController;
 use App\Http\Controllers\Public\TenantSiteController;
 use App\Http\Controllers\Public\WhatsAppConnectController;
 use App\Http\Controllers\Quality\QualityReportController;
@@ -330,15 +327,6 @@ Route::middleware(['throttle:60,1'])->group(function () {
 | once, so a ceiling that low costs a real visitor nothing and makes the endpoint useless as a spam
 | target. The controller adds a honeypot; between them there is no captcha to fail on a slow phone.
 */
-if (app()->environment('showcase')) {
-    Route::post('/public/showcase', ShowcaseController::class)->middleware('throttle:3,1,showcase-launch');
-}
-
-Route::get('/public/self-trial', [SelfTrialController::class, 'status'])->middleware('throttle:60,1');
-Route::post('/public/self-trial/start', [SelfTrialController::class, 'start'])->middleware('throttle:demo-requests');
-Route::post('/public/self-trial/verify', [SelfTrialController::class, 'verify'])->middleware('throttle:8,1');
-Route::post('/public/self-trial/progress', [SelfTrialController::class, 'progress'])->middleware('throttle:40,1');
-Route::get('/public/demo-slots', [DemoSlotController::class, 'available'])->middleware('throttle:60,1');
 Route::middleware(['throttle:60,1', 'throttle:demo-requests'])
     ->post('/public/demo-requests', [PublicDemoRequestController::class, 'store']);
 
@@ -740,8 +728,6 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // Marketing demo requests (Super Admin, platform.manage) — the inbox behind the public form on
     // acadmyq.com. Platform-scoped: these prospects belong to no academy, which is exactly why they
     // cannot live in an academy's own `crm_leads` pipeline.
-    Route::get('/admin/demo-slots', [DemoSlotController::class, 'manage']);
-    Route::post('/admin/demo-slots', [DemoSlotController::class, 'change']);
     Route::get('/admin/demo-requests', [AdminDemoRequestController::class, 'index']);
     Route::patch('/admin/demo-requests/{id}', [AdminDemoRequestController::class, 'update'])->whereUuid('id');
 

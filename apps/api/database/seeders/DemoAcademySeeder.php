@@ -103,7 +103,7 @@ class DemoAcademySeeder extends Seeder
         ];
     }
 
-    public function seedPlatformCatalog(): void
+    private function seedPlatformCatalog(): void
     {
         DB::table('academy_types')->updateOrInsert(
             ['code' => 'QURAN'],

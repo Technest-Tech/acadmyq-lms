@@ -2,15 +2,9 @@
 
 import { CircleAlert, CircleCheck } from "lucide-react";
 import { usePathname } from "next/navigation";
-import { TrialAccess, trialUrl } from "./trial-access";
-import { useId, useState, useEffect } from "react";
-import {
-  PRODUCTS,
-  type MarketingContent,
-  type ProductInterest,
-} from "@/content/marketing";
-import { market } from "@/content/marketing/market";
-import { DemoSlots, slotLabel } from "./demo-slots";
+import { useId, useState } from "react";
+import { PRODUCTS, type MarketingContent, type ProductInterest } from "@/content/marketing";
+import { COUNTRIES } from "@/lib/countries";
 import type { Locale } from "@/i18n/config";
 import { apiBase } from "@/lib/api-base";
 import { cn } from "@/lib/utils";
@@ -38,53 +32,27 @@ type Status = "idle" | "submitting" | "done";
 
 type FieldName = "name" | "phone" | "email" | "product" | "consent";
 
-const FIELD_NAMES: FieldName[] = [
-  "name",
-  "phone",
-  "email",
-  "product",
-  "consent",
-];
+const FIELD_NAMES: FieldName[] = ["name", "phone", "email", "product", "consent"];
 
 export function DemoForm({
   t,
   locale,
-  trial = false,
-  offer = "",
   className,
   defaultProduct = "UNDECIDED",
 }: {
   t: MarketingContent;
   locale: Locale;
-  trial?: boolean;
-  offer?: string;
   className?: string;
   /** Which product is ticked when the form opens — the one the page around it is selling. */
   defaultProduct?: ProductInterest;
 }) {
-  const ar = locale === "ar";
-  const [retry, setRetry] = useState(0);
-  const [booked, setBooked] = useState(0);
-  const [auto, setAuto] = useState(false);
-  const [nonce, setNonce] = useState("");
-  useEffect(() => {
-    if (!trial) return;
-    const c = new AbortController();
-    fetch(trialUrl(), { signal: c.signal, cache: "no-store" })
-      .then((r) => r.json())
-      .then((data) => setAuto(data.enabled === true))
-      .catch(() => {});
-    return () => c.abort();
-  }, [trial]);
   const f = t.form;
   const pathname = usePathname();
   const uid = useId();
 
   const [status, setStatus] = useState<Status>("idle");
   const [formError, setFormError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<
-    Partial<Record<FieldName, string>>
-  >({});
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldName, string>>>({});
   const [product, setProduct] = useState<ProductInterest>(defaultProduct);
 
   const id = (name: string) => `${uid}-${name}`;
@@ -103,11 +71,6 @@ export function DemoForm({
     const local: Partial<Record<FieldName, string>> = {};
     if (value("name").length < 2) local.name = f.errors.name;
     if (value("phone").length < 6) local.phone = f.errors.phone;
-    if (auto && !value("email")) local.email = f.errors.email;
-    if (auto && value("academy").length < 2) {
-      setFormError(ar ? "اكتب اسم الأكاديمية." : "Enter the academy name.");
-      return;
-    }
     if (!data.get("consent")) local.consent = f.errors.consent;
 
     if (Object.keys(local).length > 0) {
@@ -123,47 +86,25 @@ export function DemoForm({
     setFieldErrors({});
 
     try {
-      const res = await fetch(
-        auto ? trialUrl() + "/start" : `${apiBase()}/api/public/demo-requests`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-          },
-          body: JSON.stringify({
-            name: value("name"),
-            phone: value("phone"),
-            email: value("email") || null,
-            country: market.country,
-            slot: value("slot") ? Number(value("slot")) : null,
-            product,
-            academy: value("academy"),
-            kind: value("kind"),
-            offer: offer || value("size"),
-            message: [
-              trial ? "[Trial] " + offer : "[Demo]",
-              value("academy"),
-              value("size"),
-              value("message"),
-            ]
-              .filter(Boolean)
-              .join(" · "),
-            consent: true,
-            locale,
-            source: pathname + (trial ? "?intent=trial" : "?intent=demo"),
-            website: value("website"),
-          }),
-        },
-      );
+      const res = await fetch(`${apiBase()}/api/public/demo-requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          name: value("name"),
+          phone: value("phone"),
+          email: value("email") || null,
+          country: value("country") || null,
+          product,
+          role: value("role") || null,
+          message: value("message") || null,
+          consent: true,
+          locale,
+          source: pathname,
+          website: value("website"),
+        }),
+      });
 
       if (res.ok) {
-        if (auto) {
-          setNonce((await res.json()).nonce);
-          setStatus("idle");
-          return;
-        }
-        setBooked(Number(value("slot")));
         setStatus("done");
 
         return;
@@ -181,11 +122,6 @@ export function DemoForm({
           errors?: Record<string, string[]>;
         } | null;
         const returned = body?.errors ?? {};
-        if (returned.slot) {
-          setRetry((x) => x + 1);
-          setStatus("idle");
-          return;
-        }
         const mapped: Partial<Record<FieldName, string>> = {};
         for (const name of FIELD_NAMES) {
           if (returned[name]) mapped[name] = f.errors[name];
@@ -208,8 +144,6 @@ export function DemoForm({
     }
   }
 
-  if (nonce)
-    return <TrialAccess nonce={nonce} ar={ar} restart={() => setNonce("")} />;
   if (status === "done") {
     return (
       <div
@@ -222,23 +156,11 @@ export function DemoForm({
         )}
       >
         <div role="status" className="flex items-start gap-3">
-          <CircleCheck
-            aria-hidden
-            className="text-primary mt-0.5 size-6 shrink-0"
-          />
+          <CircleCheck aria-hidden className="text-primary mt-0.5 size-6 shrink-0" />
           <div>
             <h3 className="text-xl font-bold">{f.success.title}</h3>
             <p className="text-muted-foreground mt-2 leading-relaxed">
-              {booked
-                ? (ar
-                    ? "تم حجز موعد الشرح بتوقيت القاهرة. سنتواصل لتنسيق المكالمة. "
-                    : "Booked in Cairo time. We’ll contact you with joining details. ") +
-                  slotLabel(booked, ar)
-                : trial
-                  ? ar
-                    ? "هنكلمك لتجهيز التجربة."
-                    : "We’ll contact you to set up your trial."
-                  : f.success.body}
+              {f.success.body}
             </p>
           </div>
         </div>
@@ -260,12 +182,8 @@ export function DemoForm({
         className,
       )}
     >
-      <h3 className="text-2xl font-extrabold">
-        {trial ? (ar ? "طلب حساب تجريبي" : "Trial request") : f.title}
-      </h3>
-      <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
-        {f.body}
-      </p>
+      <h3 className="text-2xl font-extrabold">{f.title}</h3>
+      <p className="text-muted-foreground mt-2 text-sm leading-relaxed">{f.body}</p>
 
       {/* aria-live so the message is announced when it appears, not only seen. */}
       <div aria-live="polite">
@@ -277,11 +195,7 @@ export function DemoForm({
         ) : null}
       </div>
 
-      <form
-        noValidate
-        onSubmit={onSubmit}
-        className="relative mt-6 flex flex-col gap-5"
-      >
+      <form noValidate onSubmit={onSubmit} className="relative mt-6 flex flex-col gap-5">
         <Field
           id={id("name")}
           label={f.fields.name}
@@ -318,28 +232,16 @@ export function DemoForm({
               dir="ltr"
               placeholder={f.fields.phonePlaceholder}
               aria-invalid={Boolean(fieldErrors.phone)}
-              aria-describedby={
-                fieldErrors.phone ? errorId("phone") : undefined
-              }
-              className={cn(
-                inputClass(Boolean(fieldErrors.phone)),
-                "text-start",
-              )}
+              aria-describedby={fieldErrors.phone ? errorId("phone") : undefined}
+              className={cn(inputClass(Boolean(fieldErrors.phone)), "text-start")}
             />
           </Field>
 
           <Field
             id={id("email")}
             label={f.fields.email}
-            required={auto}
-            optional={auto ? undefined : f.fields.optional}
-            hint={
-              auto
-                ? ar
-                  ? "هنبعت لك رمز تأكيد"
-                  : "We’ll email a code"
-                : f.fields.emailHint
-            }
+            optional={f.fields.optional}
+            hint={f.fields.emailHint}
             hintId={`${uid}-email-hint`}
             error={fieldErrors.email}
             errorId={errorId("email")}
@@ -355,126 +257,100 @@ export function DemoForm({
               aria-describedby={
                 fieldErrors.email ? errorId("email") : `${uid}-email-hint`
               }
-              className={cn(
-                inputClass(Boolean(fieldErrors.email)),
-                "text-start",
-              )}
+              className={cn(inputClass(Boolean(fieldErrors.email)), "text-start")}
             />
           </Field>
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2">
           <Field
-            id={id("academy")}
-            label={ar ? "اسم الأكاديمية" : "Academy"}
-            required={auto}
-            optional={auto ? undefined : f.fields.optional}
+            id={id("country")}
+            label={f.fields.country}
+            optional={f.fields.optional}
           >
+            <select
+              id={id("country")}
+              name="country"
+              defaultValue=""
+              autoComplete="country"
+              className={cn(inputClass(false), "appearance-none")}
+            >
+              <option value="">{f.fields.countryPlaceholder}</option>
+              {COUNTRIES.map((country) => (
+                <option key={country.code} value={country.code}>
+                  {country.flag} {t.countryNames[country.code] ?? country.name}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field id={id("role")} label={f.fields.role} optional={f.fields.optional}>
             <input
-              id={id("academy")}
-              name="academy"
-              maxLength={120}
+              id={id("role")}
+              name="role"
+              type="text"
+              placeholder={f.fields.rolePlaceholder}
               className={inputClass(false)}
             />
           </Field>
-          {!offer && (
-            <Field
-              id={id("size")}
-              label={ar ? "عدد الطلاب" : "Student count"}
-              optional={f.fields.optional}
-            >
-              <input
-                type="number"
-                min={1}
-                max={1000000}
-                id={id("size")}
-                name="size"
-                className={inputClass(false)}
-              />
-            </Field>
-          )}
         </div>
-        {auto && (
-          <label>
-            {ar ? "نوع الأكاديمية" : "Academy type"}
-            <select
-              name="kind"
-              className="mt-2 w-full rounded-lg border bg-white p-3"
-            >
-              <option value="quran">
-                {ar ? "قرآن ولغة عربية" : "Quran and Arabic"}
-              </option>
-              <option value="centre">
-                {ar ? "لغات ومناهج وكورسات" : "Languages and courses"}
-              </option>
-            </select>
-          </label>
-        )}
-        {!trial && <DemoSlots ar={ar} retry={retry} />}
-        {!trial && (
-          <fieldset>
-            <legend className="text-sm font-semibold">
-              {f.fields.product}
-              <span className="text-destructive ms-1" aria-hidden>
-                *
-              </span>
-            </legend>
-            <div className="mt-3 grid gap-2 sm:grid-cols-3">
-              {PRODUCTS.map((value) => {
-                const active = product === value;
 
-                return (
-                  <label
-                    key={value}
-                    className={cn(
-                      "flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 text-sm font-medium transition-colors",
-                      "has-focus-visible:outline-ring has-focus-visible:outline-2 has-focus-visible:outline-offset-2",
-                      active
-                        ? "border-primary bg-primary/5 text-foreground"
-                        : "border-border hover:bg-muted text-muted-foreground",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name="product"
-                      value={value}
-                      checked={active}
-                      onChange={() => setProduct(value)}
-                      className="accent-primary size-4 shrink-0"
-                    />
-                    <span>{f.fields.productOptions[value]}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-        )}
+        <fieldset>
+          <legend className="text-sm font-semibold">
+            {f.fields.product}
+            <span className="text-destructive ms-1" aria-hidden>
+              *
+            </span>
+          </legend>
+          <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            {PRODUCTS.map((value) => {
+              const active = product === value;
 
-        {!auto && (
-          <Field
+              return (
+                <label
+                  key={value}
+                  className={cn(
+                    "flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 text-sm font-medium transition-colors",
+                    "has-focus-visible:outline-ring has-focus-visible:outline-2 has-focus-visible:outline-offset-2",
+                    active
+                      ? "border-primary bg-primary/5 text-foreground"
+                      : "border-border hover:bg-muted text-muted-foreground",
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="product"
+                    value={value}
+                    checked={active}
+                    onChange={() => setProduct(value)}
+                    className="accent-primary size-4 shrink-0"
+                  />
+                  <span>{f.fields.productOptions[value]}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+
+        <Field
+          id={id("message")}
+          label={f.fields.message}
+          optional={f.fields.optional}
+        >
+          <textarea
             id={id("message")}
-            label={f.fields.message}
-            optional={f.fields.optional}
-          >
-            <textarea
-              id={id("message")}
-              name="message"
-              rows={2}
-              maxLength={1450}
-              placeholder={f.fields.messagePlaceholder}
-              className={cn(inputClass(false), "min-h-16 resize-y py-3")}
-            />
-          </Field>
-        )}
+            name="message"
+            rows={4}
+            placeholder={f.fields.messagePlaceholder}
+            className={cn(inputClass(false), "min-h-28 resize-y py-3")}
+          />
+        </Field>
 
         {/*
           Honeypot. Off-screen rather than `display:none`, out of the tab order, hidden from
           assistive tech, and never autofilled. A human cannot reach it; a form-filling bot will.
         */}
-        <div
-          aria-hidden
-          className="pointer-events-none absolute -left-[9999px] h-0 w-0 overflow-hidden"
-        >
+        <div aria-hidden className="pointer-events-none absolute -left-[9999px] h-0 w-0 overflow-hidden">
           <label htmlFor={id("website")}>Website</label>
           <input
             id={id("website")}
@@ -489,9 +365,7 @@ export function DemoForm({
           <label
             className={cn(
               "flex cursor-pointer items-start gap-3 text-sm leading-relaxed",
-              fieldErrors.consent
-                ? "text-destructive"
-                : "text-muted-foreground",
+              fieldErrors.consent ? "text-destructive" : "text-muted-foreground",
             )}
           >
             <input
@@ -513,10 +387,7 @@ export function DemoForm({
             </span>
           </label>
           {fieldErrors.consent ? (
-            <p
-              id={errorId("consent")}
-              className="text-destructive mt-2 text-sm"
-            >
+            <p id={errorId("consent")} className="text-destructive mt-2 text-sm">
               {fieldErrors.consent}
             </p>
           ) : null}
@@ -537,8 +408,7 @@ export function DemoForm({
 function inputClass(invalid: boolean): string {
   return cn(
     "border-input bg-background focus:border-primary focus:ring-primary/20 h-12 w-full rounded-xl border px-3.5 text-base transition-colors focus:ring-2 focus:outline-none",
-    invalid &&
-      "border-destructive focus:border-destructive focus:ring-destructive/20",
+    invalid && "border-destructive focus:border-destructive focus:ring-destructive/20",
   );
 }
 

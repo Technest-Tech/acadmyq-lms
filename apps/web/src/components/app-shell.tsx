@@ -1,6 +1,5 @@
 "use client";
 
-import { ShowcaseTour } from "./showcase-tour";
 import { ClockChangeNotice, DeviceClockNotice } from "@/components/scheduling/clock-notices";
 import { academyDayStartIso, academyToday } from "@/lib/academy-clock";
 import {
@@ -1404,13 +1403,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // stands in for it (a sign-in, which the script in the (app) layout does not see), so a centre's
   // loading screen is violet too. Signing out clears the session, so the login screen is back on the
   // default colours.
-  // A passive cleanup can erase the new palette after Fast Refresh.
-  // Keep theme setup and cleanup in the same layout effect.
   useLayoutEffect(() => {
-    applyWorkspaceTheme(loading ? rememberedLook() : workspaceLook);
-    if (!loading && session !== null) rememberWorkspace(workspaceLook);
-    return clearWorkspaceTheme;
+    if (loading) {
+      applyWorkspaceTheme(rememberedLook());
+      return;
+    }
+    applyWorkspaceTheme(workspaceLook);
+    if (session !== null) rememberWorkspace(workspaceLook);
   }, [loading, session, workspaceLook]);
+
+  // Off the (app) area altogether (a shared link opened in this tab): not a centre's page any more.
+  useEffect(
+    () => () => {
+      clearWorkspaceTheme();
+    },
+    [],
+  );
 
   // A centre's dropdown opens by itself on the page it holds, so the sidebar always shows where you are.
   useEffect(() => {
@@ -2392,16 +2400,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </DropdownMenu>
             </div>
           </header>
-
-          {process.env.NEXT_PUBLIC_SHOWCASE_INSTANCE === "1" &&
-            session.role === "ACADEMY_OWNER" && session.academyId && (
-              <ShowcaseTour
-                key={session.academyId}
-                academyId={session.academyId}
-                centre={centreShape}
-                links={Object.fromEntries(items.map(({ key, href }) => [key, href]))}
-              />
-            )}
 
           <ChangePasswordModal
             open={passwordOpen}
