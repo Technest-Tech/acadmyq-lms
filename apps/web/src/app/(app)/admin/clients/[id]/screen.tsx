@@ -51,6 +51,7 @@ import {
   type AccountPayload,
   getPlatformSettings,
   reactivateAcademy,
+  restoreClient,
   suspendAcademy,
   type ClientDetail,
   type ModuleCode,
@@ -210,6 +211,20 @@ export function ClientScreen({ clientId }: { clientId: string }) {
     }
   };
 
+  const restore = async (): Promise<boolean> => {
+    setBusy(true);
+    try {
+      await restoreClient(clientId);
+      toast.success(ts("trash.restored", { name: data?.client.name ?? "" }));
+      await load();
+      return true;
+    } catch (e) {
+      return fail(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (error !== null) {
     return (
       <div className="space-y-4">
@@ -256,6 +271,7 @@ export function ClientScreen({ clientId }: { clientId: string }) {
         onEnter={enter}
         onSuspend={suspend}
         onReactivate={reactivate}
+        onRestore={restore}
       />
 
       <ClientKpis data={data} />

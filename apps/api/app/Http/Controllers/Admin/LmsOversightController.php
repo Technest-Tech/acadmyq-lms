@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\ClientTrash;
 use App\Services\ModuleBilling;
 use App\Support\Audit;
 use App\Support\AuthContext;
@@ -55,7 +56,7 @@ final class LmsOversightController extends Controller
         $stats = json_decode(DB::selectOne('select app.admin_lms_stats() as s')->s, true) ?: [];
 
         return response()->json([
-            'academies' => $stats['academies'] ?? [],
+            'academies' => ClientTrash::without($stats['academies'] ?? [], 'academy_id'),
             'totals' => $stats['totals'] ?? [],
         ]);
     }

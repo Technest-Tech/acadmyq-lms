@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Jobs\RollSessionWindowJob;
 use App\Services\ClientPurge;
+use App\Services\ClientTrash;
 use App\Services\FinanceLedger;
 use App\Services\ModuleBilling;
 use App\Services\ProfileSwitch;
@@ -18,6 +19,7 @@ use App\Support\FeatureCatalog;
 use App\Support\Tenancy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
@@ -39,19 +41,37 @@ final class ClientController extends Controller
 {
     public function __construct(private readonly ModuleBilling $modules) {}
 
-    /** GET /admin/clients — every client with its per-module subscription summary. */
-    public function index(FinanceLedger $ledger): JsonResponse
+    /**
+     * GET /admin/clients — every client with its per-module subscription summary. A deleted client
+     * ({@see ClientTrash}) is left out; `?deleted=1` lists only those, each with when it was deleted
+     * and by whom.
+     */
+    public function index(Request $request, FinanceLedger $ledger): JsonResponse
     {
         Gate::authorize('academy.read');
 
         $data = json_decode(DB::selectOne('select app.admin_client_directory() as d')->d, true);
+        $deleted = ClientTrash::deleted();
+        $onlyDeleted = $request->boolean('deleted');
 
         // What each client owes us and when it next pays comes from the accounts book — the one
         // money book (FinanceLedger) — never from the module periods.
         $accounts = Gate::allows('platform.manage') ? $ledger->summariesByAcademy() : [];
-        foreach ($data['clients'] ?? [] as $i => $client) {
-            $data['clients'][$i]['account'] = $accounts[(string) $client['id']] ?? null;
+        $clients = [];
+        foreach ($data['clients'] ?? [] as $client) {
+            $trashed = $deleted[(string) $client['id']] ?? null;
+            if (($trashed !== null) !== $onlyDeleted) {
+                continue;
+            }
+            $client['account'] = $accounts[(string) $client['id']] ?? null;
+            $clients[] = $trashed === null ? $client : array_merge($client, $trashed);
         }
+        if ($onlyDeleted) {
+            // The most recently deleted first: that is the one somebody is looking for.
+            usort($clients, fn (array $a, array $b): int => strcmp((string) $b['deleted_at'], (string) $a['deleted_at']));
+        }
+        $data['clients'] = $clients;
+        $data['deleted_count'] = count($deleted);
 
         return response()->json($data);
     }
@@ -141,8 +161,14 @@ final class ClientController extends Controller
             $academy = DB::table('academies')->where('id', $id)->first([
                 'id', 'name', 'client_type', 'status', 'suspended_at', 'suspended_reason', 'plan_id',
                 'default_currency', 'timezone', 'invoice_grouping', 'billing_day',
-                'brand_display_name', 'brand_logo_url', 'subdomain', 'created_at',
+                'brand_display_name', 'brand_logo_url', 'subdomain', 'created_at', 'deleted_at', 'deleted_by',
             ]);
+            // Who deleted it, for the banner a deleted client's page opens with.
+            $academy->deleted_by_name = $academy->deleted_by === null
+                ? null
+                : DB::table('users')->where('id', $academy->deleted_by)->value('full_name');
+            unset($academy->deleted_by);
+            $academy->deleted_at = $academy->deleted_at === null ? null : Carbon::parse($academy->deleted_at)->toIso8601String();
 
             // The profile header + overview read these at a glance (who owns it, how big it is)
             // without a second round-trip; same sources as app.admin_client_directory().
@@ -477,6 +503,42 @@ final class ClientController extends Controller
         });
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * POST /admin/clients/{id}/trash — delete the client in a way that can be undone
+     * ({@see ClientTrash}): it leaves the lists, nobody at the client signs in, nothing runs for it,
+     * and every row stays. This is the delete the client page offers; the permanent wipe below is
+     * offered only on a client that is already here.
+     */
+    public function trash(Request $request, string $id, ClientTrash $trash): JsonResponse
+    {
+        Gate::authorize('academy.delete');
+        $this->assertAcademyExists($id);
+        if (ClientTrash::isDeleted($id)) {
+            abort(409, 'This client is already deleted.');
+        }
+
+        $trash->delete($id, app(AuthContext::class));
+
+        // Don't leave the deleting admin "inside" a client that is closed.
+        if ($request->hasSession() && $request->session()->get('entered_academy_id') === $id) {
+            $request->session()->forget('entered_academy_id');
+        }
+
+        return response()->json(['ok' => true]);
+    }
+
+    /** POST /admin/clients/{id}/restore — bring a deleted client back, on the status it had. */
+    public function restore(string $id, ClientTrash $trash): JsonResponse
+    {
+        Gate::authorize('academy.delete');
+        $this->assertAcademyExists($id);
+        if (! ClientTrash::isDeleted($id)) {
+            abort(409, 'This client is not deleted.');
+        }
+
+        return response()->json(['ok' => true, 'status' => $trash->restore($id, app(AuthContext::class))]);
     }
 
     /**

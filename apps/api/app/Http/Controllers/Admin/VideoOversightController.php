@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\ClientTrash;
 use App\Services\Livekit\LivekitEgressClient;
 use App\Services\Livekit\LivekitRoomClient;
 use App\Services\ModuleBilling;
@@ -55,7 +56,7 @@ final class VideoOversightController extends Controller
         $stats = json_decode(DB::selectOne('select app.admin_video_stats() as s')->s, true) ?: [];
 
         return response()->json([
-            'academies' => $stats['academies'] ?? [],
+            'academies' => ClientTrash::without($stats['academies'] ?? [], 'academy_id'),
             'totals' => $stats['totals'] ?? [],
         ]);
     }

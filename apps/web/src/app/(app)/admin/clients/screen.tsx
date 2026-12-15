@@ -9,6 +9,7 @@ import {
   Hourglass,
   Plus,
   Search,
+  Trash2,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -116,6 +117,8 @@ export function ClientsScreen() {
   const { can } = useAuth();
 
   const [clients, setClients] = useState<ClientDirectoryEntry[] | null>(null);
+  /** Clients that were deleted and can be restored — they are on their own page, not this roster. */
+  const [deletedCount, setDeletedCount] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [segment, setSegment] = useState<Segment>("ALL");
@@ -126,6 +129,7 @@ export function ClientsScreen() {
     try {
       const res = await listClients();
       setClients(res.clients);
+      setDeletedCount(res.deleted_count ?? 0);
       setError(null);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : String(e));
@@ -252,12 +256,20 @@ export function ClientsScreen() {
         title={t("title")}
         subtitle={t("subtitle")}
         actions={
-          can("academy.create") && (
-            <Button onClick={() => router.push("/admin/clients/new")}>
-              <Plus className="size-4" aria-hidden />
-              {t("newClient")}
-            </Button>
-          )
+          <>
+            {deletedCount > 0 && (
+              <Button variant="outline" className="bg-card" onClick={() => router.push("/admin/clients/deleted")} data-testid="clients-deleted-link">
+                <Trash2 className="size-4" aria-hidden />
+                {t("trash.listLink", { count: formatNumber(deletedCount, locale) })}
+              </Button>
+            )}
+            {can("academy.create") && (
+              <Button onClick={() => router.push("/admin/clients/new")}>
+                <Plus className="size-4" aria-hidden />
+                {t("newClient")}
+              </Button>
+            )}
+          </>
         }
       />
 

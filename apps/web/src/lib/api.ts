@@ -698,6 +698,10 @@ export interface ClientDirectoryEntry {
   modules: ClientModuleChip[];
   /** Its account in the book — agreement, next due, what is late. Null before an agreement. */
   account?: AccountSummary | null;
+  /** Only on a deleted client (the `listDeletedClients` rows): when, by whom, where it stood. */
+  deleted_at?: string;
+  deleted_by_name?: string | null;
+  status_before_delete?: "ACTIVE" | "TRIAL" | "SUSPENDED" | null;
 }
 
 /**
@@ -738,6 +742,9 @@ export interface ClientDetail {
     brand_logo_url: string | null;
     subdomain: string | null;
     created_at: string;
+    /** Set while the client is deleted (it can be restored): closed, and in no list. */
+    deleted_at?: string | null;
+    deleted_by_name?: string | null;
   };
   /** QURAN or CENTRE — what kind of school it is. */
   profile?: "QURAN" | "CENTRE";
@@ -764,8 +771,27 @@ export interface ClientDetail {
   }[];
 }
 
-export function listClients(): Promise<{ clients: ClientDirectoryEntry[] }> {
+/** Every client that is not deleted; `deleted_count` says how many are. */
+export function listClients(): Promise<{ clients: ClientDirectoryEntry[]; deleted_count?: number }> {
   return apiFetch("/api/admin/clients");
+}
+
+/** The deleted clients, the most recently deleted first. */
+export function listDeletedClients(): Promise<{ clients: ClientDirectoryEntry[] }> {
+  return apiFetch("/api/admin/clients?deleted=1");
+}
+
+/**
+ * Delete a client in a way that can be undone (academy.delete): it leaves the lists and nobody at
+ * the client signs in, and every row stays until `restoreClient`.
+ */
+export function trashClient(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/admin/clients/${id}/trash`, { method: "POST" });
+}
+
+/** Bring a deleted client back, on the status it had. */
+export function restoreClient(id: string): Promise<{ ok: boolean; status: string }> {
+  return apiFetch(`/api/admin/clients/${id}/restore`, { method: "POST" });
 }
 
 export function getClient(id: string): Promise<ClientDetail> {

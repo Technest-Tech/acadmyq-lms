@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  ArchiveRestore,
   ArrowLeft,
   Ban,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   Mail,
   MessageCircle,
   Sparkles,
+  Trash2,
   TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
@@ -51,19 +53,22 @@ export function ClientHeader({
   onEnter,
   onSuspend,
   onReactivate,
+  onRestore,
 }: {
   data: ClientDetail;
   busy: boolean;
   onEnter: () => Promise<boolean>;
   onSuspend: (reason: string) => Promise<boolean>;
   onReactivate: () => Promise<boolean>;
+  /** Brings a deleted client back (the banner a deleted client's page opens with). */
+  onRestore?: () => Promise<boolean>;
 }) {
   const t = useTranslations("clients.detail");
   const ts = useTranslations("clients");
   const locale = useLocale();
   const { can } = useAuth();
   const [dialog, setDialog] = useState<
-    "enter" | "suspend" | "reactivate" | null
+    "enter" | "suspend" | "reactivate" | "restore" | null
   >(null);
   // Stable on purpose: Modal re-runs its focus trap whenever onClose changes.
   const close = useCallback(() => setDialog(null), []);
@@ -78,7 +83,10 @@ export function ClientHeader({
       ["modern_look", "courses_art"].some((k) => decodeOverrides(management.overrides).enabled.includes(k)));
   const phone = summary.owner?.phone ?? null;
   const waLink = phone ? `https://wa.me/${phone.replace(/[^0-9]/g, "")}` : null;
-  const suspended = client.status === "SUSPENDED";
+  // A deleted client is closed the way a suspended one is, but it is not "suspended": its way
+  // back is Restore, and the suspend switch is not offered on it.
+  const deleted = (client.deleted_at ?? null) !== null;
+  const suspended = client.status === "SUSPENDED" && !deleted;
   const address = subdomainUrl(client.subdomain);
 
   // The loudest clock on the client, if it is loud at all (the roster's "needs follow-up").
@@ -133,12 +141,18 @@ export function ClientHeader({
                 <h1 className="admin-page-header__title truncate text-xl font-bold tracking-tight sm:text-2xl">
                   {client.name}
                 </h1>
-                <StatusChip
-                  tone={SUBSCRIPTION_TONE[client.status] ?? "neutral"}
-                  dot
-                >
-                  {ts(`status.${client.status}`)}
-                </StatusChip>
+                {deleted ? (
+                  <StatusChip tone="crit" icon={Trash2}>
+                    {ts("trash.chip")}
+                  </StatusChip>
+                ) : (
+                  <StatusChip
+                    tone={SUBSCRIPTION_TONE[client.status] ?? "neutral"}
+                    dot
+                  >
+                    {ts(`status.${client.status}`)}
+                  </StatusChip>
+                )}
                 {client.client_type === "MANAGEMENT" && (
                   <StatusChip tone="neutral" className="text-xs" >
                     {t(`header.profile.${profile}`)}
@@ -244,7 +258,7 @@ export function ClientHeader({
                 {t("reactivate")}
               </Button>
             )}
-            {can("academy.suspend") && !suspended && (
+            {can("academy.suspend") && !suspended && !deleted && (
               <DropdownMenu>
                 <DropdownMenuTrigger>
                   <Button
@@ -276,7 +290,7 @@ export function ClientHeader({
 
       {/* The one clock that is ringing — an overdue renewal, an ended or ending trial — says so
           above everything, with the tab that settles it one click away. */}
-      {!suspended && alarm !== null && (
+      {!suspended && !deleted && alarm !== null && (
         <div
           role="status"
           data-testid="client-alarm"
@@ -296,6 +310,28 @@ export function ClientHeader({
           >
             {alarm.action}
           </Link>
+        </div>
+      )}
+
+      {/* A deleted client says so above everything, with the way back beside it. */}
+      {deleted && (
+        <div
+          role="status"
+          data-testid="client-deleted-banner"
+          className="flex flex-wrap items-center gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-800 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-200"
+        >
+          <Trash2 className="size-5 shrink-0" aria-hidden />
+          <p className="min-w-0 flex-1 text-sm font-bold">
+            {client.deleted_by_name
+              ? ts("trash.bannerBy", { date: fmtDate(client.deleted_at ?? null, locale), name: client.deleted_by_name })
+              : ts("trash.banner", { date: fmtDate(client.deleted_at ?? null, locale) })}
+          </p>
+          {can("academy.delete") && onRestore !== undefined && (
+            <Button size="sm" className="shrink-0" disabled={busy} onClick={() => setDialog("restore")} data-testid="client-restore">
+              <ArchiveRestore className="size-4" aria-hidden />
+              {ts("trash.restore")}
+            </Button>
+          )}
         </div>
       )}
 
@@ -350,6 +386,24 @@ export function ClientHeader({
             }}
           />
         )}
+      </Modal>
+
+      <Modal
+        open={dialog === "restore"}
+        onClose={close}
+        title={ts("trash.restoreTitle", { name: client.name })}
+        size="sm"
+      >
+        <ConfirmBody
+          body={ts("trash.restoreBody")}
+          confirmLabel={ts("trash.restore")}
+          cancelLabel={ts("subs.cancel")}
+          busy={busy}
+          onCancel={close}
+          onConfirm={async () => {
+            if (onRestore !== undefined && (await onRestore())) close();
+          }}
+        />
       </Modal>
 
       <Modal

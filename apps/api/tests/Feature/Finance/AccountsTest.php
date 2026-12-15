@@ -397,6 +397,40 @@ it('reminds the client once per step and sends the owner one digest', function (
     expect($message)->toContain('600 EGP')->toContain('https://x/a/t');
 });
 
+it('does not message a client that was deleted, and still tells the owner what it owes', function () {
+    Http::fake(['*' => Http::response(['data' => ['msgId' => 'wamid.1']], 200)]);
+
+    $sender = $this->createAcademy(overrides: ['name' => 'Owner WhatsApp', 'client_type' => 'WHATSAPP']);
+    $this->asAcademy($sender);
+    DB::table('academy_automation_settings')->insert([
+        'id' => (string) Str::uuid(), 'academy_id' => $sender,
+        'wasender_token' => Crypt::encryptString('sender-token'),
+        'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $this->asSuperAdmin();
+    DB::table('platform_settings')->updateOrInsert(['key' => AccountReminders::SETTINGS_KEY], [
+        'value' => json_encode(['enabled' => true, 'sender_academy_id' => $sender, 'owner_phone' => '+201111111111']),
+        'updated_at' => now(),
+    ]);
+
+    $academyId = $this->createAcademy(overrides: ['name' => 'Left Us']);
+    Sanctum::actingAs($this->admin);
+    $this->putJson("/api/admin/clients/{$academyId}/agreement", acctMonthly(acctToday()->subDays(2)->toDateString(), 60000))->assertOk();
+    $clientId = DB::table('finance_clients')->where('linked_academy_id', $academyId)->value('id');
+    $this->asSuperAdmin();
+    DB::table('finance_clients')->where('id', $clientId)->update(['phone' => '+201222222222']);
+    $this->clearTenantContext();
+    $this->postJson("/api/admin/clients/{$academyId}/trash")->assertOk();
+
+    $run = (new AccountsDailyJob)->handle(app(FinanceLedger::class), app(AccountReminders::class));
+    expect($run['reminders']['sent'])->toBe(0)
+        ->and($run['reminders']['clients'])->toBe(0)
+        ->and($run['reminders']['digest'])->toBeTrue();
+
+    $this->asSuperAdmin();
+    expect(DB::table('finance_reminder_log')->where('client_id', $clientId)->exists())->toBeFalse();
+});
+
 it('adopts a book entry the owner typed before the link existed', function () {
     Sanctum::actingAs($this->admin);
     $typed = $this->postJson('/api/admin/finance/clients', ['name' => 'Bright Steps'])->assertCreated()->json('client.id');

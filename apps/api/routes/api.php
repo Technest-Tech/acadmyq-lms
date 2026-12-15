@@ -506,7 +506,8 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
 
     // Super Admin platform actions (§4.4) + academy onboarding/lifecycle (Sprint 3 §7).
     // Capability Gates live in the controllers; RLS is the database backstop. Suspending is the
-    // everyday off-switch; the one hard delete is DELETE /admin/clients/{id} (academy.delete).
+    // everyday off-switch; a client is deleted with POST /admin/clients/{id}/trash (it can be restored)
+    // and wiped for good with DELETE /admin/clients/{id} — both academy.delete.
     // Platform dashboard — Super Admin landing KPIs + recent activity (academy.read).
     Route::get('/admin/dashboard', [DashboardController::class, 'index']);
 
@@ -547,6 +548,8 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::post('/admin/clients', [ClientController::class, 'store']); // WhatsApp-only external client (M-CLI-2)
     Route::get('/admin/clients/{id}', [ClientController::class, 'show']);
     Route::delete('/admin/clients/{id}', [ClientController::class, 'destroy']); // permanent wipe — name-confirmed
+    Route::post('/admin/clients/{id}/trash', [ClientController::class, 'trash'])->whereUuid('id'); // delete that can be undone
+    Route::post('/admin/clients/{id}/restore', [ClientController::class, 'restore'])->whereUuid('id');
     Route::put('/admin/clients/{id}/profile', [ClientController::class, 'updateProfile']); // Quran academy ↔ centre (+ preset)
     Route::post('/admin/clients/{id}/modules/{module}/subscription', [ClientController::class, 'enableModule']);
     Route::put('/admin/clients/{id}/modules/{module}/subscription', [ClientController::class, 'updateModule']);

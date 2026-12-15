@@ -42,6 +42,7 @@ vi.mock("@/lib/api", async (importActual) => ({
   whatsappStatus: vi.fn(),
   suspendAcademy: vi.fn(),
   reactivateAcademy: vi.fn(),
+  restoreClient: vi.fn(),
   enterAcademy: vi.fn(),
 }));
 
@@ -379,6 +380,37 @@ describe("ClientScreen", () => {
     );
     expect(await screen.findByTestId("client-reactivate")).toBeInTheDocument();
     expect(screen.getByTestId("issue-suspended")).toBeInTheDocument();
+  });
+
+  // A deleted client is closed like a suspended one, but its way back is Restore — never the
+  // suspend switch, and it is not labelled "Suspended".
+  it("opens a deleted client with a banner, and restores it from there", async () => {
+    const deleted = detail({
+      client: {
+        ...detail().client,
+        status: "SUSPENDED",
+        deleted_at: "2026-12-15T10:00:00+02:00",
+        deleted_by_name: "Ahmed",
+      },
+    });
+    vi.mocked(api.getClient).mockResolvedValue(deleted);
+    vi.mocked(api.restoreClient).mockResolvedValue({ ok: true, status: "ACTIVE" });
+    const user = userEvent.setup();
+    render(wrap(["academy.read", "academy.suspend", "academy.delete"]));
+    await heading();
+
+    const banner = screen.getByTestId("client-deleted-banner");
+    expect(banner).toHaveTextContent("Ahmed");
+    expect(screen.queryByTestId("client-reactivate")).toBeNull();
+    expect(screen.queryByTestId("client-more")).toBeNull();
+    expect(within(screen.getByTestId("client-header-card")).getByText("Deleted")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("client-restore"));
+    vi.mocked(api.getClient).mockResolvedValue(detail());
+    await user.click(screen.getByTestId("confirm-action"));
+
+    await waitFor(() => expect(api.restoreClient).toHaveBeenCalledWith("c1"));
+    await waitFor(() => expect(screen.queryByTestId("client-deleted-banner")).toBeNull());
   });
 
   // Entering opens the client's own home — a course platform's is /lms, not the school dashboard.

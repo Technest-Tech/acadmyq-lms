@@ -84,7 +84,8 @@ export function ClientOverview({ data, clientId }: { data: ClientDetail; clientI
   const issues = useMemo<Issue[]>(() => {
     const n = (value: number) => formatNumber(value, locale);
     const list: Issue[] = [];
-    if (client.status === "SUSPENDED") {
+    // A deleted client is closed too, but the banner above already says so and offers Restore.
+    if (client.status === "SUSPENDED" && (client.deleted_at ?? null) === null) {
       list.push({ key: "suspended", tone: "crit", text: t("issue.suspended") });
     }
     for (const m of modules) {

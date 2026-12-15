@@ -166,6 +166,18 @@ describe("ClientsScreen (the client hub)", () => {
     expect(row).toHaveTextContent("Management");
   });
 
+  it("links to the deleted clients only when there are some", async () => {
+    const { unmount } = render(wrap(<ClientsScreen />, ["academy.read"]));
+    await screen.findByText("Bright Steps Center");
+    expect(screen.queryByTestId("clients-deleted-link")).toBeNull();
+    unmount();
+
+    const live = await api.listClients();
+    vi.mocked(api.listClients).mockResolvedValue({ ...live, deleted_count: 2 });
+    render(wrap(<ClientsScreen />, ["academy.read"]));
+    expect(await screen.findByTestId("clients-deleted-link")).toHaveTextContent("Deleted (2)");
+  });
+
   it("says in words what is about to happen, and counts it under Needs follow-up", async () => {
     render(wrap(<ClientsScreen />, ["academy.read"]));
     await screen.findByText("Bright Steps Center");

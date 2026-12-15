@@ -519,6 +519,34 @@
         }
       }
     },
+    "trash": {
+      "listLink": "Deleted ({count})",
+      "listTitle": "Deleted clients",
+      "listSubtitle": "Clients you deleted, with all of their data kept. Restore one to bring it back as it was, or open it to look at its data or delete it permanently.",
+      "empty": "No deleted clients.",
+      "columns": {
+        "client": "Client",
+        "size": "Size",
+        "deleted": "Deleted"
+      },
+      "size": "{students} students · {teachers} teachers",
+      "was": "Was: {status}",
+      "deletedOn": "Deleted {date}",
+      "deletedOnBy": "Deleted {date} · {name}",
+      "restore": "Restore",
+      "restoreTitle": "Restore {name}?",
+      "restoreBody": "The client returns to the clients list on the status it had before it was deleted. Its people can sign in again, and its reminders, bills and scheduled jobs resume.",
+      "restored": "{name} was restored.",
+      "hint": "The client leaves the lists and nobody in it can sign in. All of its data is kept, and you can restore it at any time from Deleted clients.",
+      "purgeHint": "Permanently erases this client and all of its data. It cannot be restored after that.",
+      "title": "Delete {name}?",
+      "body": "<b>{name}</b> will leave the clients lists, nobody in it will be able to sign in, and its reminders, bills and scheduled jobs stop. Nothing is erased: students, teachers, lessons and invoices stay as they are, and you can restore it at any time from Deleted clients.",
+      "confirm": "Delete",
+      "done": "{name} was deleted. You will find it in Deleted clients.",
+      "chip": "Deleted",
+      "banner": "This client was deleted on {date}. Its data is kept and its sign-in is closed.",
+      "bannerBy": "This client was deleted on {date} ({name}). Its data is kept and its sign-in is closed."
+    },
     "deleted": {
       "title": "Deleted",
       "hint": "Everything this client deleted. What can come back returns as it was before the delete, and you see exactly what first.",

@@ -8,8 +8,9 @@ import { authValue, makeSession } from "@/test/auth";
 import enMessages from "../../../../../../messages/en.json";
 import { DeleteClientCard } from "@/components/clients/client-settings";
 
-// The one irreversible action on the client page: hidden without academy.delete, and dead until
-// the client's exact name is typed.
+// Deleting a client from its Settings: hidden without academy.delete. A running client is deleted
+// in a way that can be undone (one confirmation); only a client that is already deleted is offered
+// the permanent wipe, whose button stays dead until the client's exact name is typed.
 
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -19,6 +20,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/api", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/api")>()),
   deleteClient: vi.fn(),
+  trashClient: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -41,11 +43,13 @@ const client = {
   created_at: "2026-01-01T00:00:00Z",
 } as unknown as api.ClientDetail["client"];
 
-const wrap = (permissions: string[]) => (
+const deletedClient = { ...client, deleted_at: "2026-12-15T10:00:00+02:00", deleted_by_name: "Ahmed" };
+
+const wrap = (permissions: string[], record: typeof client = client) => (
   <NextIntlClientProvider locale="en" messages={enMessages}>
     <AuthContext.Provider value={authValue(makeSession("SUPER_ADMIN", { permissions }))}>
       <ToastProvider>
-        <DeleteClientCard client={client} />
+        <DeleteClientCard client={record} />
       </ToastProvider>
     </AuthContext.Provider>
   </NextIntlClientProvider>
@@ -55,6 +59,7 @@ describe("DeleteClientCard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(api.deleteClient).mockResolvedValue({ ok: true, deleted: {} });
+    vi.mocked(api.trashClient).mockResolvedValue({ ok: true });
   });
 
   it("is not offered without academy.delete", () => {
@@ -62,9 +67,26 @@ describe("DeleteClientCard", () => {
     expect(screen.queryByTestId("client-delete-card")).toBeNull();
   });
 
-  it("stays disabled until the exact name is typed, then deletes and leaves the page", async () => {
+  it("deletes a running client in a way that can be undone — one confirmation, no permanent wipe on offer", async () => {
     const user = userEvent.setup();
     render(wrap(["academy.delete"]));
+
+    expect(screen.queryByTestId("client-delete-open")).toBeNull();
+    await user.click(screen.getByTestId("client-trash-open"));
+    expect(screen.getByText(/Nothing is erased/)).toBeInTheDocument();
+    expect(screen.queryByTestId("client-delete-name")).toBeNull();
+    await user.click(screen.getByTestId("client-trash-confirm"));
+
+    await waitFor(() => expect(api.trashClient).toHaveBeenCalledWith("c1"));
+    expect(api.deleteClient).not.toHaveBeenCalled();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/admin/clients"));
+  });
+
+  it("offers the permanent wipe only on a deleted client: disabled until the exact name is typed, then deletes and leaves the page", async () => {
+    const user = userEvent.setup();
+    render(wrap(["academy.delete"], deletedClient));
+
+    expect(screen.queryByTestId("client-trash-open")).toBeNull();
 
     await user.click(screen.getByTestId("client-delete-open"));
     const confirm = () => screen.getByTestId("client-delete-confirm");

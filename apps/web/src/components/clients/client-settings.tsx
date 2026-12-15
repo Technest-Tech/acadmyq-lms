@@ -26,6 +26,7 @@ import {
   ApiError,
   deleteAcademyLogo,
   deleteClient,
+  trashClient,
   updateAcademy,
   updateClientProfile,
   uploadAcademyLogo,
@@ -573,12 +574,17 @@ function ProfileSwitchForm({
 }
 
 /**
- * The one irreversible action on this page: wipe the client and everything in it. It lives at the
- * bottom of Settings, away from Suspend (the everyday, reversible off-switch), and the button stays
- * dead until the admin has typed the client's name — which the API checks again on its side.
+ * Deleting a client, at the bottom of Settings. It is done in two steps so that no single click
+ * loses a client's data:
+ *
+ *  - a running client is DELETED: it leaves the lists and is closed, every row stays, and it is
+ *    restored from "Deleted clients" (or the banner on its own page);
+ *  - a client that is already deleted may be WIPED for good — the one irreversible action here,
+ *    whose button stays dead until the admin has typed the client's name (the API checks it again).
  */
 export function DeleteClientCard({ client }: { client: ClientRecord }) {
   const t = useTranslations("clients.detail");
+  const tt = useTranslations("clients.trash");
   const { can } = useAuth();
   const [open, setOpen] = useState(false);
   // Stable on purpose: Modal re-runs its focus trap whenever onClose changes, which would pull
@@ -587,31 +593,96 @@ export function DeleteClientCard({ client }: { client: ClientRecord }) {
 
   if (!can("academy.delete")) return null;
 
+  const deleted = (client.deleted_at ?? null) !== null;
+
   return (
     <>
       <SectionCard
         tone="danger"
         icon={Trash2}
         title={t("settings.dangerTitle")}
-        description={t("deleteHint")}
+        description={deleted ? tt("purgeHint") : tt("hint")}
         action={
           <Button
             variant="destructive"
             size="sm"
             onClick={() => setOpen(true)}
-            data-testid="client-delete-open"
+            data-testid={deleted ? "client-delete-open" : "client-trash-open"}
           >
             <Trash2 className="size-4" aria-hidden />
-            {t("deleteOpen")}
+            {deleted ? t("deleteConfirm") : t("deleteOpen")}
           </Button>
         }
         testId="client-delete-card"
       />
-      <Modal open={open} onClose={close} title={t("deleteTitle")} size="sm">
+      <Modal
+        open={open}
+        onClose={close}
+        title={deleted ? t("deleteTitle") : tt("title", { name: client.name })}
+        size="sm"
+      >
         {/* Mounted only while open, so the typed name never survives a close. */}
-        {open && <DeleteClientForm client={client} onCancel={close} />}
+        {open && (deleted ? <DeleteClientForm client={client} onCancel={close} /> : <TrashClientForm client={client} onCancel={close} />)}
       </Modal>
     </>
+  );
+}
+
+/** The delete that can be undone: one plain confirmation, then back to the roster. */
+function TrashClientForm({
+  client,
+  onCancel,
+}: {
+  client: ClientRecord;
+  onCancel: () => void;
+}) {
+  const tt = useTranslations("clients.trash");
+  const ts = useTranslations("clients");
+  const toast = useToast();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+
+  const confirm = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await trashClient(client.id);
+      toast.success(tt("done", { name: client.name }));
+      router.replace("/admin/clients");
+    } catch (e) {
+      toast.error(e instanceof ApiError ? e.message : String(e));
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <p className="text-muted-foreground text-sm leading-relaxed">
+        {tt.rich("body", {
+          name: client.name,
+          b: (chunks) => (
+            <span className="text-foreground font-semibold">{chunks}</span>
+          ),
+        })}
+      </p>
+      <div className="flex justify-end gap-2">
+        <Button variant="outline" size="sm" onClick={onCancel} disabled={busy}>
+          {ts("subs.cancel")}
+        </Button>
+        <Button
+          variant="destructive"
+          size="sm"
+          disabled={busy}
+          onClick={() => void confirm()}
+          data-testid="client-trash-confirm"
+        >
+          {busy && (
+            <span className="size-3.5 animate-spin rounded-full border border-current border-t-transparent" />
+          )}
+          {tt("confirm")}
+        </Button>
+      </div>
+    </div>
   );
 }
 

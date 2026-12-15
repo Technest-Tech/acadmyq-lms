@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Services\ClientTrash;
 use App\Services\Whatsapp\GatewayAdminClient;
 use App\Services\Whatsapp\WasenderClient;
 use App\Services\Whatsapp\WhatsAppConnection;
@@ -42,6 +43,8 @@ final class AcademyAutomationController extends Controller
         Gate::authorize('automation.manage');
 
         $data = json_decode(DB::selectOne('select app.admin_automation_overview() as o')->o, true);
+        // A deleted client (ClientTrash) is in no list but "Deleted clients".
+        $data['academies'] = ClientTrash::without($data['academies'] ?? [], 'academy_id');
 
         return response()->json($data);
     }

@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Services\AcademyBilling;
+use App\Services\ClientTrash;
 use App\Services\ModuleBilling;
 use App\Support\AcademyProfile;
 use App\Support\Audit;
@@ -45,7 +46,8 @@ final class AcademyController extends Controller
 
         $json = DB::selectOne('select app.admin_list_academies() as a')->a;
 
-        return response()->json(['academies' => json_decode($json, true)]);
+        // A deleted client (ClientTrash) is in no list but "Deleted clients".
+        return response()->json(['academies' => ClientTrash::without(json_decode($json, true) ?? [])]);
     }
 
     /** GET /api/admin/academy-types — the catalog + report-field template for the wizard. */
@@ -636,6 +638,10 @@ final class AcademyController extends Controller
         $existing = DB::table('academies')->where('id', $id)->first();
         if ($existing === null) {
             abort(404, 'Academy not found.');
+        }
+        // A deleted client is closed until it is restored; its status is not this switch's to move.
+        if ($existing->deleted_at !== null) {
+            abort(409, 'This client is deleted. Restore it first.');
         }
 
         $ctx = app(AuthContext::class);
