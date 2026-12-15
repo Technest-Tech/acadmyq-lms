@@ -6745,7 +6745,7 @@
       "academies": "Academies",
       "connected": "Connected",
       "needsAttention": "Needs attention",
-      "deliveryRate": "Delivery rate",
+      "deliveryRate": "Arrival rate (7d)",
       "type1": "Billing on",
       "type2": "Reminders on",
       "sends": "Sent (30d)"
@@ -6758,6 +6758,7 @@
       "type1": "Billing",
       "type2": "Reminders",
       "sends": "Sent / Failed",
+      "arrived": "Arrived (7d)",
       "actions": "Actions"
     },
     "hasToken": "Connected",
@@ -6779,6 +6780,8 @@
     "pillOn": "On",
     "pillOff": "Off",
     "openClient": "Open client →",
+    "arrivedHint": "Messages that reached the recipient's phone, out of the last 7 days' messages. \"Sent\" only means they left our side.",
+    "arrivedTooFew": "Too few messages to judge.",
     "search": "Search academies…",
     "filterAll": "All",
     "filterConnected": "Connected",
@@ -6917,6 +6920,7 @@
       "sortStatus": "Status",
       "sortSent": "Most sent",
       "sortFailed": "Most failed",
+      "sortArrived": "Fewest arrived",
       "autoRefresh": "Auto-refresh",
       "updatedAgo": "Updated {sec}s ago",
       "updatedNow": "Just updated",

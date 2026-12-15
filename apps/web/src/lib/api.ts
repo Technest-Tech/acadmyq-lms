@@ -1347,6 +1347,10 @@ export interface AutomationOverviewRow {
   failed_count: number;
   skipped_count: number;
   api_key_count: number;
+  /** Gateway messages of the last 7 days whose receipts were recorded (the last half hour left out). */
+  tracked_count: number;
+  /** How many of those reached a phone. */
+  delivered_count: number;
 }
 
 export function getAutomationOverview(): Promise<{

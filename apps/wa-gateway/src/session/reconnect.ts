@@ -9,9 +9,11 @@ export type ReconnectAction =
 
 /**
  * How many 500s in a row (no successful open in between) are retried with the creds kept before the
- * session is believed corrupt and wiped. Baileys reports 500 for ANY stream error it does not
+ * session is believed corrupt and wiped. Baileys 6 reported 500 for ANY stream error it did not
  * recognise and for a WebSocket error without a code — on 2026-10-13 an `ack` stream error right
  * after an image send wiped a perfectly good login this way, and the number sat unpaired for days.
+ * Baileys 7.2 reports a stream error without a code as 408 instead, so a 500 is rare now; the
+ * streak stays as the guard for the ones that still arrive.
  */
 export const BAD_SESSION_RETRIES = 3
 

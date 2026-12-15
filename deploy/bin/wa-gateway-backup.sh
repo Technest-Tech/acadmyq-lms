@@ -13,9 +13,16 @@
 #   Local copies  $WA_BACKUP_DIR (default /var/backups/wa-gateway), root-only.
 #                 Every hourly dump for WA_BACKUP_KEEP_HOURS (48), then one a day
 #                 for WA_BACKUP_KEEP_DAYS (14).
-#   Off the box   Set WA_BACKUP_REMOTE in the gateway env file to an rsync target
-#                 (e.g. backup@10.0.0.2:/var/backups/wa-gateway/) and each dump is copied there.
-#                 A backup that lives only on this server does not survive losing this server.
+#   Off the box   A backup that lives only on this server does not survive losing this server.
+#                 Two ways, set in the gateway env file; either or both:
+#                 • WA_BACKUP_S3_ENDPOINT + WA_BACKUP_S3_BUCKET + WA_BACKUP_S3_KEY +
+#                   WA_BACKUP_S3_SECRET — any S3-compatible store (Cloudflare R2, Backblaze B2…).
+#                   Each new dump is uploaded under WA_BACKUP_S3_PREFIX (default "wa-gateway/").
+#                   Needs nothing installed: curl signs the request itself. Old dumps are NOT
+#                   removed from the bucket by this script — give the bucket a lifecycle rule
+#                   (delete after 14 days). Uploads are refused unless dumps are encrypted.
+#                 • WA_BACKUP_REMOTE — an rsync target (e.g. backup@10.0.0.2:/var/backups/wa-gateway/);
+#                   the whole folder is mirrored there.
 #   Encryption    If /etc/wa-gateway/backup.pass exists (chmod 600), dumps are encrypted with it
 #                 (AES-256, openssl) before they are stored or copied anywhere. Do this before
 #                 sending dumps to a machine you do not fully own: a dump is the keys to every
@@ -47,6 +54,10 @@ BACKUP_DIR="${WA_BACKUP_DIR:-/var/backups/wa-gateway}"
 KEEP_HOURS="${WA_BACKUP_KEEP_HOURS:-48}"
 KEEP_DAYS="${WA_BACKUP_KEEP_DAYS:-14}"
 REMOTE="${WA_BACKUP_REMOTE:-}"
+S3_ENDPOINT="${WA_BACKUP_S3_ENDPOINT:-}"
+S3_BUCKET="${WA_BACKUP_S3_BUCKET:-}"
+S3_PREFIX="${WA_BACKUP_S3_PREFIX:-wa-gateway/}"
+S3_REGION="${WA_BACKUP_S3_REGION:-auto}"
 
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
@@ -81,14 +92,43 @@ find "$BACKUP_DIR" -maxdepth 1 -name 'wa_gateway-*.dump*' -mmin "+$((KEEP_HOURS 
 find "$BACKUP_DIR" -maxdepth 1 -name 'wa_gateway-*.dump*' -mtime "+$KEEP_DAYS" -delete
 
 size="$(du -h "$out" | cut -f1)"
+copied=""
+failed=""
+
+if [ -n "$S3_ENDPOINT" ] && [ -n "$S3_BUCKET" ]; then
+  if [ ! -f "$PASS_FILE" ]; then
+    # A dump is the keys to every client's WhatsApp account; it does not leave this box in the clear.
+    echo "$(date -u +%FT%TZ) NOT uploaded: $PASS_FILE is missing, and an unencrypted dump is never sent to a bucket" >&2
+    failed="$failed bucket(no passfile)"
+  else
+    : "${WA_BACKUP_S3_KEY:?WA_BACKUP_S3_KEY is not set}"
+    : "${WA_BACKUP_S3_SECRET:?WA_BACKUP_S3_SECRET is not set}"
+    url="${S3_ENDPOINT%/}/$S3_BUCKET/${S3_PREFIX}$(basename "$out")"
+    # The key goes in through stdin, never the command line: `ps` shows every argument.
+    if printf 'user = "%s:%s"\n' "$WA_BACKUP_S3_KEY" "$WA_BACKUP_S3_SECRET" | curl --config - \
+        --silent --show-error --fail --max-time 600 --retry 2 \
+        --aws-sigv4 "aws:amz:${S3_REGION}:s3" --upload-file "$out" "$url" > /dev/null; then
+      copied="$copied bucket $S3_BUCKET"
+    else
+      failed="$failed bucket"
+    fi
+  fi
+fi
+
 if [ -n "$REMOTE" ]; then
   # --delete mirrors the thinning above, so the remote does not grow for ever.
   if rsync -a --delete --include='wa_gateway-*.dump*' --exclude='*' -e 'ssh -o BatchMode=yes -o ConnectTimeout=20' "$BACKUP_DIR/" "$REMOTE"; then
-    echo "$(date -u +%FT%TZ) backup ok: $out ($size), copied to $REMOTE"
+    copied="$copied $REMOTE"
   else
-    echo "$(date -u +%FT%TZ) backup ok locally: $out ($size) — COPY TO $REMOTE FAILED" >&2
-    exit 2
+    failed="$failed $REMOTE"
   fi
+fi
+
+if [ -n "$failed" ]; then
+  echo "$(date -u +%FT%TZ) backup ok locally: $out ($size) — COPY FAILED:$failed" >&2
+  exit 2
+elif [ -n "$copied" ]; then
+  echo "$(date -u +%FT%TZ) backup ok: $out ($size), copied to$copied"
 else
-  echo "$(date -u +%FT%TZ) backup ok: $out ($size) — local only, WA_BACKUP_REMOTE is not set"
+  echo "$(date -u +%FT%TZ) backup ok: $out ($size) — local only, no off-box target is set"
 fi

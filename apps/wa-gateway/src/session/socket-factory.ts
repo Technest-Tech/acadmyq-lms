@@ -27,9 +27,16 @@ async function getVersion(logger: Logger): Promise<WAVersion | undefined> {
   // not add its timeout to every reconnect of every session.
   versionFetchedAt = now
   try {
-    // The timeout matters: this request has none by default, and a hung one froze the session in
-    // `starting` for good — the watchdog skips a session that is still starting.
-    const { version, isLatest } = await fetchLatestBaileysVersion({ timeout: VERSION_FETCH_TIMEOUT_MS })
+    // The timeout matters: this request has none of its own (Baileys 7 takes no timeout option), and
+    // a hung one froze the session in `starting` for good — the watchdog skips a session that is
+    // still starting.
+    let timer: NodeJS.Timeout | undefined
+    const { version, isLatest } = await Promise.race([
+      fetchLatestBaileysVersion(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('version fetch timed out')), VERSION_FETCH_TIMEOUT_MS)
+      }),
+    ]).finally(() => clearTimeout(timer))
     if (isLatest) cachedVersion = version
     else {
       versionFetchedAt = now - VERSION_TTL_MS + VERSION_RETRY_MS

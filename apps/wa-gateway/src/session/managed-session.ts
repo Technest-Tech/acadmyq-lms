@@ -242,7 +242,9 @@ export class ManagedSession {
         this.config.KEEPALIVE_MS,
         this.config.BAILEYS_LOG_LEVEL,
         {
-          getMessage: async (key) => (key.id ? this.sentMessages.get<proto.IMessage>(key.id) : undefined),
+          // Only our own messages are kept, and only those are handed back: Baileys also asks here
+          // for messages it received.
+          getMessage: async (key) => (key.id && key.fromMe !== false ? this.sentMessages.get<proto.IMessage>(key.id) : undefined),
           cachedGroupMetadata: async (jid) => this.groupMeta.get<GroupMetadata>(jid),
           msgRetryCounterCache: this.retryCounters,
         },
@@ -412,7 +414,9 @@ export class ManagedSession {
     return Object.values(all)
       .filter((g) => !g.isCommunity)
       .map((g) => {
-        const self = g.participants.find((p) => isMe(p.id) || isMe(p.jid) || isMe(p.lid))
+        // A member's `id` is a LID or a phone number, whichever WhatsApp sent; the other one sits in
+        // `phoneNumber` or `lid`.
+        const self = g.participants.find((p) => isMe(p.id) || isMe(p.phoneNumber) || isMe(p.lid))
         const isAdmin = Boolean(self?.admin)
         const announce = Boolean(g.announce)
         return {
@@ -705,12 +709,20 @@ export class ManagedSession {
           msgId: m.key.id,
           group: jid,
           text,
-          from: jidDigits(m.key.participant ?? ''),
+          // The typist's phone number. In a group addressed by LID the number is the "alt" id; with
+          // neither known as a number there is nothing to report.
+          from: this.phoneOf(m.key.participant, m.key.participantAlt),
           name: m.pushName ?? null,
           sentAt: new Date(sentAt).toISOString(),
         },
       })
     }
+  }
+
+  /** The digits of whichever of these ids is a phone number, or '' when both are LIDs. */
+  private phoneOf(...jids: Array<string | null | undefined>): string {
+    const pn = jids.find((j) => typeof j === 'string' && j.endsWith('@s.whatsapp.net'))
+    return pn ? jidDigits(pn) : ''
   }
 
   /** The groups this academy's number listens in, read once per process and after every change. */
@@ -784,7 +796,7 @@ export class ManagedSession {
         data: {
           msgId: u.key.id,
           status: mapMessageStatus(status),
-          to: jidDigits(u.key.remoteJid ?? ''),
+          to: this.phoneOf(u.key.remoteJid, u.key.remoteJidAlt) || jidDigits(u.key.remoteJid ?? ''),
           ...(errorCode ? { error: `ack_error_${errorCode}` } : {}),
         },
       })

@@ -26,6 +26,12 @@ export async function usePostgresAuthState(
     ? JSON.parse(JSON.stringify(storedCreds), BufferJSON.reviver)
     : initAuthCreds()
 
+  /** A stored row back as the value Baileys saved. */
+  const revive = (type: keyof SignalDataTypeMap, data: unknown): unknown => {
+    const value = JSON.parse(JSON.stringify(data), BufferJSON.reviver)
+    return type === 'app-state-sync-key' && value ? proto.Message.AppStateSyncKeyData.fromObject(value) : value
+  }
+
   const state: AuthenticationState = {
     creds,
     keys: {
@@ -37,11 +43,7 @@ export async function usePostgresAuthState(
           [sessionId, type, ids],
         )
         for (const row of res.rows) {
-          let value = JSON.parse(JSON.stringify(row.key_data), BufferJSON.reviver)
-          if (type === 'app-state-sync-key' && value) {
-            value = proto.Message.AppStateSyncKeyData.fromObject(value)
-          }
-          result[row.key_id as string] = value
+          result[row.key_id as string] = revive(type, row.key_data) as SignalDataTypeMap[typeof type]
         }
         return result
       },
@@ -54,14 +56,16 @@ export async function usePostgresAuthState(
             if (!entries) continue
             for (const id of Object.keys(entries)) {
               const value = entries[id]
-              if (value) {
-                const serialized = JSON.parse(JSON.stringify(value, BufferJSON.replacer))
+              if (value !== null && value !== undefined) {
+                // Sent as JSON TEXT and cast: Baileys 7 also stores bare strings (`lid-mapping`) and
+                // arrays (`device-list`), and node-postgres would send a string as-is (not valid
+                // JSON) and an array as a Postgres array literal — both rejected by a jsonb column.
                 await client.query(
                   `insert into wa_signal_keys (session_id, key_type, key_id, key_data, updated_at)
-                     values ($1, $2, $3, $4, now())
+                     values ($1, $2, $3, $4::jsonb, now())
                    on conflict (session_id, key_type, key_id)
                      do update set key_data = excluded.key_data, updated_at = now()`,
-                  [sessionId, category, id, serialized],
+                  [sessionId, category, id, JSON.stringify(value, BufferJSON.replacer)],
                 )
               } else {
                 await client.query(
@@ -83,14 +87,42 @@ export async function usePostgresAuthState(
           client.release()
         }
       },
+      clear: async () => {
+        await pool.query('delete from wa_signal_keys where session_id = $1', [sessionId])
+      },
+      // Baileys walks a whole key type with these (e.g. dropping a cleared chat's message secrets).
+      // Paged by key id so a large type is never held in memory at once.
+      listIds: async function* (type) {
+        let after = ''
+        for (;;) {
+          const res = await pool.query<{ key_id: string }>(
+            'select key_id from wa_signal_keys where session_id = $1 and key_type = $2 and key_id > $3 order by key_id limit 500',
+            [sessionId, type, after],
+          )
+          for (const row of res.rows) yield row.key_id
+          if (res.rows.length < 500) return
+          after = res.rows[res.rows.length - 1]!.key_id
+        }
+      },
+      list: async function* (type) {
+        let after = ''
+        for (;;) {
+          const res = await pool.query<{ key_id: string; key_data: unknown }>(
+            'select key_id, key_data from wa_signal_keys where session_id = $1 and key_type = $2 and key_id > $3 order by key_id limit 200',
+            [sessionId, type, after],
+          )
+          for (const row of res.rows) yield [row.key_id, revive(type, row.key_data) as SignalDataTypeMap[typeof type]] as const
+          if (res.rows.length < 200) return
+          after = res.rows[res.rows.length - 1]!.key_id
+        }
+      },
     },
   }
 
   const saveCreds = async (): Promise<void> => {
-    const serialized = JSON.parse(JSON.stringify(state.creds, BufferJSON.replacer))
-    await pool.query('update wa_sessions set creds = $2, updated_at = now() where session_id = $1', [
+    await pool.query('update wa_sessions set creds = $2::jsonb, updated_at = now() where session_id = $1', [
       sessionId,
-      serialized,
+      JSON.stringify(state.creds, BufferJSON.replacer),
     ])
   }
 

@@ -111,8 +111,20 @@ final class WhatsAppWebhookController extends Controller
             // the group" is the promise that feature makes.
             app(GroupAlerts::class)->applyStatus($msgId, $status, $error, CarbonImmutable::now());
 
-            // The send log only learns about failures: its optimistic SENT was written at send time,
-            // and its status enum has no DELIVERED/READ states.
+            // The send log's status stays SENT/FAILED (its enum has no DELIVERED/READ), but it records
+            // WHEN the message reached a phone and when it was opened: "sent" alone only means the
+            // gateway took it, and a number with a broken login sends messages nobody can open. A
+            // read without an earlier delivery receipt still proves it arrived.
+            if (in_array($status, ['DELIVERED', 'READ', 'PLAYED'], true)) {
+                DB::table('automation_send_log')
+                    ->where('academy_id', $academyId)
+                    ->where('provider_message_id', $msgId)
+                    ->update([
+                        'delivered_at' => DB::raw('coalesce(delivered_at, now())'),
+                        ...($status === 'DELIVERED' ? [] : ['read_at' => DB::raw('coalesce(read_at, now())')]),
+                    ]);
+            }
+
             if ($status === 'FAILED') {
                 DB::table('automation_send_log')
                     ->where('academy_id', $academyId)
