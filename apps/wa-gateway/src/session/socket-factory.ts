@@ -8,7 +8,7 @@ import makeWASocket, {
   type proto,
   type WASocket,
 } from 'baileys'
-import type { Agent } from 'node:https'
+import { Agent } from 'node:https'
 import type { Logger } from '../logger.js'
 
 type WAVersion = [number, number, number]
@@ -17,6 +17,13 @@ let cachedVersion: WAVersion | undefined
 let versionFetchedAt = 0
 const VERSION_TTL_MS = 6 * 3_600_000
 const VERSION_FETCH_TIMEOUT_MS = 5_000
+
+/**
+ * How a session without a proxy dials WhatsApp: over IPv4 only. On 2026-12-15 the session that held for
+ * hours was on IPv4 while the one that kept going silent (408) was on IPv6, which is otherwise tried
+ * first. A trial, not a proven cause: if the 408s go on at the same rate over IPv4, drop this.
+ */
+const directAgent = new Agent({ family: 4 })
 const VERSION_RETRY_MS = 10 * 60_000
 
 /** Cache the WhatsApp web version so we don't hit the version endpoint on every (re)connect. */
@@ -72,7 +79,7 @@ export async function createSocket(
   keepAliveIntervalMs: number,
   baileysLogLevel: string = 'warn',
   stores?: SocketStores,
-  /** The academy's proxy, when the gateway runs with a proxy pool; null/undefined dials directly. */
+  /** The academy's proxy, when the gateway runs with a proxy pool; null/undefined dials directly, over IPv4. */
   agent?: Agent | null,
 ): Promise<WASocket> {
   const version = await getVersion(logger)
@@ -89,12 +96,14 @@ export async function createSocket(
     keepAliveIntervalMs,
     connectTimeoutMs: 60_000,
     defaultQueryTimeoutMs: 60_000,
-    retryRequestDelayMs: 2_000,
+    // Waited after every message we could not decrypt, one message at a time. At 2s a backlog of 1,500
+    // group messages held the queue for 50 minutes after a restart; this is the library's own default.
+    retryRequestDelayMs: 250,
     generateHighQualityLinkPreview: false,
     syncFullHistory: false,
     ...(stores ?? {}),
     // Media goes out the same way as the socket: an upload from another address than the session's
     // own would give the proxy away.
-    ...(agent ? { agent, fetchAgent: agent } : {}),
+    ...(agent ? { agent, fetchAgent: agent } : { agent: directAgent }),
   })
 }
