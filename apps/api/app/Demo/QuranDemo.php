@@ -7,6 +7,7 @@ namespace App\Demo;
 use App\Jobs\FlagOverdueReportsJob;
 use App\Services\LessonPackages;
 use App\Services\Payroll;
+use App\Services\PrepaidMonthly;
 use App\Support\AcademyProfile;
 use App\Support\Audit;
 use App\Support\TrialBooking;
@@ -20,8 +21,9 @@ use Throwable;
 /**
  * The one-to-one academy: forty students, each with their own teacher and weekly timetable. Some
  * buy a package of lessons, some pay by the month, by the lesson or by the hour; teachers are paid
- * by the hour, by the student or a fixed salary. Bills are the classic kind — closed on the 2nd,
- * marked paid by hand.
+ * by the hour, by the student or a fixed salary. A monthly price is billed in advance, from the 27th
+ * for the month to come, so whatever day a visitor opens the academy this month's money is already
+ * in; lessons sold one by one or by the hour are billed after they happen, closed on the 2nd.
  */
 final class QuranDemo extends DemoBuilder
 {
@@ -68,6 +70,9 @@ final class QuranDemo extends DemoBuilder
      */
     private const LAPSED = [35 => [0, 3], 36 => [1, 4]];
 
+    /** The day of the month from which the next month is billed in advance. */
+    private const ISSUE_DAY = 27;
+
     /** @var array<string, array<int, int>> the next free minute of each teacher's day */
     private array $diary = [];
 
@@ -96,7 +101,7 @@ final class QuranDemo extends DemoBuilder
             'name' => self::NAME,
             'brand' => 'أكاديمية نور البيان',
             'subdomain' => self::SUBDOMAIN,
-            'owner_name' => 'د. إبراهيم عبد العزيز',
+            'owner_name' => 'إبراهيم عبد العزيز',
             'owner_email' => 'owner@quran.demo',
             'phone_base' => 100,
         ];
@@ -116,8 +121,20 @@ final class QuranDemo extends DemoBuilder
             $this->addTeacher($key, $teacher);
         }
 
-        $this->addStaff('هبة سامي الجمال', 'RECEPTION', 450000, 'خدمة العملاء وحجز الحصص التجريبية');
-        $this->addStaff('محمد رضا شاهين', 'ACCOUNTING', 600000, 'الفواتير ومرتبات المعلمين');
+        $this->addStaff('هبة سامي الجمال', 'RECEPTION', 400000, 'خدمة العملاء وحجز الحصص التجريبية');
+        $this->addStaff('محمد رضا شاهين', 'ACCOUNTING', 300000, 'الفواتير ومرتبات المعلمين — دوام جزئي');
+
+        // Monthly prices are paid ahead, from the first month the academy closes on: next month.
+        $next = $this->start->addMonthNoOverflow()->format('Y-m-d');
+        DB::table('academy_settings')->updateOrInsert(['academy_id' => $this->academyId], [
+            'billing_mode' => PrepaidMonthly::MODE_PREPAID,
+            'prepaid_issue_day' => self::ISSUE_DAY,
+            'prepaid_due_day' => 5,
+            'prepaid_whatsapp' => false,
+            'prepaid_from' => $next,
+            'prepaid_first_fee' => $next,
+            'updated_at' => $this->ts(),
+        ]);
 
         $this->roster = $this->roster();
         $first = $this->start->toDateString();
@@ -162,7 +179,7 @@ final class QuranDemo extends DemoBuilder
                 $week = self::LAPSED[$i] ?? self::WEEKS[($i * 3 + $f) % count(self::WEEKS)];
                 $minutes = $i % 10 === 9 ? 60 : ($i % 6 === 4 ? 45 : 30);
                 $lessonPrice = match ($minutes) {
-                    60 => 14000, 45 => 11000, default => [7500, 8000, 9000][$i % 3],
+                    60 => 22000, 45 => 17000, default => [13000, 14000, 15000][$i % 3],
                 };
 
                 $roster[] = [
@@ -206,7 +223,12 @@ final class QuranDemo extends DemoBuilder
             return 'FREE';
         }
 
-        return ['PACKAGE', 'PACKAGE', 'PER_MONTH', 'PER_SESSION', $i % 2 === 0 ? 'PER_MONTH' : 'PER_HOUR'][$i % 5];
+        if (isset(self::LAPSED[$i])) {
+            return 'PACKAGE';
+        }
+
+        // Half the academy pays by the month, a third by the package, the rest lesson by lesson.
+        return ['PACKAGE', 'PER_MONTH', 'PER_MONTH', $i % 2 === 0 ? 'PER_MONTH' : 'PER_SESSION', $i % 2 === 0 ? 'PACKAGE' : 'PER_HOUR'][$i % 5];
     }
 
     /** Null = with the academy from the first day. The rest arrive over the months, so it grows. */
@@ -215,6 +237,8 @@ final class QuranDemo extends DemoBuilder
         $span = (int) $this->start->diffInDays($this->today);
 
         return match (true) {
+            // Package students start on different days, so renewals fall all through the month.
+            $i < 28 && $i % 5 === 0 && $i > 0 => $this->start->addDays(2 + ($i * 3) % 13),
             $i < 28 => null,
             isset(self::LAPSED[$i]) => $this->today->subDays(38 + ($i - 35)),
             $i < 32 => $this->start->addDays((int) ($span * (0.18 + 0.07 * ($i - 28)))),
@@ -381,6 +405,17 @@ final class QuranDemo extends DemoBuilder
     {
         $events = [[$day->setTime(12, 10), fn () => $this->collect($day)]];
 
+        // PrepaidMonthlyBillingJob's morning: next month's bills, for whoever has not had one yet.
+        if ($day->day >= self::ISSUE_DAY) {
+            $events[] = [$day->setTime(8, 0), function (): void {
+                $prepaid = app(PrepaidMonthly::class);
+                $period = $prepaid->periodDue($this->academyId);
+                if ($period !== null && $prepaid->issue($this->academyId, $period)['errors'] > 0) {
+                    $this->warn("Some bills for {$period} could not be issued in advance.");
+                }
+            }];
+        }
+
         // Salaries are transferred on the 5th, once the month before is sealed.
         if ($day->day === 5) {
             $events[] = [$day->setTime(13, 0), fn () => $this->transferSalaries($day)];
@@ -452,7 +487,9 @@ final class QuranDemo extends DemoBuilder
 
         foreach ($unpaid as $invoice) {
             $monthly = $invoice->kind === 'AUTO';
-            if ($monthly && $invoice->status === 'OPEN') {
+            $ahead = $monthly && $invoice->due_on !== null && (int) $invoice->period_year * 12 + (int) $invoice->period_month >= $day->year * 12 + $day->month;
+            // An open month is still filling up, unless it was billed in advance (it has a pay-by date).
+            if ($monthly && $invoice->status === 'OPEN' && ! $ahead) {
                 continue;
             }
 
@@ -462,10 +499,10 @@ final class QuranDemo extends DemoBuilder
             $paidSome = (int) $invoice->amount_paid_minor > 0;
 
             $due = match ($this->habitOf($invoice)) {
-                'late' => 14 + $luck % 12,
+                'late' => $ahead ? 7 + $luck % 5 : 14 + $luck % 12,
                 'partial' => $paidSome ? 30 + $luck % 10 : 3,
                 'behind' => 48 + $luck % 14,
-                default => $monthly ? 1 + $luck % 5 : $luck % 3,
+                default => $ahead ? $luck % 4 : ($monthly ? 1 + $luck % 5 : $luck % 3),
             };
             if ($age < $due) {
                 continue;

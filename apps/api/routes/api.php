@@ -26,6 +26,7 @@ use App\Http\Controllers\Admin\ClientDomainController;
 use App\Http\Controllers\Admin\ClientPaymentController;
 use App\Http\Controllers\Admin\ClientToolController;
 use App\Http\Controllers\Admin\DashboardController;
+use App\Http\Controllers\Admin\DemoBookingController as AdminDemoBookingController;
 use App\Http\Controllers\Admin\DemoRequestController as AdminDemoRequestController;
 use App\Http\Controllers\Admin\Finance\ClientController as FinanceClientController;
 use App\Http\Controllers\Admin\Finance\DealController as FinanceDealController;
@@ -56,6 +57,7 @@ use App\Http\Controllers\CentreDashboardController;
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\ClientErrorController;
 use App\Http\Controllers\Crm\LeadController;
+use App\Http\Controllers\DemoSlotController;
 use App\Http\Controllers\Enrolment\EnrolmentFormController;
 use App\Http\Controllers\Enrolment\EnrolmentRequestController;
 use App\Http\Controllers\EntitlementController;
@@ -124,8 +126,11 @@ use App\Http\Controllers\People\TeacherController;
 use App\Http\Controllers\People\TeamActorController;
 use App\Http\Controllers\Public\AcademyPaymentController;
 use App\Http\Controllers\Public\BrandAssetController;
+use App\Http\Controllers\Public\DemoBookingController as PublicDemoBookingController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use App\Http\Controllers\Public\EnrolmentController as PublicEnrolmentController;
+use App\Http\Controllers\Public\SelfTrialController;
+use App\Http\Controllers\Public\ShowcaseController;
 use App\Http\Controllers\Public\TenantSiteController;
 use App\Http\Controllers\Public\WhatsAppConnectController;
 use App\Http\Controllers\Quality\QualityReportController;
@@ -327,6 +332,27 @@ Route::middleware(['throttle:60,1'])->group(function () {
 | once, so a ceiling that low costs a real visitor nothing and makes the endpoint useless as a spam
 | target. The controller adds a honeypot; between them there is no captcha to fail on a slow phone.
 */
+if (app()->environment('showcase')) {
+    Route::get('/public/showcase/{kind}', [ShowcaseController::class, 'show'])->whereIn('kind', ['quran', 'centre'])
+        ->middleware('throttle:60,1,showcase-ready');
+    // An hourly ceiling too: each launch uses up a ready-made academy.
+    Route::post('/public/showcase', [ShowcaseController::class, 'open'])
+        ->middleware(['throttle:6,1,showcase-launch', 'throttle:30,60,showcase-hour']);
+}
+
+Route::get('/public/self-trial', [SelfTrialController::class, 'status'])->middleware('throttle:60,1');
+Route::post('/public/self-trial/start', [SelfTrialController::class, 'start'])->middleware('throttle:demo-requests');
+Route::post('/public/self-trial/back', [SelfTrialController::class, 'back'])->middleware('throttle:demo-requests');
+Route::post('/public/self-trial/verify', [SelfTrialController::class, 'verify'])->middleware('throttle:8,1');
+Route::post('/public/self-trial/progress', [SelfTrialController::class, 'progress'])->middleware('throttle:40,1');
+Route::get('/public/demo-slots', [DemoSlotController::class, 'available'])->middleware('throttle:60,1');
+// The visitor's own booking, by the private link they were given.
+Route::get('/public/demo-bookings/{token}', [PublicDemoBookingController::class, 'show'])->middleware('throttle:60,1');
+// Every change messages the visitor's phone, so there are only so many of them in an hour.
+Route::middleware('throttle:10,60,demo-booking')->group(function () {
+    Route::post('/public/demo-bookings/{token}/move', [PublicDemoBookingController::class, 'move']);
+    Route::post('/public/demo-bookings/{token}/cancel', [PublicDemoBookingController::class, 'cancel']);
+});
 Route::middleware(['throttle:60,1', 'throttle:demo-requests'])
     ->post('/public/demo-requests', [PublicDemoRequestController::class, 'store']);
 
@@ -728,6 +754,18 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // Marketing demo requests (Super Admin, platform.manage) — the inbox behind the public form on
     // acadmyq.com. Platform-scoped: these prospects belong to no academy, which is exactly why they
     // cannot live in an academy's own `crm_leads` pipeline.
+    Route::get('/admin/demo-slots', [DemoSlotController::class, 'manage']);
+    Route::post('/admin/demo-slots', [DemoSlotController::class, 'change']);
+    Route::get('/admin/demo-bookings', [AdminDemoBookingController::class, 'index']);
+    Route::post('/admin/demo-bookings/{id}/move', [AdminDemoBookingController::class, 'move'])->whereUuid('id');
+    Route::post('/admin/demo-bookings/{id}/cancel', [AdminDemoBookingController::class, 'cancel'])->whereUuid('id');
+    Route::put('/admin/demo-bookings/{id}/link', [AdminDemoBookingController::class, 'link'])->whereUuid('id');
+    // Acadmyq's own WhatsApp number, which confirms and reminds about those bookings (automation.manage).
+    Route::get('/admin/platform-whatsapp', [AdminDemoBookingController::class, 'whatsapp']);
+    Route::post('/admin/platform-whatsapp/connect', [AdminDemoBookingController::class, 'connect']);
+    Route::post('/admin/platform-whatsapp/logout', [AdminDemoBookingController::class, 'logout']);
+    Route::put('/admin/platform-whatsapp/notify', [AdminDemoBookingController::class, 'notify']);
+    Route::post('/admin/platform-whatsapp/test', [AdminDemoBookingController::class, 'test']);
     Route::get('/admin/demo-requests', [AdminDemoRequestController::class, 'index']);
     Route::patch('/admin/demo-requests/{id}', [AdminDemoRequestController::class, 'update'])->whereUuid('id');
 

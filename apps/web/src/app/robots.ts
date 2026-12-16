@@ -60,6 +60,7 @@ export default function robots(): MetadataRoute.Robots {
         "/a/",
         "/r/",
         "/wa-connect/",
+        "/booking/",
       ],
     },
     sitemap: absoluteUrl("/sitemap.xml"),

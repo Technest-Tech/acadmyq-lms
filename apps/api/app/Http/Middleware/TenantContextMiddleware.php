@@ -8,6 +8,7 @@ use App\Support\AcademySettings;
 use App\Support\AuthContext;
 use App\Support\PermissionResolver;
 use App\Support\Tenancy;
+use App\Support\WebTrialAccess;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -94,7 +95,13 @@ final class TenantContextMiddleware
         // Bind for the Gate::before callback (AuthServiceProvider) for this request.
         app()->instance(AuthContext::class, $ctx);
 
-        return Tenancy::withContext($ctx, fn () => $next($request));
+        return Tenancy::withContext($ctx, function () use ($ctx, $request, $next) {
+            if ($ctx->role !== 'SUPER_ADMIN' && $ctx->academyId !== null && WebTrialAccess::expired($ctx->academyId)) {
+                abort(403, 'This trial has expired.');
+            }
+
+            return $next($request);
+        });
     }
 
     /**

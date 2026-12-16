@@ -1,3 +1,4 @@
+import { market } from "./market";
 /**
  * Facts about Acadmyq that are not copy: the public origin, the routes, the commercial offer, and
  * the contact details (if any) the deployment chooses to publish.
@@ -51,9 +52,8 @@ export function absoluteUrl(path: string): string {
  * is no perpetual licence, which is why nothing in the copy says "own it forever".
  */
 export const COURSE_PLATFORM_PRICE = {
-  firstYearMinor: 499_900,
-  renewalMinor: 199_900,
-  currency: "EGP",
+  ...market.courses,
+  currency: market.currency,
 } as const;
 
 /**
@@ -75,9 +75,9 @@ export const CONTACT = {
  * `display` is how a person reads it; the link uses the bare digits wa.me expects.
  */
 export const WHATSAPP = {
-  number: "+201038578207",
-  display: "+20 10 3857 8207",
-  url: "https://wa.me/201038578207",
+  number: market.whatsappNumber,
+  display: market.whatsappDisplay,
+  url: `https://wa.me/${market.whatsappNumber.slice(1)}`,
 } as const;
 
 /**
@@ -89,7 +89,25 @@ export const WHATSAPP = {
  */
 export const LEGAL_UPDATED = "2026-09-08";
 
+/** WhatsApp for someone who wants a site or platform made for them, with the first line written. */
+export function customWhatsapp(ar: boolean): string {
+  return (
+    WHATSAPP.url +
+    "?text=" +
+    encodeURIComponent(
+      ar
+        ? "السلام عليكم، عايز أعمل موقع أو منصة"
+        : "Hi, I’d like a website or platform built",
+    )
+  );
+}
+
 /** The products a visitor can ask about — the value stored on the lead, and the labels around it. */
-export const PRODUCTS = ["COURSE_PLATFORM", "ACADEMY_MANAGEMENT", "UNDECIDED"] as const;
+export const PRODUCTS = [
+  "ACADEMY_MANAGEMENT",
+  "COURSE_PLATFORM",
+  "CUSTOM_BUILD",
+  "UNDECIDED",
+] as const;
 
 export type ProductInterest = (typeof PRODUCTS)[number];

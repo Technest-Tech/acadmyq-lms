@@ -61,9 +61,10 @@ export const en: MarketingContent = {
         "Run your academy from one place: students and guardians, teachers and staff, recurring schedules and attendance, packages, invoices and reports, with roles, permissions and a full audit trail.",
     },
     contact: {
-      title: "Request a demo | Acadmyq",
+      title:
+        "Book a call or meeting: a system, a platform or a custom site | Acadmyq",
       description:
-        "Tell us about your teaching business and we'll show you the system running. Leave your details and we'll get back to you.",
+        "Need a system for your academy, a platform for your courses, or someone to build your website? Leave your number and we’ll call to understand what you need.",
     },
     privacy: {
       title: "Privacy Policy | Acadmyq",
@@ -1020,8 +1021,8 @@ export const en: MarketingContent = {
   },
 
   form: {
-    title: "Request a demo",
-    body: "Leave your details and we'll get back to you. Fields marked * are required.",
+    title: "Leave your details and we’ll call",
+    body: "Fields marked * are required.",
     fields: {
       name: "Full name",
       namePlaceholder: "e.g. Ahmed Mahmoud",
@@ -1031,15 +1032,16 @@ export const en: MarketingContent = {
       phonePlaceholder: "e.g. +20 10 1234 5678",
       country: "Country",
       countryPlaceholder: "Select your country",
-      product: "What are you interested in?",
+      product: "What do you need?",
       productOptions: {
-        COURSE_PLATFORM: "Course Platform",
-        ACADEMY_MANAGEMENT: "Academy Management System",
-        UNDECIDED: "Not sure yet",
+        ACADEMY_MANAGEMENT: "A system to run my academy",
+        COURSE_PLATFORM: "A platform to sell my courses",
+        CUSTOM_BUILD: "A custom website or platform",
+        UNDECIDED: "Not sure yet, help me choose",
       },
       role: "What you do",
       rolePlaceholder: "e.g. English teacher, or academy owner",
-      message: "Your message",
+      message: "Anything you’d like to tell us?",
       messagePlaceholder: "Tell us briefly what you do and what you need.",
       consent: "I agree to be contacted by the Acadmyq team about this request.",
       optional: "optional",
@@ -1048,7 +1050,7 @@ export const en: MarketingContent = {
     submitting: "Sending…",
     success: {
       title: "We've got your request",
-      body: "We'll reach out on the details you left to arrange the demo.",
+      body: "We’ll call the number you left to understand what you need.",
       again: "Send another request",
     },
     errors: {
@@ -1058,7 +1060,7 @@ export const en: MarketingContent = {
       name: "Please enter your full name.",
       phone: "Please enter a phone number we can reach you on.",
       email: "That email address doesn't look right.",
-      product: "Please choose what you're interested in.",
+      product: "Please choose what you need.",
       consent: "We need your agreement before we can contact you.",
     },
   },

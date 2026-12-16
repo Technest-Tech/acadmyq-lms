@@ -3130,6 +3130,77 @@ export function logoutAcademyWhatsApp(): Promise<AcademyWhatsApp> {
   return apiFetch("/api/academy/whatsapp/logout", { method: "POST" });
 }
 
+// ── Booked calls and Acadmyq's own WhatsApp number (Super Admin → demo requests) ─────────────────
+
+export interface PlatformWhatsApp extends AcademyWhatsApp {
+  /** Where the office hears about bookings, E.164. */
+  notify_phone: string | null;
+}
+
+export function getPlatformWhatsApp(): Promise<PlatformWhatsApp> {
+  return apiFetch("/api/admin/platform-whatsapp");
+}
+
+export function connectPlatformWhatsApp(): Promise<PlatformWhatsApp> {
+  return apiFetch("/api/admin/platform-whatsapp/connect", { method: "POST" });
+}
+
+export function logoutPlatformWhatsApp(): Promise<PlatformWhatsApp> {
+  return apiFetch("/api/admin/platform-whatsapp/logout", { method: "POST" });
+}
+
+export function setPlatformNotifyPhone(phone: string): Promise<{ notify_phone: string | null }> {
+  return apiFetch("/api/admin/platform-whatsapp/notify", {
+    method: "PUT",
+    body: JSON.stringify({ phone }),
+  });
+}
+
+export function testPlatformWhatsApp(): Promise<{ sent: boolean }> {
+  return apiFetch("/api/admin/platform-whatsapp/test", { method: "POST" });
+}
+
+export interface DemoBooking {
+  id: string;
+  /** Unix seconds. */
+  at: number;
+  way: "CALL" | "MEETING";
+  phone: string;
+  meeting_url: string | null;
+  name: string;
+  product: string;
+  message: string | null;
+  /** The visitor's latest WhatsApp message and how it went; null when none was due. */
+  message_kind: "BOOKED" | "MOVED" | "LINK" | "DAY_BEFORE" | "HOUR_BEFORE" | null;
+  message_status: "PENDING" | "SENDING" | "SENT" | "FAILED" | "EXPIRED" | null;
+  message_delivered: boolean | null;
+}
+
+export function listDemoBookings(): Promise<{ bookings: DemoBooking[] }> {
+  return apiFetch("/api/admin/demo-bookings");
+}
+
+export function moveDemoBooking(id: string, at: number): Promise<{ bookings: DemoBooking[] }> {
+  return apiFetch(`/api/admin/demo-bookings/${id}/move`, {
+    method: "POST",
+    body: JSON.stringify({ at }),
+  });
+}
+
+export function cancelDemoBooking(id: string): Promise<{ bookings: DemoBooking[] }> {
+  return apiFetch(`/api/admin/demo-bookings/${id}/cancel`, { method: "POST" });
+}
+
+export function setDemoBookingLink(
+  id: string,
+  url: string | null,
+): Promise<{ bookings: DemoBooking[] }> {
+  return apiFetch(`/api/admin/demo-bookings/${id}/link`, {
+    method: "PUT",
+    body: JSON.stringify({ url }),
+  });
+}
+
 // ── Payment Settings (Settings → Payment) ────────────────────────────────────
 
 export function listPaymentSettings(): Promise<{
@@ -10443,6 +10514,7 @@ export type DemoRequestStatus = (typeof DEMO_REQUEST_STATUSES)[number];
 export type DemoRequestProduct =
   | "COURSE_PLATFORM"
   | "ACADEMY_MANAGEMENT"
+  | "CUSTOM_BUILD"
   | "UNDECIDED";
 
 /** One submission of the public form on acadmyq.com. */

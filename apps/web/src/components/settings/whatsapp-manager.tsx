@@ -2,7 +2,7 @@
 
 import { CheckCircle2, Loader2, MessageCircle, QrCode, RefreshCw, Unlink, WifiOff } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { SectionCard } from "@/components/settings/section-card";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,10 @@ import {
   logoutAcademyWhatsApp,
 } from "@/lib/api";
 
+/** The academy's own number. Super Admin passes the platform's instead. */
+const ACADEMY = { get: getAcademyWhatsApp, connect: connectAcademyWhatsApp, logout: logoutAcademyWhatsApp };
+type Text = "cardTitle" | "cardDesc" | "connectedHint" | "disconnectedBody" | "unlinkBody";
+
 /** States in which the gateway is still working towards a connection — keep polling. */
 const IN_PROGRESS = new Set(["qr", "connecting"]);
 const POLL_MS = 3000;
@@ -26,8 +30,21 @@ const POLL_MS = 3000;
  *
  * `onStateChange` hears every new state, so the reminders below can tell the moment it links.
  */
-export function WhatsAppManager({ onStateChange }: { onStateChange?: (state: string) => void } = {}) {
-  const t = useTranslations("settings.whatsapp");
+export function WhatsAppManager({
+  onStateChange,
+  api = ACADEMY,
+  text,
+  children,
+}: {
+  onStateChange?: (state: string) => void;
+  /** Which number this card links. Must keep its identity between renders. */
+  api?: typeof ACADEMY;
+  /** Wording that differs for that number. */
+  text?: Record<Text, string>;
+  children?: ReactNode;
+} = {}) {
+  const words = useTranslations("settings.whatsapp");
+  const t = (key: Parameters<typeof words>[0]) => text?.[key as Text] ?? words(key);
   const [wa, setWa] = useState<AcademyWhatsApp | null>(null);
   const [busy, setBusy] = useState(false);
   // Set once the user asks to pair, so a reconnecting session keeps being watched until it settles.
@@ -39,11 +56,11 @@ export function WhatsAppManager({ onStateChange }: { onStateChange?: (state: str
 
   const load = useCallback(async () => {
     try {
-      setWa(await getAcademyWhatsApp());
+      setWa(await api.get());
     } catch (err) {
       fail(err);
     }
-  }, []);
+  }, [api]);
 
   useEffect(() => {
     void load();
@@ -66,7 +83,8 @@ export function WhatsAppManager({ onStateChange }: { onStateChange?: (state: str
   useEffect(() => {
     if (!watching) return;
     const id = setInterval(() => {
-      getAcademyWhatsApp()
+      api
+        .get()
         .then((next) => {
           setWa(next);
           if (next.state === "connected") setPairing(false);
@@ -76,13 +94,13 @@ export function WhatsAppManager({ onStateChange }: { onStateChange?: (state: str
         });
     }, POLL_MS);
     return () => clearInterval(id);
-  }, [watching]);
+  }, [watching, api]);
 
   async function connect() {
     setBusy(true);
     setError(null);
     try {
-      const next = await connectAcademyWhatsApp();
+      const next = await api.connect();
       setWa(next);
       setPairing(next.state !== "connected");
     } catch (err) {
@@ -96,7 +114,7 @@ export function WhatsAppManager({ onStateChange }: { onStateChange?: (state: str
     setBusy(true);
     setError(null);
     try {
-      setWa(await logoutAcademyWhatsApp());
+      setWa(await api.logout());
       setPairing(false);
       setConfirmUnlink(false);
     } catch (err) {
@@ -201,6 +219,8 @@ export function WhatsAppManager({ onStateChange }: { onStateChange?: (state: str
           )}
         </div>
       )}
+
+      {children}
 
       <Modal
         open={confirmUnlink}

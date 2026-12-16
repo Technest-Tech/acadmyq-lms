@@ -59,6 +59,7 @@ return Application::configure(basePath: dirname(__DIR__))
             // priming a session cookie on every anonymous visitor of acadmyq.com to protect a write
             // that carries no authority. Volume is bounded by throttle:demo-requests instead.
             'api/public/demo-requests',
+            'api/public/demo-bookings/*', // and the booking it makes: the link's token is the credential
             // The centre's public enrolment form (docs/centre-profile Phase 2 §6): the same stranger with
             // no credential, on a client subdomain the stateful wildcard matches. Bounded by its throttle.
             'api/e/*',

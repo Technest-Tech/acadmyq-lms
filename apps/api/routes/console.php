@@ -27,6 +27,16 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 /*
+| The public demo's own deployment (SHOWCASE.md) runs this one line and nothing below it: the reminders,
+| bills and statements of the real platform must never go out from sample academies.
+*/
+if (app()->environment('showcase')) {
+    Schedule::command('showcase:keep')->everyMinute()->name('showcase-keep')->withoutOverlapping(20);
+
+    return;
+}
+
+/*
 | Scheduler heartbeat. Every minute the scheduler stamps the cache with the time it last ran, and
 | GET /api/health reports that stamp's age — so "the cron is dead" becomes a number any uptime
 | monitor can alert on, instead of something nobody discovers until an academy reports missing
@@ -174,6 +184,14 @@ Schedule::command('whatsapp:group-alerts')->everyMinute()->name('whatsapp-group-
 Schedule::command('whatsapp:assistant')->everyMinute()->name('whatsapp-assistant')->withoutOverlapping(10)->runInBackground()
     ->onSuccess(fn () => JobRuns::ok('whatsapp-assistant'))
     ->onFailure(fn () => JobRuns::failed('whatsapp-assistant', 'The command exited with an error — see the schedule log.'));
+
+/*
+| Calls booked on acadmyq.com: every minute, WhatsApp the confirmations and reminders that have come
+| due, from Acadmyq's own number. Nothing goes out until that number is linked.
+*/
+Schedule::command('demo:booking-messages')->everyMinute()->name('demo-booking-messages')->withoutOverlapping(10)->runInBackground()
+    ->onSuccess(fn () => JobRuns::ok('demo-booking-messages'))
+    ->onFailure(fn () => JobRuns::failed('demo-booking-messages', 'The command exited with an error — see the schedule log.'));
 
 /*
 | Daily recording-retention purge (archive/video-platform/docs, V-REC-2). Each morning, for every active

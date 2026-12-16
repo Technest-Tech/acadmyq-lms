@@ -39,6 +39,21 @@ return [
 
     'mailers' => [
 
+        // Website OTP only. Do not change delivery of invoices or other notifications.
+        'trial' => [
+            'transport' => 'smtp',
+            'host' => env('TRIAL_SMTP_HOST'),
+            'port' => (int) env('TRIAL_SMTP_PORT', 587),
+            'username' => env('TRIAL_SMTP_USERNAME'),
+            'password' => env('TRIAL_SMTP_PASSWORD'),
+            'require_tls' => true,
+            'timeout' => 10,
+            'from' => [
+                'address' => env('TRIAL_FROM_ADDRESS'),
+                'name' => env('MAIL_FROM_NAME', 'Acadmyq'),
+            ],
+        ],
+
         'smtp' => [
             'transport' => 'smtp',
             'scheme' => env('MAIL_SCHEME'),

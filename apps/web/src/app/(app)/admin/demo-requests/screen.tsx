@@ -1,11 +1,15 @@
 "use client";
 
+import { Bookings } from "./bookings";
+import { PlatformWhatsApp } from "./platform-whatsapp";
+import { Slots } from "./slots";
 import { Inbox } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AdminPageHeader } from "@/components/admin/page-header";
 import { StatTile } from "@/components/admin/stat-tile";
 import { StatusChip, type ChipTone } from "@/components/admin/status-chip";
+import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
 import { DataTable, type ColumnDef } from "@/components/ui/data-table";
 import { Modal } from "@/components/ui/modal";
@@ -48,6 +52,10 @@ export function DemoRequestsScreen() {
   const [counts, setCounts] = useState<DemoRequestCounts | null>(null);
   const [selected, setSelected] = useState<DemoRequestRow | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
+  // A moved or cancelled booking changes which times are free, so the editor below starts over.
+  const [slotsVersion, setSlotsVersion] = useState(0);
+  const { can } = useAuth();
+  const ar = locale === "ar";
 
   const dateFmt = useMemo(
     () =>
@@ -77,7 +85,9 @@ export function DemoRequestsScreen() {
           <div className="min-w-0">
             <p className="truncate font-medium">{row.name}</p>
             {row.role ? (
-              <p className="text-muted-foreground truncate text-xs">{row.role}</p>
+              <p className="text-muted-foreground truncate text-xs">
+                {row.role}
+              </p>
             ) : null}
           </div>
         ),
@@ -89,7 +99,9 @@ export function DemoRequestsScreen() {
           <div className="min-w-0" dir="ltr">
             <p className="truncate text-sm">{row.phone}</p>
             {row.email ? (
-              <p className="text-muted-foreground truncate text-xs">{row.email}</p>
+              <p className="text-muted-foreground truncate text-xs">
+                {row.email}
+              </p>
             ) : null}
           </div>
         ),
@@ -99,7 +111,12 @@ export function DemoRequestsScreen() {
         header: t("columns.product"),
         sortKey: "product",
         render: (row) => (
-          <span className="text-sm">{t(`product.${row.product}`)}</span>
+          <div className="flex flex-col items-start gap-1">
+            {row.source?.endsWith("?intent=subscribe") && (
+              <StatusChip tone="accent">{locale === "ar" ? "طلب اشتراك" : "Subscription request"}</StatusChip>
+            )}
+            <span className="text-sm">{t(`product.${row.product}`)}</span>
+          </div>
         ),
       },
       {
@@ -143,12 +160,19 @@ export function DemoRequestsScreen() {
         ),
       },
     ],
-    [t, dateFmt],
+    [t, dateFmt, locale],
   );
 
   return (
     <div className="space-y-5">
       <AdminPageHeader title={t("title")} subtitle={t("subtitle")} />
+      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
+        <div className="space-y-4">
+          <Bookings ar={ar} onChanged={() => setSlotsVersion((n) => n + 1)} />
+          <Slots key={slotsVersion} ar={ar} />
+        </div>
+        {can("automation.manage") && <PlatformWhatsApp ar={ar} />}
+      </div>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
         <StatTile
@@ -191,7 +215,12 @@ export function DemoRequestsScreen() {
               key: "product",
               label: t("filters.product"),
               options: (
-                ["COURSE_PLATFORM", "ACADEMY_MANAGEMENT", "UNDECIDED"] as const
+                [
+                  "COURSE_PLATFORM",
+                  "ACADEMY_MANAGEMENT",
+                  "CUSTOM_BUILD",
+                  "UNDECIDED",
+                ] as const
               ).map((product) => ({
                 value: product,
                 label: t(`product.${product}`),
@@ -279,10 +308,13 @@ function DetailModal({
     }
   }
 
-  const received = new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", {
-    dateStyle: "full",
-    timeStyle: "short",
-  }).format(new Date(request.created_at));
+  const received = new Intl.DateTimeFormat(
+    locale === "ar" ? "ar-EG" : "en-GB",
+    {
+      dateStyle: "full",
+      timeStyle: "short",
+    },
+  ).format(new Date(request.created_at));
 
   return (
     <Modal
@@ -323,7 +355,9 @@ function DetailModal({
               </a>
             ) : null}
           </Row>
-          <Row label={t("columns.product")}>{t(`product.${request.product}`)}</Row>
+          <Row label={t("columns.product")}>
+            {t(`product.${request.product}`)}
+          </Row>
           <Row label={t("columns.country")}>
             {request.country
               ? (COUNTRY_NAME.get(request.country) ?? request.country)
@@ -367,7 +401,10 @@ function DetailModal({
           </div>
 
           <div className="sm:col-span-2">
-            <label htmlFor="demo-request-note" className="text-xs font-semibold">
+            <label
+              htmlFor="demo-request-note"
+              className="text-xs font-semibold"
+            >
               {t("detail.note")}
             </label>
             <textarea

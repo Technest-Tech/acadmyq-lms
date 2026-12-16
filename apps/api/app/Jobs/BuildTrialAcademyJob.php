@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Demo\TrialAcademies;
+use App\Demo\WebTrials;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -33,15 +34,27 @@ final class BuildTrialAcademyJob implements ShouldQueue
 
     public int $timeout = 600;
 
-    public function __construct(public readonly string $leadId) {}
+    public function __construct(public readonly string $leadId, public bool $webTrial = false) {}
 
     public function handle(TrialAcademies $trials): void
     {
-        $trials->build($this->leadId);
+        $trials->build($this->leadId, $this->webTrial ?? false);
+        if ($this->webTrial ?? false) {
+            WebTrials::announce($this->leadId);
+        }
     }
 
     /** The worker was killed (timeout, restart): say so on the lead instead of "building" forever. */
     public function failed(?Throwable $e): void
+    {
+        $this->giveUp($e);
+        if ($this->webTrial ?? false) {
+            WebTrials::announce($this->leadId);
+        }
+    }
+
+    /** Mark an unfinished build as failed. */
+    public function giveUp(?Throwable $e): void
     {
         DB::transaction(function () use ($e): void {
             DB::statement("select set_config('app.current_academy_id', '', true)");

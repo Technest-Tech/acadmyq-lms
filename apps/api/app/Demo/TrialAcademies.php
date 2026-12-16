@@ -96,7 +96,7 @@ final class TrialAcademies
      * Build the reserved trial and start its clock. Never throws: a failure is written on the lead
      * (FAILED + why) so the page can show it and offer a retry.
      */
-    public function build(string $leadId): void
+    public function build(string $leadId, bool $webTrial = false): void
     {
         $lead = self::asPlatform(fn () => DB::table('sales_leads')->where('id', $leadId)->first());
         if ($lead === null || $lead->trial_status !== 'BUILDING' || $lead->trial_academy_id === null) {
@@ -105,7 +105,7 @@ final class TrialAcademies
 
         $academyId = (string) $lead->trial_academy_id;
         $class = self::KINDS[(string) $lead->trial_kind];
-        $days = (int) config('billing.trial_days', 5);
+        $days = $webTrial ? 5 : (int) config('billing.trial_days', 5);
 
         try {
             $identity = new TrialIdentity((string) $lead->trial_name, (string) $lead->trial_subdomain, (string) $lead->trial_password);
@@ -115,7 +115,21 @@ final class TrialAcademies
             // a trial like any other, and the nightly sweep suspends it when the days run out.
             $sub = Tenancy::withContext(
                 new AuthContext(Audit::SYSTEM_ACTOR_ID, $academyId, 'SUPER_ADMIN', []),
-                fn () => $this->modules->startTrial($academyId, 'MANAGEMENT', $days),
+                function () use ($academyId, $days, $webTrial, $lead) {
+                    $sub = $this->modules->startTrial($academyId, 'MANAGEMENT', $days);
+                    if ($webTrial) {
+                        if ($lead->trial_kind === 'quran') {
+                            $this->modules->setDisabledFeatures($academyId, 'MANAGEMENT', [], ['modern_look']);
+                        }
+                        DB::table('module_subscriptions')->where('id', $sub->id)->update([
+                            'overrides' => DB::raw(<<<'SQL'
+                                coalesce(overrides, '{}'::jsonb) || '{"web_trial":true}'::jsonb
+                                SQL),
+                        ]);
+                    }
+
+                    return $sub;
+                },
             );
 
             self::asPlatform(function () use ($leadId, $lead, $sub): void {

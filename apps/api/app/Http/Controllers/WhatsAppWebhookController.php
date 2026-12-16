@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Services\Whatsapp\Assistant;
 use App\Services\Whatsapp\GroupAlerts;
+use App\Services\Whatsapp\PlatformWhatsApp;
 use App\Support\AuthContext;
 use App\Support\Tenancy;
 use Carbon\CarbonImmutable;
@@ -47,6 +48,12 @@ final class WhatsAppWebhookController extends Controller
         }
 
         try {
+            // Acadmyq's own number belongs to no academy, so none of the tables below know it.
+            if ($academyId === PlatformWhatsApp::OWNER && $event !== 'send.paused') {
+                $this->onPlatformNumber($event, (string) $request->json('sessionId', ''), $data);
+
+                return response()->json(['ok' => true]);
+            }
             match ($event) {
                 'connection.update' => $this->onConnectionUpdate($academyId, (string) $request->json('sessionId', ''), $data),
                 'message.status' => $this->onMessageStatus($academyId, $data),
@@ -60,6 +67,15 @@ final class WhatsAppWebhookController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    /** @param array<string,mixed> $data */
+    private function onPlatformNumber(string $event, string $sessionId, array $data): void
+    {
+        if (app(PlatformWhatsApp::class)->webhook($event, $sessionId, $data)) {
+            Log::warning('The platform WhatsApp number is down: booking messages are waiting.', ['state' => $data['state'] ?? null]);
+            $this->slack(':warning: Acadmyq\'s own WhatsApp number is disconnected. Booking confirmations and reminders are waiting until it is linked again (Super Admin → demo requests).');
+        }
     }
 
     /** @param array<string,mixed> $data */

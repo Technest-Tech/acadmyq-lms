@@ -17,6 +17,8 @@ use App\Support\LmsSite;
 use App\Support\OnlineLessons;
 use App\Support\PermissionResolver;
 use App\Support\Subdomain;
+use App\Support\Tenancy;
+use App\Support\WebTrialAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -84,6 +86,12 @@ final class AuthController extends Controller
         // A SUSPENDED academy blocks its owner/teacher logins; data is retained (AC-3.6,
         // TC-3.15). Read the status via the BYPASSRLS reader since no context is set yet.
         // SUPER_ADMIN has no home academy, so this never gates a platform admin.
+        if ($role !== 'SUPER_ADMIN' && $academyId !== null && Tenancy::withContext(
+            new AuthContext((string) $user->getKey(), $academyId, $role, []),
+            fn () => WebTrialAccess::expired($academyId),
+        )) {
+            return $this->refuse($request, 'This trial has expired.', 'academy_suspended');
+        }
         if ($role !== 'SUPER_ADMIN' && $academyId !== null && $this->academyIsSuspended($academyId)) {
             return $this->refuse($request, 'This academy is suspended.', 'academy_suspended');
         }

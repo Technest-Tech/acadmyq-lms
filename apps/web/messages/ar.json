@@ -10899,6 +10899,7 @@
     "product": {
       "COURSE_PLATFORM": "منصّة الكورسات",
       "ACADEMY_MANAGEMENT": "إدارة الأكاديميات",
+      "CUSTOM_BUILD": "موقع أو منصة مخصوصة",
       "UNDECIDED": "غير محدّد"
     },
     "filters": {

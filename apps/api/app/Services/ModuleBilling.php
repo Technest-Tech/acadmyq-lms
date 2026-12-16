@@ -321,8 +321,8 @@ final class ModuleBilling
         DB::table('module_subscriptions')->where('id', $sub->id)->update([
             'status' => 'ACTIVE',
             'is_trial' => true,
-            'trial_start' => $now,
-            'trial_end' => $now->copy()->addDays($days),
+            'trial_start' => $now->toIso8601String(),
+            'trial_end' => $now->copy()->addDays($days)->toIso8601String(),
             'updated_at' => $now,
         ]);
 

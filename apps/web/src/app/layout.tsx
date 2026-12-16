@@ -123,7 +123,8 @@ export default async function RootLayout({
    * a screen while a surplus one merely costs bytes.
    */
   const pathname = (await headers()).get(PATHNAME_HEADER);
-  const marketing = pathname !== null && MARKETING_PATHS.has(pathname);
+  const marketing = 
+    pathname !== null && (MARKETING_PATHS.has(pathname) || pathname.startsWith("/booking/"));
   const all = marketing ? await getMessages() : null;
 
   return (
