@@ -1152,6 +1152,23 @@
       }
     },
     "roster": {
+      "plans": {
+        "title": "Subscriptions",
+        "TOTAL": "All subscriptions",
+        "MONTHLY": "Monthly subscriptions",
+        "QUARTERLY": "3-month subscriptions",
+        "SEMI_ANNUAL": "6-month subscriptions",
+        "YEARLY": "Yearly subscriptions",
+        "none": "None",
+        "clients": "{count} clients",
+        "perMonth": "equals {amount}",
+        "monthlyEquivalent": "spread over the months",
+        "suspended": "{count} suspended, not in the amount"
+      },
+      "limit": {
+        "max": "limit {max}",
+        "none": "no limit"
+      },
       "tiles": {
         "ALL": "All clients",
         "ACTIVE": "Active",

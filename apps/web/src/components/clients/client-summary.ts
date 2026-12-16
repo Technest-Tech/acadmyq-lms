@@ -1,4 +1,4 @@
-import type { AccountSummary, ClientDetail, ModuleCode, ModuleSubscription } from "@/lib/api";
+import type { AccountSummary, ClientDetail, FinanceInterval, ModuleCode, ModuleSubscription } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { numeralLocale } from "@/lib/numerals";
 import { daysUntil } from "@/lib/time";
@@ -80,6 +80,45 @@ export function monthlyOf(account: Pick<AccountSummary, "recurring"> | null | un
   if (!r) return 0;
   const months = { MONTHLY: 1, QUARTERLY: 3, SEMI_ANNUAL: 6, YEARLY: 12 }[r.interval] ?? 1;
   return r.amount_minor / months;
+}
+
+/** What the clients on one billing cycle pay, per currency — never added across currencies. */
+export interface PlanTotals {
+  clients: number;
+  /** On this cycle but suspended: counted here, left out of both amounts. */
+  suspended: number;
+  perCycle: Record<string, number>;
+  perMonth: Record<string, number>;
+}
+
+/**
+ * The agreements in the book grouped by how often each client pays. A suspended client is not
+ * paying, so its price stays out of the amounts; it is counted apart so the figure under a card
+ * still adds up to the rows the card opens.
+ */
+export function planTotals(
+  clients: readonly { status: string; account?: Pick<AccountSummary, "recurring"> | null }[],
+): Record<FinanceInterval, PlanTotals> {
+  const empty = (): PlanTotals => ({ clients: 0, suspended: 0, perCycle: {}, perMonth: {} });
+  const out: Record<FinanceInterval, PlanTotals> = {
+    MONTHLY: empty(),
+    QUARTERLY: empty(),
+    SEMI_ANNUAL: empty(),
+    YEARLY: empty(),
+  };
+  for (const c of clients) {
+    const r = c.account?.recurring;
+    if (!r) continue;
+    const bucket = out[r.interval];
+    if (c.status === "SUSPENDED") {
+      bucket.suspended += 1;
+      continue;
+    }
+    bucket.clients += 1;
+    bucket.perCycle[r.currency] = (bucket.perCycle[r.currency] ?? 0) + r.amount_minor;
+    bucket.perMonth[r.currency] = (bucket.perMonth[r.currency] ?? 0) + monthlyOf(c.account);
+  }
+  return out;
 }
 
 /** What a module's clock needs — the client read's subscription and the roster's chip both carry it. */
@@ -197,6 +236,19 @@ export function decodeOverrides(raw: ModuleSubscription["overrides"]): {
           )
         : {},
   };
+}
+
+/**
+ * How many students and teachers the client may have (null = no limit), or null when it does not
+ * hold the management module — the caps live on that module and mean nothing without it.
+ */
+export function peopleLimits(
+  modules: readonly { module: ModuleCode; overrides?: ModuleSubscription["overrides"] }[],
+): { students: number | null; teachers: number | null } | null {
+  const management = modules.find((m) => m.module === "MANAGEMENT");
+  if (management === undefined) return null;
+  const { limits } = decodeOverrides(management.overrides ?? null);
+  return { students: limits.maxStudents ?? null, teachers: limits.maxTeachers ?? null };
 }
 
 /** How many features are switched off across every live module. */

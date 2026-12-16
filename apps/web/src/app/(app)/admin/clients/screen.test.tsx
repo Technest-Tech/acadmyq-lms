@@ -246,6 +246,70 @@ describe("ClientsScreen (the client hub)", () => {
     expect(byName).toEqual(["client-row-calm", "client-row-late"]);
   });
 
+  it("sums each kind of subscription, and a card narrows the roster to it", async () => {
+    const user = userEvent.setup();
+    const { clients } = await api.listClients();
+    const base = clients[0]!;
+    const paying = (id: string, interval: api.FinanceInterval, amount_minor: number, over: Partial<api.ClientDirectoryEntry> = {}) => ({
+      ...base,
+      id,
+      name: `Client ${id}`,
+      account: { ...account(20), recurring: { ...account(20).recurring!, interval, amount_minor } },
+      ...over,
+    });
+    vi.mocked(api.listClients).mockResolvedValue({
+      clients: [
+        paying("m1", "MONTHLY", 100_000),
+        paying("m2", "MONTHLY", 50_000),
+        paying("off", "MONTHLY", 70_000, { status: "SUSPENDED" }),
+        paying("half", "SEMI_ANNUAL", 600_000),
+        paying("year", "YEARLY", 1_200_000),
+        { ...base, id: "none", name: "Client none", account: null },
+      ],
+    });
+    render(wrap(<ClientsScreen />, ["academy.read", "platform.manage"]));
+    await screen.findByText("Client m1");
+
+    // 1,000 + 500 a month; the suspended 700 is counted apart, never added.
+    expect(screen.getByTestId("plan-MONTHLY")).toHaveTextContent(/1,500 \/ month/);
+    expect(screen.getByTestId("plan-MONTHLY")).toHaveTextContent("2 clients · 1 suspended, not in the amount");
+    expect(screen.getByTestId("plan-SEMI_ANNUAL")).toHaveTextContent(/6,000 \/ 6 months/);
+    expect(screen.getByTestId("plan-YEARLY")).toHaveTextContent(/12,000 \/ year/);
+    // 1,500 + 6,000/6 + 12,000/12 a month. Nobody pays every 3 months: no card for it.
+    expect(screen.getByTestId("plan-ALL")).toHaveTextContent(/3,500 \/ month/);
+    expect(screen.queryByTestId("plan-QUARTERLY")).toBeNull();
+
+    const ids = () => screen.getAllByTestId(/^client-row-/).map((el) => el.getAttribute("data-testid")!.slice(11)).sort();
+    await user.click(screen.getByTestId("plan-SEMI_ANNUAL"));
+    expect(ids()).toEqual(["half"]);
+    await user.click(screen.getByTestId("plan-MONTHLY"));
+    expect(ids()).toEqual(["m1", "m2", "off"]);
+    await user.click(screen.getByTestId("plan-MONTHLY"));
+    expect(ids()).toHaveLength(6);
+  });
+
+  it("shows no money cards to someone who cannot read the accounts book", async () => {
+    render(wrap(<ClientsScreen />, ["academy.read"]));
+    await screen.findByText("Bright Steps Center");
+    expect(screen.queryByTestId("clients-plans")).toBeNull();
+  });
+
+  it("shows the student and teacher limits beside the counts", async () => {
+    const { clients } = await api.listClients();
+    vi.mocked(api.listClients).mockResolvedValue({
+      clients: [{ ...clients[0]!, modules: [chip({ overrides: { limits: { maxStudents: 200 } } })] }, clients[1]!],
+    });
+    render(wrap(<ClientsScreen />, ["academy.read"]));
+    await screen.findByText("Bright Steps Center");
+
+    // 210 students on a 200 limit is over it; teachers were never capped.
+    expect(screen.getByTestId("client-limit-students-c1")).toHaveTextContent("limit 200");
+    expect(screen.getByTestId("client-limit-students-c1")).toHaveClass("text-rose-600");
+    expect(screen.getByTestId("client-limit-teachers-c1")).toHaveTextContent("no limit");
+    // A WhatsApp-only client has no students to limit.
+    expect(screen.queryByTestId("client-limit-students-c2")).toBeNull();
+  });
+
   it("filters by module", async () => {
     const user = userEvent.setup();
     render(wrap(<ClientsScreen />, ["academy.read"]));

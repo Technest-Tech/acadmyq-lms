@@ -150,3 +150,28 @@ it('tells the client page and the hub whether the client is using the system', f
         ->and($row['account']['overdue']['EGP'])->toBe(60000)
         ->and((string) $row['last_login_at'])->toStartWith('2026-11-01');
 });
+
+it('counts only the people a limit counts, and sends the limits with the module', function () {
+    $academy = $this->createAcademy(typeId: $this->quranType);
+    $this->createStudent($academy);
+    $goneStudent = $this->createStudent($academy);
+    $this->createTeacher($academy);
+    $goneTeacher = $this->createTeacher($academy);
+    $this->asAcademy($academy);
+    DB::table('students')->where('id', $goneStudent)->update(['deleted_at' => now()->toIso8601String()]);
+    DB::table('teachers')->where('id', $goneTeacher)->update(['deleted_at' => now()->toIso8601String()]);
+    $this->asSuperAdmin();
+
+    Sanctum::actingAs($this->admin);
+    $this->postJson("/api/admin/clients/{$academy}/modules/MANAGEMENT/subscription", ['mode' => 'active', 'price_minor' => 0]);
+    $this->putJson("/api/admin/clients/{$academy}/modules/MANAGEMENT/features", ['disabled' => [], 'limits' => ['maxStudents' => 50]])->assertOk();
+
+    $row = collect($this->getJson('/api/admin/clients')->assertOk()->json('clients'))->firstWhere('id', $academy);
+    $management = collect($row['modules'])->firstWhere('module', 'MANAGEMENT');
+    expect($row['student_count'])->toBe(1)
+        ->and($row['teacher_count'])->toBe(1)
+        ->and($management['overrides']['limits']['maxStudents'])->toBe(50);
+    $this->getJson("/api/admin/clients/{$academy}")->assertOk()
+        ->assertJsonPath('summary.student_count', 1)
+        ->assertJsonPath('summary.teacher_count', 1);
+});

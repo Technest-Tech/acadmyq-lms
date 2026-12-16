@@ -199,8 +199,8 @@ final class ClientController extends Controller
                         'phone' => $owner->phone,
                         'is_active' => (bool) $owner->is_active,
                     ],
-                    'student_count' => DB::table('students')->where('academy_id', $id)->count(),
-                    'teacher_count' => DB::table('teachers')->where('academy_id', $id)->count(),
+                    'student_count' => DB::table('students')->where('academy_id', $id)->whereNull('deleted_at')->count(),
+                    'teacher_count' => DB::table('teachers')->where('academy_id', $id)->whereNull('deleted_at')->count(),
                     'usage' => [
                         'last_login_at' => DB::table('audit_log')
                             ->where('academy_id', $id)

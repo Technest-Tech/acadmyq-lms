@@ -1152,6 +1152,23 @@
       }
     },
     "roster": {
+      "plans": {
+        "title": "الاشتراكات",
+        "TOTAL": "إجمالي الاشتراكات",
+        "MONTHLY": "اشتراكات شهرية",
+        "QUARTERLY": "اشتراكات كل 3 شهور",
+        "SEMI_ANNUAL": "اشتراكات نصف سنوية",
+        "YEARLY": "اشتراكات سنوية",
+        "none": "لا يوجد",
+        "clients": "{count} عميل",
+        "perMonth": "يعادل {amount}",
+        "monthlyEquivalent": "بعد توزيعها على الشهور",
+        "suspended": "{count} موقوف غير محسوب في المبلغ"
+      },
+      "limit": {
+        "max": "الحد {max}",
+        "none": "بلا حد"
+      },
       "tiles": {
         "ALL": "كل العملاء",
         "ACTIVE": "نشط",

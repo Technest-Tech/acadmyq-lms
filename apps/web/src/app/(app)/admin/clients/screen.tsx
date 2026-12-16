@@ -4,12 +4,17 @@ import {
   Ban,
   BellRing,
   Building2,
+  CalendarCheck,
+  CalendarClock,
+  CalendarDays,
+  CalendarRange,
   CheckCircle2,
   ChevronRight,
   Hourglass,
   Plus,
   Search,
   Trash2,
+  Wallet,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -26,6 +31,8 @@ import {
   agreementPrice,
   monthlyOf,
   nextUpcoming,
+  peopleLimits,
+  planTotals,
   type UpcomingDate,
 } from "@/components/clients/client-summary";
 import { MODULE_GLYPH, ModuleTags } from "@/components/clients/module-chips";
@@ -33,11 +40,13 @@ import { pastelFor } from "@/components/groups/group-look";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { SegmentTile, type TileTone } from "@/components/ui/segment-tile";
+import { StatCard, type StatTone } from "@/components/ui/stat-card";
 import {
   ApiError,
   listClients,
   MODULE_CODES,
   type ClientDirectoryEntry,
+  type FinanceInterval,
   type ModuleCode,
 } from "@/lib/api";
 import { formatMoney, formatNumber } from "@/lib/money";
@@ -47,7 +56,8 @@ import { cn } from "@/lib/utils";
  * /admin/clients — THE client hub (04-CLIENT-FIRST-REDESIGN §3), in the modern look. It answers
  * "who needs me?" before "who is there?": five tiles that are also the filters (every client, the
  * three lifecycle states, and the clients whose clock is ringing — an overdue renewal, an ended or
- * ending trial), one toolbar (search, module, sort), and a roster sorted most-urgent-first where each
+ * ending trial), a second row of cards that sums the agreements by how often they are paid and
+ * narrows the roster to that cycle, one toolbar (search, module, sort), and a roster sorted most-urgent-first where each
  * row says in words what is about to happen to that client. Rows open the client page, where every
  * subscription, trial and module control lives.
  */
@@ -63,6 +73,14 @@ const SEGMENTS: readonly { key: Segment; icon: typeof Building2; tone: TileTone 
   { key: "ATTENTION", icon: BellRing, tone: "rose" },
 ];
 const SORTS: readonly SortKey[] = ["ATTENTION", "NEWEST", "REVENUE", "STUDENTS", "NAME"];
+
+/** The billing-cycle cards. Nobody is usually on 3 months, so that card shows only when someone is. */
+const PLANS: readonly { key: FinanceInterval; icon: typeof Building2; tone: StatTone }[] = [
+  { key: "MONTHLY", icon: CalendarDays, tone: "sky" },
+  { key: "QUARTERLY", icon: CalendarClock, tone: "rose" },
+  { key: "SEMI_ANNUAL", icon: CalendarRange, tone: "violet" },
+  { key: "YEARLY", icon: CalendarCheck, tone: "amber" },
+];
 
 const TONE_TEXT = {
   crit: "text-rose-600 dark:text-rose-400",
@@ -123,6 +141,7 @@ export function ClientsScreen() {
   const [query, setQuery] = useState("");
   const [segment, setSegment] = useState<Segment>("ALL");
   const [moduleFilter, setModuleFilter] = useState<ModuleCode | "ALL">("ALL");
+  const [planFilter, setPlanFilter] = useState<FinanceInterval | "ALL">("ALL");
   const [sort, setSort] = useState<SortKey>("ATTENTION");
 
   const load = useCallback(async () => {
@@ -168,12 +187,15 @@ export function ClientsScreen() {
     return out;
   }, [rows]);
 
+  const plans = useMemo(() => planTotals(clients ?? []), [clients]);
+
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
     const list = rows.filter((row) => {
       const c = row.client;
       if (!inSegment(row, segment)) return false;
       if (moduleFilter !== "ALL" && !c.modules.some((m) => m.module === moduleFilter)) return false;
+      if (planFilter !== "ALL" && c.account?.recurring?.interval !== planFilter) return false;
       if (
         q !== "" &&
         !c.name.toLowerCase().includes(q) &&
@@ -204,7 +226,7 @@ export function ClientsScreen() {
         }
       }
     });
-  }, [rows, query, segment, moduleFilter, sort, locale]);
+  }, [rows, query, segment, moduleFilter, planFilter, sort, locale]);
 
   /** What the client pays, from its account: "EGP 1,000 / month", or the agreement's name, or a dash. */
   const revenueLabel = (c: ClientDirectoryEntry): string => {
@@ -250,6 +272,38 @@ export function ClientsScreen() {
 
   const total = clients?.length ?? 0;
 
+  /** One line per currency: "EGP 6,000 / month". */
+  const moneyLines = (map: Record<string, number>, per: string): string[] =>
+    Object.entries(map)
+      .filter(([, amount]) => amount > 0)
+      .map(([currency, amount]) => `${formatMoney({ amount: Math.round(amount), currency }, locale, { trimZeroDecimals: true })} / ${per}`);
+  const month = tf("intervalShort.MONTHLY");
+  const allPerMonth: Record<string, number> = {};
+  for (const { key } of PLANS) {
+    for (const [currency, amount] of Object.entries(plans[key].perMonth)) {
+      allPerMonth[currency] = (allPerMonth[currency] ?? 0) + amount;
+    }
+  }
+  const plansTotal = {
+    clients: PLANS.reduce((n, { key }) => n + plans[key].clients, 0),
+    suspended: PLANS.reduce((n, { key }) => n + plans[key].suspended, 0),
+  };
+  const planHint = (counts: { clients: number; suspended: number }, extra: string | null): string =>
+    [
+      tr("plans.clients", { count: formatNumber(counts.clients, locale) }),
+      extra,
+      counts.suspended > 0 ? tr("plans.suspended", { count: formatNumber(counts.suspended, locale) }) : null,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+
+  /** "limit 300" / "no limit", and how close the client is to it. */
+  const limitOf = (count: number, max: number | null) => ({
+    text: max === null ? tr("limit.none") : tr("limit.max", { max: formatNumber(max, locale) }),
+    className:
+      max === null || count < max * 0.9 ? "text-muted-foreground" : count >= max ? TONE_TEXT.crit : TONE_TEXT.warn,
+  });
+
   return (
     <div className="space-y-5" data-testid="clients-screen">
       <AdminPageHeader
@@ -292,6 +346,45 @@ export function ClientsScreen() {
           />
         ))}
       </div>
+
+      {/* ── What each kind of subscription brings in; a card opens its clients ── The amounts come
+          from the accounts book, which only platform.manage can read. */}
+      {clients !== null && can("platform.manage") && (
+        <div
+          role="group"
+          aria-label={tr("plans.title")}
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-flow-col xl:auto-cols-fr xl:grid-cols-none"
+          data-testid="clients-plans"
+        >
+          <StatCard
+            tone="emerald"
+            icon={Wallet}
+            label={tr("plans.TOTAL")}
+            values={plansTotal.clients === 0 ? [tr("plans.none")] : moneyLines(allPerMonth, month)}
+            hint={planHint(plansTotal, plansTotal.clients > 0 ? tr("plans.monthlyEquivalent") : null)}
+            testId="plan-ALL"
+            onClick={() => setPlanFilter("ALL")}
+            active={planFilter === "ALL"}
+          />
+          {PLANS.filter(({ key }) => key !== "QUARTERLY" || plans[key].clients + plans[key].suspended > 0).map(({ key, icon, tone }) => {
+            const p = plans[key];
+            const perMonth = key === "MONTHLY" ? "" : moneyLines(p.perMonth, month).join(" + ");
+            return (
+              <StatCard
+                key={key}
+                tone={tone}
+                icon={icon}
+                label={tr(`plans.${key}`)}
+                values={p.clients === 0 ? [tr("plans.none")] : moneyLines(p.perCycle, tf(`intervalShort.${key}`))}
+                hint={planHint(p, perMonth === "" ? null : tr("plans.perMonth", { amount: perMonth }))}
+                testId={`plan-${key}`}
+                onClick={() => setPlanFilter(planFilter === key ? "ALL" : key)}
+                active={planFilter === key}
+              />
+            );
+          })}
+        </div>
+      )}
 
       {/* ── One toolbar: who, which module, in what order ── */}
       <div className="admin-surface bg-card flex flex-col gap-3 rounded-xl p-3 shadow-sm ring-1 ring-foreground/[0.06] lg:flex-row lg:items-center">
@@ -391,6 +484,7 @@ export function ClientsScreen() {
                 const { client: c, tone } = row;
                 const line = clockLine(row);
                 const contact = c.owner_email ?? c.subdomain;
+                const limits = peopleLimits(c.modules);
                 return (
                   <tr
                     key={c.id}
@@ -422,6 +516,24 @@ export function ClientsScreen() {
                           {/* The state line under the name on a phone; its own column from sm up. */}
                           {line !== "" && (
                             <p className={cn("mt-0.5 truncate text-xs font-semibold sm:hidden", TONE_TEXT[tone])}>{line}</p>
+                          )}
+                          {/* The usage column is hidden on a phone; the two capped counts come here. */}
+                          {limits !== null && (
+                            <p className="mt-0.5 text-xs md:hidden">
+                              {(
+                                [
+                                  ["students", c.student_count],
+                                  ["teachers", c.teacher_count],
+                                ] as const
+                              ).map(([key, n]) => {
+                                const limit = limitOf(n, limits[key]);
+                                return (
+                                  <span key={key} className="me-3 inline-block whitespace-nowrap">
+                                    {formatNumber(n, locale)} {tr(`usage.${key}`)} <span className={limit.className}>({limit.text})</span>
+                                  </span>
+                                );
+                              })}
+                            </p>
                           )}
                           <div className="mt-1.5 lg:hidden">
                             <ModuleTags modules={c.modules} />
@@ -457,14 +569,25 @@ export function ClientsScreen() {
                             ["teachers", c.teacher_count],
                             ["lessons", c.lessons_this_month ?? 0],
                           ] as const
-                        ).map(([key, n]) => (
-                          <div key={key} className="flex min-w-[2.75rem] flex-col-reverse items-center text-center">
-                            <dt className="text-muted-foreground mt-0.5 text-[11px] leading-tight whitespace-nowrap">{tr(`usage.${key}`)}</dt>
-                            <dd className={cn("text-base leading-tight font-extrabold tabular-nums", n === 0 && "text-muted-foreground/60")}>
-                              {formatNumber(n, locale)}
-                            </dd>
-                          </div>
-                        ))}
+                        ).map(([key, n]) => {
+                          const limit = limits === null || key === "lessons" ? null : limitOf(n, limits[key]);
+                          return (
+                            <div key={key} className="flex min-w-[2.75rem] flex-col items-center text-center">
+                              <dt className="text-muted-foreground order-2 mt-0.5 text-[11px] leading-tight whitespace-nowrap">{tr(`usage.${key}`)}</dt>
+                              <dd className={cn("order-1 text-base leading-tight font-extrabold tabular-nums", n === 0 && "text-muted-foreground/60")}>
+                                {formatNumber(n, locale)}
+                              </dd>
+                              {limit !== null && (
+                                <dd
+                                  className={cn("order-3 mt-0.5 text-[11px] leading-tight font-semibold whitespace-nowrap tabular-nums", limit.className)}
+                                  data-testid={`client-limit-${key}-${c.id}`}
+                                >
+                                  {limit.text}
+                                </dd>
+                              )}
+                            </div>
+                          );
+                        })}
                       </dl>
                     </td>
                     <td className="hidden px-3 py-3.5 sm:table-cell">

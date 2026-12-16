@@ -675,6 +675,8 @@ export interface ClientModuleChip {
   current_period_end: string | null;
   total_cost_minor: number;
   currency: string;
+  /** This client's switches and caps on the module; read through `decodeOverrides`. */
+  overrides?: ModuleSubscription["overrides"];
 }
 
 export interface ClientDirectoryEntry {
