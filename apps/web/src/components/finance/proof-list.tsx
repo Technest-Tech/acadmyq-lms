@@ -7,6 +7,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { approveProof, fetchProofScreenshot, rejectProof, type PaymentProof } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { inputClass } from "./finance-fields";
 import { errorMessage, formatDay, fromMinor, money, toMinor } from "./finance-format";
 
@@ -102,7 +103,7 @@ export function ProofList({
               value={amounts[p.id] ?? (p.amount_minor ? fromMinor(p.amount_minor) : "")}
               onChange={(e) => setAmounts((a) => ({ ...a, [p.id]: e.target.value }))}
               placeholder={t("confirmAmount", { currency: p.currency })}
-              className={`${inputClass} h-6 w-28 text-xs`}
+              className={cn(inputClass, "h-6 w-28 text-xs")}
               dir="ltr"
             />
             <Button type="button" size="xs" disabled={busy === p.id} onClick={() => void decide(p, true)} data-testid={`approve-${p.id}`}>

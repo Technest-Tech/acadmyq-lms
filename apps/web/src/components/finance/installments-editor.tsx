@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { FinanceInstallmentInput } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { inputClass } from "./finance-fields";
 import {
   addMonths,
@@ -145,7 +146,7 @@ export function InstallmentsEditor({
               <input
                 value={row.note}
                 onChange={(e) => update(row.key, { note: e.target.value })}
-                className={`${inputClass} col-span-4 sm:col-span-1`}
+                className={cn(inputClass, "col-span-4 sm:col-span-1")}
                 placeholder={t("notes")}
                 aria-label={t("notes")}
               />
@@ -176,7 +177,7 @@ export function InstallmentsEditor({
           max={120}
           value={parts}
           onChange={(e) => setParts(Number(e.target.value))}
-          className={`${inputClass} h-7 w-16 text-xs`}
+          className={cn(inputClass, "h-7 w-16 text-xs")}
           dir="ltr"
           aria-label={t("parts")}
         />
@@ -187,7 +188,7 @@ export function InstallmentsEditor({
           max={24}
           value={every}
           onChange={(e) => setEvery(Number(e.target.value))}
-          className={`${inputClass} h-7 w-14 text-xs`}
+          className={cn(inputClass, "h-7 w-14 text-xs")}
           dir="ltr"
           aria-label={t("everyMonths")}
         />

@@ -202,7 +202,7 @@ export function Modal({
 
             {/* Footer */}
             {footer && (
-              <div className="bg-muted/30 flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
+              <div className="bg-muted/30 flex shrink-0 sm:rounded-b-2xl flex-wrap items-center justify-end gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
                 {footer}
               </div>
             )}

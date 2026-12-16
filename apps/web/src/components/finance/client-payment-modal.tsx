@@ -13,6 +13,7 @@ import {
   type FinanceClientRow,
   type FinanceMethod,
 } from "@/lib/api";
+import { cn } from "@/lib/utils";
 import { Field, inputClass, textareaClass } from "./finance-fields";
 import { errorMessage, fromMinor, money, todayIso, toMinor } from "./finance-format";
 
@@ -146,7 +147,7 @@ export function ClientPaymentModal({
               step="0.01"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
-              className={inputClass}
+              className={cn(inputClass, "min-w-0 flex-1")}
               dir="ltr"
               autoFocus
             />
@@ -154,7 +155,7 @@ export function ClientPaymentModal({
               aria-label={t("form.currency")}
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
-              className={`${inputClass} w-24 shrink-0`}
+              className={cn(inputClass, "w-24 shrink-0")}
             >
               {FINANCE_CURRENCIES.map((c) => (
                 <option key={c} value={c}>
@@ -183,7 +184,7 @@ export function ClientPaymentModal({
             onChange={(e) => setReference(e.target.value)}
             placeholder={t("form.referencePlaceholder")}
             className={inputClass}
-            dir="ltr"
+            dir={reference ? "ltr" : undefined}
           />
         </Field>
         <Field label={t("form.paymentNote")} htmlFor="acct-pay-note" className="sm:col-span-2">
