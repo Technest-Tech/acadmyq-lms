@@ -647,8 +647,8 @@ function useInvoiceExportColumns({ manual = false }: { manual?: boolean } = {}):
 
 const STATUS_FILTER_OPTIONS = (
   t: ReturnType<typeof useTranslations>,
-  /** A centre's list leaves voided bills out, so this is where they can still be found. */
-  centre: boolean,
+  /** The list leaves voided bills out (the automatic tab; a centre's both), so they are found here. */
+  withVoid: boolean,
 ): FilterDef => ({
   key: "status",
   label: t("filterStatus"),
@@ -657,7 +657,7 @@ const STATUS_FILTER_OPTIONS = (
     { value: "CLOSED", label: t("status.CLOSED") },
     { value: "PAID", label: t("status.PAID") },
     { value: "PARTIALLY_PAID", label: t("status.PARTIALLY_PAID") },
-    ...(centre ? [{ value: "VOID", label: t("status.VOID") }] : []),
+    ...(withVoid ? [{ value: "VOID", label: t("status.VOID") }] : []),
   ],
 });
 
@@ -815,7 +815,7 @@ function AutomaticTab() {
           columns={columns}
           getRowId={(row) => row.id}
           searchable
-          filters={[STATUS_FILTER_OPTIONS(t, centre)]}
+          filters={[STATUS_FILTER_OPTIONS(t, true)]}
           defaultSort="-period"
           onRowClick={(row) => setSelectedId(row.id)}
           rowActions={(row) => (

@@ -228,6 +228,21 @@ it('leaves an automatic bill with nothing on it out of the list and its counts, 
     expect($ids())->toContain($empty)->and($count())->toBe(1);
 });
 
+it('leaves a cancelled bill out of the automatic list and its counts, and finds it by the status filter', function () {
+    $bill = fn (array $over) => $this->createInvoice($this->academy, $this->guardian, [
+        'kind' => 'AUTO', 'period_year' => 2026, 'subtotal_minor' => 5000, 'total_minor' => 5000, ...$over,
+    ])[0];
+    $void = $bill(['period_month' => 5, 'status' => 'VOID']);
+    $open = $bill(['period_month' => 6]);
+
+    Sanctum::actingAs($this->owner);
+    $ids = fn (string $q) => collect($this->getJson("/api/invoices?{$q}")->assertOk()->json('rows'))->pluck('id')->all();
+
+    expect($ids('filter[source]=lessons'))->toBe([$open])
+        ->and($ids('filter[source]=lessons&filter[status]=VOID'))->toBe([$void])
+        ->and($this->getJson('/api/invoices/summary?source=lessons')->assertOk()->json('counts.all'))->toBe(1);
+});
+
 // ─── Advance payment ─────────────────────────────────────────────────────────
 
 it('quotes only the still-billable sessions from the start date through month end', function () {

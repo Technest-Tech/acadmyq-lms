@@ -217,6 +217,13 @@ final class InvoiceController extends Controller
 
         $query->whereRaw('not '.self::EMPTY_AUTO_SQL);
 
+        // The automatic list hides cancelled bills everywhere, not only for centres: they still print
+        // their old amount and read as money owed (Ahmed, 2026-12-17). The status filter brings them up.
+        if (data_get($request->query('filter'), 'source') === 'lessons'
+            && data_get($request->query('filter'), 'status') !== 'VOID') {
+            $query->where('inv.status', '<>', 'VOID');
+        }
+
         $result = DataTable::paginate($query, $request, [
             'searchable' => [],
             'filters' => [
@@ -637,7 +644,9 @@ final class InvoiceController extends Controller
         $statusOf = $centre
             ? "case when total_minor > 0 and amount_paid_minor >= total_minor then 'PAID' when amount_paid_minor > 0 then 'PARTIALLY_PAID' else 'OPEN' end"
             : 'status';
+        // The cards count the bills the automatic list shows, so not the cancelled ones (see index()).
         $statusRows = (clone $base)
+            ->when($request->query('source') === 'lessons', fn ($q) => $q->where('status', '<>', 'VOID'))
             ->select(DB::raw("{$statusOf} as status"), DB::raw('count(*) as cnt'))
             ->groupBy(DB::raw($statusOf))
             ->get();
