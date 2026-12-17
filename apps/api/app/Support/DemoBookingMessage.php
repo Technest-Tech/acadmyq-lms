@@ -23,6 +23,10 @@ final class DemoBookingMessage
     /** @param object $b the booking with its request's `name`, `product`, `message` and `typed_phone` */
     public static function text(object $b, string $audience, string $kind): string
     {
+        if ($kind === 'REQUEST') {
+            return implode("\n", array_filter($audience === 'OFFICE' ? self::request($b) : self::received($b), fn ($l) => $l !== null));
+        }
+
         return implode("\n", array_filter($audience === 'OFFICE' ? self::office($b, $kind) : self::visitor($b, $kind), fn ($l) => $l !== null));
     }
 
@@ -96,11 +100,48 @@ final class DemoBookingMessage
         ];
     }
 
+    /** To someone who sent the form without a time. @return list<?string> */
+    private static function received(object $b): array
+    {
+        $name = self::firstName((string) $b->name);
+
+        return $b->locale !== 'en'
+            ? ['السلام عليكم'.($name !== '' ? ' '.$name : '').'، معاك Acadmyq.', 'وصلنا طلبك، وهنكلمك على الرقم ده.']
+            : ['Hello'.($name !== '' ? ' '.$name : '').', this is Acadmyq.', 'We’ve got your request and will contact you on this number.'];
+    }
+
+    /** The same, to the office: nobody has agreed a time, so somebody has to call. @return list<?string> */
+    private static function request(object $b): array
+    {
+        $note = (string) $b->message;
+        $what = match (true) {
+            str_starts_with($note, '[Trial]') => 'حساب تجريبي',
+            str_starts_with($note, '[Subscription]') => 'اشتراك',
+            str_contains($note, 'ميتنج أونلاين') => 'ميتنج من غير ميعاد',
+            default => 'مكالمة من غير ميعاد',
+        };
+        $note = self::note($note);
+
+        return [
+            "طلب جديد من الموقع: {$what}",
+            'الاسم: '.$b->name,
+            'الرقم: '.($b->phone ?? $b->typed_phone),
+            'محتاج: '.(self::PRODUCTS[$b->product] ?? $b->product),
+            $note !== '' ? 'كتب: '.mb_substr($note, 0, 400) : null,
+            AcademyUrl::platform().'/admin/demo-requests',
+        ];
+    }
+
+    /** What the visitor wrote, without the "[Demo] · call" the form puts in front of it. */
+    private static function note(string $message): string
+    {
+        return (string) preg_replace('/^\[[^\]]+\](?: · (?:مكالمة تليفون|ميتنج أونلاين))?(?: · | )?/u', '', $message);
+    }
+
     /** @return list<?string> */
     private static function office(object $b, string $kind): array
     {
-        // The form puts its own "[Demo] · call" in front of what the visitor wrote.
-        $note = (string) preg_replace('/^\[[^\]]+\](?: · (?:مكالمة تليفون|ميتنج أونلاين))?(?: · )?/u', '', (string) $b->message);
+        $note = self::note((string) $b->message);
         $meeting = $b->way === 'MEETING';
 
         return [

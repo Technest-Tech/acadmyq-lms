@@ -19,7 +19,7 @@ import {
   type ProductInterest,
 } from "@/content/marketing";
 import { market } from "@/content/marketing/market";
-import { DemoSlots, slotLabel } from "./demo-slots";
+import { DemoSlots, NO_TIME, slotLabel } from "./demo-slots";
 import type { Locale } from "@/i18n/config";
 import { apiBase } from "@/lib/api-base";
 import { cn } from "@/lib/utils";
@@ -84,6 +84,7 @@ export function DemoForm({
 }) {
   const ar = locale === "ar";
   const [retry, setRetry] = useState(0);
+  const [noTime, setNoTime] = useState(false);
   const [booked, setBooked] = useState<Booked | null>(null);
   const [enabled, setAuto] = useState<boolean | null>(null);
   const auto = trial && enabled === true;
@@ -172,10 +173,16 @@ export function DemoForm({
     }
     if (!data.get("consent")) local.consent = f.errors.consent;
 
-    if (Object.keys(local).length > 0) {
+    // Open times were on offer and none was answered for: without one nothing gets booked.
+    const times = form.elements.namedItem("slot") as HTMLSelectElement | null;
+    const unanswered = times !== null && times.value === "";
+    setNoTime(unanswered);
+
+    if (Object.keys(local).length > 0 || unanswered) {
       setFieldErrors(local);
       setFormError(null);
-      document.getElementById(id(Object.keys(local)[0]!))?.focus();
+      const first = Object.keys(local)[0];
+      (first ? document.getElementById(id(first)) : times)?.focus();
 
       return;
     }
@@ -184,13 +191,15 @@ export function DemoForm({
     setFormError(null);
     setFieldErrors({});
 
+    const slot = value("slot") === NO_TIME ? 0 : Number(value("slot"));
+
     try {
       const payload = {
         name: value("name"),
         phone: value("phone"),
         email: value("email") || null,
         country: market.country,
-        slot: value("slot") ? Number(value("slot")) : null,
+        slot: slot || null,
         way: MEETING_WAYS.find((way) => way.ar === value("way"))?.id,
         product,
         academy: value("academy"),
@@ -248,11 +257,10 @@ export function DemoForm({
           setStatus("idle");
           return;
         }
-        const at = Number(value("slot"));
         const { booking } = (await res.json().catch(() => ({}))) as {
           booking?: Omit<Booked, "at">;
         };
-        setBooked(at ? { at, ...booking } : null);
+        setBooked(slot ? { at: slot, ...booking } : null);
         setStatus("done");
 
         return;
@@ -676,7 +684,11 @@ export function DemoForm({
               </div>
             </fieldset>
           )}
-          {!subscribe && !trial && <DemoSlots ar={ar} retry={retry} />}
+          {!subscribe && !trial && (
+            <div onChange={() => setNoTime(false)}>
+              <DemoSlots ar={ar} retry={retry} missing={noTime} />
+            </div>
+          )}
           {!subscribe && !auto && (
             <Field
               id={id("message")}

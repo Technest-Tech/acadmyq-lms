@@ -137,6 +137,33 @@ it('asks for a fuller number only when a time is booked', function () {
     $this->getJson('/api/public/demo-slots')->assertJsonCount(1, 'slots');
 });
 
+it('tells both sides about a request that came without a time, and the visitor only once a day', function () {
+    linkPlatformNumber();
+    fakeBookingGateway();
+    $form = fn (array $more = []) => bookingForm(0, ['slot' => null, 'name' => 'جهاد محمد', 'message' => '[Demo] · ميتنج أونلاين · موقع جديد', ...$more]);
+    $this->postJson('/api/public/demo-requests', $form())->assertCreated()->assertExactJson(['ok' => true]);
+    expect(bookingMessages())->toBe(['OFFICE REQUEST', 'VISITOR REQUEST']);
+
+    $this->artisan('demo:booking-messages')->assertSuccessful();
+    $this->artisan('demo:booking-messages')->assertSuccessful();
+    $sent = collect(bookingTexts());
+    expect($sent)->toHaveCount(2)
+        ->and($sent->firstWhere('to', '+201112223334')['text'])->toBe("السلام عليكم جهاد، معاك Acadmyq.\nوصلنا طلبك، وهنكلمك على الرقم ده.")
+        ->and($sent->firstWhere('to', '+201000000009')['text'])->toContain('طلب جديد من الموقع: ميتنج من غير ميعاد')
+        ->toContain('الاسم: جهاد محمد')->toContain('+201112223334')->toContain('كتب: موقع جديد');
+
+    // The same number again, typed another way: the office hears of it, the visitor is not messaged twice.
+    $this->postJson('/api/public/demo-requests', $form(['phone' => '+20 111 222 3334', 'message' => '[Trial] ']))->assertCreated();
+    expect(bookingMessages())->toBe(['OFFICE REQUEST']);
+    $this->artisan('demo:booking-messages');
+    expect(collect(bookingTexts())->last()['text'])->toContain('طلب جديد من الموقع: حساب تجريبي')->not->toContain('كتب:');
+
+    // A number we cannot dial still reaches the office, as it was typed.
+    $this->postJson('/api/public/demo-requests', $form(['phone' => '0501234567']))->assertCreated();
+    $this->artisan('demo:booking-messages');
+    expect(collect(bookingTexts()))->toHaveCount(4)->last()->text->toContain('0501234567');
+});
+
 it('keeps one open booking per number', function () {
     [$a, $b] = openDemoTimes(48, 72);
     $token = $this->postJson('/api/public/demo-requests', bookingForm($a))->assertCreated()->json('booking.token');

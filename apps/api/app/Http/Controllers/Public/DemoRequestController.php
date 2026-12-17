@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Public;
 use App\Http\Controllers\Controller;
 use App\Services\DemoBookings;
 use App\Services\Whatsapp\PlatformWhatsApp;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -73,8 +74,8 @@ final class DemoRequestController extends Controller
             throw ValidationException::withMessages(['phone' => 'Enter the number with its country code.']);
         }
 
-        $booking = DB::transaction(function () use ($data, $request, $bookings, $phone): ?object {
-            $id = (string) Str::uuid7();
+        $id = (string) Str::uuid7();
+        $booking = DB::transaction(function () use ($id, $data, $request, $bookings, $phone): ?object {
             DB::table('demo_requests')->insert([
                 'id' => $id,
                 'name' => trim($data['name']),
@@ -98,6 +99,15 @@ final class DemoRequestController extends Controller
             return $phone === null ? null
                 : $bookings->book($id, (int) $data['slot'], $phone, $data['way'] ?? 'CALL', $data['locale'] ?? 'ar');
         });
+
+        if ($booking === null) {
+            // The request is saved by now, and telling people about it must never lose it.
+            try {
+                $bookings->received($id);
+            } catch (QueryException $e) {
+                report($e);
+            }
+        }
 
         return $booking === null ? $this->accepted() : $this->accepted([
             'booking' => ['token' => $booking->token, 'whatsapp' => $whatsapp->linked()],

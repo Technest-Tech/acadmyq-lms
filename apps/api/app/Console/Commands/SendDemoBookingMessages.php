@@ -26,7 +26,7 @@ final class SendDemoBookingMessages extends Command
             $this->line($bookings->sendDue().' message(s)');
         } catch (QueryException $e) {
             // A deploy swaps the code minutes before it migrates.
-            if ($e->getCode() !== '42P01') {
+            if (! in_array($e->getCode(), ['42P01', '42703'], true)) {
                 throw $e;
             }
         }

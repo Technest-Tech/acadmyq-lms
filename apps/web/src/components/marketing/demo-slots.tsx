@@ -2,6 +2,9 @@
 import { useState, useEffect } from "react";
 import { apiBase } from "@/lib/api-base";
 import { market } from "@/content/marketing/market";
+import { cn } from "@/lib/utils";
+/** The visitor looked at the times and none suits: said on purpose, never by leaving the list alone. */
+export const NO_TIME = "none";
 export type Slot = { at: number; booked: boolean };
 export function slotLabel(at: number, ar: boolean) {
   return new Intl.DateTimeFormat(ar ? "ar-EG-u-nu-latn" : "en-GB", {
@@ -18,12 +21,15 @@ export function DemoSlots({
   ar,
   retry,
   moving = false,
+  missing = false,
 }: {
   ar: boolean;
   /** How many times the chosen time turned out to be taken. */
   retry: number;
   /** Changing a booking: a time has to be picked, there is no "call me" choice. */
   moving?: boolean;
+  /** The form was sent with nothing picked here. */
+  missing?: boolean;
 }) {
   const [slots, setSlots] = useState<Slot[] | null>(null);
   useEffect(() => {
@@ -61,23 +67,33 @@ export function DemoSlots({
           <select
             key={retry}
             name="slot"
-            className="mt-2 w-full rounded-xl border bg-white p-3"
+            aria-invalid={missing}
+            className={cn(
+              "mt-2 w-full rounded-xl border bg-white p-3",
+              missing && "border-destructive",
+            )}
           >
             <option value="">
-              {moving
-                ? ar
-                  ? "اختار ميعاد"
-                  : "Choose a time"
-                : ar
-                  ? "كلّموني ونتفق على ميعاد"
-                  : "Contact me to arrange a time"}
+              {ar ? "اختار ميعاد" : "Choose a time"}
             </option>
             {slots.map((s) => (
               <option key={s.at} value={s.at}>
                 {slotLabel(s.at, ar)}
               </option>
             ))}
+            {!moving && (
+              <option value={NO_TIME}>
+                {ar
+                  ? "مفيش ميعاد مناسب، كلّموني"
+                  : "None of these suit me, contact me"}
+              </option>
+            )}
           </select>
+          {missing && (
+            <span role="alert" className="text-destructive mt-2 block text-sm">
+              {ar ? "اختار الميعاد اللي يناسبك." : "Pick a time that suits you."}
+            </span>
+          )}
         </label>
       ) : (
         <p>

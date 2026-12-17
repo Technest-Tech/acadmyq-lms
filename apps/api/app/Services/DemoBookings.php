@@ -79,6 +79,29 @@ final class DemoBookings
         });
     }
 
+    /**
+     * A request that came without a time: the office is told, and the visitor knows it arrived. The
+     * visitor's word goes out once a day per number, however many times the form is sent.
+     */
+    public function received(string $requestId): void
+    {
+        PlatformWhatsApp::asPlatform(function () use ($requestId): void {
+            $phone = self::dial((string) DB::table('demo_requests')->where('id', $requestId)->value('phone'));
+            if ($phone !== null) {
+                DB::select('select pg_advisory_xact_lock(hashtext(?))', ['demo-booking:'.$phone]);
+            }
+            $told = $phone === null || DB::table('demo_booking_messages as m')->join('demo_requests as r', 'r.id', '=', 'm.request_id')
+                ->where('m.audience', 'VISITOR')->whereRaw("m.created_at > now() - interval '1 day'")
+                ->pluck('r.phone')->contains(fn ($typed) => self::dial((string) $typed) === $phone);
+            foreach ($told ? ['OFFICE'] : ['VISITOR', 'OFFICE'] as $audience) {
+                DB::table('demo_booking_messages')->insert([
+                    'request_id' => $requestId, 'audience' => $audience, 'kind' => 'REQUEST',
+                    'expires_at' => CarbonImmutable::now()->addDay()->toIso8601String(),
+                ]);
+            }
+        });
+    }
+
     public function byToken(string $token): ?object
     {
         return PlatformWhatsApp::asPlatform(fn () => DB::table('demo_bookings')->where('token', $token)->first());
@@ -173,7 +196,7 @@ final class DemoBookings
             return DB::table('demo_booking_messages')->where('status', 'PENDING')->whereRaw('next_attempt_at <= now()')
                 // An unconfigured office must not occupy the visitor delivery batch.
                 ->when(blank($notify), fn ($query) => $query->where('audience', 'VISITOR'))
-                ->orderBy('next_attempt_at')->limit(40)->get(['id', 'booking_id', 'audience', 'kind', 'attempts']);
+                ->orderBy('next_attempt_at')->limit(40)->get();
         });
         if ($due->isEmpty() || ! $this->whatsapp->ready()) {
             return 0;
@@ -181,8 +204,9 @@ final class DemoBookings
 
         $sent = 0;
         foreach ($due as $row) {
-            $booking = PlatformWhatsApp::asPlatform(fn () => DB::table('demo_bookings as b')->join('demo_requests as r', 'r.id', '=', 'b.request_id')
-                ->where('b.id', $row->booking_id)->first(['b.*', 'r.name', 'r.product', 'r.message', 'r.phone as typed_phone']));
+            $booking = $row->booking_id === null ? $this->request((string) $row->request_id)
+                : PlatformWhatsApp::asPlatform(fn () => DB::table('demo_bookings as b')->join('demo_requests as r', 'r.id', '=', 'b.request_id')
+                    ->where('b.id', $row->booking_id)->first(['b.*', 'r.name', 'r.product', 'r.message', 'r.phone as typed_phone']));
             $to = $row->audience === 'OFFICE' ? $notify : $booking->phone;
             if ($to === null) {
                 continue; // No number for the office yet. It waits, and expires with the booking.
@@ -222,6 +246,16 @@ final class DemoBookings
                 $row->whereNull('delivered_at')->update(['status' => 'FAILED', 'error' => $error ?? 'send_failed']);
             }
         });
+    }
+
+    /** A request without a time, with the number a message can reach. */
+    private function request(string $id): object
+    {
+        $request = PlatformWhatsApp::asPlatform(fn () => DB::table('demo_requests')->where('id', $id)->first(['name', 'phone', 'product', 'message', 'locale']));
+        $request->typed_phone = $request->phone;
+        $request->phone = self::dial((string) $request->phone);
+
+        return $request;
     }
 
     private function find(string $id): object

@@ -103,3 +103,22 @@ it("asks for the country code when the booked number cannot be reached, and says
     await screen.findByText(/الرقم ده محجوزله ميعاد بالفعل/),
   ).toBeInTheDocument();
 });
+
+it("does not let a visitor miss the time: they pick one, or say none suits", async () => {
+  const sent = open({ defaultProduct: "CUSTOM_BUILD" }, [
+    { at: SLOT, booked: false },
+  ]);
+  const times = await screen.findByLabelText(/الميعاد اللي يناسبك/);
+  fireEvent.click(screen.getByText("ابعت الطلب"));
+  expect(
+    await screen.findByText("اختار الميعاد اللي يناسبك."),
+  ).toBeInTheDocument();
+  expect(sent()).toHaveLength(0);
+
+  fireEvent.change(times, { target: { value: "none" } });
+  expect(screen.queryByText("اختار الميعاد اللي يناسبك.")).toBeNull();
+  fireEvent.click(screen.getByText("ابعت الطلب"));
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect(JSON.parse(String(sent()[0]![1]?.body))).toMatchObject({ slot: null });
+  expect(await screen.findByText("وصلنا طلبك")).toBeInTheDocument();
+});
