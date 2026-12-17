@@ -73,6 +73,17 @@ final class InvoiceController extends Controller
     ];
 
     /**
+     * An automatic bill with nothing on it: its lessons moved to a package, or were taken back. It is
+     * kept, because the next lesson of that month lands on it, but it is nobody's bill until then, so
+     * the list and its totals leave it out (Ahmed, 2026-12-17). A bill with a free lesson on it reads
+     * zero too and stays: it has a line.
+     */
+    private const EMPTY_AUTO_SQL = <<<'SQL'
+        (inv.kind = 'AUTO' and inv.status <> 'VOID' and inv.total_minor = 0 and inv.amount_paid_minor = 0
+         and not exists (select 1 from invoice_line_items el where el.invoice_id = inv.id))
+        SQL;
+
+    /**
      * The bill can be deleted outright: one an operator typed by hand (a custom bill — free-form
      * lines only, no lesson, group month or package / centre block behind it, those are taken back
      * from where they were raised) on which no money has landed — nothing paid, no receipt or credit
@@ -203,6 +214,8 @@ final class InvoiceController extends Controller
             && data_get($request->query('filter'), 'status') !== 'VOID') {
             $query->where('inv.status', '<>', 'VOID')->whereRaw('(inv.total_minor > 0 or inv.amount_paid_minor > 0)');
         }
+
+        $query->whereRaw('not '.self::EMPTY_AUTO_SQL);
 
         $result = DataTable::paginate($query, $request, [
             'searchable' => [],
@@ -600,7 +613,7 @@ final class InvoiceController extends Controller
     {
         Gate::authorize('invoice.read');
 
-        $base = DB::table('invoices as inv');
+        $base = DB::table('invoices as inv')->whereRaw('not '.self::EMPTY_AUTO_SQL);
 
         if ($request->filled('kind')) {
             $base->where('kind', (string) $request->query('kind'));

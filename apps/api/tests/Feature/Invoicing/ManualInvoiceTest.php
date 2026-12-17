@@ -182,6 +182,8 @@ it('filters the invoice list by kind', function () {
         'kind'         => 'AUTO',
         'period_year'  => 2026,
         'period_month' => 6,
+        'subtotal_minor' => 5000,
+        'total_minor'  => 5000,
     ]);
 
     Sanctum::actingAs($this->owner);
@@ -200,6 +202,30 @@ it('filters the invoice list by kind', function () {
         ->and($manual[0]['kind'])->toBe('MANUAL')
         ->and($auto)->toHaveCount(1)
         ->and($auto[0]['kind'])->toBe('AUTO');
+});
+
+// A student moved from monthly to a package leaves the month's bill behind with nothing on it.
+it('leaves an automatic bill with nothing on it out of the list and its counts, until a lesson lands on it', function () {
+    $empty = $this->createInvoice($this->academy, $this->guardian, [
+        'kind'         => 'AUTO',
+        'period_year'  => 2026,
+        'period_month' => 6,
+    ])[0];
+
+    Sanctum::actingAs($this->owner);
+    $ids = fn () => collect($this->getJson('/api/invoices?filter[source]=lessons')->assertOk()->json('rows'))->pluck('id');
+    $count = fn () => $this->getJson('/api/invoices/summary?source=lessons')->assertOk()->json('counts.all');
+
+    expect($ids())->not->toContain($empty)->and($count())->toBe(0);
+
+    // A free lesson: the bill still reads zero, but there is something on it.
+    $this->asAcademy($this->academy);
+    DB::table('invoice_line_items')->insert([
+        'id' => (string) Str::uuid(), 'academy_id' => $this->academy, 'invoice_id' => $empty, 'student_id' => $this->student,
+        'description' => 'Free lesson', 'amount_minor' => 0, 'currency' => 'EGP', 'session_date' => '2026-06-10', 'created_at' => now(),
+    ]);
+
+    expect($ids())->toContain($empty)->and($count())->toBe(1);
 });
 
 // ─── Advance payment ─────────────────────────────────────────────────────────
