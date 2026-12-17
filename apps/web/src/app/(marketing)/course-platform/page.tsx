@@ -8,7 +8,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return pageMetadata({
     meta: t.meta.coursePlatform,
     path: ROUTES.coursePlatform,
-    ogImage: "/marketing/og-course-platform.png",
+    ogImage: "/marketing/og-course-platform-v2.png",
     locale,
   });
 }

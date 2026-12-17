@@ -9,7 +9,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return pageMetadata({
     meta: t.meta.academyManagement,
     path: ROUTES.academyManagement,
-    ogImage: "/marketing/og-academy-management.png",
+    ogImage: "/marketing/og-academy-management-v2.png",
     locale,
   });
 }

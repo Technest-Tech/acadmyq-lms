@@ -9,7 +9,7 @@ export async function generateMetadata(): Promise<Metadata> {
   return pageMetadata({
     meta: t.meta.terms,
     path: ROUTES.terms,
-    ogImage: "/marketing/og-home.png",
+    ogImage: "/marketing/og-home-v2.png",
     locale,
   });
 }

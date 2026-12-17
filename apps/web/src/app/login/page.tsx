@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { getTranslations } from "next-intl/server";
 import { AuthFrame, doorBrand } from "@/components/auth/auth-frame";
+import { marketing, siteOrigin } from "@/content/marketing";
+import { pageMetadata } from "../(marketing)/page-meta";
 import { LoginScreen } from "./login-screen";
 
 /**
@@ -18,12 +20,36 @@ export async function generateMetadata(): Promise<Metadata> {
   const client = await doorBrand();
   const t = await getTranslations();
 
-  return client === null
-    ? { title: `${t("auth.signIn")} — ${t("app.name")}` }
-    : {
-        title: `${t("auth.signIn")} — ${client.name}`,
-        icons: client.logoUrl ? { icon: client.logoUrl } : undefined,
-      };
+  // What a chat shows when someone sends this link: the platform's card, or the client's own name
+  // and logo on the client's door — never ours there.
+  if (client === null) {
+    const { locale, t: copy } = await marketing();
+    const card = pageMetadata({
+      meta: copy.meta.home,
+      path: "/login",
+      ogImage: "/marketing/og-home-v2.png",
+      locale,
+    });
+
+    return {
+      ...card,
+      metadataBase: new URL(siteOrigin()),
+      title: `${t("auth.signIn")} — ${t("app.name")}`,
+    };
+  }
+
+  return {
+    title: `${t("auth.signIn")} — ${client.name}`,
+    description: t("auth.signIn"),
+    icons: client.logoUrl ? { icon: client.logoUrl } : undefined,
+    openGraph: {
+      type: "website",
+      siteName: client.name,
+      title: client.name,
+      description: t("auth.signIn"),
+      images: client.logoUrl ? [{ url: client.logoUrl, alt: client.name }] : undefined,
+    },
+  };
 }
 
 export default async function LoginPage() {
