@@ -628,12 +628,8 @@ it('leaves a statement paid from the treasury as paid: a new lesson goes on the 
         ->and(Carbon::parse($later->session_date)->format('Y-m-d'))->toBe('2026-06-17');
 });
 
-it('lets a centre date a member before its running group started, without billing what the group never ran', function () {
+it('lets any academy date a member before its running group started, without billing what the group never ran', function () {
     Carbon::setTestNow('2026-06-20 12:00:00');
-    asTenant($this->academy, function (): void {
-        DB::statement("select set_config('app.current_role', 'SUPER_ADMIN', true)");
-        app(ModuleBilling::class)->setDisabledFeatures($this->academy, 'MANAGEMENT', [], ['centre']);
-    });
     $groupId = moneyGroup($this, ['start_date' => '2026-06-10', 'student_ids' => [$this->kids['Adam']]]);
     $before = groupLines($this, $groupId)->count();
 
@@ -651,15 +647,6 @@ it('lets a centre date a member before its running group started, without billin
     $future = moneyGroup($this, ['name' => 'Later', 'start_date' => '2026-08-01']);
     $this->postJson("/api/groups/{$future}/members", ['student_ids' => [$this->kids['Bassel']], 'joined_on' => '2026-06-20'])->assertCreated();
     expect(asTenant($this->academy, fn () => Carbon::parse(DB::table('class_group_members')->where('group_id', $future)->value('joined_on'))->format('Y-m-d')))->toBe('2026-08-01');
-});
-
-it('keeps the start date as the floor for an academy that is not a centre', function () {
-    Carbon::setTestNow('2026-06-20 12:00:00');
-    $groupId = moneyGroup($this, ['start_date' => '2026-06-10', 'student_ids' => [$this->kids['Adam']]]);
-
-    Sanctum::actingAs($this->owner);
-    $res = $this->patchJson("/api/groups/{$groupId}/members/{$this->kids['Adam']}", ['joined_on' => '2026-06-02'])->assertOk();
-    expect(collect($res->json('group.members'))->firstWhere('student_id', $this->kids['Adam'])['joined_on'])->toBe('2026-06-10');
 });
 
 it('revenue share: the teacher earns their share of what the group billed in the month', function () {

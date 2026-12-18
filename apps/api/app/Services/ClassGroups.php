@@ -46,15 +46,14 @@ final class ClassGroups
 
     /** Today's date in the group's own calendar. */
     /**
-     * A centre's group already running can take a join date before its start date (lingo, 2026-11-03):
-     * every group was entered with the day it went on the system, while its students began earlier and
-     * its earlier lessons get added by hand. A group yet to start keeps the floor: joining ahead of it
-     * must not bill months it does not run in.
+     * A group already running can take a join date before its start date (lingo, 2026-11-03; every
+     * academy since جيل واعي, 2026-12-18): a group is entered with the day it went on the system, while
+     * its students began earlier and its earlier lessons get added by hand. A group yet to start keeps
+     * the floor: joining ahead of it must not bill months it does not run in.
      */
     private static function joinsBeforeStart(object $group): bool
     {
-        return Entitlement::hasCapability((string) $group->academy_id, 'centre')
-            && Carbon::parse($group->start_date)->format('Y-m-d') <= self::localToday((string) $group->timezone);
+        return Carbon::parse($group->start_date)->format('Y-m-d') <= self::localToday((string) $group->timezone);
     }
 
     public static function localToday(string $timezone): string

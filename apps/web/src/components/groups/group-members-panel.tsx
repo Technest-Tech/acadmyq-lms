@@ -26,17 +26,16 @@ import {
   type GroupMember,
   type GroupRow,
 } from "@/lib/groups-api";
-import { useCapability, useModernLook } from "@/lib/capabilities";
+import { useModernLook } from "@/lib/capabilities";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 /**
- * The earliest join date a form offers. A centre's running group has none: it was entered with the day
+ * The earliest join date a form offers. A running group has none: it was entered with the day
  * it went on the system, and its students began earlier. The server keeps the same rule.
  */
 function useJoinFloor(group: { start_date: string; timezone: string }): string | undefined {
-  const centre = useCapability("centre");
-  return centre && group.start_date <= todayIn(group.timezone) ? undefined : group.start_date;
+  return group.start_date <= todayIn(group.timezone) ? undefined : group.start_date;
 }
 
 type ModalState =
