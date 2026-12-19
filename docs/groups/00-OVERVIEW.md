@@ -296,6 +296,14 @@ subscription, so that check must learn about memberships.
   they left). Switching an already-billed monthly group between calendar and hours sets
   `billing_rule_from` = the 1st of next month, so the month already paid is never paid twice.
   Empty `month_minutes` = calendar months, exactly as before.
+  A month comes back off with the lesson that raised it (Lingo, 2026-12-19): undoing a sheet, taking
+  a student off one, or moving a join date later re-counts the hours, and a next month not reached
+  any more leaves the bill (`GroupBilling::takeBackUnreachedMonths`). It stays when paid in full (a
+  month paid ahead), let go or made a two-month offer at the desk, or on a bill that has closed; what
+  was paid on a part-paid one is the family's credit again. Saving the lesson again raises it again.
+- **On the student's page** (`group_subscription_lessons`, opt-in, Lingo only): `GET /group-members
+  ?student_id=` carries `subscription` per group — every month bought with the lessons that used it,
+  laid out as `billHourMonths` counts them (`App\Services\GroupPeriods`), and its bill.
 - **Teacher pay:** `GroupPayroll::syncLessonPay` keeps exactly one line per HELD lesson on its
   teacher's statement, re-priced as the sheet changes. `REVENUE_SHARE` is one monthly line, kept in
   step every time a group charge is raised or removed. It is only allowed when the group bills in

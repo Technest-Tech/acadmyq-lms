@@ -52,6 +52,7 @@ final class FeatureCatalog
         'lesson40_price' => 'A fixed 40-minute price — an hourly teacher may carry their own price for a 40-minute lesson, paid instead of two thirds of the hour',
         'group_pay_backdate' => 'Group pay on past lessons — changing what a group pays its teacher asks whether the lessons already paid follow the new price too, or only the lessons from now',
         'salary_rewards' => 'Rewards from the salary table — a "+" beside each teacher\'s rewards adds a reward or deduction to the salary being built, with no month to pick',
+        'group_subscription_lessons' => 'Group lessons on the student\'s page — each of the student\'s subscriptions in a group shows its own lessons, like a private one, without opening the group',
         'term_break' => 'Term break — the office types the term\'s last day and the day work resumes: no lessons and no new charges between them, and a month the term\'s end cuts short is charged for its lessons before it only',
         'profit_draws' => 'Draws from the profit (owner only) — the owner takes money out of an account against a month\'s profit, not as an expense, and reads the month: income, expenses, profit and how it was spent',
         'manual_lessons' => 'Lessons by hand — timetables stop producing lessons: none is created ahead, the planned ones not yet started are removed, and the office or the teacher adds every lesson by hand',
@@ -204,6 +205,7 @@ final class FeatureCatalog
             'lesson40_price',
             'group_pay_backdate',
             'salary_rewards',
+            'group_subscription_lessons',
             'profit_draws',
             'term_break',
             'manual_lessons',
@@ -260,6 +262,9 @@ final class FeatureCatalog
         'group_pay_backdate',
         // Rewards added from the salary row, to the salary being built (Lingo, 2026-11-29).
         'salary_rewards',
+        // Each of a student's subscriptions in a group with its lessons, on the student's own page
+        // (Lingo, 2026-12-19).
+        'group_subscription_lessons',
         // The owner's draws from the profit and her month's report, seen by her alone (Lingo, 2026-11-30).
         'profit_draws',
         // The break between two terms: lessons and new charges stop between two dates, and the month

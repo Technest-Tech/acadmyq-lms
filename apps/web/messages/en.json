@@ -3236,7 +3236,25 @@
       "trialPickLesson": "Lesson",
       "trialNoLessons": "No lessons in the next two weeks",
       "trialPrice": "Lesson price ({currency})",
-      "bookTrial": "Book the trial lesson"
+      "bookTrial": "Book the trial lesson",
+      "periods": {
+        "cycle": "Subscription {number}",
+        "course": "The whole course",
+        "carried": "Lessons brought from an earlier group",
+        "unbilled": "Lessons past the subscription, not billed yet",
+        "lessons": "{count, plural, =0 {No lessons} one {# lesson} other {# lessons}}",
+        "hours": "{hours} h",
+        "hoursOf": "{used} of {sold} h",
+        "none": "No lessons held yet.",
+        "noLessons": "No lessons held on this subscription yet.",
+        "unmarked": "Not on the sheet",
+        "movedOut": "{count, plural, one {# lesson} other {# lessons}} went with the student to another group.",
+        "movedOutHours": "{hours} h went with the student to another group.",
+        "letGo": "Charge let go",
+        "free": "No charge",
+        "showOlder": "Show older ({count})",
+        "hideOlder": "Hide older"
+      }
     },
     "monthly": {
       "lessons": "Lessons a month",
@@ -5545,6 +5563,7 @@
       "payroll_by_group": "Salary by group — a teacher's salary lessons read group by group (and private student by student), not as one list by date",
       "lesson40_price": "A fixed 40-minute price — an hourly teacher may carry their own price for a 40-minute lesson instead of two thirds of the hour",
       "group_pay_backdate": "Group pay on past lessons — changing what a group pays its teacher asks: new lessons only, or the lessons already paid too",
+      "group_subscription_lessons": "Group lessons on the student’s page — each of the student’s subscriptions in a group shows its own lessons, like a private one, without opening the group",
       "salary_rewards": "Rewards from the salary table — a “+” beside each teacher’s rewards adds to the salary being built, with no month to pick",
       "term_break": "Term break — the office sets the term’s last day and the resume day: no lessons and no new charges between them, and a month the term’s end cuts short is charged for its remaining lessons only",
       "manual_lessons": "Lessons by hand — timetables stop producing lessons: none is created ahead, planned lessons not yet started are removed, and the office or the teacher adds every lesson by hand",

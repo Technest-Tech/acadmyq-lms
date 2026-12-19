@@ -11,6 +11,7 @@ import { useAuth } from "@/components/auth-provider";
 import { apiErrorMessage } from "@/components/groups/group-form";
 import { fieldClass } from "@/components/groups/group-format";
 import { filterGroups, GroupSearchBox } from "@/components/groups/group-search";
+import { GroupPeriods } from "@/components/students/group-periods";
 import { JoinDateForm, leftReasonText, MemberPriceForm, MoveMemberForm, RemoveMemberForm } from "@/components/groups/group-members-panel";
 import { CloseSubscriptionModal } from "@/components/subscriptions/close-subscription-modal";
 import { EditSubscriptionForm } from "@/components/subscriptions/edit-subscription-form";
@@ -207,39 +208,43 @@ function Subscriptions({ studentId, studentName, onChanged, title }: { studentId
               <h4 className="text-muted-foreground mb-2 text-xs font-semibold uppercase tracking-wide">{t("subscriptions.groups")}</h4>
               <ul className="divide-y rounded-xl border" data-testid="subs-groups">
                 {shownMembers.map((m) => (
-                  <li key={m.id} className={cn("flex items-start justify-between gap-3 p-3 text-sm", m.status !== "ACTIVE" && "opacity-60")} data-testid={`subs-group-${m.group_id}`}>
-                    <div className="min-w-0">
-                      <Link href={`/groups/${m.group_id}?tab=accounts`} className="font-medium hover:underline" title={t("subscriptions.openGroup")}>
-                        {m.group_name}
-                      </Link>
-                      <p className="text-muted-foreground text-xs">
-                        {[
-                          m.teacher_name,
-                          m.status === "ACTIVE" ? t("subscriptions.since", { date: dayLabel(m.joined_on, locale) }) : t("subscriptions.left", { date: dayLabel(m.left_on ?? m.joined_on, locale) }),
-                          m.status !== "ACTIVE" && m.left_reason ? leftReasonText(m.left_reason, tg) : null,
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1.5">
-                      {m.charge && m.charge.outstanding_minor > 0 && (
-                        <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">{t("subscriptions.outstanding", { amount: money(m.charge.outstanding_minor, m.charge.currency) })}</span>
+                  <li key={m.id} className={cn("space-y-2 p-3 text-sm", m.status !== "ACTIVE" && "opacity-60")} data-testid={`subs-group-${m.group_id}`}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <Link href={`/groups/${m.group_id}?tab=accounts`} className="font-medium hover:underline" title={t("subscriptions.openGroup")}>
+                          {m.group_name}
+                        </Link>
+                        <p className="text-muted-foreground text-xs">
+                          {[
+                            m.teacher_name,
+                            m.status === "ACTIVE" ? t("subscriptions.since", { date: dayLabel(m.joined_on, locale) }) : t("subscriptions.left", { date: dayLabel(m.left_on ?? m.joined_on, locale) }),
+                            m.status !== "ACTIVE" && m.left_reason ? leftReasonText(m.left_reason, tg) : null,
+                          ]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </p>
+                      </div>
+                      {/* Each subscription below carries its own bill. */}
+                      {!m.subscription && m.charge && m.charge.outstanding_minor > 0 && (
+                        <span className="shrink-0 text-xs font-semibold text-rose-600 dark:text-rose-400">{t("subscriptions.outstanding", { amount: money(m.charge.outstanding_minor, m.charge.currency) })}</span>
                       )}
-                      {m.status !== "ACTIVE" && manageGroups && rejoinable.has(m.id) && (
+                    </div>
+                    {m.subscription && <GroupPeriods subscription={m.subscription} />}
+                    {m.status !== "ACTIVE" && manageGroups && rejoinable.has(m.id) && (
+                      <div className="flex justify-end">
                         <Button type="button" size="xs" variant="outline" className="gap-1" onClick={() => setModal({ kind: "join", groupId: m.group_id })} data-testid={`subs-rejoin-${m.group_id}`}>
                           <RotateCcw className="size-3.5" aria-hidden />
                           {t("subscriptions.rejoin")}
                         </Button>
-                      )}
-                      {m.status === "ACTIVE" && manageGroups && (
-                        <RowActions
-                          onEdit={() => setModal({ kind: "groupEdit", member: m })}
-                          onEnd={() => setModal({ kind: "groupEnd", member: m })}
-                          onDelete={m.deletable ? () => setModal({ kind: "groupDelete", member: m }) : undefined}
-                        />
-                      )}
-                    </div>
+                      </div>
+                    )}
+                    {m.status === "ACTIVE" && manageGroups && (
+                      <RowActions
+                        onEdit={() => setModal({ kind: "groupEdit", member: m })}
+                        onEnd={() => setModal({ kind: "groupEnd", member: m })}
+                        onDelete={m.deletable ? () => setModal({ kind: "groupDelete", member: m }) : undefined}
+                      />
+                    )}
                   </li>
                 ))}
               </ul>

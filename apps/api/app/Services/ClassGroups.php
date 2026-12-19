@@ -297,7 +297,8 @@ final class ClassGroups
      * pay rest on them; take them off that lesson first.
      *
      * An earlier date bills what the wider range now owes (joining's own rule, idempotent); a charge
-     * already raised keeps its amount — money is never rewritten.
+     * already raised keeps its amount — money is never rewritten. A later date takes back an hours
+     * month that only the lessons left behind had raised ({@see GroupBilling::takeBackUnreachedMonths}).
      */
     public function changeJoinDate(object $group, string $studentId, string $joinedOn, string $actorUserId, string $actorRole): void
     {
@@ -360,6 +361,7 @@ final class ClassGroups
             ->where('left_reason', 'like', 'Moved to %')
             ->value('group_id');
 
+        $hoursBefore = $this->billing->hourMonthBalances($group);
         DB::table('class_group_members')->where('id', $member->id)->update([
             'joined_on' => $new,
             'updated_at' => now(),
@@ -370,6 +372,7 @@ final class ClassGroups
             before: ['joined_on' => $old]);
 
         $this->billing->onJoinDateChanged(DB::table('class_groups')->where('id', $group->id)->first(), $studentId, $movedFrom !== null ? (string) $movedFrom : null);
+        $this->billing->takeBackUnreachedMonths($group, $hoursBefore);
     }
 
     /**
@@ -817,6 +820,8 @@ final class ClassGroups
                 abort(404, 'This student is not on this lesson.');
             }
 
+            $group = DB::table('class_groups')->where('id', $lesson->group_id)->first();
+            $hoursBefore = $this->billing->hourMonthBalances($group);
             $mark = DB::table('class_group_attendance')->where('lesson_id', $lesson->id)->where('student_id', $studentId)->value('status');
 
             DB::table('class_group_lesson_removals')->insert([
@@ -831,9 +836,10 @@ final class ClassGroups
             DB::table('class_group_attendance')->where('lesson_id', $lesson->id)->where('student_id', $studentId)->delete();
 
             $this->syncMoney((string) $lesson->id);
+            $monthsBack = $this->billing->takeBackUnreachedMonths($group, $hoursBefore);
 
             Audit::log('class_group_lesson.student_removed', 'class_group_lesson', (string) $lesson->id, (string) $lesson->academy_id, $actorUserId, $actorRole,
-                after: ['student_id' => $studentId, 'group_id' => (string) $lesson->group_id],
+                after: ['student_id' => $studentId, 'group_id' => (string) $lesson->group_id, 'months_taken_back' => $monthsBack],
                 before: ['status' => $mark]);
         });
     }
@@ -852,6 +858,9 @@ final class ClassGroups
             ]);
         }
 
+        $group = DB::table('class_groups')->where('id', $lesson->group_id)->first();
+        $hoursBefore = $this->billing->hourMonthBalances($group);
+
         $cleared = DB::table('class_group_attendance')->where('lesson_id', $lesson->id)->delete();
         $restored = DB::table('class_group_lesson_removals')->where('lesson_id', $lesson->id)->delete();
         // "Sheet saved" / "cancelled" would now be false: the lesson's log rows go with its outcome.
@@ -866,9 +875,11 @@ final class ClassGroups
         ]);
 
         $this->syncMoney($lesson->id);
+        // The month this lesson had raised for whoever it finished theirs: not reached any more.
+        $monthsBack = $this->billing->takeBackUnreachedMonths($group, $hoursBefore);
 
         Audit::log('class_group_lesson.reverted', 'class_group_lesson', (string) $lesson->id, (string) $lesson->academy_id, $actorUserId, $actorRole,
-            after: ['status' => 'SCHEDULED', 'cleared_rows' => $cleared, 'restored_students' => $restored],
+            after: ['status' => 'SCHEDULED', 'cleared_rows' => $cleared, 'restored_students' => $restored, 'months_taken_back' => $monthsBack],
             before: ['status' => $lesson->status, 'cancel_reason' => $lesson->cancel_reason]);
     }
 

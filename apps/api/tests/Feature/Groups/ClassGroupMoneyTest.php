@@ -393,6 +393,215 @@ it('never moves a join date back over days the student already counted in an ear
     $this->patchJson("/api/groups/{$groupId}/members/{$this->kids['Adam']}", ['joined_on' => '2026-06-03'])->assertOk();
 });
 
+// ── Undoing a lesson undoes the month it raised (Lingo 2026-12-19) ──────────────
+
+it('by hours: undoing the lesson that used the month up takes the next, unpaid month back off the bill; saving it again raises it once', function () {
+    $groupId = moneyGroup($this, ['price_minor' => 30000, 'month_minutes' => 120, 'student_ids' => [$this->kids['Adam']]]);
+    heldLesson($this, $groupId, '2026-06-01');
+    $second = heldLesson($this, $groupId, '2026-06-03');
+    expect(groupLines($this, $groupId))->toHaveCount(2)
+        ->and((int) groupLines($this, $groupId)->first()->total_minor)->toBe(60000);
+
+    $this->postJson("/api/group-lessons/{$second->id}/attendance/revert")->assertOk();
+    $lines = groupLines($this, $groupId);
+    expect($lines)->toHaveCount(1)
+        ->and((int) $lines->first()->group_cycle)->toBe(1)
+        ->and((int) $lines->first()->total_minor)->toBe(30000);
+
+    // The nightly run does not bring it back, and marking the lesson again does — once.
+    (new BillGroupMonthsJob(onlyAcademyId: $this->academy))->handle(app(GroupBilling::class));
+    expect(groupLines($this, $groupId))->toHaveCount(1);
+    heldLesson($this, $groupId, '2026-06-03');
+    expect(groupLines($this, $groupId)->pluck('group_cycle')->map(fn ($c) => (int) $c)->all())->toBe([1, 2]);
+});
+
+it('by hours: undoing a lesson leaves the next month where another held lesson still earns it', function () {
+    $groupId = moneyGroup($this, ['price_minor' => 30000, 'month_minutes' => 120, 'student_ids' => [$this->kids['Adam']]]);
+    $first = heldLesson($this, $groupId, '2026-06-01');
+    heldLesson($this, $groupId, '2026-06-03');
+    heldLesson($this, $groupId, '2026-06-08');
+
+    $this->postJson("/api/group-lessons/{$first->id}/attendance/revert")->assertOk();
+    expect(groupLines($this, $groupId))->toHaveCount(2); // two hours still held: month 2 is owed
+});
+
+it('by hours: taking one student off a held lesson takes back only their next month', function () {
+    $groupId = moneyGroup($this, ['price_minor' => 30000, 'month_minutes' => 120, 'student_ids' => [$this->kids['Adam'], $this->kids['Bassel']]]);
+    heldLesson($this, $groupId, '2026-06-01');
+    $second = heldLesson($this, $groupId, '2026-06-03');
+    $count = fn (string $kid) => groupLines($this, $groupId)->where('student_id', $this->kids[$kid])->count();
+    expect([$count('Adam'), $count('Bassel')])->toBe([2, 2]);
+
+    $this->postJson("/api/group-lessons/{$second->id}/students/{$this->kids['Adam']}/remove")->assertOk();
+    expect([$count('Adam'), $count('Bassel')])->toBe([1, 2]);
+});
+
+it('by hours: a join date moved later, off lessons counted by mistake, takes back the month they raised', function () {
+    // Counted from the 1st by mistake: both lessons were held before they began.
+    $groupId = moneyGroup($this, ['price_minor' => 30000, 'month_minutes' => 120, 'student_ids' => [$this->kids['Bassel']]]);
+    heldLesson($this, $groupId, '2026-06-01');
+    heldLesson($this, $groupId, '2026-06-03');
+    $this->postJson("/api/groups/{$groupId}/members", ['student_ids' => [$this->kids['Adam']], 'joined_on' => '2026-06-08'])->assertCreated();
+    $adam = fn () => groupLines($this, $groupId)->where('student_id', $this->kids['Adam']);
+    $this->patchJson("/api/groups/{$groupId}/members/{$this->kids['Adam']}", ['joined_on' => '2026-06-01'])->assertOk();
+    expect($adam())->toHaveCount(2);
+
+    $this->patchJson("/api/groups/{$groupId}/members/{$this->kids['Adam']}", ['joined_on' => '2026-06-08'])->assertOk();
+    expect($adam())->toHaveCount(1);
+});
+
+it('by hours: a next month already paid stays, as a month paid ahead; a part-paid one goes and the money is the family credit again', function () {
+    accountingOn($this);
+    $groupId = moneyGroup($this, ['price_minor' => 30000, 'month_minutes' => 120, 'student_ids' => [$this->kids['Adam'], $this->kids['Celine']]]);
+    heldLesson($this, $groupId, '2026-06-01');
+    $second = heldLesson($this, $groupId, '2026-06-03');
+    $of = fn (string $kid) => groupLines($this, $groupId)->where('student_id', $this->kids[$kid])->values();
+
+    // Adam's family pays both months; Celine pays the first and 100 of the second.
+    $this->postJson('/api/receipts', ['guardian_id' => $this->parent, 'amount_minor' => 60000, 'currency' => 'EGP', 'method' => 'CASH'])->assertCreated();
+    $this->postJson('/api/receipts', ['student_id' => $this->kids['Celine'], 'amount_minor' => 40000, 'currency' => 'EGP', 'method' => 'CASH'])->assertCreated();
+
+    $this->postJson("/api/group-lessons/{$second->id}/attendance/revert")->assertOk();
+    expect($of('Adam'))->toHaveCount(2)->and($of('Celine'))->toHaveCount(1);
+    $account = $this->getJson("/api/payer-account?student_id={$this->kids['Celine']}")->assertOk()->json();
+    expect(collect($account['lines'])->sum('remaining_minor'))->toBe(0)
+        ->and((int) collect($account['balance'])->firstWhere('currency', 'EGP')['credit_minor'])->toBe(10000);
+
+    // Marked again: nobody is charged twice, and the credit goes back to Celine's month.
+    heldLesson($this, $groupId, '2026-06-03');
+    $again = (string) $of('Celine')->last()->id;
+    expect($of('Adam'))->toHaveCount(2)->and($of('Celine'))->toHaveCount(2)
+        ->and((int) asTenant($this->academy, fn () => DB::table('receipt_allocations')->where('invoice_line_id', $again)->sum('amount_minor')))->toBe(10000);
+});
+
+it('by hours: a next month on a bill that has closed stays there, and the lesson is still undone', function () {
+    $groupId = moneyGroup($this, ['price_minor' => 30000, 'month_minutes' => 120, 'student_ids' => [$this->kids['Adam']]]);
+    heldLesson($this, $groupId, '2026-06-01');
+    $second = heldLesson($this, $groupId, '2026-06-03');
+    $invoiceId = (string) groupLines($this, $groupId)->first()->invoice_id;
+    asTenant($this->academy, fn () => app(Invoicing::class)->closeInvoice($invoiceId, $this->academy, $this->owner->id, 'ACADEMY_OWNER'));
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson("/api/group-lessons/{$second->id}/attendance/revert")->assertOk();
+    expect(groupLines($this, $groupId))->toHaveCount(2)
+        ->and(lessonOn($this, $groupId, '2026-06-03')->status)->toBe('SCHEDULED');
+});
+
+it('pay first, by hours: undoing the lesson that finished the month drops the hold on the next one', function () {
+    payFirstFamily($this);
+    $groupId = moneyGroup($this, ['price_minor' => 30000, 'month_minutes' => 120, 'student_ids' => [$this->kids['Adam']]]);
+    heldLesson($this, $groupId, '2026-06-01');
+    $second = heldLesson($this, $groupId, '2026-06-03');
+    $held = fn () => asTenant($this->academy, fn () => DB::table('class_group_members')->where('group_id', $groupId)->value('renewal_held_from'));
+    expect($held())->not->toBeNull()->and(groupLines($this, $groupId))->toHaveCount(1);
+
+    $this->postJson("/api/group-lessons/{$second->id}/attendance/revert")->assertOk();
+    expect($held())->toBeNull();
+});
+
+// ── Each subscription in a group with its own lessons, on the student's page (Lingo 2026-12-19) ──
+
+function groupLessonsOn($test): void
+{
+    DB::statement("select set_config('app.current_academy_id', ?, true)", [$test->academy]);
+    DB::statement("select set_config('app.current_role', 'SUPER_ADMIN', true)");
+    try {
+        app(ModuleBilling::class)->setDisabledFeatures($test->academy, 'MANAGEMENT', [], ['accounting', 'group_subscription_lessons']);
+    } finally {
+        DB::statement("select set_config('app.current_academy_id', '', true)");
+        DB::statement("select set_config('app.current_role', '', true)");
+    }
+}
+
+/** A period as [kind, number, used, sold, lesson dates] — what the card reads. */
+function periodsOf($test, string $studentId, string $groupId): array
+{
+    $rows = collect($test->getJson("/api/group-members?student_id={$studentId}&status=ALL")->assertOk()->json('members'))->where('group_id', $groupId);
+
+    return collect($rows->firstWhere('subscription', '!=', null)['subscription']['periods'])
+        ->map(fn ($p) => [$p['kind'], $p['number'], $p['used'], $p['sold'], collect($p['lessons'])->pluck('date')->map(fn ($d) => substr($d, 5))->all()])->all();
+}
+
+it('shows each of a student\'s subscriptions in a group with its own lessons, their mark and its bill — only where it is switched on', function () {
+    $groupId = moneyGroup($this, ['price_minor' => 30000, 'month_minutes' => 120, 'student_ids' => [$this->kids['Adam']]]);
+    heldLesson($this, $groupId, '2026-06-01');
+    expect(collect($this->getJson("/api/group-members?student_id={$this->kids['Adam']}")->assertOk()->json('members'))->first())->not->toHaveKey('subscription');
+
+    groupLessonsOn($this);
+    heldLesson($this, $groupId, '2026-06-03', [['student_id' => $this->kids['Adam'], 'status' => 'ABSENT']]);
+    $this->postJson('/api/receipts', ['guardian_id' => $this->parent, 'amount_minor' => 30000, 'currency' => 'EGP', 'method' => 'CASH'])->assertCreated();
+    $third = heldLesson($this, $groupId, '2026-06-08');
+
+    $sub = collect($this->getJson("/api/group-members?student_id={$this->kids['Adam']}&status=ALL")->assertOk()->json('members'))->first()['subscription'];
+    expect($sub['next_lesson_at'])->toBe('2026-06-17T14:00:00+00:00')
+        ->and($sub['periods'])->toHaveCount(2)
+        // Two hours of one-hour lessons, sold as hours: counted in minutes.
+        ->and($sub['unit'])->toBe('MINUTES')
+        ->and($sub['periods'][0])->toMatchArray(['kind' => 'CYCLE', 'number' => 1, 'used' => 120, 'sold' => 120, 'bill' => ['amount_minor' => 30000, 'outstanding_minor' => 0, 'currency' => 'EGP', 'let_go' => false]])
+        ->and(collect($sub['periods'][0]['lessons'])->map(fn ($l) => [$l['number'], $l['date'], $l['mark']])->all())->toBe([[1, '2026-06-01', 'PRESENT'], [2, '2026-06-03', 'ABSENT']])
+        ->and($sub['periods'][1]['bill']['outstanding_minor'])->toBe(30000)
+        ->and(collect($sub['periods'][1]['lessons'])->pluck('date')->all())->toBe(['2026-06-08']);
+
+    // Undone, the lesson leaves the second subscription, which two held lessons still earn.
+    $this->postJson("/api/group-lessons/{$third->id}/attendance/revert")->assertOk();
+    expect(periodsOf($this, $this->kids['Adam'], $groupId))->toBe([['CYCLE', 1, 120, 120, ['06-01', '06-03']], ['CYCLE', 2, 0, 120, []]]);
+
+    // The board itself, and whoever sees no money, get no bills.
+    expect(collect($this->getJson('/api/group-members')->json('members'))->first())->not->toHaveKey('subscription');
+    Sanctum::actingAs($this->teacherUser);
+    $row = collect($this->getJson("/api/group-members?student_id={$this->kids['Adam']}")->assertOk()->json('members'))->first();
+    expect(collect($row['subscription']['periods'])->pluck('bill')->filter()->all())->toBe([]);
+});
+
+it('a student moved between groups: the month left shows what went with them, the new group opens on it', function () {
+    groupLessonsOn($this);
+    $from = moneyGroup($this, ['price_minor' => 30000, 'month_minutes' => 240, 'student_ids' => [$this->kids['Adam']]]);
+    $to = moneyGroup($this, ['name' => 'English A2', 'price_minor' => 30000, 'month_minutes' => 240]);
+    heldLesson($this, $from, '2026-06-01');
+    $this->postJson("/api/groups/{$from}/members/{$this->kids['Adam']}/move", ['to_group_id' => $to, 'on' => '2026-06-03'])->assertOk();
+    foreach (['2026-06-03', '2026-06-08', '2026-06-10', '2026-06-15'] as $d) {
+        heldLesson($this, $to, $d);
+    }
+
+    expect(periodsOf($this, $this->kids['Adam'], $from))->toBe([['CYCLE', 1, 60, 240, ['06-01']]])
+        ->and(periodsOf($this, $this->kids['Adam'], $to))->toBe([
+            ['CARRIED', null, 180, 180, ['06-03', '06-08', '06-10']],
+            ['CYCLE', 1, 60, 240, ['06-15']],
+        ]);
+});
+
+it('as a centre runs it, in lessons: 4 of 4 and the next subscription due; one lesson undone, 3 of 4 and nothing due', function () {
+    asTenant($this->academy, function (): void {
+        DB::statement("select set_config('app.current_role', 'SUPER_ADMIN', true)");
+        app(ModuleBilling::class)->setDisabledFeatures($this->academy, 'MANAGEMENT', [], ['centre', 'accounting', 'group_subscription_lessons']);
+    });
+    $short = [['weekday' => 1, 'start_time_local' => '17:00', 'duration_minutes' => 40], ['weekday' => 3, 'start_time_local' => '17:00', 'duration_minutes' => 40]];
+    $groupId = moneyGroup($this, ['slots' => $short, 'price_minor' => 40000, 'month_minutes' => 240, 'month_lessons' => 4, 'student_ids' => [$this->kids['Adam']]]);
+    $this->postJson('/api/receipts', ['guardian_id' => $this->parent, 'amount_minor' => 40000, 'currency' => 'EGP', 'method' => 'CASH'])->assertCreated();
+    foreach (['2026-06-01', '2026-06-03', '2026-06-08', '2026-06-10'] as $d) {
+        $last = heldLesson($this, $groupId, $d);
+    }
+    $due = fn () => collect($this->getJson("/api/payer-account?guardian_id={$this->parent}")->assertOk()->json('lines'))->sum('remaining_minor');
+    expect($due())->toBe(40000)
+        ->and(periodsOf($this, $this->kids['Adam'], $groupId))->toBe([['CYCLE', 1, 4, 4, ['06-01', '06-03', '06-08', '06-10']], ['CYCLE', 2, 0, 4, []]]);
+
+    $this->postJson("/api/group-lessons/{$last->id}/attendance/revert")->assertOk();
+    expect($due())->toBe(0)
+        ->and(periodsOf($this, $this->kids['Adam'], $groupId))->toBe([['CYCLE', 1, 3, 4, ['06-01', '06-03', '06-08']]]);
+});
+
+it('a calendar group reads month by month, a course as one', function () {
+    groupLessonsOn($this);
+    $monthly = moneyGroup($this, ['start_date' => '2026-05-25', 'student_ids' => [$this->kids['Celine']]]);
+    $course = moneyGroup($this, ['name' => 'Course', 'billing_mode' => 'COURSE', 'student_ids' => [$this->kids['Celine']]]);
+    heldLesson($this, $monthly, '2026-05-27');
+    heldLesson($this, $monthly, '2026-06-01');
+    heldLesson($this, $course, '2026-06-01');
+
+    expect(periodsOf($this, $this->kids['Celine'], $monthly))->toBe([['MONTH', null, 1, null, ['05-27']], ['MONTH', null, 1, null, ['06-01']]])
+        ->and(periodsOf($this, $this->kids['Celine'], $course))->toBe([['COURSE', null, 1, null, ['06-01']]]);
+});
+
 it('by hours: no next month once nothing is left to come', function () {
     // Two lessons in all (1 and 3 June) — exactly one month of two hours.
     $groupId = moneyGroup($this, ['price_minor' => 30000, 'month_minutes' => 120, 'end_date' => '2026-06-03', 'student_ids' => [$this->kids['Adam']]]);

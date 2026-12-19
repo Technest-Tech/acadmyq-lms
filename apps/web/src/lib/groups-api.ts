@@ -32,7 +32,7 @@ export interface GroupPricing {
    * the group has held that many hours since their last one; null = the calendar month.
    */
   month_minutes: number | null;
-  /** A centre's month in lessons: each lesson held is one of them, whatever its length (month_minutes ÷ this). null = real minutes. */
+  /** A month in lessons: each lesson held is one of them, whatever its length (month_minutes ÷ this). null = real minutes. */
   month_lessons?: number | null;
   /** Hours group only: a lesson with ONE student on the roster counts this long against their hours; null = its real length. */
   solo_billed_minutes: number | null;
@@ -676,6 +676,36 @@ export interface BoardMember {
   absent_streak: number;
   /** This month's group charge — null for whoever cannot see money, or when nothing was charged. */
   charge: { currency: string; billed_minor: number; outstanding_minor: number } | null;
+  /**
+   * Their subscriptions in this group, each with its lessons (`group_subscription_lessons`) — listed
+   * for one student, on one row per group; absent everywhere else.
+   */
+  subscription?: GroupSubscription;
+}
+
+/** One subscription in a group: a month bought, a calendar month, a whole course. */
+export interface GroupPeriod {
+  key: string;
+  /** CARRIED: brought from another group. UNBILLED: lessons past everything bought so far. */
+  kind: "CYCLE" | "MONTH" | "COURSE" | "CARRIED" | "UNBILLED";
+  /** Which of their months here, for CYCLE. */
+  number: number | null;
+  starts_on: string | null;
+  /** In the subscription's `unit`. */
+  used: number;
+  sold: number | null;
+  /** Went with the student to another group. */
+  moved_out: number;
+  /** null for whoever cannot see money, or when nothing was charged. */
+  bill: { amount_minor: number; outstanding_minor: number; currency: string; let_go: boolean } | null;
+  lessons: { lesson_id: string; number: number; date: string; mark: GroupAttendanceStatus | null }[];
+}
+
+export interface GroupSubscription {
+  unit: "LESSONS" | "MINUTES";
+  next_lesson_at: string | null;
+  /** Oldest first. */
+  periods: GroupPeriod[];
 }
 
 export type MemberFlag = "absent_streak" | "low_attendance" | "unpaid";

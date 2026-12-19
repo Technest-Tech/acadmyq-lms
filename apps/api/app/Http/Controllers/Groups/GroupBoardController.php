@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Groups;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Groups\Concerns\InteractsWithClassGroups;
 use App\Services\ClassGroups;
+use App\Services\GroupPeriods;
 use App\Services\Ledger;
 use App\Support\GroupRoster;
 use Illuminate\Database\Query\Builder;
@@ -186,6 +187,13 @@ final class GroupBoardController extends Controller
         // Only then — a few queries a row would be too many for the whole board.
         $groupsService = ! empty($data['student_id']) && Gate::allows('group.manage') ? app(ClassGroups::class) : null;
 
+        // …and its subscriptions here, each with its lessons (Lingo, 2026-12-19): on one row per group,
+        // the membership running now or else the last one they left.
+        $periods = ! empty($data['student_id']) && GroupPeriods::enabledFor($this->currentAcademyId()) ? app(GroupPeriods::class) : null;
+        $shownOn = $periods === null ? [] : $rows
+            ->sortByDesc(fn ($r) => ($r->status === 'ACTIVE' ? '1' : '0').($r->left_on ?? $r->joined_on))
+            ->unique('group_id')->pluck('id')->map(fn ($id) => (string) $id)->all();
+
         $out = [];
         foreach ($rows as $r) {
             $key = $r->group_id.'|'.$r->student_id;
@@ -223,6 +231,9 @@ final class GroupBoardController extends Controller
                 'absent_streak' => $streak,
                 'charge' => $charge,
             ];
+            if (in_array((string) $r->id, $shownOn, true)) {
+                $row['subscription'] = $periods->forStudent((string) $r->group_id, (string) $r->student_id, $seesMoney);
+            }
 
             $flag = $data['flag'] ?? null;
             if ($flag === 'absent_streak' && $streak < self::STREAK) {

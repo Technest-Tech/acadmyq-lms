@@ -389,9 +389,9 @@ final class GroupBilling
      * lesson inside a member's dates counts, absent or not: the class happened.
      *
      * Idempotent: the sheet, the nightly job and every price edit call it, and only newly used hours
-     * add anything. A month once raised is never taken back — it was paid up front, like a calendar
-     * month. Each line keeps the minutes it bought, so changing the hours later changes only the
-     * months sold after it.
+     * add anything. Each line keeps the minutes it bought, so changing the hours later changes only
+     * the months sold after it. A month comes back off only with the lesson that raised it
+     * ({@see takeBackUnreachedMonths}).
      *
      * @param  list<string>|null  $studentIds
      * @return int lines added
@@ -499,6 +499,78 @@ final class GroupBilling
         }
 
         return $added;
+    }
+
+    /**
+     * The other direction (Lingo, 2026-12-19: a lesson saved by mistake was undone and the next
+     * month stayed due): held lessons have just stopped counting for members — a sheet undone, a
+     * student taken off one, a join date moved later. The month those lessons raised, which the
+     * member has not reached any more, comes off the bill; marking the lesson again raises it again.
+     *
+     * Newest month first, stopping at the first one that stays: still reached; not raised by the
+     * lessons undone; on a bill that has left OPEN; let go or turned into a two-month offer at the
+     * desk; or paid in full — that is a month paid ahead, and nothing is due on it. What was paid on
+     * a part-paid one is the family's credit again (the allocations go with the line).
+     *
+     * @param  array<string, array{months:int, bought_minutes:int, used_minutes:int}>  $before  {@see hourMonthBalances} from before the lessons stopped counting
+     * @return int lines removed
+     */
+    public function takeBackUnreachedMonths(object $group, array $before): int
+    {
+        $removed = 0;
+        $months = [];
+        foreach ($this->hourMonthBalances($group) as $studentId => $now) {
+            $was = $before[$studentId]['used_minutes'] ?? 0;
+            $used = $now['used_minutes'];
+            $bought = $now['bought_minutes'];
+            if ($used >= $was) {
+                continue;
+            }
+
+            // Pay first was holding a month that is not reached any more: nothing waits.
+            if ($was >= $bought && $used < $bought) {
+                DB::table('class_group_members')
+                    ->where('group_id', $group->id)->where('student_id', $studentId)->where('status', 'ACTIVE')
+                    ->whereNotNull('renewal_held_from')
+                    ->update(['renewal_held_from' => null, 'updated_at' => now()]);
+            }
+
+            $lines = DB::table('invoice_line_items')
+                ->where('class_group_id', $group->id)->where('student_id', $studentId)
+                ->whereNotNull('group_cycle')
+                ->orderByDesc('group_cycle')
+                ->lockForUpdate()
+                ->get();
+            foreach ($lines as $line) {
+                $without = $bought - (int) $line->group_minutes;
+                if ($used >= $without || $was < $without || ! $this->canTakeBack($line)) {
+                    break;
+                }
+                $this->invoicing->removeGroupLine($line);
+                $bought = $without;
+                $removed++;
+                $period = Carbon::parse($line->group_period);
+                $months[$period->format('Y-m')] = [(int) $period->year, (int) $period->month];
+            }
+        }
+
+        foreach ($months as [$y, $mo]) {
+            $this->payroll->syncRevenueShare($group, $y, $mo);
+        }
+
+        return $removed;
+    }
+
+    /** An hour-month nobody has settled: on an open bill, not let go, not a two-month offer, not paid in full. */
+    private function canTakeBack(object $line): bool
+    {
+        if ($line->cancelled_at !== null || (int) ($line->group_months ?? 1) === 2
+            || DB::table('invoices')->where('id', $line->invoice_id)->value('status') !== 'OPEN') {
+            return false;
+        }
+        $paid = (int) DB::table('receipt_allocations')->where('invoice_line_id', $line->id)->sum('amount_minor');
+
+        return $paid === 0 || $paid < (int) $line->amount_minor;
     }
 
     /**
@@ -621,6 +693,25 @@ final class GroupBilling
         }
 
         return $out;
+    }
+
+    /**
+     * The held lessons that used one student's hours here, oldest first, with the minutes each took
+     * — the count the months are raised from, for the screens that show them month by month
+     * ({@see GroupPeriods}). Empty for a calendar group.
+     *
+     * @return Collection<int, object{id:string, date:string, minutes:int}>
+     */
+    public function usedLessons(object $group, string $studentId): Collection
+    {
+        if (! self::byHours($group)) {
+            return collect();
+        }
+        $memberships = DB::table('class_group_members')
+            ->where('group_id', $group->id)->where('student_id', $studentId)->where('is_trial', false)
+            ->get();
+
+        return $memberships->isEmpty() ? collect() : $this->hourState($memberships, $this->countedLessons($group), null, $this->ruleFrom($group))['held'];
     }
 
     /**
@@ -853,7 +944,7 @@ final class GroupBilling
      * The group's lessons an hours month is counted in — held and still to come, never cancelled,
      * from the date the hours rule took over — oldest first — with who was taken off each one.
      *
-     * @return Collection<int, object{date:string, minutes:int, held:bool, removed:list<string>}>
+     * @return Collection<int, object{id:string, date:string, minutes:int, held:bool, removed:list<string>}>
      */
     private function countedLessons(object $group): Collection
     {
@@ -889,6 +980,7 @@ final class GroupBilling
                     ->count();
 
                 return (object) [
+                    'id' => (string) $l->id,
                     'date' => $date,
                     'minutes' => $solo !== null && $onRoster === 1 ? $solo : ($unit ?? (int) $l->duration_minutes),
                     'held' => $l->status === 'HELD',

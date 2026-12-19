@@ -80,7 +80,7 @@ export function ProfileCard({
       <div className="relative border-b">
         <div
           className={cn(
-            "profile-card__head flex items-center gap-3 bg-gradient-to-r to-transparent px-5 py-3.5",
+            "profile-card__head flex flex-wrap items-center gap-3 bg-gradient-to-r to-transparent px-5 py-3.5",
             c.wash,
           )}
         >
@@ -92,7 +92,8 @@ export function ProfileCard({
           >
             <Icon className={cn("size-4", c.icon)} aria-hidden />
           </div>
-          <div className="min-w-0 flex-1">
+          {/* The title keeps its width: controls that leave it none go to the next line. */}
+          <div className="min-w-0 flex-1 basis-32">
             <h2 className="truncate text-sm font-bold tracking-tight">{title}</h2>
             {description && (
               <p className="text-muted-foreground mt-0.5 truncate text-xs">
@@ -100,7 +101,7 @@ export function ProfileCard({
               </p>
             )}
           </div>
-          {action && <div className="shrink-0">{action}</div>}
+          {action && <div className="max-w-full">{action}</div>}
         </div>
         <span
           className="via-gold/45 absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent to-transparent"

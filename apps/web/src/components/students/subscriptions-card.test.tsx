@@ -115,6 +115,64 @@ describe("SubscriptionsCard", () => {
     await waitFor(() => expect(groupsApi.addGroupMembers).toHaveBeenCalledWith("g2", expect.objectContaining({ student_ids: ["s1"], joined_on: "2026-06-10" })));
   });
 
+  it("shows each subscription in a group with its own lessons and its own bill, the running one open (Lingo 2026-12-19)", async () => {
+    const lesson = (n: number, date: string, mark: string | null = "PRESENT") => ({ lesson_id: `l-${date}`, number: n, date, mark });
+    groupsApi.listBoardMembers.mockResolvedValue({
+      members: [
+        member({
+          subscription: {
+            unit: "LESSONS",
+            next_lesson_at: "2026-12-21T15:00:00Z",
+            periods: [
+              { key: "cycle-1", kind: "CYCLE", number: 1, starts_on: "2026-11-02", used: 2, sold: 2, moved_out: 0, bill: { amount_minor: 45000, outstanding_minor: 0, currency: "EGP", let_go: false }, lessons: [lesson(1, "2026-11-02"), lesson(2, "2026-11-09", "ABSENT")] },
+              { key: "cycle-2", kind: "CYCLE", number: 2, starts_on: "2026-11-09", used: 1, sold: 2, moved_out: 0, bill: { amount_minor: 45000, outstanding_minor: 45000, currency: "EGP", let_go: false }, lessons: [lesson(1, "2026-11-16", null)] },
+            ],
+          },
+        }),
+      ],
+      thresholds: { streak: 3, low_rate: 0.6 },
+      sees_money: true,
+    });
+    render(withAuth(owner(), <SubscriptionsCard studentId="s1" studentName="Adam" />));
+
+    const first = await screen.findByTestId("group-period-cycle-1");
+    const second = screen.getByTestId("group-period-cycle-2");
+    expect(first).toHaveTextContent("الاشتراك الأول");
+    expect(first).toHaveTextContent("2 / 2");
+    expect(first).toHaveTextContent(arSubs.row.paid);
+    expect(second).toHaveTextContent("الاشتراك الثاني");
+    expect(second).toHaveTextContent("1 / 2");
+    expect(second.textContent).toContain(money(45000));
+    // The row's own "owed" is said once: on the subscription it belongs to.
+    expect(screen.getByTestId("subs-group-g1").textContent).not.toContain(ar.outstanding.split("{amount}")[0]!.trim());
+
+    // The running one is open, the finished one opens on a tap; an absence is said in words.
+    expect(within(second).getByTestId("group-lesson-l-2026-11-16")).toHaveTextContent(ar.periods.unmarked);
+    expect(within(first).queryByTestId("group-lesson-l-2026-11-09")).toBeNull();
+    await userEvent.click(within(first).getByRole("button"));
+    expect(within(first).getByTestId("group-lesson-l-2026-11-09")).toHaveTextContent(arMessages.groups.attendance.ABSENT);
+  });
+
+  it("folds a student's older group subscriptions away, but never one still owed on", async () => {
+    const period = (n: number, outstanding = 0) => ({
+      key: `cycle-${n}`, kind: "CYCLE", number: n, starts_on: `2026-0${n}-01`, used: 1, sold: 1, moved_out: 0,
+      bill: { amount_minor: 45000, outstanding_minor: outstanding, currency: "EGP", let_go: false },
+      lessons: [{ lesson_id: `l${n}`, number: 1, date: `2026-0${n}-01`, mark: "PRESENT" }],
+    });
+    groupsApi.listBoardMembers.mockResolvedValue({
+      members: [member({ subscription: { unit: "LESSONS", next_lesson_at: null, periods: [period(1), period(2, 45000), period(3), period(4), period(5)] } })],
+      thresholds: { streak: 3, low_rate: 0.6 },
+      sees_money: true,
+    });
+    render(withAuth(owner(), <SubscriptionsCard studentId="s1" studentName="Adam" />));
+
+    await screen.findByTestId("group-period-cycle-5");
+    expect(screen.queryByTestId("group-period-cycle-1")).toBeNull();
+    expect(screen.getByTestId("group-period-cycle-2")).toBeTruthy();
+    await userEvent.click(screen.getByTestId("group-periods-older"));
+    expect(screen.getByTestId("group-period-cycle-1")).toBeTruthy();
+  });
+
   it("brings a paused student back into the group they left in one press, and folds older rows away", async () => {
     groupsApi.listBoardMembers.mockResolvedValue({
       members: [
