@@ -32,25 +32,28 @@ export function hoursText(minutes: number, locale = "en"): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 2, useGrouping: false }).format(minutes / 60);
 }
 
-/** Lessons left of a month counted in lessons (a centre's): the minutes left ÷ one lesson's share, never below 0. */
+/** Lessons left of a month counted in lessons (`month_lessons`): the minutes left ÷ one lesson's share, never below 0. */
 export function lessonsLeftText(minutes: number, lessonMinutes: number, locale = "en"): string {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 1, useGrouping: false }).format(Math.max(0, minutes) / Math.max(1, lessonMinutes));
 }
 
 /**
  * Which `moneyTab.rule.*` sentence describes what a student pays — a monthly group sold by hours
- * reads "450 for every 8 hours", not "450 a month"; a centre's, by lessons ("450 for every 8
- * lessons", `perLesson`).
+ * reads "450 for every 8 hours", not "450 a month"; one sold by lessons, and a centre's always
+ * (`perLesson`), "450 for every 8 lessons".
  */
-export function pricingRuleKey(pricing: Pick<GroupPricing, "billing_mode" | "month_minutes">, perLesson = false): string {
-  if (pricing.billing_mode === "MONTHLY" && pricing.month_minutes != null) return perLesson ? "MONTHLY_LESSONS" : "MONTHLY_HOURS";
+export function pricingRuleKey(pricing: Pick<GroupPricing, "billing_mode" | "month_minutes" | "month_lessons">, perLesson = false): string {
+  if (pricing.billing_mode === "MONTHLY" && pricing.month_minutes != null) {
+    return perLesson || pricing.month_lessons != null ? "MONTHLY_LESSONS" : "MONTHLY_HOURS";
+  }
   return pricing.billing_mode;
 }
 
-/** A month sold by time, counted in the group's own lessons (its first slot's length). */
-export function monthLessons(monthMinutes: number | null | undefined, slots: { duration_minutes: number }[]): number {
+/** The lessons one month buys: the count it was sold by, or its time in the group's own lessons (its first slot's length). */
+export function monthLessons(pricing: Pick<GroupPricing, "month_minutes" | "month_lessons">, slots: { duration_minutes: number }[]): number {
+  if (pricing.month_lessons != null) return pricing.month_lessons;
   const length = slots[0]?.duration_minutes ?? 60;
-  return length > 0 ? Math.round(((monthMinutes ?? 0) / length) * 10) / 10 : 0;
+  return length > 0 ? Math.round(((pricing.month_minutes ?? 0) / length) * 10) / 10 : 0;
 }
 
 /** Today as "YYYY-MM-DD" in `tz`. */

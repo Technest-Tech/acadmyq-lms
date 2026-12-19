@@ -8926,7 +8926,7 @@
         "capacity": "Seats must be a whole number, 1 or more.",
         "save": "Could not save the group.",
         "price": "The price must be a positive number.",
-        "monthHours": "Enter the hours as a number, e.g. 8 or 7.5.",
+        "monthLessons": "Enter the lessons as a whole number, e.g. 8.",
         "payAmount": "Enter what the teacher earns.",
         "share": "The share must be between 0 and 100."
       },
@@ -9149,10 +9149,8 @@
       "currencyHint": "Empty = the academy's currency.",
       "academyCurrency": "Academy currency",
       "prorateJoin": "A student who joins mid-month pays only for the lessons left",
-      "monthHours": "Hours per month",
       "monthHoursPlaceholder": "e.g. 8",
-      "monthHoursHint": "Empty = billed every calendar month. With hours, the fee covers that many hours of lessons and the next month is billed when they are used up.",
-      "monthHoursOnHint": "Each fee covers {hours} hours of the group's lessons. The next month is billed when the group has held them — an absence still counts, the class happened.",
+      "monthTimetable": "Lesson lengths come from the group's timetable: {days}. {week, plural, one {# lesson} other {# lessons}} a week, about {month} a month. Each counts as one lesson, whatever its length.",
       "monthLessons": "Lessons per month",
       "monthLessonsHint": "Empty = billed every calendar month. With lessons, the fee covers that many of the group's lessons and the next month is billed when they are used up.",
       "monthLessonsOnHint": "Each fee covers {lessons} of the group's lessons. The next month is billed when the group has held them — an absence still counts, the class happened.",
@@ -9183,7 +9181,7 @@
         "REVENUE_SHARE": "One line a month, kept in step with the group's bills."
       },
       "soloMinutes": "A student alone in the lesson is charged",
-      "soloMinutesHint": "Minutes taken off their hours for each lesson they attend alone. The teacher is paid the real length. Empty = the real length.",
+      "soloMinutesHint": "Minutes taken off their hours for each lesson they attend alone. The teacher is paid the real length. Empty = one whole lesson.",
       "rateFromTeacher": "From the teacher’s profile: {rate} an hour. Change it if this group differs.",
       "shareBasis": "A share of",
       "shareBasisOption": {

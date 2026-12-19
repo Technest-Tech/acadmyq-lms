@@ -5,7 +5,7 @@ import { CalendarDays, Clock, Coins, GraduationCap, Link2, ListChecks, MapPin, P
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { fieldClass, hoursText, sortSlots, textareaClass, todayIn } from "@/components/groups/group-format";
+import { fieldClass, sortSlots, textareaClass, todayIn } from "@/components/groups/group-format";
 import { StudentPicker } from "@/components/groups/student-picker";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -218,13 +218,12 @@ export function GroupForm({
   const [currency, setCurrency] = useState(group?.pricing?.currency ?? defaults.currency);
   const [chargeAbsent, setChargeAbsent] = useState(group?.pricing?.charge_absent ?? false);
   const [prorateJoin, setProrateJoin] = useState(group?.pricing?.prorate_join ?? true);
-  // MONTHLY only: the hours one month buys. Empty = the calendar month (the way every group billed
-  // before); set = the next month is raised once the group has held that many hours.
+  // MONTHLY only: the lessons one month buys. Empty = the calendar month; set = the next month is
+  // raised once the group has held that many. Kept beside it as minutes (lessons × length).
   const savedMonthMinutes = group?.pricing?.month_minutes ?? null;
-  const [monthHours, setMonthHours] = useState(savedMonthMinutes != null ? hoursText(savedMonthMinutes) : "");
-  // Hours group only: what a lesson counts against a student's hours when they are alone in it.
+  // Such a group only: what a lesson counts against a student's hours when they are alone in it.
   const [soloMinutes, setSoloMinutes] = useState(group?.pricing?.solo_billed_minutes != null ? String(group.pricing.solo_billed_minutes) : "");
-  // A centre counts a month in lessons and prices it by the lesson — 8 lessons × "40 minutes for 90"
+  // A centre also prices its month by the lesson — 8 lessons × "40 minutes for 90"
   // — and the month's price is worked out (2026-10-25, lessons 2026-10-29). The length starts at the
   // group's own lesson length; the month is still kept in minutes (lessons × length).
   // A month saved in lessons (2026-11-22) keeps its own lesson length, whatever the weekly times say now.
@@ -241,8 +240,6 @@ export function GroupForm({
         ? String(lessonsIn(savedMonthMinutes, savedLessonMinutes))
         : "",
   );
-  /** What the month field holds — lessons in a centre, hours everywhere else. */
-  const monthText = centre ? monthLessons : monthHours;
   const [lessonPrice, setLessonPrice] = useState(() => {
     const total = group?.pricing?.price_minor ?? null;
     const minutes = group?.pricing?.month_minutes ?? null;
@@ -368,8 +365,8 @@ export function GroupForm({
     if (capacity && (!Number.isInteger(Number(capacity)) || Number(capacity) < 1)) return t("form.errors.capacity");
     if (canPrice && price.trim() !== "" && (toMinor(price) ?? -1) < 0) return t("form.errors.price");
     if (canPrice && byLesson() && lessonPrice.trim() !== "" && (toMinor(lessonPrice) ?? -1) < 0) return t("form.errors.price");
-    if (canPrice && billingMode === "MONTHLY" && monthText.trim() !== "" && monthMinutes() === null) {
-      return t("form.errors.monthHours");
+    if (canPrice && billingMode === "MONTHLY" && monthLessons.trim() !== "" && monthMinutes() === null) {
+      return t("form.errors.monthLessons");
     }
     if (canPrice && soloMinutes.trim() !== "" && (!Number.isInteger(Number(soloMinutes)) || Number(soloMinutes) < 1 || Number(soloMinutes) > 600)) {
       return t("form.errors.slotInvalid");
@@ -395,25 +392,26 @@ export function GroupForm({
   }
 
   /**
-   * A centre's month as whole lessons, sent beside the minutes so every lesson held counts as one of
-   * them whatever its length (Lingo 2026-11-22); null for hours, a part lesson, or no month.
+   * The month as whole lessons, sent beside the minutes so every lesson held counts as one of them
+   * whatever its length (Lingo 2026-11-22); null for a part lesson, or no month.
    */
   function wholeMonthLessons(): number | null {
-    if (!centre || billingMode !== "MONTHLY" || monthMinutes() === null) return null;
+    if (billingMode !== "MONTHLY" || monthMinutes() === null) return null;
     const n = Number(monthLessons.trim());
     return Number.isInteger(n) && n >= 1 && n <= 500 ? n : null;
   }
 
-  /** The typed month → minutes (a centre's lessons × their length, or hours); null when empty or not a positive number. */
+  /**
+   * The typed month → minutes (lessons × their length); null when empty or not a positive number. A
+   * centre picks the length it prices by. Everyone else's comes from the weekly times, so the form
+   * never asks for it — a month already saved keeps the length it was sold at.
+   */
   function monthMinutes(): number | null {
-    if (centre) {
-      const n = Number.parseFloat(monthLessons.replace(",", "."));
-      if (monthLessons.trim() === "" || Number.isNaN(n) || n <= 0 || n > 500) return null;
-      return Math.round(n * lessonMinutes);
-    }
-    const h = Number.parseFloat(monthHours.replace(",", "."));
-    if (monthHours.trim() === "" || Number.isNaN(h) || h <= 0 || h > 1000) return null;
-    return Math.round(h * 60);
+    const n = Number.parseFloat(monthLessons.replace(",", "."));
+    if (monthLessons.trim() === "" || Number.isNaN(n) || n <= 0 || n > 500) return null;
+    if (centre) return Math.round(n * lessonMinutes);
+    if (!Number.isInteger(Number(monthLessons.trim()))) return null;
+    return n * (savedMonthMinutes != null ? savedLessonMinutes : (slots[0]?.duration_minutes ?? 60));
   }
 
   /** The edit or the new group as the form holds it now. */
@@ -448,7 +446,7 @@ export function GroupForm({
             charge_absent: billingMode === "PER_LESSON" && chargeAbsent,
             prorate_join: prorateJoin,
             month_minutes: billingMode === "MONTHLY" ? monthMinutes() : null,
-            ...(centre ? { month_lessons: wholeMonthLessons() } : {}),
+            month_lessons: wholeMonthLessons(),
             solo_billed_minutes: billingMode === "MONTHLY" && monthMinutes() !== null && soloMinutes.trim() !== "" ? Number(soloMinutes) : null,
           }
         : {}),
@@ -890,16 +888,30 @@ export function GroupForm({
             </Field>
           </div>
           {billingMode === "MONTHLY" && (
-            <Field label={t("money.monthHours")} icon={Clock} hint={monthHours.trim() ? t("money.monthHoursOnHint", { hours: monthHours.trim() }) : t("money.monthHoursHint")}>
-              <input
-                className={cn(fieldClass, "sm:w-40")}
-                inputMode="decimal"
-                value={monthHours}
-                onChange={(e) => setMonthHours(e.target.value)}
-                placeholder={t("money.monthHoursPlaceholder")}
-                data-testid="group-month-hours"
-              />
-            </Field>
+            <>
+              <Field label={t("money.monthLessons")} icon={Clock} hint={monthLessons.trim() ? t("money.monthLessonsOnHint", { lessons: monthLessons.trim() }) : t("money.monthLessonsHint")}>
+                <input
+                  className={cn(fieldClass, "sm:w-40")}
+                  inputMode="numeric"
+                  value={monthLessons}
+                  onChange={(e) => setMonthLessons(e.target.value)}
+                  placeholder={t("money.monthHoursPlaceholder")}
+                  data-testid="group-month-lessons"
+                />
+              </Field>
+              {/* The lengths are the timetable's own, day by day: shown here, never asked again. */}
+              {slots.length > 0 && (
+                <p className="text-muted-foreground text-xs" data-testid="group-month-timetable">
+                  {t("money.monthTimetable", {
+                    days: sortSlots(slots)
+                      .map((s) => `${tw(`weekday.${s.weekday}`)} ${t("minutes", { count: s.duration_minutes })}`)
+                      .join(locale.startsWith("ar") ? "، " : ", "),
+                    week: slots.length,
+                    month: slots.length * 4,
+                  })}
+                </p>
+              )}
+            </>
           )}
           </>
           )}
@@ -921,12 +933,12 @@ export function GroupForm({
               </div>
             </Field>
           )}
-          {billingMode === "MONTHLY" && editing && (savedMonthMinutes === null) !== (monthText.trim() === "") && (
+          {billingMode === "MONTHLY" && editing && (savedMonthMinutes === null) !== (monthLessons.trim() === "") && (
             <p className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300">
               {t("money.monthHoursSwitchHint")}
             </p>
           )}
-          {billingMode === "MONTHLY" && monthText.trim() === "" && (
+          {billingMode === "MONTHLY" && monthLessons.trim() === "" && (
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={prorateJoin} onChange={(e) => setProrateJoin(e.target.checked)} />
               {t("money.prorateJoin")}

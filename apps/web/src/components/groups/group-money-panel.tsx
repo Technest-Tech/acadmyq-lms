@@ -56,7 +56,7 @@ export function GroupMoneyPanel({ group }: { group: GroupDetail }) {
             ? t(`moneyTab.rule.${pricingRuleKey(group.pricing, centre)}`, {
                 price: fmt(group.pricing.price_minor, group.pricing.currency),
                 hours: hoursText(group.pricing.month_minutes ?? 0, locale),
-                lessons: monthLessons(group.pricing.month_minutes, group.slots),
+                lessons: monthLessons(group.pricing, group.slots),
               })
             : t("moneyTab.noPrice")}
         </p>

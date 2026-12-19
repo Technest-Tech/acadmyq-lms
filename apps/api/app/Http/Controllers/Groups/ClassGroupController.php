@@ -969,13 +969,12 @@ final class ClassGroupController extends Controller
         if ($get('billing_mode') !== GroupBilling::MONTHLY && $get('month_minutes') !== null) {
             $data['month_minutes'] = null;
         }
-        // A month counted in lessons is a centre's (Lingo 2026-11-22), and only while the month is
-        // whole lessons of the same length: anything else counts real minutes, as before.
+        // A month counted in lessons (Lingo 2026-11-22; every academy since 2026-12-19) holds only
+        // while the month is whole lessons: anything else counts real minutes.
         $lessons = $get('month_lessons');
         if ($lessons !== null) {
             $minutes = $get('month_minutes');
-            if ($minutes === null || (int) $minutes % (int) $lessons !== 0
-                || ! Entitlement::hasCapability($this->currentAcademyId(), 'centre')) {
+            if ($minutes === null || (int) $minutes % (int) $lessons !== 0) {
                 $data['month_lessons'] = null;
             }
         }
@@ -1045,7 +1044,7 @@ final class ClassGroupController extends Controller
             'prorate_join' => ['sometimes', 'boolean'],
             // MONTHLY only: the hours one month buys (null = the calendar month).
             'month_minutes' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:60000'],
-            // A centre's month in lessons (month_minutes = lessons × length): each lesson held counts one.
+            // A month in lessons (month_minutes = lessons × length): each lesson held counts one.
             'month_lessons' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:500'],
             // MONTHLY only: the two-month offer — what two months cost together (null = twice the month).
             'two_month_price_minor' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:1000000000000'],

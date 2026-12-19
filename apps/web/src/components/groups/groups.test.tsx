@@ -585,7 +585,7 @@ describe("GroupForm — what the student pays and what the teacher earns", () =>
     expect(screen.getByTestId("group-pricing")).toHaveClass("rounded-xl", "border", "p-3");
   });
 
-  it("sells a monthly group by hours: the hours go up as minutes, and the join pro-rating drops away", async () => {
+  it("sells a monthly group by lessons at any academy: their length comes from the timetable, and the join pro-rating drops away", async () => {
     const user = userEvent.setup();
     render(withAuth(makeSession("ACADEMY_OWNER", { permissions: ["group.manage", "student.set_price"] }),
       <GroupForm onSaved={() => {}} onCancel={() => {}} />));
@@ -595,14 +595,15 @@ describe("GroupForm — what the student pays and what the teacher earns", () =>
     await user.click(await screen.findByText("Mona"));
     await user.type(screen.getByTestId("group-price"), "600");
     expect(screen.getByText(ar.money.prorateJoin)).toBeInTheDocument();
-    await user.type(screen.getByTestId("group-month-hours"), "7.5");
+    expect(screen.getByTestId("group-month-timetable").textContent).toContain("60");
+    await user.type(screen.getByTestId("group-month-lessons"), "8");
+    // The price stays the month's own: no lesson length or lesson price is asked.
+    expect(screen.queryByTestId("group-lesson-unit")).not.toBeInTheDocument();
     expect(screen.queryByText(ar.money.prorateJoin)).not.toBeInTheDocument();
     await user.click(screen.getByTestId("group-save"));
 
     await waitFor(() => expect(createGroup).toHaveBeenCalledTimes(1));
-    expect(createGroup.mock.calls[0]![0]).toMatchObject({ billing_mode: "MONTHLY", price_minor: 60000, month_minutes: 450 });
-    // Hours, not a centre: no lessons count is sent.
-    expect(createGroup.mock.calls[0]![0]).not.toHaveProperty("month_lessons");
+    expect(createGroup.mock.calls[0]![0]).toMatchObject({ billing_mode: "MONTHLY", price_minor: 60000, month_minutes: 480, month_lessons: 8 });
   });
 
   it("a centre counts a month in lessons and prices it by the lesson: lessons, their length and price — the month's price is worked out", async () => {
@@ -613,8 +614,7 @@ describe("GroupForm — what the student pays and what the teacher earns", () =>
     await user.type(screen.getByTestId("group-name"), "English A1");
     await user.click(screen.getByTestId("group-teacher"));
     await user.click(await screen.findByText("Mona"));
-    // Lessons a month first — not hours; with them, the price is asked per lesson.
-    expect(screen.queryByTestId("group-month-hours")).not.toBeInTheDocument();
+    // Lessons a month first; with them, the price is asked per lesson.
     await user.type(screen.getByTestId("group-month-lessons"), "12");
     expect(screen.queryByTestId("group-price")).not.toBeInTheDocument();
     await user.selectOptions(screen.getByTestId("group-lesson-unit"), "40");
@@ -651,6 +651,29 @@ describe("GroupForm — what the student pays and what the teacher earns", () =>
     expect(updateGroup.mock.calls[0]![1]).toMatchObject({ month_minutes: 320, month_lessons: 8, price_minor: 52000 });
   });
 
+  it("any academy's month saved in lessons opens on its lessons and keeps what it was sold at when the weekly lesson gets longer", async () => {
+    const user = userEvent.setup();
+    const group = {
+      ...groupRow({
+        slots: [{ weekday: 1, start_time_local: "17:00", duration_minutes: 60 }, { weekday: 3, start_time_local: "17:00", duration_minutes: 30 }],
+        pricing: { billing_mode: "MONTHLY", price_minor: 40000, currency: "EGP", charge_absent: false, prorate_join: true, month_minutes: 320, month_lessons: 8, solo_billed_minutes: null },
+      }),
+      notes: null,
+      effective_meeting_url: null,
+      members: [],
+      attendance_rate: null,
+    } as GroupDetail;
+    render(withAuth(makeSession("ACADEMY_OWNER", { permissions: ["group.manage", "student.set_price"] }),
+      <GroupForm group={group} onSaved={() => {}} onCancel={() => {}} />));
+
+    expect(screen.getByTestId("group-month-lessons")).toHaveValue("8");
+    expect(screen.getByTestId("group-month-timetable").textContent).toMatch(/60.*30/);
+    await user.click(screen.getByTestId("group-save"));
+
+    await waitFor(() => expect(updateGroup).toHaveBeenCalledTimes(1));
+    expect(updateGroup.mock.calls[0]![1]).toMatchObject({ month_minutes: 320, month_lessons: 8, price_minor: 40000 });
+  });
+
   it("drops the hours when the group is not monthly", async () => {
     const user = userEvent.setup();
     render(withAuth(makeSession("ACADEMY_OWNER", { permissions: ["group.manage", "student.set_price"] }),
@@ -659,9 +682,9 @@ describe("GroupForm — what the student pays and what the teacher earns", () =>
     await user.type(screen.getByTestId("group-name"), "English A1");
     await user.click(screen.getByTestId("group-teacher"));
     await user.click(await screen.findByText("Mona"));
-    await user.type(screen.getByTestId("group-month-hours"), "8");
+    await user.type(screen.getByTestId("group-month-lessons"), "8");
     await user.click(screen.getByTestId("billing-PER_LESSON"));
-    expect(screen.queryByTestId("group-month-hours")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("group-month-lessons")).not.toBeInTheDocument();
     await user.click(screen.getByTestId("group-save"));
 
     await waitFor(() => expect(createGroup).toHaveBeenCalledTimes(1));
@@ -736,7 +759,7 @@ describe("GroupForm — what the student pays and what the teacher earns", () =>
     await user.click(screen.getByTestId("group-teacher"));
     await user.click(await screen.findByText("Mona"));
     await user.type(screen.getByTestId("group-price"), "600");
-    await user.type(screen.getByTestId("group-month-hours"), "8");
+    await user.type(screen.getByTestId("group-month-lessons"), "8");
     await user.type(await screen.findByTestId("group-solo-minutes"), "90");
     await user.click(await screen.findByTestId("pick-s-adam"));
     await user.click(screen.getByTestId("group-save"));

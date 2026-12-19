@@ -1183,17 +1183,28 @@ it('at a centre, a month of lessons is used up by that many lessons, whatever th
     $this->getJson("/api/groups/{$groupId}/trial-price?lesson_id={$next->id}")->assertOk()->assertJsonPath('amount_minor', 10000);
 });
 
-it('a month in lessons is a centre\'s only, and only while it is whole lessons', function () {
-    // Not a centre: the field is let go, the minutes count as before.
-    $groupId = moneyGroup($this, ['price_minor' => 40000, 'month_minutes' => 240, 'month_lessons' => 4]);
-    $this->getJson("/api/groups/{$groupId}")->assertOk()->assertJsonPath('group.pricing.month_lessons', null);
+it('at any academy, a month of lessons follows the timetable: days of different lengths count one lesson each', function () {
+    Carbon::setTestNow('2026-06-01 06:00:00');
+    // Mondays an hour, Wednesdays half of one; a month is 4 lessons.
+    $slots = [['weekday' => 1, 'start_time_local' => '17:00', 'duration_minutes' => 60], ['weekday' => 3, 'start_time_local' => '17:00', 'duration_minutes' => 30]];
+    $groupId = moneyGroup($this, ['slots' => $slots, 'price_minor' => 40000, 'month_minutes' => 240, 'month_lessons' => 4, 'student_ids' => [$this->kids['Adam']]]);
+    expect(groupLines($this, $groupId)->sole()->description)->toBe('English A1 — month 1 (4 lessons)');
 
-    asTenant($this->academy, function (): void {
-        DB::statement("select set_config('app.current_role', 'SUPER_ADMIN', true)");
-        app(ModuleBilling::class)->setDisabledFeatures($this->academy, 'MANAGEMENT', [], ['centre']);
-    });
+    Carbon::setTestNow('2026-06-10 20:00:00');
+    foreach (['2026-06-01', '2026-06-03', '2026-06-08'] as $d) {
+        heldLesson($this, $groupId, $d);
+    }
+    expect(groupLines($this, $groupId))->toHaveCount(1);
+    // 60 + 30 + 60 + 30 = 180 minutes, but four lessons: the month is used up.
+    heldLesson($this, $groupId, '2026-06-10');
+    expect(groupLines($this, $groupId))->toHaveCount(2);
+});
+
+it('a month in lessons holds only while it is whole lessons', function () {
+    $groupId = moneyGroup($this, ['price_minor' => 40000, 'month_minutes' => 240, 'month_lessons' => 4]);
+    $this->getJson("/api/groups/{$groupId}")->assertOk()->assertJsonPath('group.pricing.month_lessons', 4);
+
     Sanctum::actingAs($this->owner);
-    $this->patchJson("/api/groups/{$groupId}", ['month_lessons' => 4])->assertOk()->assertJsonPath('group.pricing.month_lessons', 4);
     // 250 minutes is not 4 whole lessons: back to the minutes.
     $this->patchJson("/api/groups/{$groupId}", ['month_minutes' => 250])->assertOk()->assertJsonPath('group.pricing.month_lessons', null);
     // A calendar month has no lessons count.

@@ -710,8 +710,8 @@ export function StudentForm({
               price === null
                 ? t("form.groupNoPrice")
                 : pr?.billing_mode === "MONTHLY" && pr.month_minutes
-                  ? centre && g?.slots
-                    ? t("form.groupPriceLessons", { price, lessons: monthLessons(pr.month_minutes, g.slots) })
+                  ? (centre || pr.month_lessons != null) && g?.slots
+                    ? t("form.groupPriceLessons", { price, lessons: monthLessons(pr, g.slots) })
                     : t("form.groupPrice", { price, hours: hoursText(pr.month_minutes) })
                   : pr?.billing_mode === "PER_LESSON"
                     ? t("form.groupPriceLesson", { price })

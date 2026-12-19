@@ -224,7 +224,7 @@ final class GroupBilling
     }
 
     /**
-     * A centre counts its month in lessons (Ahmed, 2026-11-22: "بيحسب بالحصص مش بالساعات"): with
+     * A month counted in lessons (Ahmed, 2026-11-22: "بيحسب بالحصص مش بالساعات"): with
      * `month_lessons` set, every lesson held counts as one lesson — this many minutes of the month —
      * whatever its real length. Null = each lesson counts its own minutes.
      */
@@ -478,6 +478,7 @@ final class GroupBilling
                             ? intdiv($lineMinutes, $unit).'/'.intdiv($chargeMinutes, $unit).' lessons'
                             : self::hoursText($lineMinutes).'/'.self::hoursText($chargeMinutes).' h')." — term ends {$termEnds} / حتى نهاية الترم)",
                         $chargeMonths === 2 => "{$group->name} — payment {$cycle}, 2 months (".self::hoursText($chargeMinutes).' h)',
+                        $unit !== null => "{$group->name} — month {$cycle} (".intdiv($lineMinutes, $unit).' lessons)',
                         default => "{$group->name} — month {$cycle} ({$hours} h)",
                     },
                     'amount_minor' => $linePrice,
