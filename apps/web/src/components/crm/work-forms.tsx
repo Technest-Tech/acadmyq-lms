@@ -181,6 +181,10 @@ export function FollowUpForm({
           ? "PENDING"
           : "CONTACTED";
   const [result, setResult] = useState<ContactResult>(opening);
+  // Opened from a row's own step button, the form asks only what that step needs.
+  const [short, setShort] = useState(
+    (preset === "PENDING" || preset === "CONFIRMED") && opening === preset,
+  );
   const defaultAction =
     nextAction(lead) === "REPLY" ? "CONTACT" : nextAction(lead);
   const [action, setAction] = useState<LeadAction>(defaultAction);
@@ -216,8 +220,6 @@ export function FollowUpForm({
   if (lead.payment_state !== "CONFIRMED") results.push("PENDING");
   if (pending) results.push("CONFIRMED", "CANCEL_PAYMENT");
   if (!enrolled) results.push("LOST");
-  const actions: LeadAction[] = ["CONTACT", "DECISION", "REPLY", "REBOOK"];
-  if (lead.trial_id) actions.push("CONFIRM_TRIAL", "TRIAL_FEEDBACK");
   const reason = result === "LOST" || result === "CANCEL_PAYMENT";
   const [shortcut, setShortcut] = useState<number | null>(null);
   function choose(value: ContactResult) {
@@ -263,28 +265,30 @@ export function FollowUpForm({
         lead={lead}
         detail={pending ? paymentText(lead, locale) : lead.interested_in}
       />
-      <fieldset className={styles.results}>
-        <legend>{t("result")}</legend>
-        <div>
-          {results.map((item) => {
-            const Icon = resultIcons[item];
-            return (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={result === item}
-                onClick={() => {
-                  if (result !== item) choose(item);
-                }}
-              >
-                <Icon size={17} />
-                {t(`fields.${item}`)}
-                {result === item && <Check size={15} />}
-              </button>
-            );
-          })}
-        </div>
-      </fieldset>
+      {!short && (
+        <fieldset className={styles.results}>
+          <legend>{t("result")}</legend>
+          <div>
+            {results.map((item) => {
+              const Icon = resultIcons[item];
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  aria-pressed={result === item}
+                  onClick={() => {
+                    if (result !== item) choose(item);
+                  }}
+                >
+                  <Icon size={17} />
+                  {t(`fields.${item}`)}
+                  {result === item && <Check size={15} />}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
       {result === "PENDING" && (
         <div className="grid grid-cols-[1fr_6rem] gap-2">
           <label>
@@ -325,38 +329,32 @@ export function FollowUpForm({
           </label>
         </div>
       )}
-      <label>
-        {t(reason ? "reason" : "notes")}
-        <textarea
-          placeholder={t(reason ? "fields.why" : "fields.memo")}
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          required={reason}
-          rows={2}
-          maxLength={500}
-        />
-      </label>
-      {!closing && (
+      {!short && (
+        <label>
+          {t(reason ? "reason" : "notes")}
+          <textarea
+            placeholder={t(reason ? "fields.why" : "fields.memo")}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            required={reason}
+            rows={2}
+            maxLength={500}
+          />
+        </label>
+      )}
+      {short && result === "PENDING" && (
+        <div className={styles.line}>
+          <span>{t("step.remind")}</span>
+          <bdi dir="ltr">{due.replace("T", " ")}</bdi>
+        </div>
+      )}
+      {!closing && !short && (
         <>
-          {fixedAction ? (
+          {fixedAction && (
             <div className={styles.line}>
               <span>{t("next")}</span>
               <strong>{t(`task.${fixedAction}`)}</strong>
             </div>
-          ) : (
-            <label>
-              {t("next")}
-              <select
-                value={action}
-                onChange={(e) => setAction(e.target.value as LeadAction)}
-              >
-                {actions.map((k) => (
-                  <option key={k} value={k}>
-                    {t(`task.${k}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
           )}
           <label>
             {t("date")}
@@ -399,8 +397,19 @@ export function FollowUpForm({
         {feedback}
         <button type="submit" disabled={busy} className={styles.primary}>
           <Check size={18} />
-          {t("save")}
+          {short
+            ? t(`step.${result === "PENDING" ? "pay" : "paid"}`)
+            : t("save")}
         </button>
+        {short && (
+          <button
+            type="button"
+            className={styles.secondary}
+            onClick={() => setShort(false)}
+          >
+            {t("step.more")}
+          </button>
+        )}
       </div>
     </form>
   );

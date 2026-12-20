@@ -211,7 +211,9 @@ export function Workspace({
     (d) =>
       !workspace?.my_departments || workspace.my_departments.includes(d.code),
   );
-  const showSections = mySections.length > 1 || (!workspace?.my_departments && mySections.length > 0);
+  const showSections =
+    mySections.length > 1 ||
+    (!workspace?.my_departments && mySections.length > 0);
   const admin =
     session?.role === "ACADEMY_OWNER" || session?.role === "SUPER_ADMIN";
   const scope =
@@ -878,11 +880,25 @@ export function Workspace({
                               {t("work.profile.title")}
                             </DropdownMenuItem>
                             {manage && !closed && mine && step && (
-                              <DropdownMenuItem onClick={() => onOpen("log", r)}>
+                              <DropdownMenuItem
+                                onClick={() => onOpen("log", r)}
+                              >
                                 <ClipboardPenLine />
                                 {t("work.log")}
                               </DropdownMenuItem>
                             )}
+                            {manage &&
+                              !closed &&
+                              mine &&
+                              !r.payment_state &&
+                              step !== "pay" && (
+                                <DropdownMenuItem
+                                  onClick={() => onOpen("pay", r)}
+                                >
+                                  <Wallet />
+                                  {t("work.step.pay")}
+                                </DropdownMenuItem>
+                              )}
                             {reassign && (
                               <DropdownMenuItem
                                 onClick={() => onOpen("assign", r)}

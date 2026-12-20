@@ -8439,7 +8439,9 @@
         "paid": "Confirm payment",
         "convert": "Enrol as student",
         "enrol": "Enrol as student",
-        "detail": "Trial outcome"
+        "detail": "Trial outcome",
+        "more": "More options",
+        "remind": "Reminder set for"
       },
       "clockShort": "Academy time.",
       "settingsTabs": {

@@ -118,15 +118,14 @@ describe("Shared sales workspace", () => {
     await user.click(
       await screen.findByRole("button", { name: "تأكيد الدفع · أم ياسين" }),
     );
+    // Opened from the step button, the window asks for the check and nothing else.
     const form = within(screen.getByRole("dialog"));
-    expect(form.getByRole("button", { name: "تأكيد الدفع" })).toHaveAttribute(
-      "aria-pressed",
-      "true",
-    );
-    await user.click(form.getByText("حفظ المتابعة"));
+    expect(form.queryByRole("textbox")).toBeNull();
+    const confirm = form.getByRole("button", { name: "تأكيد الدفع" });
+    await user.click(confirm);
     expect(logContact).not.toHaveBeenCalled();
     await user.click(form.getByRole("checkbox"));
-    await user.click(form.getByText("حفظ المتابعة"));
+    await user.click(confirm);
     expect(logContact).toHaveBeenCalledWith("one", {
       version: 7,
       result: "CONFIRMED",

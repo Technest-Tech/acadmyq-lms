@@ -248,7 +248,13 @@ export function CrmManager() {
           closeLabel={t("work.close")}
           open
           onClose={() => setModal({ kind: "closed" })}
-          title={t("work.log")}
+          title={
+            modal.preset === "PENDING"
+              ? t("work.step.pay")
+              : modal.preset === "CONFIRMED"
+                ? t("work.step.paid")
+                : t("work.log")
+          }
         >
           <FollowUpForm
             {...shared}
