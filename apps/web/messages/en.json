@@ -8428,10 +8428,12 @@
   "crm": {
     "work": {
       "case": {
-        "new": "New, unanswered",
-        "later": "Said they’d reply",
-        "trial": "After the trial",
-        "payment": "Awaiting payment"
+        "label": "Waiting on",
+        "all": "All leads",
+        "new": "New, nobody answered yet",
+        "later": "Said “I’ll get back to you”",
+        "trial": "Finished the trial, not enrolled",
+        "payment": "Asked to pay, not paid yet"
       },
       "step": {
         "trial": "Book a trial",

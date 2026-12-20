@@ -949,31 +949,45 @@
   font-weight: 700;
 }
 
-/* The four kinds of waiting, above the list. */
-.cases {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
+/* A short heading: the counters sit on one line, so the list starts near the top of the screen. */
+.heading {
+  padding: 11px 20px;
+  gap: 16px;
 }
-.cases button {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 40px;
-  padding: 6px 13px;
-  border-radius: 999px;
-  border: 1px solid var(--crm-line);
-  background: var(--card);
-  color: var(--crm);
-  font-size: 0.85rem;
-  font-weight: 700;
+.heading h1 {
+  font-size: 1.2rem;
+  line-height: 1.4;
 }
-.cases button b {
-  font-variant-numeric: tabular-nums;
+.top p {
+  margin-top: 0;
+  font-size: 0.76rem;
 }
-.cases button[aria-pressed="true"] {
-  background: #08685a;
-  border-color: #08685a;
-  color: #fff;
+.buckets button {
+  flex-direction: row;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 6px;
+  font-size: 0.8rem;
+}
+.buckets b {
+  font-size: 1.1rem;
+}
+.buckets i {
+  top: 7px;
+  inset-inline-start: -10px;
+}
+@container (max-width:1040px) {
+  .heading {
+    padding: 10px 14px 8px;
+    gap: 8px;
+  }
+  .top p {
+    display: none;
+  }
+}
+@container (max-width:375px) {
+  .buckets button {
+    font-size: 0.72rem;
+    gap: 4px;
+  }
 }

@@ -382,6 +382,23 @@ export function Workspace({
   );
   const controls = (
     <>
+      {section === "follow" &&
+        input(
+          waiting,
+          (v) => setWaiting(v as LeadCase | ""),
+          t("work.case.label"),
+          <>
+            <option value="">{t("work.case.all")}</option>
+            {cases.map((k) => (
+              <option key={k} value={k}>
+                {t(`work.case.${k}`)}
+                {caseCounts?.[k] === undefined
+                  ? ""
+                  : ` (${formatNumber(caseCounts[k], locale)})`}
+              </option>
+            ))}
+          </>,
+        )}
       {section !== "payments" &&
         input(
           status,
@@ -549,28 +566,6 @@ export function Workspace({
       <Nav {...nav} />
       {portal && createPortal(<Nav {...nav} mobile />, portal)}
       <div className={styles.body}>
-        {section === "follow" && (
-          <div className={styles.cases}>
-            {cases.map((k) => (
-              <button
-                type="button"
-                key={k}
-                aria-pressed={waiting === k}
-                onClick={() => {
-                  setPage(1);
-                  setWaiting(waiting === k ? "" : k);
-                }}
-              >
-                {t(`work.case.${k}`)}
-                <b>
-                  {caseCounts?.[k] === undefined
-                    ? "–"
-                    : formatNumber(caseCounts[k], locale)}
-                </b>
-              </button>
-            ))}
-          </div>
-        )}
         {section === "payments" && (
           <div className={styles.pays}>
             {["PENDING", "CONFIRMED"].map((s) => (
@@ -604,7 +599,7 @@ export function Workspace({
               <button
                 className={styles.mobileFilter}
                 aria-label={t("work.filters")}
-                aria-pressed={!!(agent || status || source || dept)}
+                aria-pressed={!!(agent || status || source || dept || waiting)}
                 onClick={() => setFilters(true)}
               >
                 <Filter size={18} />

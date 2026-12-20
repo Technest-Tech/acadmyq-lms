@@ -140,7 +140,10 @@ describe("Shared sales workspace", () => {
     expect(await screen.findByText("حجز حصة تجريبية")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "إغلاق" }));
 
-    await user.click(screen.getByRole("button", { name: /بانتظار الدفع/ }));
+    await user.selectOptions(
+      screen.getAllByRole("combobox", { name: "سبب الانتظار" })[0]!,
+      "payment",
+    );
     await waitFor(() =>
       expect(vi.mocked(listLeads).mock.lastCall?.[0]?.filter).toMatchObject({
         due: "open",
