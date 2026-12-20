@@ -14,6 +14,7 @@ use App\Support\CountryClocks;
 use App\Support\DataTable;
 use App\Support\DoneBy;
 use App\Support\LeadTimeline;
+use App\Support\LeadWork;
 use App\Support\TrialBooking;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
@@ -396,11 +397,11 @@ final class TrialController extends Controller
                 'trial_id' => $id,
                 'status' => (string) $after['status'],
             ], $after['outcome_notes'] ?? $trial->outcome_notes);
-        } elseif (isset($after['scheduled_at_utc'])) {
+        } elseif (isset($after['scheduled_at_utc']) || isset($after['duration_minutes'])) {
             $this->noteOnLead($trial, LeadTimeline::TRIAL_BOOKED, [
                 'trial_id' => $id,
                 'rescheduled' => true,
-                'scheduled_at_utc' => Carbon::parse($after['scheduled_at_utc'])->utc()->toIso8601String(),
+                'scheduled_at_utc' => Carbon::parse($after['scheduled_at_utc'] ?? $trial->scheduled_at_utc)->utc()->toIso8601String(),
                 'duration_minutes' => (int) ($after['duration_minutes'] ?? $trial->duration_minutes),
             ]);
         }
@@ -496,6 +497,10 @@ final class TrialController extends Controller
                 ->update([
                     'converted_student_id' => $data['student_id'],
                     'status' => 'SUBSCRIBED',
+                    'work_version' => DB::raw('work_version + 1'),
+                    'follow_up_at' => DB::raw("case when payment_state='PENDING' then follow_up_at end"),
+                    'follow_up_time' => DB::raw("case when payment_state='PENDING' then follow_up_time end"),
+                    'next_action' => DB::raw("case when payment_state='PENDING' then next_action end"),
                     'lost_reason' => null,
                     'updated_at' => now(),
                 ]);
@@ -696,6 +701,7 @@ final class TrialController extends Controller
             return;
         }
 
+        LeadWork::trial((string) $trial->academy_id, (string) $trial->lead_id, (string) $trial->id, $this->ctx()->userId);
         LeadTimeline::log(
             (string) $trial->academy_id,
             (string) $trial->lead_id,

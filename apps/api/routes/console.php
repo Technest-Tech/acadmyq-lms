@@ -186,6 +186,15 @@ Schedule::command('whatsapp:assistant')->everyMinute()->name('whatsapp-assistant
     ->onFailure(fn () => JobRuns::failed('whatsapp-assistant', 'The command exited with an error — see the schedule log.'));
 
 /*
+| CRM reminders — every minute, tell the sales WhatsApp group of each academy whose chosen hour has
+| come which leads are waiting (payment link sent, trial over, "we'll get back to you", new and
+| unanswered). Switched on per academy from the CRM page; once per group, day and hour.
+*/
+Schedule::command('crm:reminders')->everyMinute()->name('crm-reminders')->withoutOverlapping(10)->runInBackground()
+    ->onSuccess(fn () => JobRuns::ok('crm-reminders'))
+    ->onFailure(fn () => JobRuns::failed('crm-reminders', 'The command exited with an error — see the schedule log.'));
+
+/*
 | Calls booked on acadmyq.com: every minute, WhatsApp the confirmations and reminders that have come
 | due, from Acadmyq's own number. Nothing goes out until that number is linked.
 */

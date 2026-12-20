@@ -22,7 +22,7 @@ export function TrialOutcomeForm({
   onSaved,
   onCancel,
 }: {
-  trial: TrialRow;
+  trial: Pick<TrialRow,"id"|"status"|"outcome_notes">;
   onSaved: () => void;
   onCancel: () => void;
 }) {

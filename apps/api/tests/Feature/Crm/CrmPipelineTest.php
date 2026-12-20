@@ -6,6 +6,7 @@ use Database\Seeders\DemoAcademySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\CreatesAuthUsers;
 use Tests\Concerns\CreatesTenantData;
@@ -265,7 +266,6 @@ it('puts a deleted parent into the CRM as a former parent, lost, with the reason
     $this->deleteJson("/api/guardians/{$other}", ['reason' => 'Done'])->assertOk()->assertJsonPath('lead_id', null);
 });
 
-
 it('books a lead\'s trial with the clock the lead lives on', function () {
     $id = $this->postJson("/api/crm/leads/{$this->lead}/trial", [
         'teacher_id' => $this->teacher,
@@ -276,4 +276,100 @@ it('books a lead\'s trial with the clock the lead lives on', function () {
 
     $this->asAcademy($this->academy);
     expect(DB::table('trials')->where('id', $id)->value('student_timezone'))->toBe('Asia/Kuwait');
+});
+
+it('assigns a shared contact only once, checks the team and records the handoff', function () {
+    $url = "/api/crm/leads/{$this->lead}";
+    $team = $this->getJson('/api/crm/workspace')->assertOk()->json('team');
+    expect($team)->toHaveKey($this->owner->id);
+    $this->postJson("$url/assign", ['version' => 0, 'assignee_id' => $this->teacher])->assertUnprocessable();
+    $this->postJson("$url/assign", ['version' => 0, 'assignee_id' => $this->owner->id])->assertOk();
+    $this->postJson("$url/assign", ['version' => 0, 'assignee_id' => null])->assertConflict();
+    $this->postJson("$url/follow-up", ['version' => 0, 'result' => 'NO_REPLY'])->assertConflict();
+    $this->getJson('/api/crm/leads?filter[assignee]=none')->assertOk()->assertJsonPath('total', 0);
+    $this->postJson("$url/assign", ['version' => 1, 'assignee_id' => null])->assertOk();
+    $detail = $this->getJson($url)->assertOk()->json();
+    expect($detail['lead']['assignee_id'])->toBeNull();
+    expect(collect($detail['activities'])->where('meta.event', 'ASSIGNED'))->toHaveCount(2);
+});
+
+it('keeps payment visible after enrolment until confirmation and preserves a no-reply', function () {
+    $url = "/api/crm/leads/{$this->lead}";
+    $this->postJson("$url/follow-up", ['version' => 0, 'result' => 'PENDING', 'quote_minor' => 32500, 'quote_currency' => 'EGP'])->assertOk();
+    $this->postJson("$url/follow-up", ['version' => 1, 'result' => 'NO_REPLY', 'note' => 'Second attempt'])->assertOk();
+    $this->getJson($url)->assertJsonPath('lead.payment_state', 'PENDING')->assertJsonPath('lead.next_action', 'PAYMENT')
+        ->assertJsonPath('lead.follow_up_at', '2026-05-16');
+    $id = $this->postJson('/api/students', ['full_name' => 'Sara', 'guardian_id' => $this->guardian, 'status' => 'REGULAR'])->assertCreated()->json('studentId');
+    $this->postJson("$url/convert", ['student_id' => $id])->assertOk();
+    $this->getJson('/api/crm/leads?filter[due]=upcoming&filter[payment]=PENDING')->assertOk()->assertJsonPath('total', 1);
+    $this->postJson("$url/follow-up", ['version' => 3, 'result' => 'CONFIRMED'])->assertOk();
+    $this->getJson('/api/crm/leads?filter[due]=open')->assertOk()->assertJsonPath('total', 0);
+    $this->getJson($url)->assertJsonPath('lead.payment_state', 'CONFIRMED')->assertJsonPath('lead.follow_up_at', null);
+});
+
+it('schedules trial changes and no-shows in academy time and honours configured delays', function () {
+    $url = "/api/crm/leads/{$this->lead}";
+    $this->patchJson('/api/crm/workspace', ['after' => 30, 'before' => 90, 'retry' => 100, 'payment' => 500])->assertOk();
+    $id = $this->postJson("$url/trial", ['teacher_id' => $this->teacher, 'local_datetime' => '2026-06-16 17:00', 'duration_minutes' => 30])->assertCreated()->json('trialId');
+    $this->getJson($url)->assertJsonPath('lead.follow_up_time', '15:30');
+    $this->patchJson("/api/trials/$id", ['status' => 'NO_SHOW'])->assertOk();
+    $this->getJson($url)->assertJsonPath('lead.next_action', 'REBOOK');
+    $this->getJson('/api/crm/leads?filter[due]=today&sort=follow_up,time')->assertOk()->assertJsonPath('buckets.today', 1);
+    Carbon::setTestNow('2026-05-15 06:02:00');
+    $this->getJson('/api/crm/leads?filter[due]=overdue')->assertOk()->assertJsonPath('total', 1);
+    $this->patchJson("/api/trials/$id", ['status' => 'COMPLETED'])->assertOk();
+    $this->getJson($url)->assertJsonPath('lead.next_action', 'TRIAL_FEEDBACK')->assertJsonPath('lead.follow_up_time', '18:00');
+});
+
+it('blocks duplicate WhatsApp contacts and past dates, without forcing phone numbers', function () {
+    $this->postJson('/api/crm/leads', ['full_name' => 'Another', 'source' => 'WHATSAPP', 'whatsapp_phone' => '00 20 111 222 3334'])->assertUnprocessable();
+    $this->postJson("/api/crm/leads/{$this->lead}/follow-up", ['version' => 0, 'result' => 'NO_REPLY', 'due' => '2025-01-01T12:00'])->assertUnprocessable();
+    $this->getJson('/api/crm/leads?filter[due]=open')->assertOk()->assertJsonPath('total', 1);
+});
+
+it('lets a delegated sales rep work the queue but not take over a teammate or configure timing', function () {
+    $this->asAcademy($this->academy);
+    $roleId = (string) Str::uuid();
+    $role = 'CR_'.str_replace('-', '', $roleId);
+    DB::table('academy_roles')->insert([
+        'id' => $roleId, 'academy_id' => $this->academy, 'code' => $role, 'name' => 'Sales', 'is_active' => true,
+    ]);
+    foreach (['crm.read', 'crm.manage'] as $permission) {
+        DB::table('academy_role_permissions')->insert([
+            'academy_id' => $this->academy, 'role_id' => $roleId, 'permission_id' => DB::table('permissions')->where('code', $permission)->value('id'),
+        ]);
+    }
+    $rep = $this->makeUser($this->academy, $role);
+    $this->clearTenantContext();
+    Sanctum::actingAs($rep);
+    $url = "/api/crm/leads/{$this->lead}";
+    $this->getJson('/api/crm/workspace')->assertOk()->assertJsonPath("team.{$rep->id}", $rep->full_name);
+    $this->postJson("$url/assign", ['version' => 0, 'assignee_id' => $rep->id])->assertOk();
+    $this->postJson("$url/follow-up", ['version' => 1, 'result' => 'INTERESTED', 'next_action' => 'DECISION'])->assertOk();
+    $this->postJson("$url/assign", ['version' => 2, 'assignee_id' => $this->owner->id])->assertOk();
+    $this->postJson("$url/assign", ['version' => 3, 'assignee_id' => $rep->id])->assertForbidden();
+    $this->postJson("$url/follow-up", ['version' => 3, 'result' => 'LATER'])->assertConflict();
+    $this->patchJson('/api/crm/workspace', ['retry' => 1, 'before' => 1, 'after' => 1, 'payment' => 1])->assertForbidden();
+});
+
+it('keeps the no-date bucket for legacy data and filters it by student and agent', function () {
+    $this->asAcademy($this->academy);
+    DB::table('crm_leads')->where('id', $this->lead)->update(['follow_up_at' => null, 'follow_up_time' => null, 'prospect_name' => 'عمر']);
+    $this->clearTenantContext();
+    $this->getJson('/api/crm/leads?filter[due]=unscheduled&filter[assignee]=none&search='.urlencode('عمر'))
+        ->assertOk()->assertJsonPath('total', 1)->assertJsonPath('buckets.unscheduled', 1);
+    $this->getJson('/api/crm/leads?filter[due]=open&sort=follow_up,time,created_at')
+        ->assertOk()->assertJsonPath('rows.0.id', $this->lead);
+});
+
+it('separates internal notes from contact results in the queue and profile', function () {
+    $url = "/api/crm/leads/{$this->lead}";
+    $this->postJson("$url/notes", ['body' => 'First request'])->assertCreated();
+    $this->getJson('/api/crm/leads')->assertOk()->assertJsonPath('rows.0.last_contact_at', null)->assertJsonPath('rows.0.last_note', 'First request');
+    $this->postJson("$url/follow-up", ['version' => 0, 'result' => 'NO_REPLY'])->assertOk();
+    $this->patchJson($url, ['prospect_age' => 121])->assertUnprocessable();
+    $this->patchJson($url, ['prospect_age' => 8])->assertOk();
+    foreach ([['/api/crm/leads', 'rows.0'], [$url, 'lead']] as [$route,$key]) {
+        $this->getJson($route)->assertOk()->assertJsonPath("$key.last_contact_by", $this->owner->full_name)->assertJsonPath("$key.last_note", 'First request')->assertJsonPath("$key.last_result", 'NO_REPLY')->assertJsonPath("$key.prospect_age", 8);
+    }
 });

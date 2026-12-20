@@ -1429,6 +1429,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [loading, session, router]);
 
+  // Only dedicated sales roles start here. Owners and mixed roles keep their dashboard.
+  const salesOnly = session?.role.startsWith("CR_") && can("crm.read") && capabilities?.includes("crm")
+    && session.permissions.every((key) => /^(crm|trial|student|guardian|specialization)\./.test(key));
+  useEffect(() => {
+    if (salesOnly && pathname === "/dashboard") router.replace("/crm");
+  }, [salesOnly, pathname, router]);
+
   // A video-only ("Meet Plan") academy has no general dashboard — send it to the video classroom,
   // its only surface.
   useEffect(() => {
@@ -1452,7 +1459,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // Cold start only. The shell lives in the (app) layout, so it mounts once per session and stays
   // mounted across every navigation — this full-screen state is what a hard load or a sign-in
   // transition looks like, never what clicking a nav link looks like.
-  if (loading || session === null) {
+  if (loading || session === null || (salesOnly && pathname === "/dashboard")) {
     return (
       <div
         className="bg-background flex min-h-dvh items-center justify-center"
@@ -1503,6 +1510,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const inEnteredAcademy =
     session.role === "SUPER_ADMIN" && session.academyId !== null;
   const items = NAV.filter((item) => {
+    if (salesOnly && item.key === "dashboard") return false;
     if (item.permission !== null && !can(item.permission)) return false;
     if (item.key === "staff" && !can("staff.read") && !can("role.manage")) return false;
     if (item.key === "teacherQuality" && !can("teacher_quality.insights") && !can("teacher_quality.read")) return false;
@@ -2191,7 +2199,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* A centre's phone header names the academy; its desktop header opens on the search. */}
             {modernLook && (
               <>
-                <Link href={isPlatformAdmin ? "/admin" : "/dashboard"} className="order-1 flex min-w-0 flex-1 items-center justify-center gap-2 md:hidden">
+                <Link href={isPlatformAdmin ? "/admin" : salesOnly ? "/crm" : "/dashboard"} className="order-1 flex min-w-0 flex-1 items-center justify-center gap-2 md:hidden">
                   {academyLogo && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={academyLogo} alt="" className="size-8 shrink-0 rounded-lg bg-white object-contain p-0.5" />
@@ -2428,9 +2436,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <div
               key={pathname}
-              className="animate-page-enter relative mx-auto max-w-[1600px] p-4 md:p-6"
+              className={cn("relative mx-auto max-w-[1600px]", pathname === "/crm" ? "md:p-5" : "animate-page-enter p-4 md:p-6")}
             >
-              <OrnateRule className="ornament mb-4 md:mb-5" />
+              {pathname !== "/crm" && <OrnateRule className="ornament mb-4 md:mb-5" />}
               {/* The device's clock disagrees with the academy's; a clock change is about to move lessons. */}
               <DeviceClockNotice className="mb-3" />
               <ClockChangeNotice pathname={pathname} className="mb-3" />
@@ -2443,7 +2451,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* In the column's flow, not fixed: <main> shrinks to make room, so it can never cover the
               end of a page. */}
-          {modernLook && !videoOnly && !lmsOnly && (
+          {pathname === "/crm" && <div id="crm-mobile-nav" className="relative z-10 shrink-0 md:hidden" />}
+          {pathname !== "/crm" && modernLook && !videoOnly && !lmsOnly && (
             <nav
               data-testid="bottom-nav"
               className="bg-card border-border flex shrink-0 items-stretch gap-1 border-t px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] md:hidden"

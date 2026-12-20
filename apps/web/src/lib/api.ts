@@ -7181,7 +7181,24 @@ export interface LeadRow {
   interested_in: string | null;
   status: LeadStatus;
   lost_reason: string | null;
-  /** Follow-up date "YYYY-MM-DD" (no time — staff promise a day, not a minute). */
+  prospect_name?: string | null;
+  prospect_age?: number | null;
+  /** The sales section the lead is filed under. */
+  department?: string | null;
+  /** What the academy's site sent with the lead (campaign, ad, country, page…). Lead page only. */
+  intake?: Record<string, string> | null;
+  last_contact_at?: string | null;
+  last_contact_by?: string | null;
+  last_result?: ContactResult | null;
+  last_note?: string | null;
+  assignee_id?: string | null;
+  work_version?: number;
+  payment_state?: "PENDING" | "CONFIRMED" | null;
+  quote_minor?: number | null;
+  quote_currency?: string | null;
+  next_action?: LeadAction | null;
+  /** Academy wall clock. Legacy promises may only specify a day. */
+  follow_up_time?: string | null;
   follow_up_at: string | null;
   converted_student_id: string | null;
   student_name?: string | null;
@@ -7238,7 +7255,60 @@ export interface LeadSummary {
   today: string;
 }
 
+export type LeadBucket = "overdue" | "today" | "unscheduled" | "upcoming";
+/** The four kinds of waiting a desk forgets; the WhatsApp reminder names the same four. */
+export type LeadCase = "new" | "later" | "trial" | "payment";
+export type LeadAction = "REPLY" | "CONTACT" | "CONFIRM_TRIAL" | "TRIAL_FEEDBACK" | "REBOOK" | "PAYMENT" | "ENROLL" | "DECISION";
+export type ContactResult = "CONTACTED" | "NO_REPLY" | "LATER" | "INTERESTED" | "PENDING" | "CONFIRMED" | "CANCEL_PAYMENT" | "LOST";
+export type LeadDelays = Record<"before" | "after" | "payment" | "retry", number>;
+/** A sales section. `members` and the group come only to a manager. */
+export type SalesDepartment = {code: string; name: string; members?: string[]; group_jid?: string | null; group_name?: string | null};
+export type SalesReminders = {enabled: boolean; times: string[]; group_jid: string | null; group_name: string | null};
+export type SalesWorkspace = {
+  team: Record<string, string>;
+  delays: LeadDelays;
+  departments?: SalesDepartment[];
+  /** The sections the caller works in; null = all of them. */
+  my_departments?: string[] | null;
+  reminders?: SalesReminders | null;
+};
+export type SalesGroup = {id: string; subject: string; size: number};
+export function organiseSales(input: {departments: Required<SalesDepartment>[]; reminders: SalesReminders}): Promise<{departments: SalesDepartment[]; reminders: SalesReminders}> {
+  return apiFetch("/api/crm/workspace/team", {method:"PUT",body:JSON.stringify(input)});
+}
+export function listSalesGroups(): Promise<{groups: SalesGroup[]}> {
+  return apiFetch("/api/crm/workspace/groups");
+}
+export function sendSalesReminder(): Promise<{sent: number; groups: number; leads: number; error: string | null}> {
+  return apiFetch("/api/crm/workspace/reminders/send", {method:"POST"});
+}
+export interface FollowUpInput {
+  version: number;
+  result: ContactResult;
+  note?: string;
+  next_action?: LeadAction;
+  due?: string;
+  quote_minor?: number;
+  quote_currency?: string;
+}
+export function getSalesWorkspace(): Promise<SalesWorkspace> {
+  return apiFetch("/api/crm/workspace");
+}
+export function configureSales(delays: LeadDelays): Promise<{delays: LeadDelays}> {
+  return apiFetch("/api/crm/workspace", {method:"PATCH",body:JSON.stringify(delays)});
+}
+export function assignLead(id:string, version:number, assignee_id:string|null): Promise<{ok:boolean}> {
+  return apiFetch(`/api/crm/leads/${id}/assign`, {method:"POST",body:JSON.stringify({version,assignee_id})});
+}
+export function logContact(id:string, input:FollowUpInput):Promise<{ok:boolean}> {
+  return apiFetch(`/api/crm/leads/${id}/follow-up`, {method:"POST",body:JSON.stringify(input)});
+}
+
 export interface LeadInput {
+  department?: string | null;
+  prospect_name?: string|null;
+  prospect_age?: number | null;
+  follow_up_time?: string|null;
   full_name: string;
   whatsapp_phone?: string | null;
   source: LeadSource;
@@ -7250,7 +7320,7 @@ export interface LeadInput {
 
 export function listLeads(
   q: DataTableQuery = {},
-): Promise<ListResult<LeadRow> & { today: string }> {
+): Promise<ListResult<LeadRow> & { today: string; buckets: Partial<Record<LeadBucket,number>>; cases?: Partial<Record<LeadCase,number>> }> {
   return apiFetch(`/api/crm/leads${toQueryString(q)}`);
 }
 
@@ -7278,6 +7348,7 @@ export function getLead(
 export function updateLead(
   id: string,
   patch: Partial<Omit<LeadInput, "note">> & {
+    version?: number;
     status?: LeadStatus;
     lost_reason?: string | null;
   },

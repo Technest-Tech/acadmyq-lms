@@ -3,6 +3,7 @@
 import { CalendarClock, GraduationCap, Sparkles } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { LeadRow, LeadSource, LeadStatus, TrialStatus } from "@/lib/api";
+import { academyHm, academyNow, academyToday } from "@/lib/academy-clock";
 import { formatLocalDateTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
@@ -10,10 +11,13 @@ import { cn } from "@/lib/utils";
 
 export const STATUS_TONE: Record<LeadStatus, string> = {
   NEW: "bg-blue-500/10 text-blue-700 ring-blue-500/20 dark:text-blue-400",
-  CONTACTED: "bg-violet-500/10 text-violet-700 ring-violet-500/20 dark:text-violet-400",
-  INTERESTED: "bg-amber-500/10 text-amber-700 ring-amber-500/20 dark:text-amber-400",
+  CONTACTED:
+    "bg-violet-500/10 text-violet-700 ring-violet-500/20 dark:text-violet-400",
+  INTERESTED:
+    "bg-amber-500/10 text-amber-700 ring-amber-500/20 dark:text-amber-400",
   TRIAL: "bg-sky-500/10 text-sky-700 ring-sky-500/20 dark:text-sky-400",
-  SUBSCRIBED: "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-400",
+  SUBSCRIBED:
+    "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-400",
   LOST: "bg-slate-400/10 text-slate-600 ring-slate-400/20 dark:text-slate-400",
 };
 
@@ -64,7 +68,8 @@ export function SourceBadge({ source }: { source: LeadSource }) {
 
 const TRIAL_TONE: Record<TrialStatus, string> = {
   SCHEDULED: "bg-sky-500/10 text-sky-700 ring-sky-500/20 dark:text-sky-400",
-  COMPLETED: "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-400",
+  COMPLETED:
+    "bg-emerald-500/10 text-emerald-700 ring-emerald-500/20 dark:text-emerald-400",
   NO_SHOW: "bg-red-500/10 text-red-700 ring-red-500/20 dark:text-red-400",
   CANCELLED: "bg-muted text-muted-foreground ring-border",
   CONVERTED: "bg-primary/10 text-primary ring-primary/20",
@@ -79,7 +84,8 @@ export function TrialChip({ lead }: { lead: LeadRow }) {
   const t = useTranslations("crm");
   const locale = useLocale();
 
-  if (lead.trial_id === null || lead.trial_scheduled_at_utc === null) return null;
+  if (lead.trial_id === null || lead.trial_scheduled_at_utc === null)
+    return null;
   const status = lead.trial_status ?? "SCHEDULED";
 
   return (
@@ -116,10 +122,12 @@ export function TrialChip({ lead }: { lead: LeadRow }) {
  */
 export function FollowUpChip({
   date,
+  time,
   today,
   closed,
 }: {
   date: string | null;
+  time?: string | null;
   today?: string;
   /** A finished lead (subscribed/lost) no longer has a "due" follow-up — render neutrally. */
   closed?: boolean;
@@ -127,9 +135,11 @@ export function FollowUpChip({
   const t = useTranslations("crm");
   if (!date) return null;
 
-  const ref = today ?? new Date().toISOString().slice(0, 10);
-  const overdue = !closed && date < ref;
-  const dueToday = !closed && date === ref;
+  const ref = today ?? academyToday();
+  const overdue =
+    !closed &&
+    (date < ref || (date === ref && !!time && time < academyHm(academyNow())));
+  const dueToday = !closed && !overdue && date === ref;
 
   return (
     <span
@@ -141,10 +151,18 @@ export function FollowUpChip({
             ? "bg-amber-500/10 text-amber-700 ring-amber-500/20 dark:text-amber-400"
             : "bg-muted text-muted-foreground ring-border",
       )}
-      title={overdue ? t("followUp.overdue") : dueToday ? t("followUp.today") : t("followUp.label")}
+      title={
+        overdue
+          ? t("followUp.overdue")
+          : dueToday
+            ? t("followUp.today")
+            : t("followUp.label")
+      }
     >
       <CalendarClock className="size-3" aria-hidden />
-      <span dir="ltr">{date}</span>
+      <span dir="ltr">
+        {date} {time}
+      </span>
       {overdue && <span>• {t("followUp.overdue")}</span>}
       {dueToday && <span>• {t("followUp.today")}</span>}
     </span>

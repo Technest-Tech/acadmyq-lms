@@ -25,7 +25,9 @@ const lead: LeadRow = {
   trial_notes: null,
 };
 
-const updateLead = vi.fn(() => Promise.resolve({ ok: true, changed: [] as string[] }));
+const updateLead = vi.fn(() =>
+  Promise.resolve({ ok: true, changed: [] as string[] }),
+);
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -37,7 +39,9 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 function renderDetail(canManage: boolean, onDelete = vi.fn()) {
   render(
     withAuth(
-      makeSession("ACADEMY_OWNER", { permissions: ["crm.read", ...(canManage ? ["crm.manage"] : [])] }),
+      makeSession("ACADEMY_OWNER", {
+        permissions: ["crm.read", ...(canManage ? ["crm.manage"] : [])],
+      }),
       <LeadDetail
         leadId="l1"
         canManage={canManage}
@@ -56,9 +60,14 @@ describe("LeadDetail — delete from the lead itself", () => {
   it("offers delete to whoever manages leads, and hands the lead to the manager's confirm", async () => {
     const onDelete = renderDetail(true);
 
+    await userEvent.click(
+      await screen.findByRole("button", { name: "التفاصيل" }),
+    );
     await userEvent.click(await screen.findByTestId("crm-detail-delete"));
 
-    expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: "l1" }));
+    expect(onDelete).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "l1" }),
+    );
   });
 
   it("hides it from a read-only role", async () => {
@@ -83,7 +92,7 @@ describe("LeadDetail — edit after adding", () => {
 
     await userEvent.clear(name);
     await userEvent.type(name, "Omar Ali Hassan");
-    await userEvent.click(screen.getByTestId("crm-source-FACEBOOK"));
+    await userEvent.selectOptions(screen.getByTestId("crm-source"), "FACEBOOK");
     await userEvent.click(screen.getByTestId("crm-form-save"));
 
     expect(updateLead).toHaveBeenCalledWith("l1", {
@@ -103,4 +112,18 @@ describe("LeadDetail — edit after adding", () => {
     await screen.findByText("Omar Ali");
     expect(screen.queryByTestId("crm-detail-edit")).toBeNull();
   });
+});
+it("splits a pasted international WhatsApp number without duplicating its prefix", async () => {
+  const user = userEvent.setup();
+  renderDetail(true);
+  await user.click(await screen.findByTestId("crm-detail-edit"));
+  const phone = await screen.findByTestId("crm-form-phone");
+  await user.click(phone);
+  await user.paste("+٩٧١ ٥٠-١٢٣-٤٥٦٧");
+  expect(phone).toHaveValue("501234567");
+  await user.click(screen.getByTestId("crm-form-save"));
+  expect(updateLead).toHaveBeenLastCalledWith(
+    "l1",
+    expect.objectContaining({ whatsapp_phone: "+971501234567" }),
+  );
 });

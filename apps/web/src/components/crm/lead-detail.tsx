@@ -7,6 +7,10 @@ import {
   Lock,
   MessageCircle,
   Pencil,
+  Copy,
+  Check,
+  ClipboardPenLine,
+  UserRound,
   Send,
   StickyNote,
   Sparkles,
@@ -16,9 +20,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import {
-  FollowUpChip,
   isClosed,
-  SourceBadge,
   STATUS_TONE,
   TrialChip,
   waLink,
@@ -28,16 +30,33 @@ import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   addLeadNote,
+  assignLead,
   ApiError,
   getLead,
   LEAD_STATUSES,
-  updateLead,
+  type SalesWorkspace,
+  type ContactResult,
+  type LeadAction,
   type LeadActivity,
   type LeadRow,
   type LeadStatus,
 } from "@/lib/api";
-import { formatLocalDateTime } from "@/lib/time";
+import { useAuth } from "@/components/auth-provider";
+import { TrialOutcomeForm } from "@/components/trials/trial-outcome-form";
+import { paymentText } from "./work-forms";
+
+import { formatHm12, formatLocalDateTime } from "@/lib/time";
+import { Customer, Stage, NextStep, Contact } from "./customer";
+import { academyNow } from "@/lib/academy-clock";
+import css from "./customer.module.css";
 import { cn } from "@/lib/utils";
+
+/** What the academy's site may send with a lead, in the order the desk reads it. */
+const INTAKE_FIELDS = [
+  "program", "for_whom", "age", "slots", "teacher_pref", "details", "lang",
+  "campaign", "ad", "channel", "source", "medium", "country", "region", "city",
+  "page", "entry_path", "ref_host", "device", "browser", "os", "phone_as_sent", "received_at",
+] as const;
 
 /**
  * One lead, fully readable in one glance: contact + source header, the booked trial, the
@@ -54,8 +73,17 @@ export function LeadDetail({
   onBookTrial,
   onDelete,
   startEditing = false,
+  onWork,
+  workspace,
+  canMove = true,
+  onConvert,
 }: {
+  /** May set the stage by hand. A rep moves a lead by what she did, not by picking a stage. */
+  canMove?: boolean;
+  onConvert?: (lead: LeadRow) => void;
   leadId: string;
+  onWork?: (kind: "wa" | "log" | "assign", lead: LeadRow) => void;
+  workspace?: SalesWorkspace | null;
   canManage: boolean;
   /** Open straight on the edit form (the board's / table's "Edit"). */
   startEditing?: boolean;
@@ -72,11 +100,25 @@ export function LeadDetail({
 
   const [lead, setLead] = useState<LeadRow | null>(null);
   const [activities, setActivities] = useState<LeadActivity[]>([]);
-  const [today, setToday] = useState<string | undefined>(undefined);
+  const [details, setDetails] = useState(false);
+  const [claiming, setClaiming] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [stamp, setStamp] = useState(() => academyNow());
+  useEffect(() => {
+    const timer = setInterval(() => setStamp(academyNow()), 30000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [noteBusy, setNoteBusy] = useState(false);
-  const [followUpBusy, setFollowUpBusy] = useState(false);
+  const [outcome, setOutcome] = useState(false);
+  const { session, can } = useAuth();
+  const trials = useTranslations("trials");
   const [editing, setEditing] = useState(startEditing);
   const [reload, setReload] = useState(0);
 
@@ -87,29 +129,15 @@ export function LeadDetail({
         if (cancelled) return;
         setLead(r.lead);
         setActivities(r.activities);
-        setToday(r.today);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : String(err));
+        if (!cancelled)
+          setError(err instanceof ApiError ? err.message : String(err));
       });
     return () => {
       cancelled = true;
     };
   }, [leadId, refreshToken, reload]);
-
-  async function saveFollowUp(value: string) {
-    if (!lead) return;
-    setFollowUpBusy(true);
-    try {
-      await updateLead(lead.id, { follow_up_at: value || null });
-      setLead({ ...lead, follow_up_at: value || null });
-      onChanged();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
-    } finally {
-      setFollowUpBusy(false);
-    }
-  }
 
   async function submitNote() {
     if (!lead || !note.trim()) return;
@@ -118,6 +146,8 @@ export function LeadDetail({
       const r = await addLeadNote(lead.id, note.trim());
       setActivities((prev) => [r.activity, ...prev]);
       setNote("");
+      setLead({ ...lead, last_note: r.activity.body });
+      onChanged();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
     } finally {
@@ -129,7 +159,11 @@ export function LeadDetail({
     return (
       <div className="space-y-3 py-2" data-testid="crm-detail-loading">
         {error ? (
-          <AlertBanner variant="error" message={error} onDismiss={() => setError(null)} />
+          <AlertBanner
+            variant="error"
+            message={error}
+            onDismiss={() => setError(null)}
+          />
         ) : (
           <>
             <div className="bg-muted h-6 w-1/2 animate-pulse rounded" />
@@ -143,8 +177,42 @@ export function LeadDetail({
 
   const wa = waLink(lead.whatsapp_phone);
   const converted = lead.converted_student_id !== null;
-  const closed = isClosed(lead.status);
-  const editable = canManage && !converted;
+  const closed = isClosed(lead.status) && lead.payment_state !== "PENDING";
+  const mine = lead.assignee_id === session?.user.id;
+  const owner = lead.assignee_id
+    ? workspace?.team[lead.assignee_id] || t("work.inactive")
+    : t("work.none");
+  const editable =
+    canManage &&
+    !converted &&
+    (mine ||
+      !lead.assignee_id ||
+      session?.role === "ACADEMY_OWNER" ||
+      session?.role === "SUPER_ADMIN");
+  const canAssign =
+    canManage &&
+    (!lead.assignee_id ||
+      mine ||
+      !workspace?.team[lead.assignee_id] ||
+      session?.role === "ACADEMY_OWNER" ||
+      session?.role === "SUPER_ADMIN");
+  if (outcome && lead.trial_id && lead.trial_status) {
+    return (
+      <TrialOutcomeForm
+        trial={{
+          id: lead.trial_id,
+          status: lead.trial_status,
+          outcome_notes: lead.trial_notes,
+        }}
+        onCancel={() => setOutcome(false)}
+        onSaved={() => {
+          setOutcome(false);
+          setReload((n) => n + 1);
+          onChanged();
+        }}
+      />
+    );
+  }
 
   // Correcting the details happens right here, in place of the view — never a second modal on top.
   if (editing && editable) {
@@ -153,6 +221,7 @@ export function LeadDetail({
         <h3 className="text-lg font-bold">{t("detail.editTitle")}</h3>
         <LeadForm
           lead={lead}
+          workspace={workspace}
           onCancel={() => setEditing(false)}
           onCreated={() => {
             setEditing(false);
@@ -165,168 +234,311 @@ export function LeadDetail({
   }
 
   return (
-    <div className="space-y-5" data-testid="crm-lead-detail">
+    <div className={css.profile} data-testid="crm-lead-detail">
       {error && (
-        <AlertBanner variant="error" message={error} onDismiss={() => setError(null)} />
+        <AlertBanner
+          variant="error"
+          message={error}
+          onDismiss={() => setError(null)}
+        />
       )}
 
-      {/* ── Header ─────────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3 className="text-lg font-bold">{lead.full_name}</h3>
-          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-            <SourceBadge source={lead.source} />
-            <FollowUpChip date={lead.follow_up_at} today={today} closed={closed} />
-            {lead.interested_in && (
-              <span className="bg-muted text-muted-foreground ring-border inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium ring-1">
-                <Sparkles className="size-3" aria-hidden />
-                {lead.interested_in}
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {wa && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => window.open(wa, "_blank", "noopener")}
-              className="gap-1.5"
-              data-testid="crm-detail-whatsapp"
+      <div className={css.profileHeader}>
+        <Customer lead={lead} />
+        <div className={css.controls}>
+          {lead.whatsapp_phone && (
+            <button
+              title={t("work.profile.copy")}
+              aria-label={t(
+                copied ? "work.profile.copied" : "work.profile.copy",
+              )}
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(lead.whatsapp_phone!);
+                  setCopied(true);
+                } catch {
+                  window.prompt(t("work.profile.copy"), lead.whatsapp_phone!);
+                }
+              }}
             >
-              <MessageCircle className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
-              {t("whatsapp")}
-            </Button>
+              {copied ? <Check size={18} /> : <Copy size={17} />}
+            </button>
           )}
           {editable && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
+            <button
               onClick={() => setEditing(true)}
-              className="gap-1.5"
+              title={t("detail.edit")}
+              aria-label={t("detail.edit")}
               data-testid="crm-detail-edit"
             >
-              <Pencil className="size-4" aria-hidden />
-              {t("detail.edit")}
-            </Button>
-          )}
-          {canManage && onDelete && (
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              onClick={() => onDelete(lead)}
-              className="gap-1.5"
-              data-testid="crm-detail-delete"
-            >
-              <Trash2 className="size-4" aria-hidden />
-              {t("board.delete")}
-            </Button>
+              <Pencil size={17} />
+            </button>
           )}
         </div>
       </div>
-
-      {/* ── Converted lock note ────────────────────────────────────────── */}
-      {converted && (
-        <div className="border-primary/20 bg-primary/5 flex items-start gap-3 rounded-xl border px-4 py-3">
-          <Lock className="text-primary mt-0.5 size-4 shrink-0" aria-hidden />
-          <p className="text-muted-foreground text-xs">
-            {t.rich("detail.convertedNote", {
-              name: lead.student_name ?? "—",
-              b: (chunks) => <span className="text-foreground font-semibold">{chunks}</span>,
-            })}
-          </p>
-        </div>
-      )}
-
-      {/* ── The booked trial ───────────────────────────────────────────── */}
-      {(lead.trial_id !== null || editable) && (
-        <div className="flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3">
-          <div className="min-w-0 flex-1 space-y-1">
-            <span className="text-sm font-medium">{t("detail.trial")}</span>
-            {lead.trial_id === null ? (
-              <p className="text-muted-foreground text-xs">{t("detail.noTrial")}</p>
-            ) : (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <TrialChip lead={lead} />
-                {lead.trial_notes && (
-                  <span className="text-muted-foreground text-xs">· {lead.trial_notes}</span>
+      <div className={css.meta}>
+        <Stage lead={lead} />
+        <button
+          disabled={
+            !canAssign ||
+            !onWork ||
+            (closed && !(converted && !lead.payment_state))
+          }
+          onClick={() => onWork?.("assign", lead)}
+        >
+          <UserRound size={15} />
+          {owner}
+          {canAssign &&
+            onWork &&
+            (!closed || (converted && !lead.payment_state)) && (
+              <span>{t("work.handoff")}</span>
+            )}
+        </button>
+      </div>
+      <div className={css.focus}>
+        <NextStep lead={lead} stamp={stamp} exact />
+        {canManage && !lead.assignee_id && !closed && workspace && session && (
+          <button
+            className={css.take}
+            disabled={claiming}
+            onClick={async () => {
+              setClaiming(true);
+              setError(null);
+              try {
+                await assignLead(
+                  lead.id,
+                  lead.work_version ?? 0,
+                  session.user.id,
+                );
+              } catch (e) {
+                setError(
+                  e instanceof ApiError && e.status === 409
+                    ? t("work.conflict")
+                    : t("work.error"),
+                );
+              } finally {
+                setClaiming(false);
+                setReload((n) => n + 1);
+                onChanged();
+              }
+            }}
+          >
+            <UserRound size={17} />
+            {t("work.claim")}
+          </button>
+        )}
+        {onWork &&
+          workspace &&
+          (!closed || (converted && !lead.payment_state)) &&
+          canManage &&
+          (mine || (closed && !lead.assignee_id)) && (
+            <div className={css.actions}>
+              {wa && mine && !closed && (
+                <button
+                  className={css.wa}
+                  onClick={() => onWork("wa", lead)}
+                  data-testid="crm-detail-whatsapp"
+                >
+                  <MessageCircle size={18} />
+                  {t("work.wa")}
+                </button>
+              )}
+              <button className={css.log} onClick={() => onWork("log", lead)}>
+                <ClipboardPenLine size={17} />
+                {t(closed ? "work.track" : "work.log")}
+              </button>
+              {editable && onConvert && lead.payment_state === "CONFIRMED" && (
+                <button className={css.log} onClick={() => onConvert(lead)}>
+                  <UserPlus size={17} />
+                  {t("work.step.enrol")}
+                </button>
+              )}
+            </div>
+          )}
+      </div>
+      <div className={css.tabs}>
+        <button aria-pressed={!details} onClick={() => setDetails(false)}>
+          {t("work.profile.activity")} <span>{activities.length}</span>
+        </button>
+        <button aria-pressed={details} onClick={() => setDetails(true)}>
+          {t("work.profile.details")}
+        </button>
+      </div>
+      <div hidden={!details} className={css.facts}>
+        <dl>
+          <dt>{t("work.profile.source")}</dt>
+          <dd>{t(`source.${lead.source}`)}</dd>
+          <dt>{t("work.profile.added")}</dt>
+          <dd>{formatLocalDateTime(lead.created_at, locale)}</dd>
+          <dt>{t("work.profile.stage")}</dt>
+          <dd>{t(`status.${lead.status}`)}</dd>
+          {(workspace?.departments?.length ?? 0) > 0 && (
+            <>
+              <dt>{t("work.sections.label")}</dt>
+              <dd>
+                {workspace?.departments?.find((d) => d.code === lead.department)
+                  ?.name ?? t("work.sections.none")}
+              </dd>
+            </>
+          )}
+          {lead.payment_state && (
+            <>
+              <dt>
+                {t(
+                  lead.payment_state === "PENDING"
+                    ? "work.pending"
+                    : "work.paid",
                 )}
-              </div>
+              </dt>
+              <dd>{paymentText(lead, locale)}</dd>
+            </>
+          )}
+        </dl>
+        {lead.intake && Object.keys(lead.intake).length > 0 && (
+          <>
+            <h4>{t("work.intake.title")}</h4>
+            <dl data-testid="crm-intake">
+              {INTAKE_FIELDS.filter((key) => lead.intake?.[key]).map((key) => (
+                <div key={key} className="contents">
+                  <dt>{t(`work.intake.${key}`)}</dt>
+                  <dd>
+                    <bdi className="whitespace-pre-wrap">
+                      {key === "received_at"
+                        ? formatLocalDateTime(lead.intake?.[key] ?? "", locale)
+                        : lead.intake?.[key]}
+                    </bdi>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </>
+        )}
+        {/* ── Converted lock note ────────────────────────────────────────── */}
+        {converted && (
+          <div className="border-primary/20 bg-primary/5 flex items-start gap-3 rounded-xl border px-4 py-3">
+            <Lock className="text-primary mt-0.5 size-4 shrink-0" aria-hidden />
+            <p className="text-muted-foreground text-xs">
+              {t.rich("detail.convertedNote", {
+                name: lead.student_name ?? "—",
+                b: (chunks) => (
+                  <span className="text-foreground font-semibold">
+                    {chunks}
+                  </span>
+                ),
+              })}
+            </p>
+          </div>
+        )}
+
+        {/* ── The booked trial ───────────────────────────────────────────── */}
+        {(lead.trial_id !== null || editable) && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border px-4 py-3">
+            <div className="min-w-0 flex-1 space-y-1">
+              <span className="text-sm font-medium">{t("detail.trial")}</span>
+              {lead.trial_id === null ? (
+                <p className="text-muted-foreground text-xs">
+                  {t("detail.noTrial")}
+                </p>
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <TrialChip lead={lead} />
+                  {lead.trial_notes && (
+                    <span className="text-muted-foreground text-xs">
+                      · {lead.trial_notes}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            {editable &&
+              lead.trial_id &&
+              lead.trial_status !== "CANCELLED" &&
+              lead.trial_status !== "CONVERTED" &&
+              can("trial.manage") &&
+              session?.capabilities?.includes("trials") && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setOutcome(true)}
+                >
+                  {trials("outcome.title")}
+                </Button>
+              )}
+            {editable && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onBookTrial(lead)}
+                className="shrink-0 gap-1.5"
+                data-testid="crm-detail-book-trial"
+              >
+                <CalendarClock className="size-3.5" aria-hidden />
+                {lead.trial_id === null
+                  ? t("detail.bookTrial")
+                  : t("detail.rebookTrial")}
+              </Button>
             )}
           </div>
-          {editable && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => onBookTrial(lead)}
-              className="shrink-0 gap-1.5"
-              data-testid="crm-detail-book-trial"
-            >
-              <CalendarClock className="size-3.5" aria-hidden />
-              {lead.trial_id === null ? t("detail.bookTrial") : t("detail.rebookTrial")}
-            </Button>
+        )}
+
+        {/* ── Status stepper ─────────────────────────────────────────────── */}
+        <div className={css.progress}>
+          <h4>
+            {t(
+              editable && canMove ? "work.profile.move" : "work.profile.stage",
+            )}
+          </h4>
+          <div
+            className="flex flex-wrap gap-1.5"
+            role="radiogroup"
+            data-testid="crm-detail-stepper"
+          >
+            {LEAD_STATUSES.map((s) => (
+              <button
+                key={s}
+                type="button"
+                role="radio"
+                aria-checked={lead.status === s}
+                disabled={!editable || !canMove || lead.status === s}
+                onClick={() => onMove(lead, s)}
+                className={cn(
+                  "rounded-full px-3 py-1.5 text-xs font-medium ring-1 transition-colors",
+                  lead.status === s
+                    ? STATUS_TONE[s]
+                    : "text-muted-foreground ring-border hover:bg-muted/50",
+                  (!editable || !canMove || lead.status === s) &&
+                    "cursor-default",
+                  (!editable || !canMove) && lead.status !== s && "opacity-40",
+                )}
+              >
+                {t(`status.${s}`)}
+              </button>
+            ))}
+          </div>
+          {lead.status === "LOST" && lead.lost_reason && (
+            <p className="text-muted-foreground text-xs">
+              {t("detail.lostReason")}: {lead.lost_reason}
+            </p>
           )}
         </div>
-      )}
-
-      {/* ── Status stepper ─────────────────────────────────────────────── */}
-      <div className="space-y-1.5">
-        <span className="text-sm font-medium">{t("detail.status")}</span>
-        <div className="flex flex-wrap gap-1.5" role="radiogroup" data-testid="crm-detail-stepper">
-          {LEAD_STATUSES.map((s) => (
-            <button
-              key={s}
-              type="button"
-              role="radio"
-              aria-checked={lead.status === s}
-              disabled={!editable || lead.status === s}
-              onClick={() => onMove(lead, s)}
-              className={cn(
-                "rounded-full px-3 py-1.5 text-xs font-medium ring-1 transition-colors",
-                lead.status === s
-                  ? STATUS_TONE[s]
-                  : "text-muted-foreground ring-border hover:bg-muted/50",
-                (!editable || lead.status === s) && "cursor-default",
-                !editable && lead.status !== s && "opacity-40",
-              )}
-            >
-              {t(`status.${s}`)}
-            </button>
-          ))}
-        </div>
-        {lead.status === "LOST" && lead.lost_reason && (
-          <p className="text-muted-foreground text-xs">
-            {t("detail.lostReason")}: {lead.lost_reason}
-          </p>
+        {canManage && onDelete && (editable || converted) && (
+          <button
+            className={css.remove}
+            onClick={() => onDelete(lead)}
+            data-testid="crm-detail-delete"
+          >
+            <Trash2 size={15} />
+            {t("board.delete")}
+          </button>
         )}
       </div>
-
-      {/* ── Follow-up editor ───────────────────────────────────────────── */}
-      {editable && (
-        <div className="space-y-1.5">
-          <span className="text-sm font-medium">{t("detail.followUp")}</span>
-          <div className="relative max-w-56">
-            <CalendarClock className="text-muted-foreground pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2" />
-            <input
-              type="date"
-              aria-label={t("detail.followUp")}
-              value={lead.follow_up_at ?? ""}
-              disabled={followUpBusy}
-              onChange={(e) => void saveFollowUp(e.target.value)}
-              className="border-input bg-background focus:border-primary focus:ring-primary/15 w-full rounded-xl border py-2 ps-10 pe-3.5 text-sm outline-none transition-colors focus:ring-3 disabled:opacity-50"
-              data-testid="crm-detail-followup"
-            />
-          </div>
-        </div>
-      )}
-
       {/* ── Timeline ───────────────────────────────────────────────────── */}
-      <div className="space-y-3 border-t pt-4">
-        <span className="text-sm font-medium">{t("timeline.title")}</span>
+      <div hidden={details} className={css.feed}>
+        <h4>{t("work.profile.last")}</h4>
+        <Contact lead={lead} stamp={stamp} />
+        <h4>{t("timeline.title")}</h4>
 
         {canManage && (
           <div className="flex gap-2">
@@ -381,7 +593,13 @@ export function LeadDetail({
 
 // ── Timeline entry ───────────────────────────────────────────────────────────
 
-function ActivityItem({ activity, locale }: { activity: LeadActivity; locale: string }) {
+function ActivityItem({
+  activity,
+  locale,
+}: {
+  activity: LeadActivity;
+  locale: string;
+}) {
   const t = useTranslations("crm");
 
   const meta = (activity.meta ?? {}) as {
@@ -389,6 +607,11 @@ function ActivityItem({ activity, locale }: { activity: LeadActivity; locale: st
     to?: string;
     lost_reason?: string | null;
     follow_up_at?: string | null;
+    follow_up_time?: string | null;
+    event?: string;
+    agent?: string | null;
+    result?: ContactResult;
+    next_action?: LeadAction;
     teacher_name?: string | null;
     scheduled_at_utc?: string | null;
     rescheduled?: boolean;
@@ -402,7 +625,8 @@ function ActivityItem({ activity, locale }: { activity: LeadActivity; locale: st
       <ArrowRightLeft className="size-3.5" aria-hidden />
     ) : activity.type === "FOLLOW_UP_SET" ? (
       <CalendarClock className="size-3.5" aria-hidden />
-    ) : activity.type === "TRIAL_BOOKED" || activity.type === "TRIAL_OUTCOME" ? (
+    ) : activity.type === "TRIAL_BOOKED" ||
+      activity.type === "TRIAL_OUTCOME" ? (
       <Sparkles className="size-3.5" aria-hidden />
     ) : activity.type === "CONVERTED" ? (
       <CheckCircle2 className="size-3.5" aria-hidden />
@@ -410,34 +634,62 @@ function ActivityItem({ activity, locale }: { activity: LeadActivity; locale: st
       <UserPlus className="size-3.5" aria-hidden />
     );
 
+  const date = meta.follow_up_at
+    ? [
+        meta.follow_up_at,
+        meta.follow_up_time ? formatHm12(meta.follow_up_time, locale) : null,
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : null;
   const text =
-    activity.type === "NOTE"
-      ? activity.body
-      : activity.type === "STATUS_CHANGE"
-        ? t("timeline.statusChange", {
-            // The cast belongs on the whole key: `status.${never}` collapses to never and
-            // rejects the interpolated status outright.
-            from: meta.from ? t(`status.${meta.from}` as never) : "—",
-            to: meta.to ? t(`status.${meta.to}` as never) : "—",
-          }) + (meta.lost_reason ? ` — ${meta.lost_reason}` : "")
-        : activity.type === "FOLLOW_UP_SET"
-          ? meta.follow_up_at
-            ? t("timeline.followUpSet", { date: meta.follow_up_at })
-            : t("timeline.followUpCleared")
-          : activity.type === "TRIAL_BOOKED"
-            ? t(meta.rescheduled ? "timeline.trialMoved" : "timeline.trialBooked", {
-                when: meta.scheduled_at_utc
-                  ? formatLocalDateTime(meta.scheduled_at_utc, locale)
-                  : "—",
-                teacher: meta.teacher_name ?? "—",
-              }) + (activity.body ? ` — ${activity.body}` : "")
-            : activity.type === "TRIAL_OUTCOME"
-              ? t("timeline.trialOutcome", {
-                  status: meta.status ? t(`trialStatus.${meta.status}` as never) : "—",
-                }) + (activity.body ? ` — ${activity.body}` : "")
-              : activity.type === "CONVERTED"
-                ? t("timeline.converted")
-                : t("timeline.created");
+    meta.event === "ASSIGNED"
+      ? t("work.assigned", { name: meta.agent || t("work.none") })
+      : meta.event === "CONTACT" || meta.event === "TRIAL_TASK"
+        ? [
+            meta.result
+              ? t(`work.resultLabel.${meta.result}`)
+              : t("work.autoTrial"),
+            activity.body,
+            meta.next_action ? t(`work.task.${meta.next_action}`) : null,
+            date,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : activity.type === "NOTE"
+          ? activity.body
+          : activity.type === "STATUS_CHANGE"
+            ? t("timeline.statusChange", {
+                // The cast belongs on the whole key: `status.${never}` collapses to never and
+                // rejects the interpolated status outright.
+                from: meta.from ? t(`status.${meta.from}` as never) : "—",
+                to: meta.to ? t(`status.${meta.to}` as never) : "—",
+              }) + (meta.lost_reason ? ` — ${meta.lost_reason}` : "")
+            : activity.type === "FOLLOW_UP_SET"
+              ? meta.follow_up_at
+                ? t("timeline.followUpSet", { date: date ?? meta.follow_up_at })
+                : t("timeline.followUpCleared")
+              : activity.type === "TRIAL_BOOKED"
+                ? t(
+                    meta.rescheduled
+                      ? "timeline.trialMoved"
+                      : "timeline.trialBooked",
+                    {
+                      when: meta.scheduled_at_utc
+                        ? formatLocalDateTime(meta.scheduled_at_utc, locale)
+                        : "—",
+                      teacher: meta.teacher_name ?? "—",
+                    },
+                  ) + (activity.body ? ` — ${activity.body}` : "")
+                : activity.type === "TRIAL_OUTCOME"
+                  ? t("timeline.trialOutcome", {
+                      status: meta.status
+                        ? t(`trialStatus.${meta.status}` as never)
+                        : "—",
+                    }) + (activity.body ? ` — ${activity.body}` : "")
+                  : activity.type === "CONVERTED"
+                    ? t("timeline.converted")
+                    : t("timeline.created");
 
   return (
     <li className="flex items-start gap-3">
@@ -448,7 +700,8 @@ function ActivityItem({ activity, locale }: { activity: LeadActivity; locale: st
             ? "bg-muted text-muted-foreground ring-border"
             : activity.type === "CONVERTED"
               ? "bg-emerald-500/10 text-emerald-600 ring-emerald-500/20 dark:text-emerald-400"
-              : activity.type === "TRIAL_BOOKED" || activity.type === "TRIAL_OUTCOME"
+              : activity.type === "TRIAL_BOOKED" ||
+                  activity.type === "TRIAL_OUTCOME"
                 ? "bg-sky-500/10 text-sky-600 ring-sky-500/20 dark:text-sky-400"
                 : "bg-primary/10 text-primary ring-primary/20",
         )}
@@ -456,11 +709,19 @@ function ActivityItem({ activity, locale }: { activity: LeadActivity; locale: st
         {icon}
       </span>
       <div className="min-w-0 flex-1">
-        <p className={cn("text-sm", activity.type === "NOTE" ? "text-foreground" : "text-muted-foreground")}>
+        <p
+          className={cn(
+            "text-sm",
+            activity.type === "NOTE"
+              ? "text-foreground"
+              : "text-muted-foreground",
+          )}
+        >
           {text}
         </p>
         <p className="text-muted-foreground/70 mt-0.5 text-[11px]">
-          {activity.author_name ?? "—"} · {formatLocalDateTime(activity.created_at, locale)}
+          {activity.author_name ?? "—"} ·{" "}
+          {formatLocalDateTime(activity.created_at, locale)}
         </p>
       </div>
     </li>

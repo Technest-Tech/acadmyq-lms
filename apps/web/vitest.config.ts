@@ -7,6 +7,8 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 
 export default defineConfig({
   plugins: [react()],
+  // Component tests use CSS module class names without running the Next/Tailwind build.
+  css: { postcss: { plugins: [] } },
   test: {
     environment: "jsdom",
     globals: true,

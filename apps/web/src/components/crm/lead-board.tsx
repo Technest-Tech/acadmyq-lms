@@ -9,6 +9,7 @@ import {
   Trash2,
   UserPlus,
 } from "lucide-react";
+import { useAuth } from "@/components/auth-provider";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import {
@@ -62,6 +63,7 @@ export function LeadBoard({
   onDelete: (lead: LeadRow) => void;
 }) {
   const t = useTranslations("crm");
+  const { session } = useAuth();
   const [board, setBoard] = useState<LeadBoardData | null>(null);
   const [error, setError] = useState(false);
   const [dragOver, setDragOver] = useState<LeadStatus | null>(null);
@@ -107,7 +109,10 @@ export function LeadBoard({
   }
 
   return (
-    <div className="flex snap-x gap-3 overflow-x-auto pb-2" data-testid="crm-board">
+    <div
+      className="flex snap-x gap-4 overflow-x-auto py-3"
+      data-testid="crm-board"
+    >
       {LEAD_STATUSES.map((status) => {
         const leads = board?.columns[status] ?? [];
         const count = board?.counts[status] ?? 0;
@@ -127,24 +132,21 @@ export function LeadBoard({
             onDragLeave={canManage ? () => setDragOver(null) : undefined}
             onDrop={canManage ? (e) => handleDrop(e, status) : undefined}
             className={cn(
-              "bg-muted/25 w-72 shrink-0 snap-start overflow-hidden rounded-2xl border transition-all",
+              "bg-muted/50 w-72 max-w-[90%] shrink-0 snap-start overflow-hidden rounded-2xl transition-colors",
               dragOver === status && "ring-primary/40 bg-primary/5 ring-2",
             )}
           >
-            {/* Each stage gets a real header — dot, name, count — closed by the frame's gold
-                hairline, so a column reads as a panel rather than a grey rectangle. */}
-            <header className="bg-card/60 relative flex items-center gap-2 border-b px-3 py-2.5">
-              <span className={cn("size-2 rounded-full", STATUS_DOT[status])} aria-hidden />
+            <header className="relative flex items-center gap-2 px-4 pt-4 pb-1">
+              <span
+                className={cn("size-2 rounded-full", STATUS_DOT[status])}
+                aria-hidden
+              />
               <h3 className="min-w-0 truncate text-sm font-bold tracking-tight">
                 {t(`status.${status}`)}
               </h3>
               <span className="bg-muted text-muted-foreground ms-auto rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums">
                 {count}
               </span>
-              <span
-                className="via-gold/40 absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent to-transparent"
-                aria-hidden
-              />
             </header>
 
             <div className="space-y-2 p-2.5">
@@ -163,7 +165,13 @@ export function LeadBoard({
                     key={lead.id}
                     lead={lead}
                     today={board.today}
-                    canManage={canManage}
+                    canManage={
+                      canManage &&
+                      (!lead.assignee_id ||
+                        lead.assignee_id === session?.user.id ||
+                        session?.role === "ACADEMY_OWNER" ||
+                        session?.role === "SUPER_ADMIN")
+                    }
                     onOpen={onOpen}
                     onMove={onMove}
                     onBookTrial={onBookTrial}
@@ -205,8 +213,12 @@ function LeadCard({
   onDelete: (lead: LeadRow) => void;
 }) {
   const t = useTranslations("crm");
-  const wa = waLink(lead.whatsapp_phone);
-  const closed = isClosed(lead.status);
+  const { session } = useAuth();
+  const wa =
+    canManage && session?.user.id === lead.assignee_id && lead.status !== "LOST"
+      ? waLink(lead.whatsapp_phone)
+      : null;
+  const closed = isClosed(lead.status) && lead.payment_state !== "PENDING";
   const converted = lead.converted_student_id !== null;
 
   return (
@@ -219,15 +231,26 @@ function LeadCard({
       onClick={() => onOpen(lead)}
       data-testid="crm-lead-card"
       className={cn(
-        "bg-card group cursor-pointer rounded-xl border p-3 shadow-sm transition-shadow hover:shadow-md",
+        "bg-card group cursor-pointer rounded-xl border p-3.5 transition-colors hover:border-primary/50",
         canManage && !converted && "active:cursor-grabbing",
       )}
     >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold">{lead.full_name}</p>
+          <button
+            type="button"
+            className="block text-start text-base font-bold hover:underline"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpen(lead);
+            }}
+          >
+            {lead.full_name}
+          </button>
           {lead.interested_in && (
-            <p className="text-muted-foreground mt-0.5 truncate text-xs">{lead.interested_in}</p>
+            <p className="text-muted-foreground mt-0.5 truncate text-xs">
+              {lead.interested_in}
+            </p>
           )}
         </div>
 
@@ -257,7 +280,9 @@ function LeadCard({
               </>
             )}
             {wa && (
-              <DropdownMenuItem onClick={() => window.open(wa, "_blank", "noopener")}>
+              <DropdownMenuItem
+                onClick={() => window.open(wa, "_blank", "noopener")}
+              >
                 <MessageCircle aria-hidden />
                 {t("whatsapp")}
               </DropdownMenuItem>
@@ -271,7 +296,9 @@ function LeadCard({
             {canManage && !converted && (
               <DropdownMenuItem onClick={() => onBookTrial(lead)}>
                 <CalendarClock aria-hidden />
-                {lead.trial_id === null ? t("board.bookTrial") : t("board.rebookTrial")}
+                {lead.trial_id === null
+                  ? t("board.bookTrial")
+                  : t("board.rebookTrial")}
               </DropdownMenuItem>
             )}
             {canManage && !converted && (
@@ -293,7 +320,17 @@ function LeadCard({
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <SourceBadge source={lead.source} />
         <TrialChip lead={lead} />
-        <FollowUpChip date={lead.follow_up_at} today={today} closed={closed} />
+        {lead.payment_state && (
+          <span className="text-xs font-bold">
+            {t(lead.payment_state === "PENDING" ? "work.pending" : "work.paid")}
+          </span>
+        )}
+        <FollowUpChip
+          time={lead.follow_up_time}
+          date={lead.follow_up_at}
+          today={today}
+          closed={closed}
+        />
         {converted && (
           <span className="bg-primary/10 text-primary ring-primary/20 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1">
             {t("board.convertedTag")}

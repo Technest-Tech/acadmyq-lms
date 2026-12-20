@@ -1,5 +1,6 @@
 "use client";
 
+import styles from "./workspace.module.css";
 import { Link2, UserCheck } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
@@ -41,6 +42,7 @@ export function ConvertLeadFlow({
 }) {
   const t = useTranslations("crm");
   const { can } = useAuth();
+  const [existing, setExisting] = useState(false);
   const canLinkExisting = can("student.read");
 
   const [error, setError] = useState<string | null>(null);
@@ -78,24 +80,67 @@ export function ConvertLeadFlow({
 
   return (
     <div className="space-y-4" data-testid="crm-convert-flow">
-      {error && <AlertBanner variant="error" message={error} onDismiss={() => setError(null)} />}
+      {error && (
+        <AlertBanner
+          variant="error"
+          message={error}
+          onDismiss={() => setError(null)}
+        />
+      )}
 
-      <StudentForm
-        intent="enrolled"
-        initialFullName={lead.full_name}
-        initialPhone={lead.whatsapp_phone}
-        onCreated={(studentId) => void link(studentId, true)}
-        onCancel={onCancel}
-      />
+      {lead.payment_state === "PENDING" && (
+        <div className="rounded-xl bg-amber-100 text-amber-950 p-3">
+          {t("work.stillDue")}
+        </div>
+      )}
+      {!canLinkExisting && !can("student.create") && (
+        <p>{t("work.askAdmin")}</p>
+      )}
+      {canLinkExisting && can("student.create") && (
+        <div className={styles.switcher}>
+          <button
+            type="button"
+            aria-pressed={!existing}
+            onClick={() => setExisting(false)}
+          >
+            <UserCheck size={17} />
+            {t("work.fields.newStudent")}
+          </button>
+          <button
+            type="button"
+            aria-pressed={existing}
+            onClick={() => setExisting(true)}
+          >
+            <Link2 size={17} />
+            {t("work.fields.existing")}
+          </button>
+        </div>
+      )}
+      {can("student.create") && (
+        <div hidden={existing}>
+          <StudentForm
+            intent="enrolled"
+            initialFullName={lead.prospect_name || lead.full_name}
+            initialPhone={lead.whatsapp_phone}
+            onCreated={(studentId) => void link(studentId, true)}
+            onCancel={onCancel}
+          />
+        </div>
+      )}
 
       {/* Already on the Students page? Point the lead at them instead of making a second row. */}
-      {canLinkExisting && (
-        <div className="space-y-2.5 rounded-xl border border-dashed px-3.5 py-3">
-          <p className="text-muted-foreground text-xs">{t("convert.linkExistingHint")}</p>
+      {canLinkExisting && (existing || !can("student.create")) && (
+        <div className="space-y-3 py-2">
+          <p className="text-muted-foreground text-xs">
+            {t("convert.linkExistingHint")}
+          </p>
           <div className="flex flex-wrap items-center gap-2">
             <Combobox
               className="min-w-48 flex-1"
-              options={students.map((s) => ({ value: s.id, label: s.full_name }))}
+              options={students.map((s) => ({
+                value: s.id,
+                label: s.full_name,
+              }))}
               value={existingId}
               onChange={setExistingId}
               placeholder={t("convert.selectStudent")}

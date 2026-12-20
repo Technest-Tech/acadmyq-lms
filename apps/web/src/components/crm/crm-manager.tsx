@@ -1,45 +1,44 @@
 "use client";
 
-import {
-  CalendarClock,
-  CheckCircle2,
-  LayoutDashboard,
-  ListChecks,
-  Plus,
-  Sparkles,
-  TrendingUp,
-  UserPlus,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import css from "./customer.module.css";
+import { Workspace } from "./workspace";
+import {
+  Assignment,
+  Composer,
+  DelaySettings,
+  FollowUpForm,
+} from "./work-forms";
+import styles from "./workspace.module.css";
+import { TeamSettings } from "./team-settings";
 import { useAuth } from "@/components/auth-provider";
 import { BookLeadTrialForm } from "@/components/crm/book-lead-trial-form";
 import { ConvertLeadFlow } from "@/components/crm/convert-lead-flow";
 import { LeadBoard } from "@/components/crm/lead-board";
 import { LeadDetail } from "@/components/crm/lead-detail";
 import { LeadForm } from "@/components/crm/lead-form";
-import { LeadsTable } from "@/components/crm/leads-table";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { HeroPill, PageHero } from "@/components/ui/page-hero";
-import { SegmentTile } from "@/components/ui/segment-tile";
+
 import {
+  ApiError,
   deleteLead,
   getLeadSummary,
+  getSalesWorkspace,
+  type SalesWorkspace,
   updateLead,
+  type ContactResult,
   type LeadRow,
   type LeadStatus,
   type LeadSummary,
 } from "@/lib/api";
-import { cn } from "@/lib/utils";
-
-type ViewKey = "board" | "list";
 
 type ModalState =
   | { kind: "closed" }
+  | { kind: "settings"; team?: boolean }
+  | { kind: "log" | "wa" | "assign"; lead: LeadRow; preset?: ContactResult }
   | { kind: "create" }
   | { kind: "detail"; leadId: string; edit?: boolean }
   | { kind: "trial"; lead: LeadRow }
@@ -47,96 +46,63 @@ type ModalState =
   | { kind: "lost"; lead: LeadRow }
   | { kind: "delete"; lead: LeadRow };
 
-const VIEW_KEY = "crmView";
-
-/**
- * The pipeline, cut four ways. Each tile carries the server filter that produced its own count,
- * so pressing one narrows the list to exactly the leads behind the number — and, because the
- * BOARD cannot take a filter, pressing a tile also switches to the list view rather than
- * silently doing nothing.
- *
- * "Due" maps to the `due` filter's default branch (`follow_up_at <= today`), which is precisely
- * `due_today + overdue` — the same arithmetic the tile shows.
- *
- * Conversion rate and the open count are NOT tiles: neither is a slice of the list, so neither
- * could honestly filter it. They sit in the hero as readouts.
- */
-type SegmentKey = "all" | "due" | "trial" | "subscribed";
-
-const SEGMENT_FILTERS: Record<SegmentKey, Record<string, string>> = {
-  all: {},
-  due: { due: "all" },
-  trial: { status: "TRIAL" },
-  subscribed: { status: "SUBSCRIBED" },
-};
-
-/**
- * The CRM cockpit: headline stats, the pipeline board (drag a lead between columns, or use the
- * per-card Move menu — same thing, built for beginners and touch), a list view for search/filter
- * work, and the modals behind the stages.
- *
- * Two columns ask a question before they accept a card, because behind each is a real record the
- * rest of the system reads:
- *
- *   • TRIAL      → the trial form (teacher, day, time, duration). Saving books the trial, which
- *                  is what puts it on the calendar. A lead that already holds a live trial moves
- *                  straight across — the booking is already there.
- *   • SUBSCRIBED → the student form. Saving creates the student record, which is what puts them
- *                  on the Students page; only then does the lead reach the column.
- *
- * LOST asks for an optional reason. Everything else saves on the drop.
- */
 export function CrmManager() {
   const t = useTranslations("crm");
-  const { can } = useAuth();
+  const { can, session } = useAuth();
   const canManage = can("crm.manage");
+  // Setting a stage by hand (dragging a card, the stepper) is the manager's correction.
+  const manager =
+    session?.role === "ACADEMY_OWNER" || session?.role === "SUPER_ADMIN";
 
-  const [view, setView] = useState<ViewKey>("board");
+  const [workspace, setWorkspace] = useState<SalesWorkspace | null>(null);
+  const [failed, setFailed] = useState(false);
   const [modal, setModal] = useState<ModalState>({ kind: "closed" });
   const [refreshToken, setRefreshToken] = useState(0);
   const [summary, setSummary] = useState<LeadSummary | null>(null);
-  const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(
-    null,
-  );
+  const [alert, setAlert] = useState<{
+    variant: "success" | "error";
+    message: string;
+  } | null>(null);
   const [lostReason, setLostReason] = useState("");
-  const [segment, setSegment] = useState<SegmentKey>("all");
-  const [presetToken, setPresetToken] = useState(0);
   const [busy, setBusy] = useState(false);
-
-  // Remember which view the user prefers — beginners tend to settle on one.
-  useEffect(() => {
-    const stored = window.localStorage.getItem(VIEW_KEY);
-    if (stored === "board" || stored === "list") setView(stored);
-  }, []);
-
-  function switchView(next: ViewKey) {
-    setView(next);
-    window.localStorage.setItem(VIEW_KEY, next);
-  }
 
   function refresh() {
     setRefreshToken((n) => n + 1);
   }
 
-  /** Pressing the active tile returns to the whole pipeline — a toggle, not a one-way trip. */
-  function selectSegment(key: SegmentKey) {
-    setSegment((prev) => (prev === key ? "all" : key));
-    setPresetToken((n) => n + 1);
-    // The board has no filter rail; a tile press that left it on the board would look broken.
-    switchView("list");
-  }
-
   function showAlert(variant: "success" | "error", message: string) {
     setAlert({ variant, message });
-    if (variant === "success") setTimeout(() => setAlert(null), 4500);
   }
-
   useEffect(() => {
-    void getLeadSummary()
-      .then(setSummary)
-      .catch(() => {});
+    if (!alert) return;
+    const id = setTimeout(() => setAlert(null), 5000);
+    return () => clearTimeout(id);
+  }, [alert]);
+  useEffect(() => {
+    let live = true;
+    void Promise.all([getSalesWorkspace(), getLeadSummary()])
+      .then(([config, stats]) => {
+        if (live) {
+          setWorkspace(config);
+          setSummary(stats);
+          setFailed(false);
+        }
+      })
+      .catch(() => {
+        if (live) setFailed(true);
+      });
+    return () => {
+      live = false;
+    };
   }, [refreshToken]);
-
+  function done(message: string, conflict = false) {
+    setModal({ kind: "closed" });
+    refresh();
+    showAlert(conflict ? "error" : "success", message);
+  }
+  function stale() {
+    done(t("work.conflict"), true);
+  }
   /**
    * Every status move funnels through here (drag-drop, card menu, detail stepper, table action).
    * The two backed stages open their form first — the server refuses a bare status write to
@@ -151,7 +117,8 @@ export function CrmManager() {
     if (target === "TRIAL") {
       // A live trial already satisfies the stage — asking for the details again would be
       // asking the user to re-book a lesson that exists.
-      const hasLiveTrial = lead.trial_id !== null && lead.trial_status !== "CANCELLED";
+      const hasLiveTrial =
+        lead.trial_id !== null && lead.trial_status !== "CANCELLED";
       if (!hasLiveTrial) {
         setModal({ kind: "trial", lead });
         return;
@@ -163,10 +130,19 @@ export function CrmManager() {
       return;
     }
     try {
-      await updateLead(lead.id, { status: target });
+      await updateLead(lead.id, { status: target, version: lead.work_version });
+      setModal({ kind: "closed" });
       refresh();
-      showAlert("success", t("alerts.moved", { status: t(`status.${target}`) }));
-    } catch {
+      showAlert(
+        "success",
+        t("alerts.moved", { status: t(`status.${target}`) }),
+      );
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        stale();
+        return;
+      }
+      setModal({ kind: "closed" });
       showAlert("error", t("alerts.failed"));
       refresh();
     }
@@ -175,11 +151,20 @@ export function CrmManager() {
   async function confirmLost(lead: LeadRow) {
     setBusy(true);
     try {
-      await updateLead(lead.id, { status: "LOST", lost_reason: lostReason.trim() || null });
+      await updateLead(lead.id, {
+        status: "LOST",
+        version: lead.work_version,
+        lost_reason: lostReason.trim() || null,
+      });
       setModal({ kind: "closed" });
       refresh();
       showAlert("success", t("alerts.moved", { status: t("status.LOST") }));
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        stale();
+        return;
+      }
+      setModal({ kind: "closed" });
       showAlert("error", t("alerts.failed"));
     } finally {
       setBusy(false);
@@ -193,185 +178,167 @@ export function CrmManager() {
       setModal({ kind: "closed" });
       refresh();
       showAlert("success", t("alerts.deleted"));
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        stale();
+        return;
+      }
+      setModal({ kind: "closed" });
       showAlert("error", t("alerts.failed"));
     } finally {
       setBusy(false);
     }
   }
 
-  const dueCount = (summary?.due_today ?? 0) + (summary?.overdue ?? 0);
-  const pct = (value: number | null) =>
-    summary && summary.total > 0 && value !== null
-      ? Math.round((value / summary.total) * 100)
-      : null;
-
+  const shared = { onConflict: stale, onSaved: () => done(t("work.saved")) };
   return (
-    <div className="space-y-5">
-      <PageHero
-        latticeId="crm-hero-lattice"
-        icon={UserPlus}
-        title={t("title")}
-        subtitle={t("subtitle")}
-        actions={
-          <>
-            {summary && (
-              <HeroPill>
-                <Users className="size-3.5" aria-hidden />
-                {t("hero.openCount", { count: summary.open })}
-              </HeroPill>
-            )}
-            {summary && (
-              <HeroPill>
-                <TrendingUp className="size-3.5" aria-hidden />
-                {t("stats.conversionRate")} {summary.conversion_rate}%
-              </HeroPill>
-            )}
-            {canManage && (
-              <Button
-                type="button"
-                size="lg"
-                onClick={() => setModal({ kind: "create" })}
-                className="gap-2 border-transparent bg-white px-4 text-emerald-800 shadow-md hover:bg-white/90"
-                data-testid="crm-new-lead"
-              >
-                <Plus className="size-4" aria-hidden />
-                {t("newLead")}
-              </Button>
-            )}
-          </>
+    <>
+      {alert && (
+        <div
+          className="fixed top-3 inset-x-3 mx-auto max-w-md z-50"
+          role="status"
+        >
+          <AlertBanner
+            variant={alert.variant}
+            message={alert.message}
+            onDismiss={() => setAlert(null)}
+          />
+        </div>
+      )}
+      <Workspace
+        refreshToken={refreshToken}
+        summary={summary}
+        workspace={workspace}
+        error={failed}
+        onRetry={refresh}
+        onNew={() => setModal({ kind: "create" })}
+        onSettings={() => setModal({ kind: "settings" })}
+        onClaim={(conflict) => (conflict ? stale() : done(t("work.changed")))}
+        onOpen={(kind, lead) =>
+          setModal(
+            kind === "detail" || kind === "edit"
+              ? { kind: "detail", leadId: lead.id, edit: kind === "edit" }
+              : kind === "pay" || kind === "paid"
+                ? {
+                    kind: "log",
+                    lead,
+                    preset: kind === "pay" ? "PENDING" : "CONFIRMED",
+                  }
+                : { kind, lead },
+          )
+        }
+        board={
+          <LeadBoard
+            refreshToken={refreshToken}
+            canManage={canManage && manager}
+            onOpen={(lead) => setModal({ kind: "detail", leadId: lead.id })}
+            onMove={(lead, status) => void requestMove(lead, status)}
+            onBookTrial={(lead) => setModal({ kind: "trial", lead })}
+            onConvert={(lead) => setModal({ kind: "convert", lead })}
+            onEdit={(lead) =>
+              setModal({ kind: "detail", leadId: lead.id, edit: true })
+            }
+            onDelete={(lead) => setModal({ kind: "delete", lead })}
+          />
         }
       />
-
-      {/* ── Segment tiles ─────────────────────────────────────────────── */}
-      <div>
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <SegmentTile
-            testKey="all"
-            icon={Users}
-            label={t("stats.total")}
-            hint={t("stats.totalSub")}
-            value={summary?.total ?? null}
-            share={null}
-            tone="emerald"
-            selected={segment === "all"}
-            onSelect={() => selectSegment("all")}
-          />
-          <SegmentTile
-            testKey="due"
-            icon={CalendarClock}
-            label={t("stats.due")}
-            hint={t("stats.dueSub")}
-            value={summary === null ? null : dueCount}
-            share={pct(summary === null ? null : dueCount)}
-            tone="gold"
-            selected={segment === "due"}
-            onSelect={() => selectSegment("due")}
-          />
-          <SegmentTile
-            testKey="trial"
-            icon={Sparkles}
-            label={t("stats.trial")}
-            hint={t("stats.trialSub")}
-            value={summary?.trial ?? null}
-            share={pct(summary?.trial ?? null)}
-            tone="violet"
-            selected={segment === "trial"}
-            onSelect={() => selectSegment("trial")}
-          />
-          <SegmentTile
-            testKey="subscribed"
-            icon={CheckCircle2}
-            label={t("stats.subscribed")}
-            hint={t("stats.subscribedSub")}
-            value={summary?.subscribed ?? null}
-            share={pct(summary?.subscribed ?? null)}
-            tone="teal"
-            selected={segment === "subscribed"}
-            onSelect={() => selectSegment("subscribed")}
-          />
-        </div>
-        <p className="text-muted-foreground/80 mt-2 text-[11px]">
-          {t("stats.filterHint")}
-        </p>
-      </div>
-
-      {alert && (
-        <AlertBanner
-          variant={alert.variant}
-          message={alert.message}
-          onDismiss={() => setAlert(null)}
-        />
-      )}
-
-      {/* ── Follow-ups due banner ─────────────────────────────────────── */}
-      {dueCount > 0 && (
-        <div
-          className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-800/40 dark:bg-amber-950/20"
-          data-testid="crm-due-banner"
+      {workspace && modal.kind === "log" && (
+        <Modal
+          themeClassName={styles.dialog}
+          closeLabel={t("work.close")}
+          open
+          onClose={() => setModal({ kind: "closed" })}
+          title={t("work.log")}
         >
-          <CalendarClock className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          <p className="text-xs text-amber-800 dark:text-amber-300">
-            {t("dueBanner", { count: dueCount })}
-          </p>
-        </div>
+          <FollowUpForm
+            {...shared}
+            lead={modal.lead}
+            preset={modal.preset}
+            workspace={workspace}
+          />
+        </Modal>
       )}
-
-      {/* ── View toggle ───────────────────────────────────────────────── */}
-      <div role="tablist" className="bg-card flex gap-1 rounded-2xl border p-1.5 shadow-sm">
-        <ViewButton
-          viewKey="board"
-          icon={LayoutDashboard}
-          label={t("view.board")}
-          active={view === "board"}
-          onClick={() => switchView("board")}
-        />
-        <ViewButton
-          viewKey="list"
-          icon={ListChecks}
-          label={t("view.list")}
-          active={view === "list"}
-          onClick={() => switchView("list")}
-          count={summary?.open}
-        />
-      </div>
-
-      {/* ── Board / list ──────────────────────────────────────────────── */}
-      {view === "board" ? (
-        <LeadBoard
-          refreshToken={refreshToken}
-          canManage={canManage}
-          onOpen={(lead) => setModal({ kind: "detail", leadId: lead.id })}
-          onMove={(lead, status) => void requestMove(lead, status)}
-          onBookTrial={(lead) => setModal({ kind: "trial", lead })}
-          onConvert={(lead) => setModal({ kind: "convert", lead })}
-          onEdit={(lead) => setModal({ kind: "detail", leadId: lead.id, edit: true })}
-          onDelete={(lead) => setModal({ kind: "delete", lead })}
-        />
-      ) : (
-        <LeadsTable
-          refreshToken={refreshToken}
-          filterPreset={{ values: SEGMENT_FILTERS[segment], token: presetToken }}
-          canManage={canManage}
-          onOpen={(lead) => setModal({ kind: "detail", leadId: lead.id })}
-          onMove={(lead, status) => void requestMove(lead, status)}
-          onBookTrial={(lead) => setModal({ kind: "trial", lead })}
-          onConvert={(lead) => setModal({ kind: "convert", lead })}
-          onEdit={(lead) => setModal({ kind: "detail", leadId: lead.id, edit: true })}
-          onDelete={(lead) => setModal({ kind: "delete", lead })}
-        />
+      {workspace && modal.kind === "assign" && (
+        <Modal
+          themeClassName={styles.dialog}
+          closeLabel={t("work.close")}
+          open
+          onClose={() => setModal({ kind: "closed" })}
+          title={t("work.handoff")}
+        >
+          <Assignment
+            {...shared}
+            onSaved={() => done(t("work.changed"))}
+            lead={modal.lead}
+            workspace={workspace}
+          />
+        </Modal>
       )}
-
+      {modal.kind === "wa" && (
+        <Modal
+          themeClassName={styles.dialog}
+          closeLabel={t("work.close")}
+          open
+          onClose={() => setModal({ kind: "closed" })}
+          title={t("work.compose")}
+        >
+          <Composer
+            lead={modal.lead}
+            onLog={() => setModal({ kind: "log", lead: modal.lead })}
+          />
+        </Modal>
+      )}
+      {workspace && modal.kind === "settings" && (
+        <Modal
+          themeClassName={styles.dialog}
+          closeLabel={t("work.close")}
+          open
+          onClose={() => setModal({ kind: "closed" })}
+          title={t("work.settings")}
+        >
+          <div className={css.tabs}>
+            <button
+              aria-pressed={!modal.team}
+              onClick={() => setModal({ kind: "settings" })}
+            >
+              {t("work.settingsTabs.timing")}
+            </button>
+            <button
+              aria-pressed={!!modal.team}
+              onClick={() => setModal({ kind: "settings", team: true })}
+            >
+              {t("work.settingsTabs.team")}
+            </button>
+          </div>
+          {modal.team ? (
+            <TeamSettings
+              workspace={workspace}
+              // Stays open: "send now" is the next thing to press.
+              onSaved={() => {
+                refresh();
+                showAlert("success", t("work.reminders.saved"));
+              }}
+            />
+          ) : (
+            <DelaySettings
+              initial={workspace.delays}
+              onSaved={() => done(t("work.configured"))}
+            />
+          )}
+        </Modal>
+      )}
       {/* ── New lead ──────────────────────────────────────────────────── */}
       <Modal
+        themeClassName={styles.dialog}
+        closeLabel={t("work.close")}
         open={modal.kind === "create"}
         onClose={() => setModal({ kind: "closed" })}
         title={t("form.title")}
-        description={t("form.description")}
         size="md"
       >
         {modal.kind === "create" && (
           <LeadForm
+            workspace={workspace}
             onCancel={() => setModal({ kind: "closed" })}
             onCreated={() => {
               setModal({ kind: "closed" });
@@ -384,9 +351,11 @@ export function CrmManager() {
 
       {/* ── Lead detail + timeline ────────────────────────────────────── */}
       <Modal
+        themeClassName={styles.dialog + " " + css.drawer}
+        closeLabel={t("work.close")}
         open={modal.kind === "detail"}
         onClose={() => setModal({ kind: "closed" })}
-        title={t("detail.title")}
+        title={t("work.profile.title")}
         size="md"
       >
         {modal.kind === "detail" && (
@@ -394,7 +363,11 @@ export function CrmManager() {
             key={`${modal.leadId}-${modal.edit === true}`}
             leadId={modal.leadId}
             startEditing={modal.edit === true}
+            onWork={(kind, lead) => setModal({ kind, lead })}
+            workspace={workspace}
             canManage={canManage}
+            canMove={manager}
+            onConvert={(lead) => setModal({ kind: "convert", lead })}
             refreshToken={refreshToken}
             onChanged={refresh}
             onMove={(lead, status) => void requestMove(lead, status)}
@@ -406,10 +379,11 @@ export function CrmManager() {
 
       {/* ── Book the trial (the TRIAL stage) ──────────────────────────── */}
       <Modal
+        themeClassName={styles.dialog}
+        closeLabel={t("work.close")}
         open={modal.kind === "trial"}
         onClose={() => setModal({ kind: "closed" })}
         title={t("trial.title")}
-        description={t("trial.description")}
         size="md"
       >
         {modal.kind === "trial" && (
@@ -433,6 +407,8 @@ export function CrmManager() {
 
       {/* ── Convert to student ────────────────────────────────────────── */}
       <Modal
+        themeClassName={styles.dialog}
+        closeLabel={t("work.close")}
         open={modal.kind === "convert"}
         onClose={() => setModal({ kind: "closed" })}
         title={t("convert.title")}
@@ -446,7 +422,10 @@ export function CrmManager() {
             onDone={(created) => {
               setModal({ kind: "closed" });
               refresh();
-              showAlert("success", created ? t("alerts.converted") : t("alerts.linked"));
+              showAlert(
+                "success",
+                created ? t("alerts.converted") : t("alerts.linked"),
+              );
             }}
           />
         )}
@@ -454,6 +433,8 @@ export function CrmManager() {
 
       {/* ── Mark lost (reason) ────────────────────────────────────────── */}
       <Modal
+        themeClassName={styles.dialog}
+        closeLabel={t("work.close")}
         open={modal.kind === "lost"}
         onClose={() => setModal({ kind: "closed" })}
         title={t("lost.title")}
@@ -462,7 +443,9 @@ export function CrmManager() {
         {modal.kind === "lost" && (
           <div className="space-y-4">
             <label className="block space-y-1.5">
-              <span className="text-sm font-medium">{t("lost.reasonLabel")}</span>
+              <span className="text-sm font-medium">
+                {t("lost.reasonLabel")}
+              </span>
               <textarea
                 value={lostReason}
                 onChange={(e) => setLostReason(e.target.value)}
@@ -504,6 +487,8 @@ export function CrmManager() {
 
       {/* ── Delete confirmation ───────────────────────────────────────── */}
       <Modal
+        themeClassName={styles.dialog}
+        closeLabel={t("work.close")}
         open={modal.kind === "delete"}
         onClose={() => setModal({ kind: "closed" })}
         title={t("deleteModal.title")}
@@ -514,7 +499,11 @@ export function CrmManager() {
             <p className="text-muted-foreground text-sm">
               {t.rich("deleteModal.body", {
                 name: modal.lead.full_name,
-                b: (chunks) => <span className="font-semibold text-foreground">{chunks}</span>,
+                b: (chunks) => (
+                  <span className="font-semibold text-foreground">
+                    {chunks}
+                  </span>
+                ),
               })}
             </p>
             <div className="flex justify-end gap-2">
@@ -545,55 +534,6 @@ export function CrmManager() {
           </div>
         )}
       </Modal>
-    </div>
-  );
-}
-
-// ── View toggle button ───────────────────────────────────────────────────────
-
-function ViewButton({
-  viewKey,
-  icon: Icon,
-  label,
-  active,
-  onClick,
-  count,
-}: {
-  viewKey: ViewKey;
-  icon: LucideIcon;
-  label: string;
-  active: boolean;
-  onClick: () => void;
-  count?: number;
-}) {
-  return (
-    <button
-      role="tab"
-      type="button"
-      aria-selected={active}
-      data-testid={`crm-view-${viewKey}`}
-      onClick={onClick}
-      className={cn(
-        "relative flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all",
-        active
-          ? "bg-primary/10 text-primary ring-primary/20 ring-1"
-          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-      )}
-    >
-      {/* The gold thread marks the open view — the frame's own way of saying "here". */}
-      {active && (
-        <span
-          className="via-gold absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent to-transparent"
-          aria-hidden
-        />
-      )}
-      <Icon className="size-4" />
-      <span>{label}</span>
-      {count != null && count > 0 && (
-        <span className="bg-primary text-primary-foreground ms-1 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular-nums">
-          {count}
-        </span>
-      )}
-    </button>
+    </>
   );
 }

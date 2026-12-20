@@ -25,7 +25,8 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final class AuthenticateWhatsAppApiKey
 {
-    public function handle(Request $request, Closure $next): Response
+    /** `$capability`: what the academy must hold for this surface (`wa.apikey:crm` for lead intake). */
+    public function handle(Request $request, Closure $next, string $capability = 'whatsapp.automation'): Response
     {
         $key = $this->bearerToken($request);
         if ($key === null || $key === '') {
@@ -53,11 +54,13 @@ final class AuthenticateWhatsAppApiKey
         // Everything below runs inside the academy's tenant context (transaction-local GUCs). userId
         // is null — there is no user behind an API key; RLS on the send-path tables only checks
         // app.current_academy_id(), and an unknown role grants no platform-write (the safe default).
-        return DB::transaction(function () use ($request, $next, $academyId, $keyId) {
+        return DB::transaction(function () use ($request, $next, $academyId, $keyId, $capability) {
             TenantContext::apply(userId: null, academyId: $academyId, role: 'API_CLIENT', local: true);
 
-            if (! in_array('whatsapp.automation', Entitlement::resolve($academyId)['capabilities'], true)) {
-                return $this->error('not_entitled', 'WhatsApp automation is not enabled for this account.', 403);
+            if (! in_array($capability, Entitlement::resolve($academyId)['capabilities'], true)) {
+                return $this->error('not_entitled', $capability === 'whatsapp.automation'
+                    ? 'WhatsApp automation is not enabled for this account.'
+                    : 'This feature is not enabled for this account.', 403);
             }
 
             $request->attributes->set('wa_academy_id', $academyId);

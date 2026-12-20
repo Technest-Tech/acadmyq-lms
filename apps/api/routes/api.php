@@ -56,7 +56,9 @@ use App\Http\Controllers\Centre\TermBreakController;
 use App\Http\Controllers\CentreDashboardController;
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\ClientErrorController;
+use App\Http\Controllers\Crm\IntakeController;
 use App\Http\Controllers\Crm\LeadController;
+use App\Http\Controllers\Crm\WorkController;
 use App\Http\Controllers\DemoSlotController;
 use App\Http\Controllers\Enrolment\EnrolmentFormController;
 use App\Http\Controllers\Enrolment\EnrolmentRequestController;
@@ -374,6 +376,12 @@ Route::middleware(['throttle:300,1'])->group(function () {
 | so it never picks up the session/CSRF stack. A coarse per-IP throttle blunts invalid-key floods; the
 | inner `wa-api` limiter is keyed per resolved API key (AppServiceProvider).
 */
+/*
+| Leads sent in by the academy's own site (docs/crm-api). The same per-academy API keys, on an
+| academy that holds the CRM instead of WhatsApp automation.
+*/
+Route::middleware(['throttle:120,1', 'wa.apikey:crm', 'throttle:wa-api'])->post('/crm/v1/leads', [IntakeController::class, 'store']);
+
 Route::middleware(['throttle:120,1', 'wa.apikey', 'throttle:wa-api'])->prefix('wa/v1')->group(function () {
     Route::post('/messages', [WhatsAppApiController::class, 'send']);
     Route::get('/contacts/{phone}', [WhatsAppApiController::class, 'checkNumber'])->where('phone', '[0-9+ ]+');
@@ -1330,6 +1338,13 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // `summary`, and the sibling `/crm/teachers`) are declared before `{id}` so they aren't
     // captured as an id.
     Route::middleware('entitled:crm')->group(function () {
+        Route::get('/crm/workspace', [WorkController::class, 'settings']);
+        Route::patch('/crm/workspace', [WorkController::class, 'configure']);
+        Route::put('/crm/workspace/team', [WorkController::class, 'organise']);
+        Route::get('/crm/workspace/groups', [WorkController::class, 'groups']);
+        Route::post('/crm/workspace/reminders/send', [WorkController::class, 'remindNow'])->middleware('throttle:6,1');
+        Route::post('/crm/leads/{id}/assign', [WorkController::class, 'assign'])->whereUuid('id');
+        Route::post('/crm/leads/{id}/follow-up', [WorkController::class, 'followUp'])->whereUuid('id');
         Route::get('/crm/leads', [LeadController::class, 'index']);
         Route::get('/crm/leads/board', [LeadController::class, 'board']);
         Route::get('/crm/leads/summary', [LeadController::class, 'summary']);

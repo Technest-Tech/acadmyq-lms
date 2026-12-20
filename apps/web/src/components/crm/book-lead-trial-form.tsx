@@ -1,6 +1,7 @@
 "use client";
 
-import { CalendarClock, Clock, GraduationCap, Sparkles } from "lucide-react";
+import styles from "./workspace.module.css";
+import { CalendarClock, Clock, GraduationCap, UserRound } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { AlertBanner } from "@/components/ui/alert";
@@ -12,8 +13,17 @@ import {
   listCrmTeachers,
   type LeadRow,
 } from "@/lib/api";
-import { TrialDurationPicker, isTrialDuration } from "@/components/trials/trial-duration-picker";
-import { StudentClockField, StudentTimeNote, phoneCountry, usualClock, useClockZones } from "@/components/trials/student-clock";
+import {
+  TrialDurationPicker,
+  isTrialDuration,
+} from "@/components/trials/trial-duration-picker";
+import {
+  StudentClockField,
+  StudentTimeNote,
+  phoneCountry,
+  usualClock,
+  useClockZones,
+} from "@/components/trials/student-clock";
 import { academyInstant } from "@/lib/academy-clock";
 
 const inputBase =
@@ -52,7 +62,9 @@ export function BookLeadTrialForm({
   const tTrials = useTranslations("trials");
   const locale = useLocale();
 
-  const [teachers, setTeachers] = useState<{ id: string; full_name: string }[]>([]);
+  const [teachers, setTeachers] = useState<{ id: string; full_name: string }[]>(
+    [],
+  );
   const [durations, setDurations] = useState<number[]>(FALLBACK_DURATIONS);
   const [timezone, setTimezone] = useState<string | null>(null);
 
@@ -82,10 +94,12 @@ export function BookLeadTrialForm({
         if (r.durations.length > 0) setDurations(r.durations);
         setTimezone(r.timezone);
         // One teacher on the roster is not a choice — pick them.
-        if (r.teachers.length === 1) setTeacherId((prev) => prev || r.teachers[0]!.id);
+        if (r.teachers.length === 1)
+          setTeacherId((prev) => prev || r.teachers[0]!.id);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof ApiError ? err.message : String(err));
+        if (!cancelled)
+          setError(err instanceof ApiError ? err.message : String(err));
       });
     return () => {
       cancelled = true;
@@ -131,12 +145,21 @@ export function BookLeadTrialForm({
   const at = date && time ? academyInstant(date, time) : null;
 
   return (
-    <div className="space-y-5" data-testid="crm-trial-form">
-      {error && <AlertBanner variant="error" message={error} onDismiss={() => setError(null)} />}
+    <div className={styles.capture} data-testid="crm-trial-form">
+      {error && (
+        <AlertBanner
+          variant="error"
+          message={error}
+          onDismiss={() => setError(null)}
+        />
+      )}
 
       {/* Who this trial is for — the reason the form is open. */}
-      <div className="border-primary/20 bg-primary/5 flex items-start gap-3 rounded-xl border px-4 py-3">
-        <Sparkles className="text-primary mt-0.5 size-4 shrink-0" aria-hidden />
+      <div className={styles.identity}>
+        <UserRound
+          className="text-primary mt-0.5 size-4 shrink-0"
+          aria-hidden
+        />
         <div className="min-w-0 text-sm">
           <p className="font-semibold">{lead.full_name}</p>
           <p className="text-muted-foreground text-xs">{t("trial.intro")}</p>
@@ -152,12 +175,18 @@ export function BookLeadTrialForm({
 
       <div className="space-y-1.5">
         <label className="flex items-center gap-1.5 text-sm font-medium">
-          <GraduationCap className="text-muted-foreground size-3.5" aria-hidden />
+          <GraduationCap
+            className="text-muted-foreground size-3.5"
+            aria-hidden
+          />
           {t("trial.teacher")}
           <span className="text-destructive">*</span>
         </label>
         <Combobox
-          options={teachers.map((tch) => ({ value: tch.id, label: tch.full_name }))}
+          options={teachers.map((tch) => ({
+            value: tch.id,
+            label: tch.full_name,
+          }))}
           value={teacherId}
           onChange={setTeacherId}
           placeholder={t("trial.selectTeacher")}
@@ -169,7 +198,10 @@ export function BookLeadTrialForm({
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
           <label className="flex items-center gap-1.5 text-sm font-medium">
-            <CalendarClock className="text-muted-foreground size-3.5" aria-hidden />
+            <CalendarClock
+              className="text-muted-foreground size-3.5"
+              aria-hidden
+            />
             {t("trial.date")}
             <span className="text-destructive">*</span>
           </label>
@@ -220,6 +252,7 @@ export function BookLeadTrialForm({
       <div className="space-y-1.5">
         <label className="text-sm font-medium">{t("trial.notes")}</label>
         <textarea
+          aria-label={t("trial.notes")}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           rows={2}
@@ -231,10 +264,8 @@ export function BookLeadTrialForm({
 
       {/* What is about to be written, in words — the calendar entry, read back. */}
       {teacherId && date && time && (
-        <div className="rounded-xl border bg-gradient-to-br from-sky-500/[0.07] to-transparent px-4 py-3">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-sky-600/80 dark:text-sky-400/70">
-            {t("trial.preview")}
-          </p>
+        <div className={styles.notice}>
+          <p className="text-sm font-bold">{t("trial.preview")}</p>
           <p className="mt-1 text-sm font-semibold">
             {new Date(`${date}T${time}`).toLocaleDateString(locale, {
               weekday: "long",
@@ -244,33 +275,49 @@ export function BookLeadTrialForm({
             })}
           </p>
           <p className="text-muted-foreground text-xs">
-            <span dir="ltr">{time}</span> · {t("trial.minutes", { count: duration })}
+            <span dir="ltr">{time}</span> ·{" "}
+            {t("trial.minutes", { count: duration })}
             {teacherName ? ` · ${teacherName}` : ""}
             {timezone ? ` · ${timezone.replace(/_/g, " ")}` : ""}
           </p>
-          {at && <StudentTimeNote timezone={studentClock} at={at} className="mt-1 text-xs" />}
+          {at && (
+            <StudentTimeNote
+              timezone={studentClock}
+              at={at}
+              className="mt-1 text-xs"
+            />
+          )}
         </div>
       )}
 
-      <div className="mt-2 flex items-center justify-between gap-2 border-t pt-4">
-        <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={busy}>
-          {t("trial.cancel")}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          onClick={() => void book()}
-          disabled={busy || !teacherId || !date || !time}
-          className="gap-1.5"
-          data-testid="crm-trial-submit"
-        >
-          {busy ? (
-            <span className="size-3.5 animate-spin rounded-full border border-current border-t-transparent" />
-          ) : (
-            <CalendarClock className="size-3.5" aria-hidden />
-          )}
-          {t("trial.confirm")}
-        </Button>
+      <div className={styles.dock}>
+        <div className={styles.saveRow}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onCancel}
+            disabled={busy}
+          >
+            {t("trial.cancel")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => void book()}
+            variant="ghost"
+            disabled={busy || !teacherId || !date || !time}
+            className="gap-1.5"
+            data-testid="crm-trial-submit"
+          >
+            {busy ? (
+              <span className="size-3.5 animate-spin rounded-full border border-current border-t-transparent" />
+            ) : (
+              <CalendarClock className="size-3.5" aria-hidden />
+            )}
+            {t("trial.confirm")}
+          </Button>
+        </div>
       </div>
     </div>
   );
