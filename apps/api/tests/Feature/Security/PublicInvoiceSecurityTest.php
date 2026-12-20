@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Support\ShortToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -82,13 +83,26 @@ it('rejects mutation, sets noindex, and is rate-limited', function () {
     expect($throttled)->toBeTrue();
 });
 
-// ── TC-9.18: token entropy ≥ 128 bits ────────────────────────────────────────────
-it('issues public tokens with at least 128 bits of entropy', function () {
+// ── TC-9.18: the link is the only key ────────────────────────────────────────────
+// 12 of 31 characters ≈ 59 bits, behind the 60/min throttle above. Lowered from 128 bits on
+// 2026-12-20 so a payment link is short enough to send (the parent's page, which shows more, has
+// used the same code since 2026-12-15).
+it('issues random 12-character tokens', function () {
+    $tokens = array_map(fn () => ShortToken::make(), range(1, 500));
+
+    expect(ShortToken::LENGTH * log(strlen(ShortToken::ALPHABET), 2))->toBeGreaterThan(59.0)
+        ->and(array_unique($tokens))->toHaveCount(500);
+    foreach ($tokens as $token) {
+        expect($token)->toMatch('/^['.ShortToken::ALPHABET.']{12}$/');
+    }
+});
+
+it('opens a bill by its old long link after it was given a short one', function () {
     $this->asAcademy($this->A);
-    $token = DB::table('invoices')->where('id', $this->invA)->value('public_token');
-    // base62 (a–z A–Z 0–9) → log2(62) ≈ 5.954 bits/char. Production issues 48-char tokens
-    // (~285 bits); even the 40-char test fixtures clear 128 bits (~238 bits).
-    $bits = strlen((string) $token) * log(62, 2);
-    expect($bits)->toBeGreaterThanOrEqual(128.0);
-    expect((string) $token)->toMatch('/^[A-Za-z0-9]+$/');
+    DB::table('invoices')->where('id', $this->invA)->update(['public_token' => $short = ShortToken::make(), 'public_token_legacy' => $this->tokenA]);
+    $this->clearTenantContext();
+
+    foreach ([$this->tokenA, $short] as $token) {
+        $this->getJson("/api/i/{$token}")->assertOk()->assertJsonPath('id', $this->invA);
+    }
 });

@@ -9,7 +9,7 @@ import {
   Trash2,
   Wallet,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { createPortal } from "react-dom";
 import {
   useEffect,
@@ -24,6 +24,7 @@ import { DeleteInvoiceModal } from "@/components/invoices/delete-invoice-modal";
 import { MarkPaidModal } from "@/components/invoices/mark-paid-modal";
 import { useInvoiceUrl } from "@/components/invoices/use-invoice-url";
 import { Button } from "@/components/ui/button";
+import { billPayMessage } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 // ── Menu item ────────────────────────────────────────────────────────────────
@@ -97,6 +98,7 @@ export function InvoiceRowActions({
   onChanged,
 }: InvoiceRowActionsProps) {
   const t = useTranslations("invoices");
+  const locale = useLocale();
   const { can } = useAuth();
 
   const [open, setOpen] = useState(false);
@@ -116,6 +118,8 @@ export function InvoiceRowActions({
   const canDelete = row.can_delete === true && can("invoice.create");
   const invoiceUrl = useInvoiceUrl();
   const publicUrl = invoiceUrl(row.public_token);
+  // A hand-made bill still owed is copied as its ready WhatsApp message; any other as its link.
+  const payMessage = billPayMessage(row.pay_message, locale);
 
   function openMenu() {
     const rect = btnRef.current?.getBoundingClientRect();
@@ -154,7 +158,7 @@ export function InvoiceRowActions({
 
   async function copyLink() {
     try {
-      await navigator.clipboard.writeText(publicUrl);
+      await navigator.clipboard.writeText(payMessage ?? publicUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -192,7 +196,7 @@ export function InvoiceRowActions({
           <div className="bg-border/60 my-1 h-px" aria-hidden />
           <MenuItem
             icon={copied ? Check : Copy}
-            label={copied ? t("copied") : t("copyLink")}
+            label={copied ? t("copied") : payMessage ? t("copyMessage") : t("copyLink")}
             onClick={() => void copyLink()}
           />
           <MenuItem

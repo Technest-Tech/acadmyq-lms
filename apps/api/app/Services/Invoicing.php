@@ -8,7 +8,7 @@ use App\Billing\BillingHook;
 use App\Support\Audit;
 use App\Support\CentreBooks;
 use App\Support\MoneyPolicy;
-use App\Support\PublicInvoiceToken;
+use App\Support\ShortToken;
 use App\Support\StudentStatus;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
@@ -545,7 +545,7 @@ final class Invoicing implements BillingHook
             'currency' => $currency,
             'subtotal_minor' => $total,
             'total_minor' => $total,
-            'public_token' => PublicInvoiceToken::forAcademyId($academyId),
+            'public_token' => ShortToken::make(),
             // With its offset: a naive bind is read in the DB's own zone and lands hours early,
             // and this instant is shown as the bill's date and starts its follow-up clock.
             'created_at' => now()->toIso8601String(),
@@ -709,7 +709,7 @@ final class Invoicing implements BillingHook
             'currency' => $currency,
             'subtotal_minor' => $total,
             'total_minor' => $total,
-            'public_token' => PublicInvoiceToken::forAcademyId($academyId),
+            'public_token' => ShortToken::make(),
             'created_at' => now()->toIso8601String(),
             'updated_at' => now()->toIso8601String(),
         ]);
@@ -921,7 +921,7 @@ final class Invoicing implements BillingHook
             'currency' => $currency,
             'subtotal_minor' => 0,
             'total_minor' => 0,
-            'public_token' => PublicInvoiceToken::forName($academy->name ?? null),
+            'public_token' => ShortToken::make(),
             'created_at' => now(),
             'updated_at' => now(),
         ]);

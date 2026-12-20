@@ -33,6 +33,7 @@ import {
   getInvoiceFollowUp,
   getInvoiceSummary,
   toQueryString,
+  type BillPayMessage,
   type DataTableQuery,
   type InvoiceSummary,
   type ListResult,
@@ -70,6 +71,8 @@ export interface InvoiceRow {
   /** What the bill is for: its first line's description, and how many lines it has. */
   description?: string | null;
   line_count?: number;
+  /** The ready WhatsApp message of a hand-made bill still owed; null on any other bill. */
+  pay_message?: BillPayMessage | null;
 }
 
 // ── Status badge ───────────────────────────────────────────────────────────────

@@ -341,7 +341,9 @@ describe("PackagesManager", () => {
     // One link for the whole family — not a link per child.
     expect(url).toContain("https://noor.acadmyq.com/f/fam-token");
     expect(url).not.toContain("/i/tok-");
-    expect(url).toContain(formatMoney({ amount: 100000, currency: "EGP" }, "ar"));
+    expect(url).toContain(formatMoney({ amount: 100000, currency: "EGP" }, "ar", { trimZeroDecimals: true }));
+    // Two children: each is named with their lessons, once.
+    expect(url.match(/Yusuf|Maryam/g)).toEqual(["Yusuf", "Maryam"]);
     open.mockRestore();
   });
 
@@ -1215,8 +1217,13 @@ describe("Due packages — row buttons", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalled());
     const text = writeText.mock.calls[0]![0] as string;
     expect(text).toContain("/i/tok");
-    expect(text).toContain("#3");
+    expect(text).toContain(formatMoney({ amount: 100000, currency: "EGP" }, "ar", { trimZeroDecimals: true }));
+    expect(text).toContain("سبتمبر");
     expect(text).toContain(arMessages.packages.family.messageThanks);
+    // Our own bookkeeping stays out of it: the package's number, why it is owed, whose it is.
+    expect(text).not.toContain("#3");
+    expect(text).not.toContain(arMessages.packages.purpose.RENEWAL);
+    expect(text).not.toContain(due.student_name);
 
     // The log lists the student's packages, folded.
     await userEvent.click(within(row).getByTestId("due-package-history"));

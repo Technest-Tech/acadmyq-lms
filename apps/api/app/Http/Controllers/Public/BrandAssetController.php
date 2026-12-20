@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Public;
 
 use App\Http\Controllers\Controller;
+use App\Support\BrandShareImage;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -52,5 +54,31 @@ final class BrandAssetController extends Controller
             'Cache-Control' => 'public, max-age=31536000, immutable',
             'Content-Disposition' => 'inline; filename="'.$file.'"',
         ]);
+    }
+
+    /**
+     * GET /api/brand/{academy}/share/{name}.jpg — the same logo drawn for a link preview
+     * ({@see BrandShareImage}). A file that cannot be drawn falls back to the logo as uploaded.
+     */
+    public function share(string $academy, string $name): Response|StreamedResponse
+    {
+        foreach (array_keys(self::TYPES) as $ext) {
+            $path = 'academy-logos/'.$academy.'/'.$name.'.'.$ext;
+            if (! Storage::disk('local')->exists($path)) {
+                continue;
+            }
+            $image = BrandShareImage::render($path);
+            if ($image === null) {
+                return $this->logo($academy, $name.'.'.$ext);
+            }
+
+            return response($image, 200, [
+                'Content-Type' => 'image/jpeg',
+                'X-Content-Type-Options' => 'nosniff',
+                'Cache-Control' => 'public, max-age=31536000, immutable',
+            ]);
+        }
+
+        abort(404);
     }
 }

@@ -6,7 +6,7 @@ namespace App\Services;
 
 use App\Support\Audit;
 use App\Support\LessonCount;
-use App\Support\PublicInvoiceToken;
+use App\Support\ShortToken;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -36,7 +36,7 @@ final class SubscriptionBilling
             'id' => $invoiceId, 'academy_id' => $academyId, 'kind' => 'MANUAL', 'guardian_id' => $guardianId, 'student_id' => $payerStudentId,
             'period_year' => (int) $period->year, 'period_month' => (int) $period->month, 'status' => 'OPEN', 'currency' => (string) $sub->currency,
             'subtotal_minor' => $priced['amount_minor'], 'total_minor' => $priced['amount_minor'],
-            'public_token' => PublicInvoiceToken::forAcademyId($academyId), 'created_at' => now(), 'updated_at' => now(),
+            'public_token' => ShortToken::make(), 'created_at' => now(), 'updated_at' => now(),
         ]);
         $lineId = (string) Str::uuid();
         DB::table('invoice_line_items')->insert([

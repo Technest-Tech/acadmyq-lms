@@ -23,7 +23,15 @@ import { AlertBanner } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import type { ReceiptMethod } from "@/lib/accounting-api";
-import { ApiError, apiFetch, setInvoiceDueOn } from "@/lib/api";
+import {
+  ApiError,
+  apiFetch,
+  billPayMessage,
+  sendInvoicePaymentLink,
+  setInvoiceDueOn,
+  type BillPayMessage,
+  type InvoiceSendLinkResult,
+} from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -73,6 +81,8 @@ export interface InvoiceDetail {
   needs_follow_up?: boolean;
   /** A custom bill nothing is paid on and nothing stands behind — it can be deleted. */
   can_delete?: boolean;
+  /** The ready WhatsApp message of a hand-made bill still owed; null on any other bill. */
+  pay_message?: BillPayMessage | null;
 }
 
 interface InvoiceDetailResponse {
@@ -92,12 +102,6 @@ interface InvoiceReceipt {
   /** What of the receipt went to THIS invoice. */
   applied_minor: number;
   currency: string;
-}
-
-interface SendLinkResult {
-  phone: string;
-  message: string;
-  url: string;
 }
 
 // ── Status badge ───────────────────────────────────────────────────────────────
@@ -382,7 +386,7 @@ export function InvoiceDetailModal({
 
   // WhatsApp send-link state
   const [sendingLink, setSendingLink] = useState(false);
-  const [linkResult, setLinkResult] = useState<SendLinkResult | null>(null);
+  const [linkResult, setLinkResult] = useState<InvoiceSendLinkResult | null>(null);
   const [linkError, setLinkError] = useState<string | null>(null);
 
   const load = useCallback(async (id: string) => {
@@ -417,10 +421,7 @@ export function InvoiceDetailModal({
     setLinkError(null);
     setLinkResult(null);
     try {
-      const res = await apiFetch<SendLinkResult>(
-        `/api/invoices/${invoiceId}/send-link`,
-        { method: "POST" },
-      );
+      const res = await sendInvoicePaymentLink(invoiceId, locale);
       setLinkResult(res);
       // Reflect the freshly recorded sent_at without a full reload race.
       setInvoice((prev) =>
@@ -457,6 +458,7 @@ export function InvoiceDetailModal({
     (canAct && (can("invoice.send_link") || can("invoice.mark_paid"))) || canDelete;
 
   const publicUrl = invoice ? invoiceUrl(invoice.public_token) : "";
+  const payMessage = billPayMessage(invoice?.pay_message, locale);
 
   const balanceDue = invoice
     ? Math.max(0, invoice.total_minor - invoice.amount_paid_minor)
@@ -846,8 +848,8 @@ export function InvoiceDetailModal({
                 {publicUrl}
               </code>
               <CopyButton
-                value={publicUrl}
-                label={t("copyLink")}
+                value={payMessage ?? publicUrl}
+                label={payMessage ? t("copyMessage") : t("copyLink")}
                 copiedLabel={t("copied")}
               />
               <a

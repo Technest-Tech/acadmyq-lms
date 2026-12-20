@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Support\BrandShareImage;
 use Database\Seeders\DemoAcademySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -53,6 +54,29 @@ it('serves the uploaded logo publicly — no login, since the sign-in page paint
     $this->get($path)
         ->assertOk()
         ->assertHeader('Content-Type', 'image/png');
+});
+
+it('draws the logo for a link preview: a wide picture on white, whatever was uploaded', function (string $file) {
+    Sanctum::actingAs($this->admin);
+    $url = $this->post("/api/admin/academies/{$this->academy}/logo", [
+        'logo' => UploadedFile::fake()->image($file, 300, 900),
+    ])->assertOk()->json('brand_logo_url');
+    $share = BrandShareImage::urlFor($url);
+
+    expect($share)->toContain("/api/brand/{$this->academy}/share/")->toEndWith('.jpg');
+
+    app('auth')->forgetGuards();
+    $res = $this->get((string) parse_url($share, PHP_URL_PATH))->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+    $size = getimagesizefromstring((string) $res->getContent());
+    expect([$size[0], $size[1]])->toBe([1200, 630]);
+
+    $this->get("/api/brand/{$this->academy}/share/".Str::uuid().'.jpg')->assertNotFound();
+})->with(['tall.png', 'tall.jpg', 'tall.webp']);
+
+it('has no preview picture without a logo, and uses an outside logo as it is', function () {
+    expect(BrandShareImage::urlFor(null))->toBeNull()
+        ->and(BrandShareImage::urlFor(' '))->toBeNull()
+        ->and(BrandShareImage::urlFor('https://cdn.example.com/logo.png'))->toBe('https://cdn.example.com/logo.png');
 });
 
 it('replaces rather than accumulates: one client folder holds exactly one logo', function () {

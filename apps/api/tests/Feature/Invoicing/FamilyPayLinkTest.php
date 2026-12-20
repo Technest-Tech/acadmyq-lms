@@ -105,11 +105,25 @@ function portalLessContext(): void
     }
 }
 
-it('makes one long link per family and keeps handing out the same one', function () {
+it('makes one short link per family and keeps handing out the same one', function () {
     $first = familyPayToken($this);
     $again = familyPayToken($this);
 
-    expect(strlen($first))->toBe(48)->and($again)->toBe($first);
+    expect($first)->toMatch('/^[a-z2-9]{12}$/')->and($again)->toBe($first);
+});
+
+it('shortens an old long link the next time staff send it, and the old one still opens the page', function () {
+    $this->asAcademy($this->academy);
+    DB::table('guardians')->where('id', $this->guardian)->update(['pay_token' => $old = Str::random(48)]);
+    $this->clearTenantContext();
+
+    $short = familyPayToken($this);
+
+    expect($short)->toMatch('/^[a-z2-9]{12}$/')->and(familyPayToken($this))->toBe($short);
+    foreach ([$old, $short] as $token) {
+        $this->getJson("/api/f/{$token}")->assertOk()->assertJsonPath('guardian_name', 'Hassan Family');
+        portalLessContext();
+    }
 });
 
 it('shows every child\'s due package, what it is for, and the family total, with the transfer details', function () {

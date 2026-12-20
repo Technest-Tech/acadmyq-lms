@@ -8,7 +8,7 @@ use App\Payroll\PayoutHook;
 use App\Support\Audit;
 use App\Support\Entitlement;
 use App\Support\LessonCount;
-use App\Support\PublicInvoiceToken;
+use App\Support\ShortToken;
 use App\Support\StudentStatus;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
@@ -1613,7 +1613,7 @@ final class LessonPackages
             'currency' => $bill->currency,
             'subtotal_minor' => 0,
             'total_minor' => 0,
-            'public_token' => PublicInvoiceToken::forAcademyId((string) $bill->academy_id),
+            'public_token' => ShortToken::make(),
             'created_at' => now(),
             'updated_at' => now(),
         ]);
@@ -3617,7 +3617,7 @@ final class LessonPackages
             'currency' => $currency,
             'subtotal_minor' => $total,
             'total_minor' => $total,
-            'public_token' => PublicInvoiceToken::forAcademyId($academyId),
+            'public_token' => ShortToken::make(),
             'created_at' => now(),
             'updated_at' => now(),
         ]);

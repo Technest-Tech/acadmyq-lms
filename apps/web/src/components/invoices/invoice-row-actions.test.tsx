@@ -50,6 +50,26 @@ async function openMenu() {
   await userEvent.click(screen.getByRole("button", { name: t.actions }));
 }
 
+describe("InvoiceRowActions — copy", () => {
+  async function copied(r: InvoiceRow, label: string) {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    renderActions(r, ["invoice.read"]);
+    await openMenu();
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await userEvent.click(screen.getByRole("menuitem", { name: label }));
+    return writeText.mock.calls[0]?.[0] as string;
+  }
+
+  it("copies a hand-made bill as its ready WhatsApp message", async () => {
+    const message = { ar: "رسالة الفاتورة", en: "The bill's message" };
+    expect(await copied(row({ pay_message: message }), t.copyMessage)).toBe("رسالة الفاتورة");
+  });
+
+  it("copies the link alone for a bill with no message (automatic, or already paid)", async () => {
+    expect(await copied(row({ pay_message: null }), t.copyLink)).toMatch(/\/i\/tok$/);
+  });
+});
+
 describe("InvoiceRowActions — delete a custom bill", () => {
   beforeEach(() => apiFetch.mockReset());
 

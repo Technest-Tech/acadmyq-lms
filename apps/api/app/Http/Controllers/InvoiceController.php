@@ -6,10 +6,12 @@ namespace App\Http\Controllers;
 
 use App\Services\Invoicing;
 use App\Services\Ledger;
+use App\Services\Whatsapp\HandMadeBillMessage;
 use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\AcademyUrl;
 use App\Support\Audit;
 use App\Support\AuthContext;
+use App\Support\BrandShareImage;
 use App\Support\CentreBooks;
 use App\Support\DataTable;
 use Illuminate\Http\JsonResponse;
@@ -19,6 +21,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -274,8 +277,15 @@ final class InvoiceController extends Controller
             'idColumn' => 'inv.id',
         ]);
 
+        $messages = HandMadeBillMessage::forBills(
+            (string) app(AuthContext::class)->academyId,
+            $result['rows']->pluck('id')->map(fn ($id): string => (string) $id)->all(),
+        );
+
         return response()->json([
-            'rows' => $result['rows']->map(function ($r) {
+            'rows' => $result['rows']->map(function ($r) use ($messages) {
+                // What "Copy message" puts on the clipboard; null = the bill has only its link.
+                $r->pay_message = $messages[(string) $r->id] ?? null;
                 $r->children = json_decode((string) $r->children, true) ?: [];
                 $r->needs_follow_up = (bool) $r->needs_follow_up;
                 $r->can_delete = (bool) $r->can_delete;
@@ -468,6 +478,7 @@ final class InvoiceController extends Controller
         return response()->json([
             'id' => $invoiceId,
             'url' => AcademyUrl::invoice($academyId, $token),
+            'pay_message' => HandMadeBillMessage::forBills($academyId, [$invoiceId])[$invoiceId] ?? null,
         ], 201);
     }
 
@@ -746,6 +757,7 @@ final class InvoiceController extends Controller
         $invoice->children = json_decode((string) $invoice->children, true) ?: [];
         $invoice->needs_follow_up = (bool) $invoice->needs_follow_up;
         $invoice->can_delete = (bool) $invoice->can_delete;
+        $invoice->pay_message = HandMadeBillMessage::forBills((string) $invoice->academy_id, [$id])[$id] ?? null;
 
         $lineItems = DB::table('invoice_line_items as li')
             ->leftJoin('students as s', 's.id', '=', 'li.student_id')
@@ -1197,9 +1209,10 @@ final class InvoiceController extends Controller
      * automated delivery (Sprint 10 owns that); the caller copies the returned message
      * and sends it manually from their WhatsApp client.
      */
-    public function sendLink(string $id): JsonResponse
+    public function sendLink(Request $request, string $id): JsonResponse
     {
         Gate::authorize('invoice.send_link');
+        $locale = $request->validate(['locale' => ['sometimes', 'nullable', Rule::in(['ar', 'en'])]])['locale'] ?? 'ar';
 
         $invoice = DB::table('invoices as inv')
             ->leftJoin('guardians as g', 'g.id', '=', 'inv.guardian_id')
@@ -1234,7 +1247,9 @@ final class InvoiceController extends Controller
         // should land where the academy already sends them.
         $url = AcademyUrl::invoice((string) $invoice->academy_id, (string) $invoice->public_token);
 
-        $message = $this->buildInvoiceWhatsAppMessage($invoice, $url);
+        // A bill typed at the desk has its own message, in the language staff work in.
+        $message = HandMadeBillMessage::forBills((string) $invoice->academy_id, [$id])[$id][$locale]
+            ?? $this->buildInvoiceWhatsAppMessage($invoice, $url);
 
         // Route through the single WhatsApp seam: it sends via the academy's Wasender token when
         // configured, otherwise returns the wa.me deep link the operator opens manually (today's
@@ -1361,6 +1376,9 @@ final class InvoiceController extends Controller
         if (empty($dto)) {
             abort(404, 'Invoice not found.');
         }
+
+        // The picture WhatsApp shows beside the link: the academy's own logo.
+        $dto['academy_share_image_url'] = BrandShareImage::urlFor($dto['academy_logo_url'] ?? null);
 
         // no-store keeps the invoice out of shared/browser caches; noindex keeps the public
         // link out of search engines so a token can never be discovered via a crawler (§6.2,

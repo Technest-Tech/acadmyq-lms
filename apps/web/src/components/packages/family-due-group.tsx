@@ -15,12 +15,13 @@ import { useState } from "react";
 import { useInvoiceUrl } from "@/components/invoices/use-invoice-url";
 import { FAMILY_ROW, FamilyCard, owed, type DueFamily } from "@/components/packages/family-card";
 import { blockMinutes } from "@/components/packages/lesson-price-fields";
-import { PackageShape } from "@/components/packages/open-table";
+import { PackageShape, soldShape } from "@/components/packages/open-table";
 import { actionClass, PackageActions, type PackageActionProps } from "@/components/packages/package-card";
 import { PackageHistoryModal } from "@/components/packages/package-history-log";
 import { createFamilyPayLink, type LessonPackageRow, type PackagePurpose } from "@/lib/api";
 import { formatMoney, formatNumber } from "@/lib/money";
-import { formatDateTime } from "@/lib/time";
+import { numeralLocale } from "@/lib/numerals";
+import { formatDateTime, formatHours } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 /** Why the row is owed — a block sold in lessons has no "hours used" to bill. */
@@ -30,44 +31,63 @@ export function purposeText(row: LessonPackageRow, purpose: string, t: (key: str
 
 type Translate = (key: string, values?: Record<string, string | number>) => string;
 
+/** How many lessons the bill is for (those taken, when it bills use), or null for a block sold in hours. */
+function billedLessons(row: LessonPackageRow): number | null {
+  if (row.purpose === "USAGE" && row.lesson_count > 0) return row.lesson_count;
+  return soldShape(row)?.lessons ?? null;
+}
+
+/** "8 lessons" / "20 hours", for a child's line in a message that covers several packages. */
+function sizeText(row: LessonPackageRow, t: Translate, locale: string): string {
+  const lessons = billedLessons(row);
+  if (lessons !== null) return t("family.messageLessons", { count: lessons, n: formatNumber(lessons, locale) });
+  if (row.minutes_total % 60 !== 0) return formatHours(row.minutes_total, locale);
+  return t("openTable.hours", { count: row.minutes_total / 60, n: formatNumber(row.minutes_total / 60, locale) });
+}
+
+/** "Lessons: 8" / "Hours: 20", for a message about one package. */
+function countText(row: LessonPackageRow, t: Translate, locale: string): string {
+  const lessons = billedLessons(row);
+  if (lessons !== null) return t("family.messageLessonCount", { n: formatNumber(lessons, locale) });
+  const hours = row.minutes_total % 60 === 0 ? formatNumber(row.minutes_total / 60, locale) : formatHours(row.minutes_total, locale);
+  return t("family.messageHourCount", { n: hours });
+}
+
+/** The day the block starts, e.g. "1 December" — a calendar day, so no zone may move it. */
+function startText(row: LessonPackageRow, locale: string): string {
+  return new Intl.DateTimeFormat(numeralLocale(locale), { day: "numeric", month: "long", timeZone: "UTC" }).format(
+    new Date(`${row.starts_on.slice(0, 10)}T00:00:00Z`),
+  );
+}
+
 /**
- * The payment message a parent gets, ready to paste into WhatsApp: greeting, what each child owes
- * and for which package, the total, the link, and a thank-you. One builder for the family's message
- * and a single package's, so the two always read the same.
+ * The payment message a parent gets, ready to paste into WhatsApp. The wording was agreed with Ahmed
+ * on 2026-12-20: polite and short, only what a parent asks (how many lessons, from when, how much,
+ * the link) and a request for the transfer's picture. The package's number, name and purpose stay on
+ * our side. A child is named only when the message covers more than one package. One builder for the
+ * family's message and a single package's, so the two always read the same.
  */
-export function paymentMessage({
-  name,
-  rows,
-  url,
-  familyLink,
-  t,
-  locale,
-}: {
-  name: string;
-  rows: LessonPackageRow[];
-  url: string;
-  familyLink: boolean;
-  t: Translate;
-  locale: string;
-}): string {
-  const money = (amount: number, currency: string) => formatMoney({ amount, currency }, locale);
+export function paymentMessage({ rows, url, t, locale }: { rows: LessonPackageRow[]; url: string; t: Translate; locale: string }): string {
+  const what =
+    rows.length === 1
+      ? [countText(rows[0]!, t, locale), t("family.messageStart", { date: startText(rows[0]!, locale) })]
+      : rows.map((r) => t("family.messageLine", { child: r.student_name, size: sizeText(r, t, locale), date: startText(r, locale) }));
+  const total = owed(rows)
+    .map((o) => formatMoney({ amount: o.amount_minor, currency: o.currency }, locale, { trimZeroDecimals: true }))
+    .join(" + ");
+
   return [
-    t("family.messageGreeting", { name }),
-    t(rows.length > 1 ? "family.messageIntro" : "family.messageIntroOne"),
+    t("family.messageGreeting"),
     "",
-    ...rows.map((r) =>
-      t("family.messageLine", {
-        child: r.student_name,
-        purpose: purposeText(r, r.purpose ?? "NEW", t),
-        label: `#${r.sequence_no} ${r.label}`.trim(),
-        amount: money(r.outstanding_minor, r.currency),
-      }),
-    ),
+    t("family.messageIntro"),
     "",
-    t("family.messageTotal", { total: owed(rows).map((o) => money(o.amount_minor, o.currency)).join(" + ") }),
+    ...what,
+    t("family.messageTotal", { total }),
     "",
-    t(familyLink ? "family.messagePayAll" : "family.messagePayOne"),
+    t("family.messagePay"),
     url,
+    "",
+    t("family.messageProof"),
     "",
     t("family.messageThanks"),
   ].join("\n");
@@ -100,7 +120,7 @@ export function useFamilyPayLink(family: DueFamily, onMessageOpened: () => void)
   }
 
   function message(url: string): string {
-    return paymentMessage({ name: family.name, rows: payable, url, familyLink, t, locale });
+    return paymentMessage({ rows: payable, url, t, locale });
   }
 
   async function sendMessage() {
@@ -145,7 +165,7 @@ export function useFamilyPayLink(family: DueFamily, onMessageOpened: () => void)
  * One package's own payment message, copied for pasting into WhatsApp — the same text the family's
  * message carries for that child. Null-safe: only a billed package with money owed has one.
  */
-export function useRowPaymentCopy(row: LessonPackageRow, payerName: string) {
+export function useRowPaymentCopy(row: LessonPackageRow) {
   const t = useTranslations("packages");
   const locale = useLocale();
   const invoiceUrl = useInvoiceUrl();
@@ -155,7 +175,7 @@ export function useRowPaymentCopy(row: LessonPackageRow, payerName: string) {
   async function copyMessage() {
     if (!copyable) return;
     const url = invoiceUrl(row.invoice_token as string);
-    await navigator.clipboard.writeText(paymentMessage({ name: payerName, rows: [row], url, familyLink: false, t, locale }));
+    await navigator.clipboard.writeText(paymentMessage({ rows: [row], url, t, locale }));
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   }
@@ -302,7 +322,6 @@ export function FamilyDueGroup({
           row={row}
           timezone={timezone}
           actions={actionProps(row)}
-          payerName={family.name}
           canSendInvoice={canSendInvoice}
         />
       ))}
@@ -332,19 +351,17 @@ function DueRow({
   row,
   timezone,
   actions,
-  payerName,
   canSendInvoice,
 }: {
   row: LessonPackageRow;
   timezone: string;
   actions: PackageActionProps;
-  payerName: string;
   canSendInvoice: boolean;
 }) {
   const t = useTranslations("packages");
   const locale = useLocale();
   const [historyOpen, setHistoryOpen] = useState(false);
-  const { copyable, copied, copyMessage } = useRowPaymentCopy(row, payerName);
+  const { copyable, copied, copyMessage } = useRowPaymentCopy(row);
 
   const owes = row.outstanding_minor > 0;
   const remindable = owes || row.awaiting_next_package;

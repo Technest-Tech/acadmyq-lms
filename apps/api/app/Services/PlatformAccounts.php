@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Support\AuthContext;
-use App\Support\PublicInvoiceToken;
+use App\Support\ShortToken;
 use App\Support\Tenancy;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -126,7 +126,7 @@ final class PlatformAccounts
             'phone' => $academy['owner']->phone ?? null,
             'email' => $academy['owner']->email ?? null,
             'linked_academy_id' => $academyId,
-            'pay_token' => PublicInvoiceToken::forName($name),
+            'pay_token' => ShortToken::make(),
         ], 'id');
 
         return $id;
@@ -142,7 +142,7 @@ final class PlatformAccounts
         if ($row->pay_token !== null && $row->pay_token !== '') {
             return (string) $row->pay_token;
         }
-        $token = PublicInvoiceToken::forName((string) $row->name);
+        $token = ShortToken::make();
         DB::table('finance_clients')->where('id', $clientId)->update(['pay_token' => $token, 'updated_at' => DB::raw('now()')]);
 
         return $token;

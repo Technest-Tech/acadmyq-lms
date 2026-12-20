@@ -9,16 +9,17 @@ use App\Http\Controllers\FamilyXpayController;
 use App\Support\AcademyUrl;
 use App\Support\Audit;
 use App\Support\AuthContext;
+use App\Support\BrandShareImage;
 use App\Support\LessonCount;
 use App\Support\ManualPaymentMethods;
 use App\Support\PackagePurpose;
+use App\Support\ShortToken;
 use App\Support\Tenancy;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 
 /**
  * One payment link per family (`/f/{token}`). When two children or more owe on their packages, the
@@ -27,15 +28,14 @@ use Illuminate\Support\Str;
  * invoice, so a package is still marked paid the moment its own money is in (a card pays each bill
  * through its own `/i/` link, which the page links to).
  *
- * The link is the credential (like `/i/` and `/p/`): 48 random base62 chars, one per guardian, made
- * the first time staff send it and reused after that, so a family always has the same link and it
- * always shows what is owed NOW. Resolved through app.family_pay_lookup, then read under RLS as
- * that academy with a sentinel GUARDIAN role.
+ * The link is the credential (like `/i/` and `/p/`): a {@see ShortToken}, one per guardian, made the
+ * first time staff send it and reused after that, so a family always has the same link and it always
+ * shows what is owed NOW. A family still on an old 48-character link gets a short one the next time
+ * staff send it; the old one keeps opening the page (`pay_token_legacy`). Resolved through
+ * app.family_pay_lookup, then read under RLS as that academy with a sentinel GUARDIAN role.
  */
 final class FamilyPayController extends Controller
 {
-    private const TOKEN_LENGTH = 48;
-
     private const UNPAID = ['OPEN', 'CLOSED', 'PARTIALLY_PAID'];
 
     /**
@@ -103,15 +103,19 @@ final class FamilyPayController extends Controller
         }
 
         $token = $guardian->pay_token;
-        if ($token === null) {
-            $token = Str::random(self::TOKEN_LENGTH);
+        $long = $token !== null && strlen((string) $token) > ShortToken::LENGTH;
+        if ($token === null || $long) {
+            $changes = $long
+                ? ['pay_token_legacy' => $token]
+                : ['pay_issued_at' => now()->toIso8601String()];
+            $token = ShortToken::make();
             DB::table('guardians')->where('id', $guardianId)->update([
                 'pay_token' => $token,
-                'pay_issued_at' => now()->toIso8601String(),
+                ...$changes,
                 'updated_at' => now()->toIso8601String(),
             ]);
             $ctx = app(AuthContext::class);
-            Audit::log('guardian.pay_link_issued', 'guardian', $guardianId, $ctx->academyId, $ctx->userId, $ctx->role);
+            Audit::log($long ? 'guardian.pay_link_shortened' : 'guardian.pay_link_issued', 'guardian', $guardianId, $ctx->academyId, $ctx->userId, $ctx->role);
         }
 
         return response()->json([
@@ -227,6 +231,7 @@ final class FamilyPayController extends Controller
             'academy' => [
                 'name' => (string) ($academy->brand_display_name ?: $academy->name),
                 'logo_url' => $academy->brand_logo_url,
+                'share_image_url' => BrandShareImage::urlFor($academy->brand_logo_url),
             ],
             'guardian_name' => (string) ($guardian->full_name ?? ''),
             'items' => $items,

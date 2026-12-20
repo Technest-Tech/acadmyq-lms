@@ -5410,7 +5410,21 @@ export function setInvoiceDueOn(invoiceId: string, dueOn: string | null): Promis
 }
 
 /** Create a quick custom bill; answers with its pay link on the academy's own address. */
-export function createQuickBill(input: QuickBillInput): Promise<{ id: string; url: string }> {
+/**
+ * The ready WhatsApp message of a bill typed at the desk, in both languages (the server writes it, so
+ * "Copy message" and "Send on WhatsApp" always match). Null once the bill is paid or cancelled.
+ */
+export interface BillPayMessage {
+  ar: string;
+  en: string;
+}
+
+/** The message in the language staff work in, or null when the bill has only its link. */
+export function billPayMessage(message: BillPayMessage | null | undefined, locale: string): string | null {
+  return message ? message[locale.startsWith("ar") ? "ar" : "en"] : null;
+}
+
+export function createQuickBill(input: QuickBillInput): Promise<{ id: string; url: string; pay_message?: BillPayMessage | null }> {
   return apiFetch("/api/invoices/quick", {
     method: "POST",
     body: JSON.stringify(input),
@@ -10117,8 +10131,13 @@ export interface InvoiceSendLinkResult {
 /** Send an invoice link through the configured WhatsApp transport, or return its deep link. */
 export function sendInvoicePaymentLink(
   id: string,
+  /** The language of a hand-made bill's message; the others are sent in both. */
+  locale?: string,
 ): Promise<InvoiceSendLinkResult> {
-  return apiFetch(`/api/invoices/${id}/send-link`, { method: "POST" });
+  return apiFetch(`/api/invoices/${id}/send-link`, {
+    method: "POST",
+    ...(locale ? { body: JSON.stringify({ locale: locale.startsWith("ar") ? "ar" : "en" }) } : {}),
+  });
 }
 
 /** Close a package early. One that runs out closes itself. */

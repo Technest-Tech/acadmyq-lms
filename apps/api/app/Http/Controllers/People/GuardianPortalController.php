@@ -10,6 +10,7 @@ use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\AcademyUrl;
 use App\Support\Audit;
 use App\Support\AuthContext;
+use App\Support\ShortToken;
 use App\Support\StudyItems;
 use App\Support\Tenancy;
 use Illuminate\Http\JsonResponse;
@@ -42,10 +43,6 @@ use Illuminate\Validation\ValidationException;
  */
 final class GuardianPortalController extends Controller
 {
-    private const TOKEN_LENGTH = 12;
-
-    private const TOKEN_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
-
     /** GET /api/guardians/{id}/portal — the family's link, or `url: null` if none was made yet. */
     public function show(string $id): JsonResponse
     {
@@ -220,7 +217,7 @@ final class GuardianPortalController extends Controller
             ]);
         }
 
-        $token = $this->token();
+        $token = ShortToken::make();
         $issuedAt = now()->toIso8601String();
         DB::table('guardians')->where('id', $guardian->id)->update([
             'portal_token' => $token,
@@ -247,11 +244,11 @@ final class GuardianPortalController extends Controller
     private function shortened(object $guardian): object
     {
         $current = $guardian->portal_token;
-        if ($current === null || strlen((string) $current) <= self::TOKEN_LENGTH || $guardian->portal_token_legacy !== null || $guardian->deleted_at !== null) {
+        if ($current === null || strlen((string) $current) <= ShortToken::LENGTH || $guardian->portal_token_legacy !== null || $guardian->deleted_at !== null) {
             return $guardian;
         }
 
-        $token = $this->token();
+        $token = ShortToken::make();
         DB::table('guardians')->where('id', $guardian->id)->update([
             'portal_token' => $token,
             'portal_token_legacy' => $current,
@@ -264,17 +261,6 @@ final class GuardianPortalController extends Controller
         $guardian->portal_token_legacy = $current;
 
         return $guardian;
-    }
-
-    private function token(): string
-    {
-        $last = strlen(self::TOKEN_ALPHABET) - 1;
-        $token = '';
-        for ($i = 0; $i < self::TOKEN_LENGTH; $i++) {
-            $token .= self::TOKEN_ALPHABET[random_int(0, $last)];
-        }
-
-        return $token;
     }
 
     /** @return array{url: ?string, issued_at: ?string} */

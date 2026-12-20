@@ -368,6 +368,8 @@ Route::middleware(['throttle:60,1', 'throttle:demo-requests'])
 Route::middleware(['throttle:300,1'])->group(function () {
     Route::get('/brand/{academy}/logo/{file}', [BrandAssetController::class, 'logo'])
         ->whereUuid('academy')->where('file', '[A-Za-z0-9._-]+');
+    Route::get('/brand/{academy}/share/{name}.jpg', [BrandAssetController::class, 'share'])
+        ->whereUuid('academy')->where('name', '[A-Za-z0-9_-]+');
 });
 
 /*

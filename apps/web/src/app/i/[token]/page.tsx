@@ -2,6 +2,7 @@ import { apiBase } from "@/lib/api-base";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { formatMoney } from "@/lib/money";
+import { payLinkMetadata } from "@/lib/pay-link-metadata";
 import type { InvoiceStatus } from "@academiq/contracts";
 import {
   BookOpen,
@@ -76,6 +77,10 @@ interface PublicInvoiceDTO {
   /** The academy-local day (`Y-m-d`) a hand-made bill is to be paid by; null when none was set. */
   due_on?: string | null;
   academy_name: string;
+  /** Absent from an API older than the short links (2026-12-20). */
+  academy_display_name?: string;
+  academy_logo_url?: string | null;
+  academy_share_image_url?: string | null;
   payer_name: string;
   payer_whatsapp: string | null;
   payment_methods: PublicPaymentMethod[];
@@ -98,9 +103,18 @@ async function fetchInvoice(token: string): Promise<PublicInvoiceDTO | null> {
   return res.json() as Promise<PublicInvoiceDTO>;
 }
 
-export const metadata: Metadata = {
-  robots: { index: false, follow: false, nosnippet: true },
-};
+export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
+  const { token } = await params;
+  const invoice = await fetchInvoice(token);
+
+  return payLinkMetadata(
+    invoice && {
+      name: invoice.academy_display_name || invoice.academy_name,
+      logoUrl: invoice.academy_logo_url,
+      shareImageUrl: invoice.academy_share_image_url,
+    },
+  );
+}
 
 // ── Bilingual helpers ─────────────────────────────────────────────────────────
 
@@ -854,9 +868,18 @@ export default async function PublicInvoicePage({ params }: PageProps) {
           />
           <header className="relative mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-4 sm:px-6 sm:pb-40 sm:pt-8 print:px-0 print:pb-0 print:pt-0">
             <div className="flex min-w-0 items-center gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-sm font-bold text-emerald-800 shadow-sm sm:size-11 sm:text-base print:ring-1 print:ring-slate-200">
-                {monogram(invoice.academy_name)}
-              </span>
+              {invoice.academy_logo_url ? (
+                // eslint-disable-next-line @next/next/no-img-element -- the academy's own logo, any host
+                <img
+                  src={invoice.academy_logo_url}
+                  alt=""
+                  className="size-10 shrink-0 rounded-xl bg-white object-contain shadow-sm sm:size-11 print:ring-1 print:ring-slate-200"
+                />
+              ) : (
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-white text-sm font-bold text-emerald-800 shadow-sm sm:size-11 sm:text-base print:ring-1 print:ring-slate-200">
+                  {monogram(invoice.academy_name)}
+                </span>
+              )}
               <div className="min-w-0">
                 <p className="truncate text-base font-bold text-white sm:text-lg print:text-slate-900">
                   {invoice.academy_name}

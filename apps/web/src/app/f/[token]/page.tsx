@@ -7,6 +7,7 @@ import { cache } from "react";
 import { FamilyXpayCheckout, ManualPaymentOptions, type PublicPaymentMethod } from "@/app/i/[token]/payment-options";
 import { hours, isLang, type Lang, lessons, money, PARENT_LANG_COOKIE } from "@/app/p/[token]/copy";
 import { apiBase } from "@/lib/api-base";
+import { payLinkMetadata } from "@/lib/pay-link-metadata";
 
 /**
  * The family's one payment link — what a parent opens when two children or more owe on their
@@ -23,7 +24,7 @@ const API_URL = process.env.API_URL ?? apiBase();
 type Purpose = "NEW" | "RENEWAL" | "AUTO_RENEWAL" | "USAGE" | "UNBILLED" | "OVERDRAFT";
 
 interface FamilyPayload {
-  academy: { name: string; logo_url: string | null };
+  academy: { name: string; logo_url: string | null; share_image_url?: string | null };
   guardian_name: string;
   items: Array<{
     child: string;
@@ -131,11 +132,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { token } = await params;
   const data = await fetchFamily(token);
 
-  return {
-    title: data ? data.academy.name : "Acadmyq",
-    robots: { index: false, follow: false, nosnippet: true },
-    ...(data?.academy.logo_url ? { icons: { icon: data.academy.logo_url } } : {}),
-  };
+  return payLinkMetadata(
+    data && { name: data.academy.name, logoUrl: data.academy.logo_url, shareImageUrl: data.academy.share_image_url },
+  );
 }
 
 export default async function FamilyPayPage({ params, searchParams }: PageProps) {

@@ -12,6 +12,7 @@ import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Modal } from "@/components/ui/modal";
 import {
   ApiError,
+  billPayMessage,
   createQuickBill,
   getAcademyProfile,
   listGuardians,
@@ -107,7 +108,7 @@ export function QuickBillModal({ open, onClose, onCreated, onView }: QuickBillMo
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ id: string; url: string; totalMinor: number; currency: string; reused?: boolean } | null>(null);
+  const [created, setCreated] = useState<{ id: string; url: string; totalMinor: number; currency: string; message?: string | null; reused?: boolean } | null>(null);
 
   const [sending, setSending] = useState(false);
   const [sendResult, setSendResult] = useState<InvoiceSendLinkResult | null>(null);
@@ -241,7 +242,7 @@ export function QuickBillModal({ open, onClose, onCreated, onView }: QuickBillMo
             ? { ...base, guardian_id: guardianId }
             : { ...base, payer_name: payerName.trim() },
       );
-      setCreated({ id: res.id, url: res.url, totalMinor: amountMinor, currency });
+      setCreated({ id: res.id, url: res.url, totalMinor: amountMinor, currency, message: billPayMessage(res.pay_message, locale) });
       onCreated(res.id);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
@@ -255,7 +256,7 @@ export function QuickBillModal({ open, onClose, onCreated, onView }: QuickBillMo
     setSending(true);
     setError(null);
     try {
-      setSendResult(await sendInvoicePaymentLink(created.id));
+      setSendResult(await sendInvoicePaymentLink(created.id, locale));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
     } finally {
@@ -305,7 +306,11 @@ export function QuickBillModal({ open, onClose, onCreated, onView }: QuickBillMo
                 </span>
               </div>
               <div className="flex gap-2">
-                <CopyButton value={created.url} label={tInv("copyLink")} copiedLabel={tInv("copied")} />
+                <CopyButton
+                  value={created.message ?? created.url}
+                  label={created.message ? tInv("copyMessage") : tInv("copyLink")}
+                  copiedLabel={tInv("copied")}
+                />
                 <a
                   href={created.url}
                   target="_blank"

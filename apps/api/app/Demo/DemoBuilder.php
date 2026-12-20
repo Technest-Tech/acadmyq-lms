@@ -16,7 +16,7 @@ use App\Support\AcademyProfile;
 use App\Support\Audit;
 use App\Support\AuthContext;
 use App\Support\PermissionCatalog;
-use App\Support\PublicInvoiceToken;
+use App\Support\ShortToken;
 use App\Support\TenantContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
@@ -708,7 +708,7 @@ abstract class DemoBuilder
             'currency' => self::CURRENCY,
             'subtotal_minor' => $amountMinor,
             'total_minor' => $amountMinor,
-            'public_token' => PublicInvoiceToken::forAcademyId($this->academyId),
+            'public_token' => ShortToken::make(),
             'created_at' => $this->ts(),
             'updated_at' => $this->ts(),
         ]);

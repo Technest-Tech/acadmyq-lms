@@ -325,3 +325,43 @@ it('moves or clears a hand-made bill\'s pay-by date, and only for someone who ra
     Sanctum::actingAs($teacher);
     $this->patchJson("/api/invoices/{$id}/due-on", ['due_on' => '2026-06-21'])->assertForbidden();
 });
+
+it('copies and sends the same short message for a hand-made bill: what for, pay by, how much, the link', function () {
+    Sanctum::actingAs($this->owner);
+    $bill = $this->postJson('/api/invoices/quick', [
+        'student_id' => $this->student,
+        'amount_minor' => 40000,
+        'currency' => 'EGP',
+        'description' => 'رسوم الاشتراك المقدم',
+        'due_on' => '2026-06-25',
+    ])->assertCreated();
+    $id = $bill->json('id');
+    $copied = $bill->json('pay_message.ar');
+
+    expect($copied)->toContain('📝 رسوم الاشتراك المقدم')
+        ->toContain('📅 آخر موعد للدفع: ٢٥ يونيو')
+        ->toContain('٤٠٠')
+        ->toContain('💳 '.$bill->json('url'))
+        ->toContain('صورة التحويل')
+        ->not->toContain('٤٠٠٫٠٠');
+
+    // The list, the bill itself and the WhatsApp button carry the very same words.
+    expect(collect($this->getJson('/api/invoices?filter[source]=hand')->assertOk()->json('rows'))->firstWhere('id', $id)['pay_message']['ar'])->toBe($copied)
+        ->and($this->getJson("/api/invoices/{$id}")->assertOk()->json('invoice.pay_message.ar'))->toBe($copied)
+        ->and($this->postJson("/api/invoices/{$id}/send-link")->assertOk()->json('message'))->toBe($copied)
+        ->and($this->postJson("/api/invoices/{$id}/send-link", ['locale' => 'en'])->assertOk()->json('message'))
+        ->toContain('📅 Pay by: 25 June')->toContain('📝 رسوم الاشتراك المقدم');
+});
+
+it('leaves the pay-by line out when the bill has no date, and asks for nothing once it is paid', function () {
+    Sanctum::actingAs($this->owner);
+    $bill = $this->postJson('/api/invoices/quick', [
+        'payer_name' => 'Walk-in', 'amount_minor' => 12550, 'currency' => 'EGP', 'description' => 'كتاب',
+    ])->assertCreated();
+    $id = $bill->json('id');
+
+    expect($bill->json('pay_message.ar'))->not->toContain('📅')->toContain('١٢٥٫٥٠')->not->toContain('Walk-in');
+
+    $this->postJson("/api/invoices/{$id}/mark-paid", ['payment_method' => 'CASH'])->assertOk();
+    $this->getJson("/api/invoices/{$id}")->assertOk()->assertJsonPath('invoice.pay_message', null);
+});
