@@ -1,6 +1,13 @@
 "use client";
 
-import { CalendarClock, MessageCircle, Pencil, Trash2, UserPlus, Users } from "lucide-react";
+import {
+  CalendarClock,
+  MessageCircle,
+  Pencil,
+  Trash2,
+  UserPlus,
+  Users,
+} from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   FollowUpChip,
@@ -77,190 +84,212 @@ export function LeadsTable({
       </div>
 
       <div className="p-4">
-    <DataTable<LeadRow>
-      testId="crm-leads-table"
-      refreshToken={refreshToken}
-      filterPreset={filterPreset}
-      fetcher={(q) => listLeads(q)}
-      getRowId={(row) => row.id}
-      searchable
-      searchPlaceholder={t("table.searchPlaceholder")}
-      showIndex
-      defaultSort="-created_at"
-      onRowClick={onOpen}
-      filters={[
-        {
-          key: "status",
-          label: t("filters.status"),
-          options: LEAD_STATUSES.map((s) => ({ value: s, label: t(`status.${s}`) })),
-        },
-        {
-          key: "source",
-          label: t("filters.source"),
-          options: LEAD_SOURCES.map((s) => ({ value: s, label: t(`source.${s}`) })),
-        },
-        {
-          key: "due",
-          label: t("filters.due"),
-          options: [
-            { value: "today", label: t("filters.dueToday") },
-            { value: "overdue", label: t("filters.dueOverdue") },
-          ],
-        },
-      ]}
-      emptyMessage={t("table.empty")}
-      columns={[
-        {
-          key: "name",
-          header: t("table.name"),
-          sortKey: "name",
-          headerClassName: "min-w-56",
-          hideOnCard: true,
-          render: (row) => (
-            <div className="flex items-center gap-3">
-              <LeadAvatar name={row.full_name} />
-              <div className="min-w-0">
-                <div className="truncate font-semibold">{row.full_name}</div>
-                {/* What they asked about is what a follow-up call opens with — it belongs
+        <DataTable<LeadRow>
+          testId="crm-leads-table"
+          refreshToken={refreshToken}
+          filterPreset={filterPreset}
+          fetcher={(q) => listLeads(q)}
+          getRowId={(row) => row.id}
+          searchable
+          searchPlaceholder={t("table.searchPlaceholder")}
+          showIndex
+          defaultSort="-created_at"
+          onRowClick={onOpen}
+          filters={[
+            {
+              key: "status",
+              label: t("filters.status"),
+              options: LEAD_STATUSES.map((s) => ({
+                value: s,
+                label: t(`status.${s}`),
+              })),
+            },
+            {
+              key: "source",
+              label: t("filters.source"),
+              options: LEAD_SOURCES.map((s) => ({
+                value: s,
+                label: t(`source.${s}`),
+              })),
+            },
+            {
+              key: "due",
+              label: t("filters.due"),
+              options: [
+                { value: "today", label: t("filters.dueToday") },
+                { value: "overdue", label: t("filters.dueOverdue") },
+              ],
+            },
+          ]}
+          emptyMessage={t("table.empty")}
+          columns={[
+            {
+              key: "name",
+              header: t("table.name"),
+              sortKey: "name",
+              headerClassName: "min-w-56",
+              hideOnCard: true,
+              render: (row) => (
+                <div className="flex items-center gap-3">
+                  <LeadAvatar name={row.full_name} />
+                  <div className="min-w-0">
+                    <div className="truncate font-semibold">
+                      {row.full_name}
+                    </div>
+                    {/* What they asked about is what a follow-up call opens with — it belongs
                     beside the name, not in a column nobody scans. */}
-                <div className="text-muted-foreground mt-0.5 truncate text-xs">
-                  {row.interested_in ?? t("table.noInterest")}
+                    <div className="text-muted-foreground mt-0.5 truncate text-xs">
+                      {row.interested_in ?? t("table.noInterest")}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-          ),
-        },
-        {
-          key: "phone",
-          header: t("table.phone"),
-          render: (row) => {
-            const wa = waLink(row.whatsapp_phone);
-            return wa ? (
-              <a
-                href={wa}
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                className="hover:text-emerald-600 inline-flex items-center gap-1.5 transition-colors dark:hover:text-emerald-400"
-              >
-                <MessageCircle className="size-3.5 shrink-0" aria-hidden />
-                <span dir="ltr" className="tabular-nums">
-                  {row.whatsapp_phone}
-                </span>
-              </a>
-            ) : (
-              "—"
-            );
-          },
-        },
-        {
-          key: "source",
-          header: t("table.source"),
-          render: (row) => <SourceBadge source={row.source} />,
-        },
-        {
-          key: "status",
-          header: t("table.status"),
-          sortKey: "status",
-          render: (row) => <StatusBadge status={row.status} />,
-        },
-        {
-          key: "trial",
-          header: t("table.trial"),
-          render: (row) =>
-            row.trial_id === null ? (
-              <span className="text-muted-foreground/40 text-sm">—</span>
-            ) : (
-              <TrialChip lead={row} />
-            ),
-        },
-        {
-          key: "followUp",
-          header: t("table.followUp"),
-          sortKey: "follow_up",
-          render: (row) => <FollowUpChip date={row.follow_up_at} closed={isClosed(row.status)} />,
-        },
-        {
-          key: "created",
-          header: t("table.created"),
-          sortKey: "created_at",
-          render: (row) => (
-            <span className="tabular-nums">{formatLocalDateTime(row.created_at, locale)}</span>
-          ),
-        },
-      ]}
-      rowActions={
-        canManage
-          ? (row) => (
-              <div className="flex items-center justify-end gap-1">
-                {row.converted_student_id === null && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    onClick={() => onBookTrial(row)}
-                    className="gap-1"
-                    data-testid="crm-row-trial"
-                  >
-                    <CalendarClock className="size-3" aria-hidden />
-                    {row.trial_id === null ? t("table.bookTrial") : t("table.rebookTrial")}
-                  </Button>
-                )}
-                {row.converted_student_id === null && (
-                  <Button
-                    type="button"
-                    size="xs"
-                    onClick={() => onConvert(row)}
-                    className="gap-1"
-                    data-testid="crm-row-convert"
-                  >
-                    <UserPlus className="size-3" aria-hidden />
-                    {t("table.convert")}
-                  </Button>
-                )}
-                {row.converted_student_id === null && (
-                  <select
-                    aria-label={t("table.moveTo")}
-                    value={row.status}
+              ),
+            },
+            {
+              key: "phone",
+              header: t("table.phone"),
+              render: (row) => {
+                const wa = waLink(row.whatsapp_phone);
+                return wa ? (
+                  <a
+                    href={wa}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => onMove(row, e.target.value as LeadStatus)}
-                    className="border-input bg-background h-7 rounded-lg border px-1.5 text-xs outline-none"
-                    data-testid="crm-row-status"
+                    className="hover:text-emerald-600 inline-flex items-center gap-1.5 transition-colors dark:hover:text-emerald-400"
                   >
-                    {LEAD_STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {t(`status.${s}`)}
-                      </option>
-                    ))}
-                  </select>
-                )}
-                {row.converted_student_id === null && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    onClick={() => onEdit(row)}
-                    aria-label={t("table.edit")}
-                    data-testid="crm-row-edit"
-                  >
-                    <Pencil className="size-3.5" aria-hidden />
-                  </Button>
-                )}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  onClick={() => onDelete(row)}
-                  aria-label={t("table.delete")}
-                  data-testid="crm-row-delete"
-                >
-                  <Trash2 className="size-3.5 text-destructive" aria-hidden />
-                </Button>
-              </div>
-            )
-          : undefined
-      }
-      />
+                    <MessageCircle className="size-3.5 shrink-0" aria-hidden />
+                    <span dir="ltr" className="tabular-nums">
+                      {row.whatsapp_phone}
+                    </span>
+                  </a>
+                ) : (
+                  "—"
+                );
+              },
+            },
+            {
+              key: "source",
+              header: t("table.source"),
+              render: (row) => <SourceBadge source={row.source} />,
+            },
+            {
+              key: "status",
+              header: t("table.status"),
+              sortKey: "status",
+              render: (row) => <StatusBadge status={row.status} />,
+            },
+            {
+              key: "trial",
+              header: t("table.trial"),
+              render: (row) =>
+                row.trial_id === null ? (
+                  <span className="text-muted-foreground/40 text-sm">—</span>
+                ) : (
+                  <TrialChip lead={row} />
+                ),
+            },
+            {
+              key: "followUp",
+              header: t("table.followUp"),
+              sortKey: "follow_up",
+              render: (row) => (
+                <FollowUpChip
+                  date={row.follow_up_at}
+                  closed={isClosed(row.status)}
+                />
+              ),
+            },
+            {
+              key: "created",
+              header: t("table.created"),
+              sortKey: "created_at",
+              render: (row) => (
+                <span className="tabular-nums">
+                  {formatLocalDateTime(row.created_at, locale)}
+                </span>
+              ),
+            },
+          ]}
+          rowActions={
+            canManage
+              ? (row) => (
+                  <div className="flex items-center justify-end gap-1">
+                    {row.converted_student_id === null && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => onBookTrial(row)}
+                        className="gap-1"
+                        data-testid="crm-row-trial"
+                      >
+                        <CalendarClock className="size-3" aria-hidden />
+                        {row.trial_id === null
+                          ? t("table.bookTrial")
+                          : t("table.rebookTrial")}
+                      </Button>
+                    )}
+                    {row.converted_student_id === null && (
+                      <Button
+                        type="button"
+                        size="xs"
+                        onClick={() => onConvert(row)}
+                        className="gap-1"
+                        data-testid="crm-row-convert"
+                      >
+                        <UserPlus className="size-3" aria-hidden />
+                        {t("table.convert")}
+                      </Button>
+                    )}
+                    {row.converted_student_id === null && (
+                      <select
+                        aria-label={t("table.moveTo")}
+                        value={row.status}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) =>
+                          onMove(row, e.target.value as LeadStatus)
+                        }
+                        className="border-input bg-background h-7 rounded-lg border px-1.5 text-xs outline-none"
+                        data-testid="crm-row-status"
+                      >
+                        {LEAD_STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {t(`status.${s}`)}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    {row.converted_student_id === null && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => onEdit(row)}
+                        aria-label={t("table.edit")}
+                        data-testid="crm-row-edit"
+                      >
+                        <Pencil className="size-3.5" aria-hidden />
+                      </Button>
+                    )}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => onDelete(row)}
+                      aria-label={t("table.delete")}
+                      data-testid="crm-row-delete"
+                    >
+                      <Trash2
+                        className="size-3.5 text-destructive"
+                        aria-hidden
+                      />
+                    </Button>
+                  </div>
+                )
+              : undefined
+          }
+        />
       </div>
     </section>
   );

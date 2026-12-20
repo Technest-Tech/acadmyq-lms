@@ -141,7 +141,10 @@ export function TeamSettings({
     setNotice("");
     try {
       await organiseSales({
-        departments: sections.map((s, i) => ({ ...s, code: codes[i] ?? s.code })),
+        departments: sections.map((s, i) => ({
+          ...s,
+          code: codes[i] ?? s.code,
+        })),
         reminders: { ...reminders, times: reminders.times.filter(Boolean) },
       });
       setDirty(false);
@@ -238,7 +241,11 @@ export function TeamSettings({
         <small>{t("clockShort")}</small>
       </div>
       {groupSelect(
-        t(sections.length ? "reminders.generalWithSections" : "reminders.general"),
+        t(
+          sections.length
+            ? "reminders.generalWithSections"
+            : "reminders.general",
+        ),
         reminders.group_jid,
         reminders.group_name,
         (group_jid, group_name) => remind({ group_jid, group_name }),
@@ -327,7 +334,13 @@ export function TeamSettings({
             setDirty(true);
             setSections((list) => [
               ...list,
-              { code: "", name: "", members: [], group_jid: null, group_name: null },
+              {
+                code: "",
+                name: "",
+                members: [],
+                group_jid: null,
+                group_name: null,
+              },
             ]);
           }}
         >

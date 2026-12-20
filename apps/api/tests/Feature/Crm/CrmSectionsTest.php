@@ -207,6 +207,10 @@ it('reminds each section in its own group about the leads it forgot, once per ho
     // 15:00 is a new hour. Paid in the meantime: the French group has nothing to hear.
     Sanctum::actingAs($this->french);
     $this->postJson("/api/crm/leads/{$this->fr}/follow-up", ['version' => 2, 'result' => 'CONFIRMED', 'due' => '2026-05-16T10:00'])->assertOk();
+    // Paid is handed to the office: out of the rep's follow-ups, listed as waiting to be enrolled.
+    $this->getJson("/api/crm/leads/{$this->fr}")->assertJsonPath('lead.follow_up_at', null)->assertJsonPath('lead.next_action', null);
+    expect(collect($this->getJson('/api/crm/leads?filter[due]=open')->assertOk()->json('data'))->pluck('id'))->not->toContain($this->fr);
+    $this->getJson('/api/crm/leads?filter[payment]=CONFIRMED')->assertOk()->assertJsonPath('total', 1);
     $this->clearTenantContext();
     expect($reminders->runDue(CarbonImmutable::parse('2026-05-15 12:00:00')))->toBe([$this->academy => 1]);
     expect(end($sent)['to'])->toBe('222-2@g.us');

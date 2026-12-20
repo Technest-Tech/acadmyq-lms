@@ -616,3 +616,18 @@ span.sortHint {
     padding-inline: 5px;
   }
 }
+
+/* Paid and handed to the office: a state, not a button. */
+.actions .handed {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 40px;
+  border-radius: 12px;
+  background: #e6f4ef;
+  color: #08685a;
+  font-size: 0.85rem;
+  font-weight: 700;
+}

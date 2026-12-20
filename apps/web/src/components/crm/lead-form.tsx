@@ -326,7 +326,8 @@ export function LeadForm({
               value={department}
               onChange={(e) => setDepartment(e.target.value)}
             >
-              {(mine === null || !sections.some((d) => d.code === department)) && (
+              {(mine === null ||
+                !sections.some((d) => d.code === department)) && (
                 <option value="">{t("work.sections.none")}</option>
               )}
               {sections.map((d) => (

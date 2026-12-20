@@ -10,6 +10,7 @@ import {
   DelaySettings,
   FollowUpForm,
 } from "./work-forms";
+import { isOffice } from "./lead-badges";
 import styles from "./workspace.module.css";
 import { TeamSettings } from "./team-settings";
 import { useAuth } from "@/components/auth-provider";
@@ -373,7 +374,11 @@ export function CrmManager() {
             workspace={workspace}
             canManage={canManage}
             canMove={manager}
-            onConvert={(lead) => setModal({ kind: "convert", lead })}
+            onConvert={
+              isOffice(session?.role)
+                ? (lead) => setModal({ kind: "convert", lead })
+                : undefined
+            }
             refreshToken={refreshToken}
             onChanged={refresh}
             onMove={(lead, status) => void requestMove(lead, status)}

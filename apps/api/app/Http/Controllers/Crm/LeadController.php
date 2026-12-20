@@ -104,6 +104,10 @@ final class LeadController extends Controller
                 $query->where('l.'.$column, strtoupper($value));
             }
         }
+        // "Paid" lists the leads handed over and still waiting to be enrolled.
+        if (strtoupper($filters['payment'] ?? '') === 'CONFIRMED') {
+            $query->whereNull('l.converted_student_id');
+        }
         $who = $filters['assignee'] ?? '';
         if ($who === 'none') {
             $query->whereNull('l.assignee_id');

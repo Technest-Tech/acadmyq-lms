@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/components/auth-provider";
+import { isOffice } from "./lead-badges";
 import { KhatamLattice } from "@/components/ornaments";
 import { Modal } from "@/components/ui/modal";
 import { academyFormat, academyNow } from "@/lib/academy-clock";
@@ -86,10 +87,11 @@ const cases: LeadCase[] = ["new", "later", "trial", "payment"];
  * The one thing to do next for a lead, from where it stands. Null = talk to them and log it, which
  * the WhatsApp and log buttons already are.
  */
-function nextStep(r: LeadRow, now: Date): LeadEvent | null {
+function nextStep(r: LeadRow, now: Date, office: boolean): LeadEvent | null {
   if (r.payment_state === "PENDING") return "paid";
+  // Once paid, the lead is the office's to enrol; sales has nothing left to do on it.
   if (r.payment_state === "CONFIRMED")
-    return r.converted_student_id ? null : "convert";
+    return r.converted_student_id || !office ? null : "convert";
   if (r.converted_student_id) return null;
   const trialLive = r.trial_id !== null && r.trial_status === "SCHEDULED";
   if (r.status === "INTERESTED" && !trialLive) return "trial";
@@ -216,6 +218,7 @@ export function Workspace({
     (!workspace?.my_departments && mySections.length > 0);
   const admin =
     session?.role === "ACADEMY_OWNER" || session?.role === "SUPER_ADMIN";
+  const office = isOffice(session?.role);
   const scope =
     section === "trials" ? "TRIAL" : section === "payments" ? "" : status;
   const active = !!(search || agent || status || source || dept || waiting);
@@ -738,7 +741,7 @@ export function Workspace({
                     !r.converted_student_id &&
                     (mine || unassigned || admin);
                   const detail = () => onOpen("detail", r);
-                  const step = nextStep(r, stamp);
+                  const step = nextStep(r, stamp, office);
                   const StepIcon =
                     step === "trial"
                       ? CalendarClock
@@ -828,7 +831,14 @@ export function Workspace({
                                   <span>{t("work.wa")}</span>
                                 </button>
                               )}
-                              {step ? (
+                              {r.payment_state === "CONFIRMED" &&
+                              !r.converted_student_id &&
+                              !office ? (
+                                <span className={css.handed}>
+                                  <UserRoundCheck size={16} />
+                                  {t("work.handed")}
+                                </span>
+                              ) : step ? (
                                 <button
                                   className={css.log}
                                   aria-label={forLead(t(`work.step.${step}`))}

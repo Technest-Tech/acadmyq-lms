@@ -235,7 +235,8 @@ final class WorkController extends Controller
         }
 
         $payment = array_key_exists('payment_state', $changes) ? $changes['payment_state'] : $lead->payment_state;
-        if ($result === 'LOST' || ($converted && $payment !== 'PENDING')) {
+        // A confirmed payment ends the sales follow-up: the lead is handed to the office, which enrols the student.
+        if ($result === 'LOST' || $result === 'CONFIRMED' || ($converted && $payment !== 'PENDING')) {
             $changes += ['follow_up_at' => null, 'follow_up_time' => null, 'next_action' => null];
         } else {
             $action = match ($payment) {
@@ -246,7 +247,7 @@ final class WorkController extends Controller
             if (in_array($action, ['PAYMENT', 'ENROLL'], true) && $payment === null) {
                 throw ValidationException::withMessages(['next_action' => ['CRM_INVALID_RESULT']]);
             }
-            $delay = $result === 'PENDING' ? $delays['payment'] : ($result === 'CONFIRMED' ? 1 : $delays['retry']);
+            $delay = $result === 'PENDING' ? $delays['payment'] : $delays['retry'];
             $due = ! empty($data['due']) ? Carbon::parse($data['due'], $zone) : $now->copy()->addMinutes($delay);
             if ($due->lte($now) || (! empty($data['due']) && $due->format('Y-m-d\TH:i') !== $data['due'])) {
                 throw ValidationException::withMessages(['due' => ['CRM_FUTURE_REQUIRED']]);

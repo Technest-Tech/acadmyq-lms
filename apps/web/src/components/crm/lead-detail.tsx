@@ -53,9 +53,29 @@ import { cn } from "@/lib/utils";
 
 /** What the academy's site may send with a lead, in the order the desk reads it. */
 const INTAKE_FIELDS = [
-  "program", "for_whom", "age", "slots", "teacher_pref", "details", "lang",
-  "campaign", "ad", "channel", "source", "medium", "country", "region", "city",
-  "page", "entry_path", "ref_host", "device", "browser", "os", "phone_as_sent", "received_at",
+  "program",
+  "for_whom",
+  "age",
+  "slots",
+  "teacher_pref",
+  "details",
+  "lang",
+  "campaign",
+  "ad",
+  "channel",
+  "source",
+  "medium",
+  "country",
+  "region",
+  "city",
+  "page",
+  "entry_path",
+  "ref_host",
+  "device",
+  "browser",
+  "os",
+  "phone_as_sent",
+  "received_at",
 ] as const;
 
 /**

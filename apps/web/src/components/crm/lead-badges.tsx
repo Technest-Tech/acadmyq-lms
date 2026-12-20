@@ -168,3 +168,10 @@ export function FollowUpChip({
     </span>
   );
 }
+
+/** The office enrols a lead as a student once sales has confirmed the payment and handed it over. */
+export function isOffice(role: string | undefined): boolean {
+  return ["ACADEMY_OWNER", "SUPER_ADMIN", "SUPERVISOR", "MANAGER"].includes(
+    role ?? "",
+  );
+}

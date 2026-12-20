@@ -27,6 +27,9 @@ final class LeadWork
     /** Roles that see every section and set the desk up. */
     public const MANAGERS = ['ACADEMY_OWNER', 'SUPER_ADMIN'];
 
+    /** Who sees every section: the managers, and the office that enrols a lead once sales hands it over. */
+    public const OFFICE = ['ACADEMY_OWNER', 'SUPER_ADMIN', 'SUPERVISOR', 'MANAGER'];
+
     /**
      * The sales sections: code, name, who is in it and the WhatsApp group that is reminded.
      *
@@ -60,7 +63,7 @@ final class LeadWork
     public static function visible(string $academyId, ?string $userId, string $role): ?array
     {
         $departments = self::departments($academyId);
-        if ($departments === [] || in_array($role, self::MANAGERS, true)) {
+        if ($departments === [] || in_array($role, self::OFFICE, true)) {
             return null;
         }
 
@@ -83,7 +86,9 @@ final class LeadWork
 
     public static function open(Builder $query): Builder
     {
+        // Paid and handed to the office: no longer in anybody's follow-up list.
         return $query->where('l.status', '!=', 'LOST')
+            ->whereRaw("l.payment_state is distinct from 'CONFIRMED'")
             ->where(fn ($q) => $q->where('l.status', '!=', 'SUBSCRIBED')->orWhere('l.payment_state', 'PENDING'));
     }
 
