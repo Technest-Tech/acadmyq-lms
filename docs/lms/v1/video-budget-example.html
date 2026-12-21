@@ -1,0 +1,81 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>مثال تقدير استهلاك الفيديو</title>
+<style>body{font:17px/1.8 system-ui;color:#182642;max-width:780px;margin:5vh auto;padding:0 16px;--red:#ac2900}aside{background:#fff3db;border-radius:12px;padding:15px}table{width:100%;border-collapse:collapse;text-align:right}th,td{padding:10px;border-bottom:1px solid #dce2eb}label,input{display:block;width:100%}label{margin:18px 0}output{font-weight:bold;color:#1546c9}.viz-row{display:flex;justify-content:space-between;flex-wrap:wrap}.table-responsive{overflow:auto}</style><body><aside>مثال من جلسة التخطيط. المعدلات وسعر الصرف ورسوم التفعيل افتراضية وغير معتمدة. رسوم المعالجة الذاتية والتشغيل والدعم غير محسوبة.</aside><section id="aq-video-budget" lang="ar" dir="rtl">
+  <h3>تكلفة فيديو كورس واحد لمدة سنة</h3>
+  <div class="text-muted text-small">تقدير بالجنيه قبل الحصة المجانية وتقريب الفواتير · تفعيل بـ٢٠ جنيه</div>
+  <div class="table-responsive" aria-live="polite">
+    <table class="table table-sm tabular-nums">
+      <thead><tr><th>الخدمة</th><th>تكلفة السنة</th><th>لكل طالب</th><th>المتبقي من التفعيل</th></tr></thead>
+      <tbody>
+        <tr><th dir="ltr">R2</th><td id="rAnnual"></td><td id="rEach"></td><td id="rLeft"></td></tr>
+        <tr><th dir="ltr">Stream</th><td id="sAnnual"></td><td id="sEach"></td><td id="sLeft"></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="text-muted text-small">R2 يشمل التخزين وقراءة المقاطع فقط · Stream يشمل معالجة الفيديو أيضًا</div>
+  <hr>
+  <div class="viz-controls">
+    <label class="form-label">عدد الطلاب في السنة · <output></output>
+      <input type="range" class="form-range" name="students" min="1" max="1000" step="1" value="304">
+    </label>
+    <label class="form-label">مدة الكورس · <output></output>
+      <input type="range" class="form-range" name="hours" min="1" max="100" step="1" value="10">
+    </label>
+    <label class="form-label">متوسط المشاهدة من الكورس · <output></output>
+      <input type="range" class="form-range" name="percentWatched" min="10" max="300" step="10" value="100">
+    </label>
+    <label class="form-label">حجم ساعة بكل الجودات · <output></output>
+      <input type="range" class="form-range" name="gbPerHour" min="0.1" max="3" step="0.1" value="1">
+    </label>
+    <label class="form-label">سعر الدولار المفترض · <output></output>
+      <input type="range" class="form-range" name="egpPerUSD" min="30" max="100" step="1" value="50">
+    </label>
+  </div>
+  <div class="viz-row text-small tabular-nums" aria-live="polite"><span id="stored"></span><span id="totalHours"></span></div>
+</section>
+<script>
+(() => {
+  const root=document.getElementById("aq-video-budget")
+  const inputs=Array.from(root.querySelectorAll("input"))
+  const outputs=Array.from(root.querySelectorAll("output"))
+  const num=(v,places=2)=>v.toLocaleString("ar-EG",{maximumFractionDigits:places})
+  const put=(id,v)=>{root.querySelector("#"+id).textContent=v}
+  function draw(){
+    const a=inputs.map(el=>el.valueAsNumber)
+    const [count,hrs,pct,gb,rate]=a
+    const total=count*hrs*pct/100
+    const units=[" طالب"," ساعة","٪"," GB"," ج.م"]
+    outputs.forEach((out,i)=>{out.textContent=num(a[i])+units[i]})
+    const r2=(hrs*gb*12*0.0185+total*600*0.36/1000000)*rate
+    const stream=(hrs*60*12*0.005+total*60*0.001)*rate
+    for (const [k,annual] of [["r",r2],["s",stream]]){
+      const each=annual/count
+      const diff=20-each
+      put(k+"Annual",num(annual))
+      put(k+"Each",each<0.01?"أقل من ٠٫٠١":num(each))
+      put(k+"Left",(diff<0?"عجز ":"باقي ")+num(Math.abs(diff)))
+      root.querySelector("#"+k+"Left").style.color=diff<0?"var(--red)":"inherit"
+    }
+    put("stored","المساحة الإجمالية "+num(hrs*gb)+" GB")
+    put("totalHours","إجمالي المشاهدة "+num(total)+" ساعة")
+  }
+  function restore(state){
+    for(const el of inputs){
+      const v=state?.modelContent?.[el.name]
+      const value=Number.isFinite(v)&&v>=Number(el.min)&&v<=Number(el.max)?v:Number(el.defaultValue)
+      if(el.valueAsNumber!==value)el.value=String(value)
+    }
+    draw()
+  }
+  restore(window.openai?.widgetState)
+  window.addEventListener("openai:set_globals",({detail})=>{
+    if(detail?.globals&&"widgetState" in detail.globals)restore(detail.globals.widgetState)
+  })
+  root.addEventListener("input",draw)
+  root.addEventListener("change",()=>{
+    draw()
+    const modelContent=Object.fromEntries(inputs.map(el=>[el.name,el.valueAsNumber]))
+    window.openai?.setWidgetState?.({modelContent,privateContent:null}).catch(()=>{})
+  })
+})()
+</script>
+</body></html>

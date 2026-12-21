@@ -1,9 +1,10 @@
 # LMS module — online courses for academies
 
+**ابدأ من [تسليم V1](v1/START-HERE.md) ثم [سجل التنفيذ](v1/PROGRESS.md) و[تقرير المراجعة](14-V1-READINESS-AR.md).**
+
 The LMS is the platform's **5th sellable module** (after `MANAGEMENT`, `WHATSAPP`, `VIDEO`, `CRM`).
 It lets an academy publish **on-demand courses** their students watch from a **branded per-academy
-subdomain**. Access is granted by **redemption codes** the school/teacher generates and hands out —
-no card payments, no checkout.
+subdomain**. Learners can join free courses, redeem access codes, or submit transfer receipts for staff review through checkout. The V1 review did not establish a live card gateway for LMS orders.
 
 It plugs into the existing module machinery exactly like CRM did: one client, one bill; a per-module
 subscription that can trial, pause, and suspend on its own; capability-gated routes that fail closed.
@@ -37,9 +38,6 @@ identity + on-demand video delivery are the genuinely new pieces this module add
 | [12-BLOG.md](12-BLOG.md) | The course site's blog — rich-text articles written in the dashboard, sanitized on write, server-rendered for search |
 | [13-BOOKINGS.md](13-BOOKINGS.md) | Booking forms ("احجز استشارة", "احجز كورس" — any name, any number) on the course site, and the requests inbox they feed |
 
-## Status
+## V1 delivery
 
-- **Phase 1 (module + course builder)** — in progress. Module registration + course data model land first.
-- Phases 2–4 specced here, not yet built.
-
-See [07-ROADMAP.md](07-ROADMAP.md) for the phase breakdown and acceptance criteria.
+The original phased roadmap is historical. Start from the working tree and the [readiness review](14-V1-READINESS-AR.md). Check the [execution log](v1/PROGRESS.md) before picking up work. The [backlog](v1/BACKLOG.md) maps tasks to the review’s acceptance criteria. The [verification guide](v1/VERIFICATION.md) separates existing automated tests from additional local observations.
