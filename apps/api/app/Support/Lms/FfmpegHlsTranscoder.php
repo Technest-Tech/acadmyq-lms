@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Support\Lms;
 
 use RuntimeException;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
 use Symfony\Component\Process\Process;
 
 /**
@@ -18,13 +19,24 @@ final class FfmpegHlsTranscoder implements HlsTranscoder
 {
     private const MASTER = 'master.m3u8';
 
+    /** A probe reads a file's headers; it is not allowed the hours a transcode is. */
+    private const PROBE_TIMEOUT_SECONDS = 120;
+
     public function transcode(string $sourcePath, string $outDir): TranscodeResult
     {
         $duration = $this->probeDuration($sourcePath);
         $height = $this->probeHeight($sourcePath);
+        if ($height <= 0) {
+            throw new RuntimeException('This file has no video track.');
+        }
         $hasAudio = $this->probeHasAudio($sourcePath);
 
-        $this->run($this->ffmpegArgs($sourcePath, $outDir, $height, $hasAudio));
+        // The one long step. Its limit is the FIRST of the three transcode clocks (TranscodeClock):
+        // ffmpeg is stopped here, with a reason, before the worker would kill the whole job.
+        $this->run(
+            $this->ffmpegArgs($sourcePath, $outDir, $height, $hasAudio),
+            (int) config('lms.media.transcode_timeout_seconds', 7200),
+        );
 
         if (! is_file($outDir.'/'.self::MASTER)) {
             throw new RuntimeException('ffmpeg produced no master playlist.');
@@ -117,12 +129,16 @@ final class FfmpegHlsTranscoder implements HlsTranscoder
         return trim($out) !== '';
     }
 
-    /** Run a process, return stdout, or throw with stderr on a non-zero exit. */
-    private function run(array $command): string
+    /** Run a process, return stdout, or throw with stderr on a non-zero exit or when it runs out of time. */
+    private function run(array $command, int $timeoutSeconds = self::PROBE_TIMEOUT_SECONDS): string
     {
         $process = new Process($command);
-        $process->setTimeout((float) (int) config('lms.media.transcode_timeout_seconds', 7200));
-        $process->run();
+        $process->setTimeout((float) $timeoutSeconds);
+        try {
+            $process->run();
+        } catch (ProcessTimedOutException) {
+            throw new RuntimeException("ffmpeg/ffprobe did not finish within the {$timeoutSeconds} seconds allowed.");
+        }
 
         if (! $process->isSuccessful()) {
             $err = trim($process->getErrorOutput()) ?: trim($process->getOutput());

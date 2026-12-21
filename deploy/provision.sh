@@ -73,6 +73,9 @@ systemctl restart php8.2-fpm || true
 echo "▶ systemd services ..."
 install -m 0644 "$APP_DIR/deploy/systemd/acadmyq-web.service"   /etc/systemd/system/ 2>/dev/null || true
 install -m 0644 "$APP_DIR/deploy/systemd/acadmyq-queue.service" /etc/systemd/system/ 2>/dev/null || true
+# Installed, NOT enabled: the video transcode worker is switched on by hand, only on a server that
+# has ffmpeg + ffprobe and LMS_TRANSCODE=true (see the unit file's header).
+install -m 0644 "$APP_DIR/deploy/systemd/acadmyq-transcode.service" /etc/systemd/system/ 2>/dev/null || true
 systemctl daemon-reload
 
 echo "▶ Laravel scheduler cron ..."

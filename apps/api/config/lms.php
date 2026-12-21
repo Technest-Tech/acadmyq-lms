@@ -2,6 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Support\Lms\TranscodeClock;
+
+// ffmpeg < the job < the queue's hand-out-again window — resolved once, in order (see the class).
+// config/queue.php reads the same three variables for the `transcode` connection's retry_after.
+$transcodeClock = TranscodeClock::resolve(
+    env('LMS_TRANSCODE_TIMEOUT'),
+    env('LMS_TRANSCODE_JOB_TIMEOUT'),
+    env('LMS_TRANSCODE_RETRY_AFTER'),
+);
+
 return [
 
     /*
@@ -70,7 +80,26 @@ return [
 
         // HLS segment length (seconds) and how long ffmpeg may run before it's killed (seconds).
         'hls_segment_seconds' => (int) env('LMS_HLS_SEGMENT_SECONDS', 6),
-        'transcode_timeout_seconds' => (int) env('LMS_TRANSCODE_TIMEOUT', 7200),
+        'transcode_timeout_seconds' => $transcodeClock['ffmpeg'],
+
+        // How long the whole queued job may run: ffmpeg plus fetching the source and storing the
+        // ladder. Always above ffmpeg's limit and below the transcode queue's retry_after.
+        'transcode_job_timeout_seconds' => $transcodeClock['job'],
+
+        // Where the job is queued. A transcode runs for hours, so it rides its OWN queue connection
+        // (config/queue.php `transcode`: the same jobs table, a retry_after above the job's limit)
+        // and its own queue name, worked by its own worker (deploy/systemd/acadmyq-transcode.service).
+        // The ordinary queue keeps its short retry_after and never sees these jobs. With the app on
+        // the `sync` driver (tests, a one-off local check) the job simply runs inline.
+        'transcode_connection' => (string) env(
+            'LMS_TRANSCODE_CONNECTION',
+            env('QUEUE_CONNECTION', 'database') === 'sync' ? 'sync' : 'transcode',
+        ),
+        'transcode_queue' => (string) env('LMS_TRANSCODE_QUEUE', 'transcode'),
+
+        // Scratch space for one transcode: the source plus its ladder, so about twice the largest
+        // upload. Empty = the system temp dir.
+        'transcode_tmp' => (string) env('LMS_TRANSCODE_TMP', ''),
     ],
 
 ];

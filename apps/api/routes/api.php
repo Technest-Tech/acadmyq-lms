@@ -1468,6 +1468,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::post('/courses/media/upload-url', [MediaController::class, 'createUpload']);
         Route::get('/courses/media/{id}', [MediaController::class, 'show'])->whereUuid('id');
         Route::post('/courses/media/{id}/uploaded', [MediaController::class, 'markUploaded'])->whereUuid('id');
+        Route::post('/courses/media/{id}/retry', [MediaController::class, 'retry'])->whereUuid('id');
 
         // Quizzes (phase 4, docs/lms/04): the builder for a course; a QUIZ lesson references quizzes.id.
         // Correct-answer flags are returned to staff here but never to learners.

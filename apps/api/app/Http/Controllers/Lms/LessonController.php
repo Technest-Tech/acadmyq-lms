@@ -264,7 +264,12 @@ final class LessonController extends Controller
 
     /**
      * An uploaded media_asset must exist in THIS academy (RLS scopes the lookup — a cross-tenant id
-     * just 404s to null here), be the matching kind, and have finished processing.
+     * just 404s to null here), be the matching kind, and have arrived.
+     *
+     * A VIDEO still being transcoded may be attached (docs/lms/14 R5): a long video takes far longer
+     * than a trainer keeps a form open, and the lesson is what holds the reference to it. The learner
+     * side already treats a lesson whose media is not READY as "still processing" and serves no
+     * playback url for it. An upload that never arrived, or one that failed, is still refused.
      */
     private function assertMediaAsset(string $assetId, string $expectedKind): void
     {
@@ -275,9 +280,15 @@ final class LessonController extends Controller
         if ((string) $asset->kind !== $expectedKind) {
             throw ValidationException::withMessages(['media_asset_id' => ['That file is the wrong type for this lesson.']]);
         }
-        if ((string) $asset->status !== 'READY') {
-            throw ValidationException::withMessages(['media_asset_id' => ['The upload is still processing — try again once it is ready.']]);
+        $status = (string) $asset->status;
+        if ($status === 'READY' || ($status === 'PROCESSING' && $expectedKind === 'VIDEO')) {
+            return;
         }
+        throw ValidationException::withMessages(['media_asset_id' => [match ($status) {
+            'FAILED' => 'That upload could not be processed — retry it or upload the file again.',
+            'PROCESSING' => 'The upload is still processing — try again once it is ready.',
+            default => 'That upload did not finish — upload the file again.',
+        }]]);
     }
 
     /**

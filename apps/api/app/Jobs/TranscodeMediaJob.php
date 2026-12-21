@@ -6,30 +6,50 @@ namespace App\Jobs;
 
 use App\Support\AuthContext;
 use App\Support\Lms\HlsTranscoder;
+use App\Support\Lms\TranscodeClock;
 use App\Support\LmsMedia;
 use App\Support\Tenancy;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
  * HLS transcode worker (docs/lms/04 — VOD, phase 3b). One confirmed VIDEO upload, dispatched by
- * MediaController::markUploaded once the source object has landed and status is PROCESSING:
+ * MediaController once the source object has landed and status is PROCESSING:
  *
- *   download source → {@see HlsTranscoder} (ffmpeg → HLS ladder) → upload manifest+segments to the
- *   lms_media disk under lms/{academy}/{asset}/hls/ → READY + hls_manifest_key (or FAILED + error).
+ *   take the asset → download source → {@see HlsTranscoder} (ffmpeg → HLS ladder) → upload manifest
+ *   + segments under lms/{academy}/{asset}/hls/ → READY + hls_manifest_key (or FAILED + error).
  *
- * Runs under the academy's tenant context (SUPER_ADMIN role, like PurgeExpiredRecordingsJob) so the
- * RLS-scoped media_assets row is readable/writable. Idempotent: it no-ops unless the row is still
- * PROCESSING, so a duplicate/retried run is harmless. Storage accounting: the source object is
- * deleted on success and size_bytes is reset to the rendition total — the true stored footprint that
- * feeds the plan's maxStorageGb cap (the source was only needed to transcode).
+ * SAFE TO DELIVER TWICE (docs/lms/14 R5). A queue delivers at least once: a worker dies and the job
+ * is handed out again, a deploy restarts the worker, a confirm is repeated. So:
+ *
+ *   • A run first TAKES the asset (`processing_token` / `processing_claimed_at`), and only if nobody
+ *     holds it or the hold is older than a job may live. A second delivery that finds a live hold
+ *     does nothing at all — one worker per video.
+ *   • A run writes its result only while it still holds the asset. A run that lost its hold neither
+ *     marks READY nor deletes the source.
+ *   • `size_bytes` is SET, never added to, so a repeated run cannot count storage twice; and each
+ *     run clears the ladder a dead run left behind before writing its own.
+ *   • The source is deleted in one place only: after this run's READY is committed. A failed run
+ *     keeps it, which is what lets the trainer retry without uploading again.
+ *
+ * The clocks are ordered by {@see TranscodeClock}: ffmpeg gives up first (→ FAILED
+ * with a reason), then the job's own limit, then the queue's hand-out-again window. The job rides
+ * its own connection + queue for that window ({@see LmsMedia::transcodeConnection()}).
+ *
+ * No transaction is held while ffmpeg runs: taking the asset and writing the result are two short
+ * tenant-scoped transactions (SUPER_ADMIN role, like PurgeExpiredRecordingsJob, so the RLS-scoped
+ * row is reachable from a job that has no request).
  */
 final class TranscodeMediaJob implements ShouldQueue
 {
@@ -40,38 +60,56 @@ final class TranscodeMediaJob implements ShouldQueue
 
     private const SYSTEM_USER_ID = '00000000-0000-0000-0000-000000000000';
 
-    /** A failed transcode marks the asset FAILED itself; don't re-run the (expensive) ffmpeg pass. */
-    public int $tries = 1;
+    private const WORK_PREFIX = 'lms-transcode-';
 
-    /** Generous worker timeout — must outlast ffmpeg's own (config lms.media.transcode_timeout_seconds). */
-    public int $timeout = 7800;
+    /**
+     * One automatic retry, and only for a delivery whose worker died before it could report. A
+     * transcode that fails on its own (bad file, ffmpeg error) marks the asset FAILED and returns
+     * normally, so the expensive pass is never repeated behind the trainer's back.
+     */
+    public int $tries = 2;
+
+    /** Seconds the worker lets this job run; above ffmpeg's limit, below the queue's retry_after. */
+    public int $timeout = 9000;
+
+    /** Running out of time is final (→ failed()), not something to queue again for hours. */
+    public bool $failOnTimeout = true;
+
+    /**
+     * Identifies this DISPATCH across its deliveries, so failed() can recognise its own hold. Not
+     * readonly and defaulted: a job queued by the previous release carries no such field, and must
+     * still unserialize and run.
+     */
+    private string $dispatchId = '';
 
     public function __construct(
         private readonly string $assetId,
         private readonly string $academyId,
-    ) {}
+    ) {
+        $this->timeout = LmsMedia::transcodeJobTimeout();
+        $this->dispatchId = (string) Str::uuid();
+        $this->onConnection(LmsMedia::transcodeConnection());
+        $this->onQueue(LmsMedia::transcodeQueue());
+    }
 
     public function handle(HlsTranscoder $transcoder): void
     {
-        $ctx = new AuthContext(self::SYSTEM_USER_ID, $this->academyId, 'SUPER_ADMIN', []);
-        Tenancy::withContext($ctx, fn () => $this->process($transcoder));
-    }
+        $run = $this->dispatchKey().':'.Str::uuid();
 
-    private function process(HlsTranscoder $transcoder): void
-    {
-        // Idempotency: only a row still awaiting transcode is fair game.
-        $asset = DB::table('media_assets')
-            ->where('id', $this->assetId)
-            ->where('status', 'PROCESSING')
-            ->first(['id', 'storage_key']);
+        $asset = $this->inTenant(fn (): ?object => $this->take($run));
         if ($asset === null) {
-            return;
+            return; // not PROCESSING any more, or another worker is on it
         }
 
-        $work = $this->makeWorkDir();
         $disk = Storage::disk(LmsMedia::disk());
+        $prefix = "lms/{$this->academyId}/{$this->assetId}/hls";
+        $this->sweepDeadWorkDirs();
+        $work = $this->makeWorkDir();
 
         try {
+            // Whatever a run that died left under the ladder prefix is not part of this result.
+            $disk->deleteDirectory($prefix);
+
             $source = $work.'/source';
             $this->download($disk, (string) $asset->storage_key, $source);
 
@@ -79,39 +117,149 @@ final class TranscodeMediaJob implements ShouldQueue
             @mkdir($outDir, 0775, true);
             $result = $transcoder->transcode($source, $outDir);
 
-            $prefix = "lms/{$this->academyId}/{$this->assetId}/hls";
             $bytes = $this->upload($disk, $outDir, $prefix);
+        } catch (Throwable $e) {
+            $this->giveUp($disk, $prefix, $run, $e);
 
-            DB::table('media_assets')->where('id', $this->assetId)->update([
+            return;
+        } finally {
+            $this->cleanup($work);
+        }
+
+        $finished = $this->inTenant(fn (): int => DB::table('media_assets')
+            ->where('id', $this->assetId)
+            ->where('status', 'PROCESSING')
+            ->where('processing_token', $run)
+            ->update([
                 'status' => 'READY',
                 'hls_manifest_key' => "{$prefix}/{$result->manifestName}",
                 'playback_path' => "{$prefix}/{$result->manifestName}",
                 'duration_seconds' => $result->durationSeconds,
                 'size_bytes' => $bytes,          // renditions only — the source is dropped below
                 'error' => null,
+                'processing_token' => null,
+                'processing_claimed_at' => null,
                 'updated_at' => now(),
-            ]);
+            ]));
 
-            // The source object was only needed to transcode; drop it so the cap counts renditions once.
-            try {
-                $disk->delete((string) $asset->storage_key);
-            } catch (Throwable $e) {
-                Log::warning('lms transcode: source cleanup failed', ['asset' => $this->assetId, 'error' => $e->getMessage()]);
-            }
+        if ($finished !== 1) {
+            // Another run took the asset over while this one worked. Its result stands, not ours —
+            // and the source is its to delete.
+            Log::warning('lms transcode: finished without holding the asset; result discarded', ['asset' => $this->assetId]);
+
+            return;
+        }
+
+        // The source object was only needed to transcode; drop it so the cap counts renditions once.
+        try {
+            $disk->delete((string) $asset->storage_key);
         } catch (Throwable $e) {
-            DB::table('media_assets')->where('id', $this->assetId)->update([
-                'status' => 'FAILED',
-                'error' => mb_substr($e->getMessage(), 0, 500),
-                'updated_at' => now(),
-            ]);
-            Log::error('lms transcode failed', ['asset' => $this->assetId, 'error' => $e->getMessage()]);
-        } finally {
-            $this->cleanup($work);
+            Log::warning('lms transcode: source cleanup failed', ['asset' => $this->assetId, 'error' => $e->getMessage()]);
         }
     }
 
+    /**
+     * The queue gave up on this job: it ran out of time, or its worker died on every attempt. The
+     * asset must not stay PROCESSING for ever — but only if nobody else is working on it: a duplicate
+     * job that fails must not fail the video another worker is busy with.
+     */
+    public function failed(?Throwable $e): void
+    {
+        $reason = match (true) {
+            $e instanceof TimeoutExceededException => 'Processing timed out before the video was finished.',
+            $e instanceof MaxAttemptsExceededException => 'Processing was interrupted more than once before it finished.',
+            default => mb_substr((string) $e?->getMessage(), 0, 500) ?: 'Processing failed.',
+        };
+
+        $marked = $this->inTenant(fn (): int => DB::table('media_assets')
+            ->where('id', $this->assetId)
+            ->where('status', 'PROCESSING')
+            ->where(fn ($q) => $q
+                ->whereNull('processing_token')
+                ->orWhere('processing_token', 'like', $this->dispatchKey().':%')
+                ->orWhere('processing_claimed_at', '<=', now()->subSeconds($this->timeout)))
+            ->update($this->failedColumns($reason)));
+
+        if ($marked === 1) {
+            Log::error('lms transcode failed', ['asset' => $this->assetId, 'error' => $reason]);
+        }
+    }
+
+    /**
+     * Take the asset for this run, atomically: one UPDATE that matches only while the row is
+     * PROCESSING and unheld (or held by a run older than a job may live). Two deliveries racing here
+     * are settled by the row lock — the second one's WHERE no longer matches.
+     */
+    private function take(string $run): ?object
+    {
+        $now = now();
+        $taken = DB::table('media_assets')
+            ->where('id', $this->assetId)
+            ->where('status', 'PROCESSING')
+            ->where(fn ($q) => $q
+                ->whereNull('processing_token')
+                ->orWhere('processing_claimed_at', '<=', $now->copy()->subSeconds($this->timeout)))
+            ->update(['processing_token' => $run, 'processing_claimed_at' => $now, 'updated_at' => $now]);
+
+        if ($taken !== 1) {
+            return null;
+        }
+
+        return DB::table('media_assets')->where('id', $this->assetId)->first(['id', 'storage_key']);
+    }
+
+    /** A run that could not finish: FAILED with the reason, the source kept, the part-built ladder removed. */
+    private function giveUp(Filesystem $disk, string $prefix, string $run, Throwable $e): void
+    {
+        $held = $this->inTenant(fn (): int => DB::table('media_assets')
+            ->where('id', $this->assetId)
+            ->where('status', 'PROCESSING')
+            ->where('processing_token', $run)
+            ->update($this->failedColumns(mb_substr($e->getMessage(), 0, 500))));
+
+        if ($held !== 1) {
+            return; // the asset is someone else's now (or already settled); leave it and its files alone
+        }
+
+        Log::error('lms transcode failed', ['asset' => $this->assetId, 'error' => $e->getMessage()]);
+
+        try {
+            $disk->deleteDirectory($prefix);
+        } catch (Throwable $cleanup) {
+            Log::warning('lms transcode: ladder cleanup failed', ['asset' => $this->assetId, 'error' => $cleanup->getMessage()]);
+        }
+    }
+
+    private function dispatchKey(): string
+    {
+        return $this->dispatchId !== '' ? $this->dispatchId : ($this->dispatchId = (string) Str::uuid());
+    }
+
+    /** @return array<string, mixed> */
+    private function failedColumns(string $reason): array
+    {
+        return [
+            'status' => 'FAILED',
+            'error' => $reason,
+            'processing_token' => null,
+            'processing_claimed_at' => null,
+            'updated_at' => now(),
+        ];
+    }
+
+    /**
+     * @template T
+     *
+     * @param  callable():T  $fn
+     * @return T
+     */
+    private function inTenant(callable $fn): mixed
+    {
+        return Tenancy::withContext(new AuthContext(self::SYSTEM_USER_ID, $this->academyId, 'SUPER_ADMIN', []), $fn);
+    }
+
     /** Stream the source object from the media disk to a local temp file (memory-safe for big files). */
-    private function download(\Illuminate\Contracts\Filesystem\Filesystem $disk, string $key, string $dest): void
+    private function download(Filesystem $disk, string $key, string $dest): void
     {
         $in = $disk->readStream($key);
         if ($in === null) {
@@ -127,7 +275,7 @@ final class TranscodeMediaJob implements ShouldQueue
     }
 
     /** Upload every file the transcoder wrote under $localDir to $prefix; return the total bytes stored. */
-    private function upload(\Illuminate\Contracts\Filesystem\Filesystem $disk, string $localDir, string $prefix): int
+    private function upload(Filesystem $disk, string $localDir, string $prefix): int
     {
         $bytes = 0;
         foreach (scandir($localDir) ?: [] as $name) {
@@ -137,7 +285,11 @@ final class TranscodeMediaJob implements ShouldQueue
             }
             $stream = fopen($path, 'rb');
             try {
-                $disk->put("{$prefix}/{$name}", $stream);
+                // The media disk is configured not to throw: a refused write comes back as false, and
+                // a ladder with a missing segment must never be reported READY.
+                if ($disk->put("{$prefix}/{$name}", $stream) === false) {
+                    throw new \RuntimeException("Could not store {$name} in media storage.");
+                }
             } finally {
                 fclose($stream);
             }
@@ -147,12 +299,35 @@ final class TranscodeMediaJob implements ShouldQueue
         return $bytes;
     }
 
+    private function workRoot(): string
+    {
+        $configured = trim((string) config('lms.media.transcode_tmp', ''));
+
+        return rtrim($configured !== '' ? $configured : sys_get_temp_dir(), '/');
+    }
+
     private function makeWorkDir(): string
     {
-        $dir = sys_get_temp_dir().'/lms-transcode-'.$this->assetId.'-'.uniqid();
+        $dir = $this->workRoot().'/'.self::WORK_PREFIX.$this->assetId.'-'.uniqid();
         @mkdir($dir, 0775, true);
 
         return $dir;
+    }
+
+    /**
+     * A worker that is killed never reaches its `finally`, so its scratch folder — a whole source
+     * video plus a ladder — stays on disk. Any such folder older than the hand-out window belongs to
+     * a run that cannot still be alive; remove it before this run needs the space.
+     */
+    private function sweepDeadWorkDirs(): void
+    {
+        $deadBefore = time() - LmsMedia::transcodeWindow();
+        foreach (glob($this->workRoot().'/'.self::WORK_PREFIX.'*', GLOB_ONLYDIR) ?: [] as $dir) {
+            $mtime = @filemtime($dir);
+            if ($mtime !== false && $mtime < $deadBefore) {
+                $this->cleanup($dir);
+            }
+        }
     }
 
     private function cleanup(string $dir): void

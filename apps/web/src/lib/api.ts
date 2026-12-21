@@ -7554,6 +7554,8 @@ export interface Lesson {
   is_preview: boolean;
   duration_seconds: number | null;
   media_asset_id: string | null;
+  /** Where the uploaded file stands (a video may still be processing, or have failed); null = no upload. */
+  media_status?: MediaStatus | null;
   youtube_video_id: string | null;
   attachment_path: string | null;
   body: string | null;
@@ -7876,6 +7878,8 @@ export interface MediaAsset {
   duration_seconds: number | null;
   original_filename: string | null;
   error: string | null;
+  /** Processing can be started again from the stored source — no second upload (retryMediaProcessing). */
+  can_retry: boolean;
 }
 
 export function requestMediaUpload(input: {
@@ -7900,6 +7904,24 @@ export function confirmMediaUploaded(
   return apiFetch(`/api/courses/media/${id}/uploaded`, { method: "POST" });
 }
 
+/** Process a FAILED (or abandoned) video again from the source that is still stored. */
+export function retryMediaProcessing(
+  id: string,
+): Promise<{ status: MediaStatus; size_bytes: number }> {
+  return apiFetch(`/api/courses/media/${id}/retry`, { method: "POST" });
+}
+
+/**
+ * The PUT to storage did not complete. `status` is what storage answered — 403 is a link that had
+ * expired — or null when no answer came at all (connection lost, or blocked before it left).
+ */
+export class MediaUploadError extends Error {
+  constructor(public readonly status: number | null) {
+    super(status === null ? "Upload failed" : `Upload failed (${status})`);
+    this.name = "MediaUploadError";
+  }
+}
+
 /** PUT the file straight to the upload target (S3 or the signed proxy), reporting 0–100% progress. */
 export function uploadFileToTarget(
   target: MediaUploadTarget,
@@ -7922,8 +7944,8 @@ export function uploadFileToTarget(
     xhr.onload = () =>
       xhr.status >= 200 && xhr.status < 300
         ? resolve()
-        : reject(new Error(`Upload failed (${xhr.status})`));
-    xhr.onerror = () => reject(new Error("Upload failed"));
+        : reject(new MediaUploadError(xhr.status));
+    xhr.onerror = () => reject(new MediaUploadError(null));
     xhr.send(file);
   });
 }

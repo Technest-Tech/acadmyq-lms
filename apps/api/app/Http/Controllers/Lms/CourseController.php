@@ -173,6 +173,13 @@ final class CourseController extends Controller
             : DB::table('quiz_questions')->whereIn('quiz_id', $quizIds)
                 ->groupBy('quiz_id')->selectRaw('quiz_id, count(*) as n')->pluck('n', 'quiz_id')->all();
 
+        // Where each uploaded file stands, so the editor can show a video that is still being
+        // processed (or that failed) without the trainer having kept the upload screen open.
+        $mediaIds = $lessons->pluck('media_asset_id')->filter()->map('strval')->unique()->all();
+        $mediaStatus = $mediaIds === []
+            ? []
+            : DB::table('media_assets')->whereIn('id', $mediaIds)->pluck('status', 'id')->all();
+
         $bySection = [];
         foreach ($lessons as $lesson) {
             $bySection[(string) $lesson->section_id][] = [
@@ -183,6 +190,9 @@ final class CourseController extends Controller
                 'is_preview' => (bool) $lesson->is_preview,
                 'duration_seconds' => $lesson->duration_seconds !== null ? (int) $lesson->duration_seconds : null,
                 'media_asset_id' => $lesson->media_asset_id,
+                'media_status' => $lesson->media_asset_id !== null
+                    ? (string) ($mediaStatus[(string) $lesson->media_asset_id] ?? 'PENDING')
+                    : null,
                 'youtube_video_id' => $lesson->youtube_video_id,
                 'attachment_path' => $lesson->attachment_path,
                 'body' => $lesson->body,

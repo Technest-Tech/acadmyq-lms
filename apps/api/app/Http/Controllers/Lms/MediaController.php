@@ -27,7 +27,10 @@ use Illuminate\Validation\ValidationException;
  *   3. POST /courses/media/{id}/uploaded → confirm the object landed, reconcile its real size against
  *      the cap, and flip it to READY. Phase-3 v0 serves the source object directly (no transcode);
  *      the HLS worker (phase 3b) will insert a PROCESSING step here without touching this contract.
- *   4. GET /courses/media/{id} → poll status for the upload/transcode progress UI.
+ *   4. GET /courses/media/{id} → poll status for the upload/transcode progress UI. The asset's
+ *      state lives here, not in the browser: a trainer who closed the page reads it again on return.
+ *   5. POST /courses/media/{id}/retry → transcode a FAILED (or abandoned) video again from the
+ *      source that is still stored — no second upload.
  *
  * RLS scopes every media_assets row to the academy, so a cross-tenant id simply 404s.
  */
@@ -109,6 +112,16 @@ final class MediaController extends Controller
         $academyId = $this->currentAcademyId();
         $asset = $this->findAsset($id);
 
+        // A repeated confirm — a browser that never got the first answer — reports where the asset
+        // stands and changes nothing. No second job is queued, and a READY video whose source was
+        // dropped after transcoding is not mistaken for an upload that never arrived.
+        if (in_array((string) $asset->status, ['PROCESSING', 'READY'], true)) {
+            return response()->json([
+                'status' => (string) $asset->status,
+                'size_bytes' => (int) $asset->size_bytes,
+            ]);
+        }
+
         $disk = Storage::disk(LmsMedia::disk());
         if (! $disk->exists((string) $asset->storage_key)) {
             DB::table('media_assets')->where('id', $id)->update([
@@ -116,30 +129,90 @@ final class MediaController extends Controller
                 'error' => 'Upload not found in storage.',
                 'updated_at' => now(),
             ]);
-            throw ValidationException::withMessages(['upload' => ['We could not find the uploaded file — please try again.']]);
+            throw ValidationException::withMessages(['upload' => [
+                'We could not find the uploaded file. The upload did not finish or its link expired — please upload it again.',
+            ]]);
         }
 
         $size = (int) $disk->size((string) $asset->storage_key);
         // Re-check the cap against the ACTUAL size (excluding this asset's reserved size).
         LmsMedia::assertWithinCap($academyId, $size, excludeAssetId: $id);
 
-        // Phase 3b: a VIDEO upload transcodes to HLS on the queue when it's enabled; everything else
-        // (uploaded audio, or transcode off = the v0 / storage-less dev box) serves the source object
-        // directly. The upload/progress UI already tolerates the extra PROCESSING step either way.
+        return response()->json($this->settle($asset, $academyId, $size));
+    }
+
+    /**
+     * POST /api/courses/media/{id}/retry — transcode a video again from its stored source.
+     *
+     * For a FAILED video, or one that has sat in PROCESSING longer than any job can live (its job
+     * was lost). Nothing is uploaded again. Both refusals are decided before anything is written.
+     */
+    public function retry(string $id): JsonResponse
+    {
+        Gate::authorize('course.manage');
+        $academyId = $this->currentAcademyId();
+        $asset = $this->findAsset($id);
+
+        if (! $this->awaitsRetry($asset)) {
+            throw ValidationException::withMessages(['media' => ['This file is not waiting for a retry.']]);
+        }
+
+        $disk = Storage::disk(LmsMedia::disk());
+        if (! $disk->exists((string) $asset->storage_key)) {
+            throw ValidationException::withMessages(['upload' => [
+                'The original file is no longer stored — please upload it again.',
+            ]]);
+        }
+
+        Audit::log('lms_media.retry', 'media_asset', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
+            before: ['status' => (string) $asset->status, 'error' => $asset->error]);
+
+        // The source's bytes are already stored and counted; a retry adds none, so no cap check.
+        return response()->json($this->settle($asset, $academyId, (int) $disk->size((string) $asset->storage_key)));
+    }
+
+    /** GET /api/courses/media/{id} — poll one asset's status (upload/transcode progress). */
+    public function show(string $id): JsonResponse
+    {
+        Gate::authorize('course.read');
+        $this->currentAcademyId();
+
+        return response()->json($this->presentAsset($this->findAsset($id)));
+    }
+
+    // ── internals ────────────────────────────────────────────────────────────
+
+    /**
+     * The source object is in storage: decide what happens to it. A VIDEO transcodes to HLS on the
+     * queue when that is enabled (phase 3b); everything else (uploaded audio, or transcode off = the
+     * v0 / storage-less dev box) serves the source object directly.
+     *
+     * Queuing is the LAST thing done here: on a `sync` queue the job runs inline and re-scopes the
+     * connection to its own context, so nothing of this request may follow it.
+     *
+     * @return array{status: string, size_bytes: int}
+     */
+    private function settle(object $asset, string $academyId, int $size): array
+    {
+        $id = (string) $asset->id;
+
         if ((string) $asset->kind === 'VIDEO' && config('lms.media.transcode')) {
             DB::table('media_assets')->where('id', $id)->update([
                 'status' => 'PROCESSING',
                 'size_bytes' => $size,
                 'error' => null,
+                // Nobody holds it yet: the job takes it when a worker picks it up.
+                'processing_token' => null,
+                'processing_claimed_at' => null,
                 'updated_at' => now(),
             ]);
-
-            TranscodeMediaJob::dispatch($id, $academyId);
 
             Audit::log('lms_media.processing', 'media_asset', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
                 after: ['size_bytes' => $size]);
 
-            return response()->json(['status' => 'PROCESSING', 'size_bytes' => $size]);
+            TranscodeMediaJob::dispatch($id, $academyId);
+
+            return ['status' => 'PROCESSING', 'size_bytes' => $size];
         }
 
         DB::table('media_assets')->where('id', $id)->update([
@@ -153,19 +226,29 @@ final class MediaController extends Controller
         Audit::log('lms_media.ready', 'media_asset', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
             after: ['size_bytes' => $size]);
 
-        return response()->json(['status' => 'READY', 'size_bytes' => $size]);
+        return ['status' => 'READY', 'size_bytes' => $size];
     }
 
-    /** GET /api/courses/media/{id} — poll one asset's status (upload/transcode progress). */
-    public function show(string $id): JsonResponse
+    /**
+     * Is this a video whose processing can be started again? FAILED, or PROCESSING with nothing
+     * having touched the row for longer than the queue's whole hand-out window — no live job can be
+     * that quiet, so its job is gone. A video being processed normally is never offered a retry.
+     */
+    private function awaitsRetry(object $asset): bool
     {
-        Gate::authorize('course.read');
-        $this->currentAcademyId();
+        if ((string) $asset->kind !== 'VIDEO' || $asset->storage_key === null || $asset->hls_manifest_key !== null) {
+            return false;
+        }
+        if ((string) $asset->status === 'FAILED') {
+            return true;
+        }
 
-        return response()->json($this->presentAsset($this->findAsset($id)));
+        return (string) $asset->status === 'PROCESSING'
+            && DB::table('media_assets')
+                ->where('id', $asset->id)
+                ->where('updated_at', '<=', now()->subSeconds(LmsMedia::transcodeWindow()))
+                ->exists();
     }
-
-    // ── internals ────────────────────────────────────────────────────────────
 
     /** RLS-scoped asset lookup, or 404 (a cross-tenant id never leaks). */
     private function findAsset(string $id): object
@@ -189,6 +272,8 @@ final class MediaController extends Controller
             'duration_seconds' => $a->duration_seconds !== null ? (int) $a->duration_seconds : null,
             'original_filename' => $a->original_filename,
             'error' => $a->error,
+            // True when processing can be started again without uploading: see retry().
+            'can_retry' => $this->awaitsRetry($a) && Storage::disk(LmsMedia::disk())->exists((string) $a->storage_key),
         ];
     }
 

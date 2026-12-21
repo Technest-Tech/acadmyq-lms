@@ -169,10 +169,13 @@ export function LessonModal({
         )}
         {type === "VIDEO_UPLOAD" && (
           <Field label={t("lesson.video")}>
+            {/* The lesson holds the asset, so reopening it reads the video's state from the server;
+                and a video still being processed is enough to save on — nobody waits here for it. */}
             <MediaUpload
               kind="VIDEO"
               accept="video/*"
-              hasExisting={lesson?.type === "VIDEO_UPLOAD" && lesson.media_asset_id != null}
+              assetId={lesson?.type === "VIDEO_UPLOAD" ? (lesson.media_asset_id ?? null) : null}
+              acceptProcessing
               onChange={setMediaAssetId}
             />
           </Field>

@@ -1,0 +1,48 @@
+# Laravel queue worker for VIDEO TRANSCODES only (LMS uploaded video → HLS, TranscodeMediaJob).
+# Install to /etc/systemd/system/acadmyq-transcode.service — and enable it ONLY on a server that
+# has ffmpeg + ffprobe and LMS_TRANSCODE=true in apps/api/.env. Without this worker a confirmed
+# video stays "processing": the ordinary worker (acadmyq-queue) never takes these jobs.
+#
+# Separate from acadmyq-queue on purpose. A transcode runs for hours, so it rides its own queue
+# connection (`transcode` in apps/api/config/queue.php) whose retry_after is longer than the job
+# can live. The ordinary queue keeps its short retry_after and its own worker, unchanged.
+#
+# THE THREE CLOCKS, in the only safe order (apps/api/app/Support/Lms/TranscodeClock.php):
+#     ffmpeg 7200 s  <  job 9000 s  <  queue retry_after 9600 s
+# Those are the defaults. If LMS_TRANSCODE_TIMEOUT / LMS_TRANSCODE_JOB_TIMEOUT are changed in .env,
+# change --timeout (= the job's limit) and TimeoutStopSec (above it) below to match.
+[Unit]
+Description=Acadmyq video transcode worker (LMS)
+After=network.target postgresql.service
+
+[Service]
+Type=simple
+User=acadmyq
+Group=acadmyq
+WorkingDirectory=/var/www/acadmyq/apps/api
+# One video at a time. --tries is only the default: the job carries its own (2 = one retry after a
+# worker that died). --max-time lets the worker exit BETWEEN jobs so it picks up a new release.
+ExecStart=/usr/bin/php8.2 artisan queue:work transcode --queue=transcode --sleep=5 --tries=2 --timeout=9000 --max-time=3600
+Restart=always
+RestartSec=5
+
+# A stop or restart (every deploy) must not cut a transcode in half:
+#   KillMode=mixed     SIGTERM goes to the PHP worker only, which finishes the video it is on and
+#                      then exits. ffmpeg, its child, is NOT signalled (the default mode would kill
+#                      it and the video would end FAILED).
+#   TimeoutStopSec     how long systemd waits for that before SIGKILL — longer than a job may run.
+# If the worker is killed anyway (power loss, OOM), the queue hands the job out again after
+# retry_after and the next run takes the video over; nothing is counted or processed twice.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=9300
+
+# ffmpeg uses every core it is given. Keep the site's own PHP and web processes ahead of it.
+Nice=10
+CPUWeight=50
+
+StandardOutput=append:/var/log/acadmyq-transcode.log
+StandardError=append:/var/log/acadmyq-transcode.log
+
+[Install]
+WantedBy=multi-user.target

@@ -158,7 +158,15 @@ final class SystemHealth
             $now = now()->getTimestamp();
             $due = DB::table('jobs')->whereNull('reserved_at')->where('available_at', '<=', $now);
             $out['pending'] = (int) (clone $due)->count();
-            $oldest = (clone $due)->min('available_at');
+
+            // Videos queue up behind the one being transcoded, for hours: that is a busy worker,
+            // not a dead queue. They only count as waiting when no transcode is running at all.
+            $transcodeQueue = LmsMedia::transcodeQueue();
+            $transcoding = DB::table('jobs')->where('queue', $transcodeQueue)
+                ->where('reserved_at', '>', $now - LmsMedia::transcodeWindow())->exists();
+            $oldest = (clone $due)
+                ->when($transcoding, fn ($q) => $q->where('queue', '!=', $transcodeQueue))
+                ->min('available_at');
             $out['oldest_pending_age_seconds'] = $oldest === null ? null : max(0, $now - (int) $oldest);
 
             $out['failed_total'] = (int) DB::table('failed_jobs')->count();

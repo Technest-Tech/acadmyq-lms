@@ -118,6 +118,15 @@ for svc in php8.2-fpm acadmyq-web acadmyq-queue; do
   fi
 done
 
+# The video transcode worker exists only where LMS transcoding was switched on
+# (deploy/systemd/acadmyq-transcode.service). Where it is enabled, ask it to restart WITHOUT
+# waiting: it finishes the video it is on — that can take hours — and comes back on the new code.
+# Never fatal: left alone it reloads itself between videos anyway (--max-time).
+if systemctl is-enabled --quiet acadmyq-transcode 2>/dev/null; then
+  "${RESTART[@]}" restart --no-block acadmyq-transcode \
+    || echo "⚠ acadmyq-transcode was not restarted; it reloads itself between videos (--max-time)." >&2
+fi
+
 # Prove the running web service is newer than the build it is meant to serve, so a deploy can
 # never again report success while a stale process is answering requests.
 BUILD_ID_FILE="$APP_DIR/apps/web/.next/BUILD_ID"

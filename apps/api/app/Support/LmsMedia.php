@@ -37,6 +37,45 @@ final class LmsMedia
         return config('filesystems.disks.'.self::disk().'.driver') === 's3';
     }
 
+    /**
+     * The queue connection video transcodes ride (`transcode`; `sync` when the app's queue is sync).
+     *
+     * A connection that would hand a job out again BEFORE the job's own time limit is refused here,
+     * whatever was configured: that is exactly the setting that puts a second worker on a transcode
+     * the first is still running. `transcode` is the one whose window is built above that limit.
+     */
+    public static function transcodeConnection(): string
+    {
+        $name = (string) config('lms.media.transcode_connection', 'transcode');
+        $retryAfter = config("queue.connections.{$name}.retry_after");
+
+        return $retryAfter !== null && (int) $retryAfter <= self::transcodeJobTimeout() ? 'transcode' : $name;
+    }
+
+    /** The queue name on that connection — the one the transcode worker listens to. */
+    public static function transcodeQueue(): string
+    {
+        return (string) config('lms.media.transcode_queue', 'transcode');
+    }
+
+    /** Seconds one transcode job may run before its worker kills it (above ffmpeg's own limit). */
+    public static function transcodeJobTimeout(): int
+    {
+        return (int) config('lms.media.transcode_job_timeout_seconds', 9000);
+    }
+
+    /**
+     * Seconds after which the transcode queue hands a reserved job out again — longer than any live
+     * job can run. An asset untouched for this long while PROCESSING has no worker on it.
+     */
+    public static function transcodeWindow(): int
+    {
+        return max(
+            (int) config('queue.connections.transcode.retry_after', 0),
+            self::transcodeJobTimeout() + 1,
+        );
+    }
+
     /** Bytes an academy is allowed to store, or null when the plan sets no `maxStorageGb` cap. */
     public static function capBytes(string $academyId): ?int
     {

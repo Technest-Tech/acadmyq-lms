@@ -200,6 +200,33 @@ it('lists the dead jobs with the first line of what killed them', function () {
     expect(collect($res->json('problems'))->firstWhere('code', 'jobs_failed')['params']['count'])->toBe(1);
 });
 
+it('does not call the queue stuck for videos waiting behind a transcode that is running', function () {
+    Sanctum::actingAs($this->admin);
+    $queueJob = fn (string $queue, ?int $reservedAt, int $availableAt): bool => DB::table('jobs')->insert([
+        'queue' => $queue, 'payload' => '{}', 'attempts' => $reservedAt === null ? 0 : 1,
+        'reserved_at' => $reservedAt, 'available_at' => $availableAt, 'created_at' => $availableAt,
+    ]);
+    $hourAgo = now()->subHour()->getTimestamp();
+
+    // One video is being transcoded (reserved an hour ago); a second has waited that hour for it.
+    $queueJob('transcode', $hourAgo, $hourAgo);
+    $queueJob('transcode', null, $hourAgo);
+
+    $res = $this->getJson('/api/admin/system/health')->assertOk()->assertJsonPath('queue.pending', 1);
+    expect(collect($res->json('problems'))->pluck('code'))->not->toContain('queue_stuck');
+
+    // Nothing is transcoding and a video has waited an hour: the transcode worker is not running.
+    DB::table('jobs')->whereNotNull('reserved_at')->delete();
+    $res = $this->getJson('/api/admin/system/health')->assertOk()->assertJsonPath('status', 'CRIT');
+    expect(collect($res->json('problems'))->pluck('code'))->toContain('queue_stuck');
+
+    // An ordinary job waiting that long is stuck whatever the transcode worker is doing.
+    $queueJob('transcode', $hourAgo, $hourAgo);
+    $queueJob('default', null, $hourAgo);
+    $res = $this->getJson('/api/admin/system/health')->assertOk()->assertJsonPath('queue.pending', 2);
+    expect(collect($res->json('problems'))->pluck('code'))->toContain('queue_stuck');
+});
+
 it('puts a dead job back on the queue, or dismisses it, and records who did', function () {
     Sanctum::actingAs($this->admin);
     $retried = healthFailedJob('HealthProbeJob');

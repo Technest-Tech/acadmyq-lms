@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Support\Lms\TranscodeClock;
+
 return [
 
     /*
@@ -44,6 +46,24 @@ return [
             // Above the longest job's own $timeout (RollSessionWindowJob: 600 s), or a job still
             // running would be handed out again as if its worker had died.
             'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 900),
+            'after_commit' => false,
+        ],
+
+        // Video transcodes only (TranscodeMediaJob). Same driver and jobs table as `database`, but
+        // its own queue name and a retry_after ABOVE the job's own limit — hours, not minutes — so a
+        // long transcode is never handed to a second worker while the first is still on it. Kept
+        // apart so that window never applies to ordinary jobs. The three clocks are resolved in
+        // order by TranscodeClock, from the same variables config/lms.php reads.
+        'transcode' => [
+            'driver' => 'database',
+            'connection' => env('DB_QUEUE_CONNECTION'),
+            'table' => env('DB_QUEUE_TABLE', 'jobs'),
+            'queue' => env('LMS_TRANSCODE_QUEUE', 'transcode'),
+            'retry_after' => TranscodeClock::resolve(
+                env('LMS_TRANSCODE_TIMEOUT'),
+                env('LMS_TRANSCODE_JOB_TIMEOUT'),
+                env('LMS_TRANSCODE_RETRY_AFTER'),
+            )['retry_after'],
             'after_commit' => false,
         ],
 

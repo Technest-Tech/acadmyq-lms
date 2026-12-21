@@ -994,6 +994,13 @@ function LessonRow({
           {t("quiz.questionCount", { n: questionCount })}
         </StatusPill>
       )}
+      {/* An uploaded video that is not ready yet: seen on the row, without opening the lesson. */}
+      {lesson.media_status === "PROCESSING" && (
+        <StatusPill tone="amber">{t("editor.mediaProcessing")}</StatusPill>
+      )}
+      {lesson.media_status === "FAILED" && (
+        <StatusPill tone="rose">{t("editor.mediaFailed")}</StatusPill>
+      )}
       {lesson.is_preview && (
         <StatusPill tone="blue" dot={false} className="hidden sm:inline-flex">
           <Eye className="size-3" />
