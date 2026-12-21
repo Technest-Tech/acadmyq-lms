@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Models\Learner;
+use App\Services\Lms\Capacity;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +34,8 @@ final class AuthController extends Controller
             'password' => ['required', 'string', 'min:8', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:32'],
         ]);
+
+        Capacity::beforeRegistration($academyId);
 
         // Email is unique per academy (the DB index is the backstop; this is the friendly message).
         $exists = Learner::whereRaw('lower(email) = lower(?)', [$data['email']])->exists();

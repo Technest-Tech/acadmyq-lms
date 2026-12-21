@@ -54,6 +54,7 @@ import {
   type CourseStatus,
   type CourseSummary,
 } from "@/lib/api";
+import { courseError } from "./course-errors";
 import { cn } from "@/lib/utils";
 
 type StatusFilter = "all" | CourseStatus;
@@ -177,7 +178,7 @@ export function CoursesManager() {
       refresh();
       showAlert("success", t(successKey));
     } catch (e) {
-      showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
+      showAlert("error", courseError(e, t));
     }
   }
 

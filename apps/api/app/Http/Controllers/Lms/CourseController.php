@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Lms;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
+use App\Services\Lms\Capacity;
 use App\Support\Audit;
 use App\Support\DataTable;
 use App\Support\LmsMedia;
@@ -252,26 +253,12 @@ final class CourseController extends Controller
         Gate::authorize('course.manage');
 
         $academyId = $this->currentAcademyId();
-        $course = $this->findCourse($id);
-
         $data = $request->validate([
             'status' => ['required', Rule::in(self::STATUSES)],
         ]);
         $status = $data['status'];
 
-        // Publishing needs at least one lesson — an empty course on the public site is a dead link.
-        if ($status === 'PUBLISHED' && DB::table('lessons')->where('course_id', $id)->doesntExist()) {
-            return response()->json([
-                'message' => 'Add at least one lesson before publishing this course.',
-                'errors' => ['status' => ['Add at least one lesson before publishing this course.']],
-            ], 422);
-        }
-
-        DB::table('courses')->where('id', $id)->update([
-            'status' => $status,
-            'published_at' => $status === 'PUBLISHED' ? ($course->published_at ?? now()) : $course->published_at,
-            'updated_at' => now(),
-        ]);
+        $course = Capacity::setCourseStatus($academyId, $id, $status);
 
         Audit::log('course.set_status', 'course', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
             after: ['status' => $status], before: ['status' => $course->status]);

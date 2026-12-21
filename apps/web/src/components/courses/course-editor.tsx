@@ -64,6 +64,7 @@ import {
   type CourseStatus,
   type Lesson,
 } from "@/lib/api";
+import { courseError } from "./course-errors";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -189,7 +190,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
       refresh();
       showAlert("success", t(successKey));
     } catch (e) {
-      showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
+      showAlert("error", courseError(e, t));
     } finally {
       setBusy(false);
     }

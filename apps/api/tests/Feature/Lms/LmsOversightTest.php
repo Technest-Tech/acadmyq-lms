@@ -295,3 +295,66 @@ it('refuses to publish a course that has no lessons', function () {
     $this->postJson("/api/admin/lms/academies/{$this->A}/courses/{$courseId}/status", ['status' => 'PUBLISHED'])
         ->assertStatus(422);
 });
+
+function applyLmsCaps(int $n): void
+{
+    $t = test();
+    seedLmsSub($t->A, $t->lmsPlan);
+    Sanctum::actingAs($t->admin);
+    $t->postJson("/api/admin/lms/academies/{$t->A}/limits", [
+        'limits' => ['maxCourses' => $n, 'maxLearners' => $n],
+    ])->assertOk();
+    expect(Entitlement::limitFor($t->A, 'maxCourses'))->toBe($n)
+        ->and(Entitlement::limitFor($t->A, 'maxLearners'))->toBe($n);
+    app()['auth']->forgetGuards();
+}
+
+it('counts published courses once across owner and admin status changes', function () {
+    applyLmsCaps(1);
+    Sanctum::actingAs($this->ownerA);
+    $first = seedLmsCourse();
+    $second = $this->postJson('/api/courses', ['title' => 'Geometry'])->assertCreated()->json('courseId');
+    $section = $this->postJson("/api/courses/$second/sections", ['title' => 'Introduction'])->json('sectionId');
+    $this->postJson("/api/courses/$second/lessons", [
+        'title' => 'Intro', 'section_id' => $section, 'type' => 'TEXT', 'body' => 'hello',
+    ])->assertCreated();
+    $publish = ['status' => 'PUBLISHED'];
+    $this->postJson("/api/courses/$first/publish", $publish)->assertOk();
+    $this->postJson("/api/courses/$second/publish", $publish)->assertStatus(402)->assertJsonPath('code', 'course_limit_reached');
+    $this->getJson("/api/courses/$second")->assertJsonPath('course.status', 'DRAFT');
+    $this->postJson("/api/courses/$first/publish", ['status' => 'ARCHIVED'])->assertOk();
+    $this->postJson("/api/courses/$second/publish", $publish)->assertOk();
+    Sanctum::actingAs($this->admin);
+    $this->postJson("/api/admin/lms/academies/{$this->A}/courses/$first/status", $publish)->assertStatus(402);
+    applyLmsCaps(0);
+    Sanctum::actingAs($this->ownerA);
+    $this->postJson("/api/courses/$second/publish", $publish)->assertOk();
+    $this->postJson("/api/courses/$second/publish", ['status' => 'DRAFT'])->assertOk();
+    $this->postJson("/api/courses/$second/publish", $publish)->assertStatus(402);
+});
+
+it('counts active learners per academy on signup and both paths to unblock', function () {
+    applyLmsCaps(1);
+    $register = fn ($name, $site = 'coursesite') => $this->withHeaders(['X-Academy' => $site])
+        ->postJson('/api/learn/auth/register', ['email' => "$name@example.com", 'full_name' => $name, 'password' => 'password123']);
+    $learner = $register('Lina')->assertCreated()->json('learner.id');
+    $register('Omar')->assertStatus(402)->assertJsonPath('code', 'learner_limit_reached')->assertJsonMissingPath('limit');
+    $this->withHeaders(['X-Academy' => 'coursesite'])->postJson('/api/learn/auth/login', [
+        'email' => 'Lina@example.com', 'password' => 'password123',
+    ])->assertOk();
+    $this->createAcademy(modules: ['LMS'], overrides: ['client_type' => 'LMS', 'subdomain' => 'otherlms']);
+    $register('Omar', 'otherlms')->assertCreated();
+    Sanctum::actingAs($this->ownerA);
+    $route = "/api/courses/learners/$learner/status";
+    $this->postJson($route, ['status' => 'ACTIVE'])->assertOk();
+    $this->postJson($route, ['status' => 'BLOCKED'])->assertOk();
+    app()['auth']->forgetGuards();
+    $other = $register('Omar')->assertCreated()->json('learner.id');
+    Sanctum::actingAs($this->ownerA);
+    $this->postJson($route, ['status' => 'ACTIVE'])->assertStatus(402);
+    Sanctum::actingAs($this->admin);
+    $base = "/api/admin/lms/academies/{$this->A}/learners";
+    $this->postJson("$base/$learner/status", ['status' => 'ACTIVE'])->assertStatus(402);
+    $this->postJson("$base/$other/status", ['status' => 'BLOCKED'])->assertOk();
+    $this->postJson("$base/$learner/status", ['status' => 'ACTIVE'])->assertOk();
+});

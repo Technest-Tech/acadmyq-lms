@@ -1,0 +1,86 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Lms;
+
+use App\Support\Entitlement;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/** All entry points run inside Tenancy::withContext, including the admin's target academy. */
+final class Capacity
+{
+    /** Lock before reading the current status AND counting. PostgreSQL releases it at transaction end. */
+    private static function lock(string $academyId, string $resource): void
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new \LogicException('LMS capacity changes require a tenant transaction.');
+        }
+        DB::select('select pg_advisory_xact_lock(hashtextextended(?, 0))', ["lms:$resource:$academyId"]);
+    }
+
+    /** Return the previous state for the caller's audit trail. */
+    public static function setCourseStatus(string $academyId, string $id, string $status): object
+    {
+        self::lock($academyId, 'courses');
+        $query = DB::table('courses')->where('academy_id', $academyId)->where('id', $id)->whereNull('deleted_at');
+        $course = (clone $query)->lockForUpdate()->first(['title', 'status', 'published_at']);
+        abort_if($course === null, 404, 'Course not found.');
+
+        if ($status === 'PUBLISHED') {
+            if (DB::table('lessons')->where('course_id', $id)->doesntExist()) {
+                throw ValidationException::withMessages(['status' => ['Add at least one lesson before publishing this course.']]);
+            }
+            $cap = Entitlement::limitFor($academyId, 'maxCourses');
+            if ($course->status !== 'PUBLISHED' && $cap !== null && DB::table('courses')
+                ->where('academy_id', $academyId)->whereNull('deleted_at')->where('status', 'PUBLISHED')->count() >= $cap) {
+                abort(response()->json([
+                    'code' => 'course_limit_reached',
+                    'message' => 'Published course limit reached. Archive a course or upgrade your plan.',
+                ], 402));
+            }
+        }
+
+        $query->update([
+            'status' => $status,
+            'published_at' => $status === 'PUBLISHED' ? ($course->published_at ?? now()) : $course->published_at,
+            'updated_at' => now(),
+        ]);
+
+        return $course;
+    }
+
+    /** Signups and reactivations consume a seat. Blocking releases it; logging in does not consume another. */
+    public static function beforeRegistration(string $academyId): void
+    {
+        self::lock($academyId, 'learners');
+        self::checkLearnerLimit($academyId);
+    }
+
+    public static function setLearnerStatus(string $academyId, string $id, string $status): object
+    {
+        self::lock($academyId, 'learners');
+        $query = DB::table('learners')->where('academy_id', $academyId)->where('id', $id);
+        $learner = (clone $query)->lockForUpdate()->first(['full_name', 'status']);
+        abort_if($learner === null, 404, 'Learner not found.');
+        if ($status === 'ACTIVE' && $learner->status !== 'ACTIVE') {
+            self::checkLearnerLimit($academyId);
+        }
+        $query->update(['status' => $status, 'updated_at' => now()]);
+
+        return $learner;
+    }
+
+    private static function checkLearnerLimit(string $academyId): void
+    {
+        $cap = Entitlement::limitFor($academyId, 'maxLearners');
+        if ($cap !== null && DB::table('learners')->where('academy_id', $academyId)
+            ->where('status', 'ACTIVE')->count() >= $cap) {
+            abort(response()->json([
+                'code' => 'learner_limit_reached',
+                'message' => 'No places are available. Contact the academy.',
+            ], 402));
+        }
+    }
+}

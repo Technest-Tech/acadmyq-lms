@@ -6808,6 +6808,7 @@
         "archive": "Archive",
         "needsLesson": "Add at least one lesson before publishing.",
         "moderated": "Course updated.",
+        "limitReached": "This client is at its published course limit. Raise it under Capacity caps first.",
         "failed": "Could not update the course."
       },
       "learners": {
@@ -6821,6 +6822,7 @@
         "block": "Block",
         "unblock": "Unblock",
         "moderated": "Learner updated.",
+        "limitReached": "This client is at its active learner limit. Raise it under Capacity caps first.",
         "failed": "Could not update the learner.",
         "status": {
           "ACTIVE": "Active",
@@ -7351,6 +7353,8 @@
     "alerts": {
       "created": "Course created.",
       "saved": "Saved.",
+      "courseLimit": "Published course limit reached. Archive a course or upgrade your plan.",
+      "learnerLimit": "Active learner limit reached. Check your plan before reactivating a learner.",
       "published": "Course published.",
       "unpublished": "Course moved to draft.",
       "archived": "Course archived.",
@@ -7672,6 +7676,7 @@
       "emailRequired": "Please enter a valid email address.",
       "passwordShort": "Your password must be at least 8 characters.",
       "loginFailed": "We couldn't sign you in. Check your email and password and try again.",
+      "registrationFull": "Registration is currently full. Contact the academy about availability.",
       "registerFailed": "We couldn't create your account. Please check your details and try again.",
       "continueTo": "Sign in to continue to “{course}”.",
       "newHere": "New here?",

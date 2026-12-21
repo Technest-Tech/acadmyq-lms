@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Lms;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
+use App\Services\Lms\Capacity;
 use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -147,16 +148,11 @@ final class LearnerAdminController extends Controller
         Gate::authorize('access_code.manage');
 
         $academyId = $this->currentAcademyId();
-        $learner = DB::table('learners')->where('id', $id)->first(['id', 'status']);
-        if ($learner === null) {
-            abort(404, 'Learner not found.');
-        }
-
         $data = $request->validate([
             'status' => ['required', Rule::in(['ACTIVE', 'BLOCKED'])],
         ]);
 
-        DB::table('learners')->where('id', $id)->update(['status' => $data['status'], 'updated_at' => now()]);
+        $learner = Capacity::setLearnerStatus($academyId, $id, $data['status']);
 
         Audit::log('learner.set_status', 'learner', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
             after: ['status' => $data['status']], before: ['status' => $learner->status]);

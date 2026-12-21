@@ -39,8 +39,20 @@ import { CourseStatusBadge } from "./lms-status";
 const LIMIT_KEYS = ["maxCourses", "maxLearners", "maxStorageGb"] as const;
 type LimitKey = (typeof LIMIT_KEYS)[number];
 
-/** Surface the API's own validation message when it has one, else a generic per-action failure. */
-function reportError(toast: ToastApi, e: unknown, fallback: string) {
+/** The API's `code` for a refusal at the client's cap (402) — see App\Services\Lms\Capacity. */
+const LIMIT_CODES = ["course_limit_reached", "learner_limit_reached"];
+
+/**
+ * Surface the API's own validation message when it has one, else a generic per-action failure. A
+ * refusal at the client's cap gets `atLimit` instead: the API's text for it is written for the
+ * client's owner ("upgrade your plan"), not for the Super Admin who can simply raise the cap.
+ */
+function reportError(toast: ToastApi, e: unknown, fallback: string, atLimit?: string) {
+  const code = e instanceof ApiError ? (e.body as { code?: string } | undefined)?.code : undefined;
+  if (atLimit && code && LIMIT_CODES.includes(code)) {
+    toast.error(atLimit);
+    return;
+  }
   const message = e instanceof ApiError && e.message ? e.message : fallback;
   toast.error(message);
 }
@@ -351,7 +363,7 @@ function CoursesCard({
       await onChanged();
       toast.success(t("detail.courses.moderated"));
     } catch (e) {
-      reportError(toast, e, t("detail.courses.failed"));
+      reportError(toast, e, t("detail.courses.failed"), t("detail.courses.limitReached"));
     } finally {
       setBusy(null);
     }
@@ -463,7 +475,7 @@ function LearnersCard({
       await onChanged();
       toast.success(t("detail.learners.moderated"));
     } catch (e) {
-      reportError(toast, e, t("detail.learners.failed"));
+      reportError(toast, e, t("detail.learners.failed"), t("detail.learners.limitReached"));
     } finally {
       setBusy(null);
     }

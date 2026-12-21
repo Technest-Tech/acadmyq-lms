@@ -37,6 +37,7 @@ import {
   type CourseLearnerRow,
   type LearnerEnrollment,
 } from "@/lib/api";
+import { courseError } from "./course-errors";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -79,8 +80,8 @@ export function LearnersManager() {
         "success",
         next === "BLOCKED" ? t("learners.blocked_msg") : t("learners.unblocked_msg"),
       );
-    } catch {
-      showAlert("error", t("alerts.failed"));
+    } catch (e) {
+      showAlert("error", courseError(e, t));
     }
   }
 

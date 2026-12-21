@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Services\ClientTrash;
+use App\Services\Lms\Capacity;
 use App\Services\ModuleBilling;
 use App\Support\Audit;
 use App\Support\AuthContext;
@@ -189,30 +190,7 @@ final class LmsOversightController extends Controller
         ]);
         $status = $data['status'];
 
-        $course = $this->inAcademyContext($id, fn () => DB::table('courses')
-            ->where('id', $courseId)->where('academy_id', $id)->whereNull('deleted_at')
-            ->first(['id', 'title', 'status', 'published_at']));
-        if ($course === null) {
-            abort(404, 'Course not found.');
-        }
-
-        if ($status === 'PUBLISHED') {
-            $hasLesson = $this->inAcademyContext($id, fn () => DB::table('lessons')->where('course_id', $courseId)->exists());
-            if (! $hasLesson) {
-                return response()->json([
-                    'message' => 'Add at least one lesson before publishing this course.',
-                    'errors' => ['status' => ['This course has no lessons.']],
-                ], 422);
-            }
-        }
-
-        $this->inAcademyContext($id, function () use ($courseId, $status, $course): void {
-            DB::table('courses')->where('id', $courseId)->update([
-                'status' => $status,
-                'published_at' => $status === 'PUBLISHED' ? ($course->published_at ?? now()) : $course->published_at,
-                'updated_at' => now(),
-            ]);
-        });
+        $course = $this->inAcademyContext($id, fn () => Capacity::setCourseStatus($id, $courseId, $status));
 
         $this->audit($id, 'lms.course_moderated', 'course', $courseId,
             after: ['status' => $status, 'reason' => $data['reason'] ?? null, 'title' => $course->title],
@@ -235,17 +213,7 @@ final class LmsOversightController extends Controller
             'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $learner = $this->inAcademyContext($id, fn () => DB::table('learners')
-            ->where('id', $learnerId)->where('academy_id', $id)
-            ->first(['id', 'full_name', 'status']));
-        if ($learner === null) {
-            abort(404, 'Learner not found.');
-        }
-
-        $this->inAcademyContext($id, function () use ($learnerId, $data): void {
-            DB::table('learners')->where('id', $learnerId)
-                ->update(['status' => $data['status'], 'updated_at' => now()]);
-        });
+        $learner = $this->inAcademyContext($id, fn () => Capacity::setLearnerStatus($id, $learnerId, $data['status']));
 
         $this->audit($id, 'lms.learner_moderated', 'learner', $learnerId,
             after: ['status' => $data['status'], 'reason' => $data['reason'] ?? null, 'name' => $learner->full_name],

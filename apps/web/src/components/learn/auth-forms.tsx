@@ -53,14 +53,18 @@ export function AuthShell({
     <div className="relative isolate">
       <div
         className="absolute inset-x-0 top-0 -z-10 h-64"
-        style={{ background: "linear-gradient(180deg, var(--brand-soft), transparent)" }}
+        style={{
+          background: "linear-gradient(180deg, var(--brand-soft), transparent)",
+        }}
         aria-hidden
       />
       <div className="mx-auto w-full max-w-md px-4 py-12 sm:py-24">
         <div className="bg-card rounded-3xl border p-7 shadow-sm sm:p-8">
           <div className="mb-6 space-y-1.5 text-center">
             <h1 className="text-2xl font-bold tracking-tight">{title}</h1>
-            {subtitle && <p className="text-muted-foreground text-sm">{subtitle}</p>}
+            {subtitle && (
+              <p className="text-muted-foreground text-sm">{subtitle}</p>
+            )}
           </div>
           {children}
         </div>
@@ -175,8 +179,16 @@ export function AuthForm({
    */
   function messageFor(e: unknown): string {
     const status = e instanceof LearnApiError ? e.status : 0;
+    if (
+      e instanceof LearnApiError &&
+      (e.body as { code?: string } | null)?.code === "learner_limit_reached"
+    ) {
+      return t("auth.registrationFull");
+    }
     if (status === 401 || status === 403 || status === 422) {
-      return mode === "login" ? t("auth.loginFailed") : t("auth.registerFailed");
+      return mode === "login"
+        ? t("auth.loginFailed")
+        : t("auth.registerFailed");
     }
     return t("errors.generic");
   }
@@ -390,7 +402,10 @@ export function RedeemForm({
       <Field id={id} label={t("redeem.title")}>
         <input
           id={id}
-          className={cn(fieldClass, "text-center font-mono text-base tracking-[0.25em] uppercase")}
+          className={cn(
+            fieldClass,
+            "text-center font-mono text-base tracking-[0.25em] uppercase",
+          )}
           placeholder="XXXX-XXXX"
           value={code}
           onChange={(e) => setCode(e.target.value)}
@@ -401,7 +416,11 @@ export function RedeemForm({
           required
         />
       </Field>
-      <button type="submit" className={submitClass} disabled={busy || !code.trim()}>
+      <button
+        type="submit"
+        className={submitClass}
+        disabled={busy || !code.trim()}
+      >
         {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
         {t("redeem.submit")}
       </button>
