@@ -232,7 +232,8 @@ final class MediaController extends Controller
     /**
      * Is this a video whose processing can be started again? FAILED, or PROCESSING with nothing
      * having touched the row for longer than the queue's whole hand-out window — no live job can be
-     * that quiet, so its job is gone. A video being processed normally is never offered a retry.
+     * that quiet, so its job is gone. A video being processed normally is never offered a retry,
+     * and neither is one whose job is still waiting its turn behind other long videos.
      */
     private function awaitsRetry(object $asset): bool
     {
@@ -247,7 +248,28 @@ final class MediaController extends Controller
             && DB::table('media_assets')
                 ->where('id', $asset->id)
                 ->where('updated_at', '<=', now()->subSeconds(LmsMedia::transcodeWindow()))
-                ->exists();
+                ->exists()
+            && ! $this->stillQueued((string) $asset->id);
+    }
+
+    /**
+     * Is a transcode job for this asset still in the queue's table? One worker takes one video at a
+     * time, so several long uploads wait in line for hours with their rows untouched: quiet, but
+     * not lost. Only the database queue can be asked; on any other driver this answers no and the
+     * quiet-row rule alone decides, as before.
+     */
+    private function stillQueued(string $assetId): bool
+    {
+        $connection = (array) config('queue.connections.'.LmsMedia::transcodeConnection(), []);
+        if (($connection['driver'] ?? null) !== 'database') {
+            return false;
+        }
+
+        return DB::connection($connection['connection'] ?? null)
+            ->table((string) ($connection['table'] ?? 'jobs'))
+            ->where('queue', LmsMedia::transcodeQueue())
+            ->where('payload', 'like', '%'.$assetId.'%')
+            ->exists();
     }
 
     /** RLS-scoped asset lookup, or 404 (a cross-tenant id never leaks). */

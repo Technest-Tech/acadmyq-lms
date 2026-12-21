@@ -101,6 +101,22 @@ final class TranscodeMediaJob implements ShouldQueue
             return; // not PROCESSING any more, or another worker is on it
         }
 
+        try {
+            $this->work($transcoder, $run, $asset);
+        } catch (Throwable $e) {
+            // Thrown past the run's own failure handling: the database or the disk itself is in
+            // trouble. Let go of the asset first — otherwise the queue's retry of this very job is
+            // turned away by this run's own fresh hold, is deleted as done, and the video sits in
+            // PROCESSING with nobody on it and nothing in failed_jobs.
+            $this->letGo($run);
+
+            throw $e;
+        }
+    }
+
+    /** The run itself, holding the asset as $run: transcode, store the ladder, write READY. */
+    private function work(HlsTranscoder $transcoder, string $run, object $asset): void
+    {
         $disk = Storage::disk(LmsMedia::disk());
         $prefix = "lms/{$this->academyId}/{$this->assetId}/hls";
         $this->sweepDeadWorkDirs();
@@ -206,6 +222,21 @@ final class TranscodeMediaJob implements ShouldQueue
         }
 
         return DB::table('media_assets')->where('id', $this->assetId)->first(['id', 'storage_key']);
+    }
+
+    /** Give the asset back, still PROCESSING, for the next delivery to take. Never throws. */
+    private function letGo(string $run): void
+    {
+        try {
+            $this->inTenant(fn (): int => DB::table('media_assets')
+                ->where('id', $this->assetId)
+                ->where('status', 'PROCESSING')
+                ->where('processing_token', $run)
+                ->update(['processing_token' => null, 'processing_claimed_at' => null]));
+        } catch (Throwable $e) {
+            // Still held, then: the hold expires with the job's own time limit and is taken over.
+            Log::warning('lms transcode: could not release the asset', ['asset' => $this->assetId, 'error' => $e->getMessage()]);
+        }
     }
 
     /** A run that could not finish: FAILED with the reason, the source kept, the part-built ladder removed. */

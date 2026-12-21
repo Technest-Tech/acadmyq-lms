@@ -460,6 +460,57 @@ it('lets the trainer restart a video that has sat in processing past the whole w
     $this->getJson("/api/courses/media/{$assetId}")->assertJsonPath('can_retry', false);
 });
 
+it('does not offer a retry for a video whose job is still waiting its turn in the queue', function () {
+    config(['lms.media.transcode_connection' => 'transcode']);
+    Sanctum::actingAs($this->owner);
+    $assetId = r5ProcessingVideo($this->academy);
+    expect(DB::table('jobs')->where('queue', LmsMedia::transcodeQueue())->count())->toBe(1);
+
+    // One worker, several long lectures: this one has sat untouched past the whole window, but
+    // its job is in line, not lost. Offering "start again" would only queue a duplicate.
+    $this->travel((int) config('queue.connections.transcode.retry_after') + 1)->seconds();
+    $this->getJson("/api/courses/media/{$assetId}")->assertJsonPath('status', 'PROCESSING')->assertJsonPath('can_retry', false);
+    $this->postJson("/api/courses/media/{$assetId}/retry")->assertStatus(422);
+    expect(DB::table('jobs')->where('queue', LmsMedia::transcodeQueue())->count())->toBe(1);
+
+    // The job really is gone (queue cleared): now the trainer may start it again.
+    DB::table('jobs')->delete();
+    $this->getJson("/api/courses/media/{$assetId}")->assertJsonPath('can_retry', true);
+});
+
+it('lets go of a video when a run throws past its own failure handling, so the retry can take it', function () {
+    Sanctum::actingAs($this->owner);
+    Queue::fake();
+    $assetId = r5ProcessingVideo($this->academy);
+
+    // The transcode itself works; the final write is what fails (a duration no int column holds).
+    $broken = new class implements HlsTranscoder
+    {
+        public function transcode(string $sourcePath, string $outDir): TranscodeResult
+        {
+            file_put_contents("{$outDir}/master.m3u8", "#EXTM3U\n");
+
+            return new TranscodeResult('master.m3u8', PHP_INT_MAX);
+        }
+    };
+    $job = new TranscodeMediaJob($assetId, $this->academy);
+    expect(fn () => $job->handle($broken))->toThrow(Illuminate\Database\QueryException::class);
+
+    // Still PROCESSING, the source kept — and nobody holding it, so the next delivery is not
+    // turned away by the dead run's own claim.
+    $this->asAcademy($this->academy);
+    $row = DB::table('media_assets')->where('id', $assetId)->first();
+    expect($row->status)->toBe('PROCESSING')->and($row->processing_token)->toBeNull();
+    Storage::disk('lms_media')->assertExists(r5Source($this->academy, $assetId));
+
+    $retry = r5Transcoder();
+    $job->handle($retry);
+    $this->asAcademy($this->academy);
+    $row = DB::table('media_assets')->where('id', $assetId)->first();
+    expect($retry->calls)->toBe(1)->and($row->status)->toBe('READY')
+        ->and((int) $row->size_bytes)->toBe(r5RenditionBytes($this->academy, $assetId));
+});
+
 it('marks the asset FAILED when the job runs out of time, but not while another run still holds it', function () {
     Sanctum::actingAs($this->owner);
     Queue::fake();
