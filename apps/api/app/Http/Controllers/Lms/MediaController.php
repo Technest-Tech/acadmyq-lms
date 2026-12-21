@@ -127,6 +127,8 @@ final class MediaController extends Controller
             DB::table('media_assets')->where('id', $id)->update([
                 'status' => 'FAILED',
                 'error' => 'Upload not found in storage.',
+                // Nothing is stored, so nothing is counted: the size it declared was a reservation.
+                'size_bytes' => 0,
                 'updated_at' => now(),
             ]);
             throw ValidationException::withMessages(['upload' => [
@@ -135,7 +137,11 @@ final class MediaController extends Controller
         }
 
         $size = (int) $disk->size((string) $asset->storage_key);
-        // Re-check the cap against the ACTUAL size (excluding this asset's reserved size).
+        // Re-check the cap against the ACTUAL size (excluding this asset's reserved size). This is
+        // also what answers a confirm that arrives after the upload link died: a lapsed reservation
+        // holds no room any more (LmsMedia::usedBytes), so the file is admitted only if it still
+        // fits. Refused, it stays a lapsed reservation — uncounted, and removed with its file by
+        // `lms:storage-sweep` once its grace has passed.
         LmsMedia::assertWithinCap($academyId, $size, excludeAssetId: $id);
 
         return response()->json($this->settle($asset, $academyId, $size));
@@ -197,7 +203,7 @@ final class MediaController extends Controller
         $id = (string) $asset->id;
 
         if ((string) $asset->kind === 'VIDEO' && config('lms.media.transcode')) {
-            DB::table('media_assets')->where('id', $id)->update([
+            $this->written(DB::table('media_assets')->where('id', $id)->update([
                 'status' => 'PROCESSING',
                 'size_bytes' => $size,
                 'error' => null,
@@ -205,7 +211,7 @@ final class MediaController extends Controller
                 'processing_token' => null,
                 'processing_claimed_at' => null,
                 'updated_at' => now(),
-            ]);
+            ]));
 
             Audit::log('lms_media.processing', 'media_asset', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
                 after: ['size_bytes' => $size]);
@@ -215,18 +221,30 @@ final class MediaController extends Controller
             return ['status' => 'PROCESSING', 'size_bytes' => $size];
         }
 
-        DB::table('media_assets')->where('id', $id)->update([
+        $this->written(DB::table('media_assets')->where('id', $id)->update([
             'status' => 'READY',            // no transcode — the source object is the playback object
             'size_bytes' => $size,
             'playback_path' => $asset->storage_key,
             'error' => null,
             'updated_at' => now(),
-        ]);
+        ]));
 
         Audit::log('lms_media.ready', 'media_asset', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
             after: ['size_bytes' => $size]);
 
         return ['status' => 'READY', 'size_bytes' => $size];
+    }
+
+    /**
+     * The row was read a moment ago and is written by id. If it is gone in between — the cleanup
+     * removed a reservation that lapsed long ago — the answer is "not found", never a READY that
+     * describes a row and a file which no longer exist.
+     */
+    private function written(int $rows): void
+    {
+        if ($rows !== 1) {
+            abort(404, 'Media not found.');
+        }
     }
 
     /**

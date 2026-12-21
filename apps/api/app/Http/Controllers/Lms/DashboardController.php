@@ -85,10 +85,9 @@ final class DashboardController extends Controller
                 'product_owners' => (int) DB::table('product_entitlements')
                     ->where('status', 'ACTIVE')->count(),
             ],
-            'storage' => [
-                'used_bytes' => LmsMedia::usedBytes(),
-                'limit_bytes' => LmsMedia::capBytes($academyId),
-            ],
+            // Used against the cap, with the state the screen warns on: `near` from 80 percent,
+            // `full` at the cap, and `over_bytes` when a finished video took it past (docs/lms/14 A11).
+            'storage' => LmsMedia::usage($academyId),
             'site' => $this->site($academyId),
             'recent_enrollments' => $this->recentEnrollments(),
             'top_courses' => $this->topCourses(),

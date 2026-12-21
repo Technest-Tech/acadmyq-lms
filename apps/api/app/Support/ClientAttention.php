@@ -15,7 +15,8 @@ use Illuminate\Support\Carbon;
  * owner for" can be retuned in one place. A rule reports what IS, never a guess: a client that
  * never linked a number is not "disconnected", and a new client is not "inactive".
  *
- *   CRIT  the client is being hurt now (reminders not going out, lessons stopped, money late)
+ *   CRIT  the client is being hurt now (reminders not going out, lessons stopped, money late,
+ *         course uploads refused because the storage is full)
  *   WARN  it will hurt soon, or it is drifting
  */
 final class ClientAttention
@@ -147,6 +148,24 @@ final class ClientAttention
                 $add('trial_ended', 'CRIT', ['days' => (int) floor($end->diffInDays($now, true))]);
             } elseif ($end->lessThanOrEqualTo($now->copy()->addDays(self::TRIAL_SOON_DAYS))) {
                 $add('trial_ending', 'WARN', ['days' => (int) ceil($now->diffInHours($end, true) / 24)]);
+            }
+        }
+
+        // ── Course-platform storage ─────────────────────────────────────────────────────────
+        // `lms_storage` is LmsMedia::usage() for a client that holds media. At the cap its uploads
+        // are refused right now; from LmsMedia::NEAR_PERCENT it is about to be. No cap, no rule —
+        // and a client that stores nothing (a cap of zero is a choice) has nothing to be warned of.
+        $storage = is_array($row['lms_storage'] ?? null) ? $row['lms_storage'] : null;
+        if ($storage !== null && ($storage['limit_bytes'] ?? null) !== null && (int) ($storage['used_bytes'] ?? 0) > 0) {
+            $params = [
+                'percent' => $storage['percent'] ?? null,
+                'used_bytes' => (int) ($storage['used_bytes'] ?? 0),
+                'limit_bytes' => (int) $storage['limit_bytes'],
+            ];
+            if (($storage['state'] ?? null) === 'full') {
+                $add('storage_full', 'CRIT', $params + ['over_bytes' => (int) ($storage['over_bytes'] ?? 0)]);
+            } elseif (($storage['state'] ?? null) === 'near') {
+                $add('storage_near', 'WARN', $params);
             }
         }
 

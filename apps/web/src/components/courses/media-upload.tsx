@@ -46,6 +46,15 @@ type StallReason = "waited" | "unreachable" | "stuck";
 /** A confirm lost to the network is asked again this many times before the person is told. */
 const CONFIRM_ATTEMPTS = 3;
 
+/** The API refused the file because the plan's media storage is full (402, App\Support\LmsMedia). */
+function isStorageFull(e: unknown): boolean {
+  return (
+    e instanceof ApiError &&
+    e.status === 402 &&
+    (e.body as { code?: string } | undefined)?.code === "storage_limit_reached"
+  );
+}
+
 /**
  * Direct-to-storage media upload with progress (docs/lms/04). Reserve → PUT the file to the returned
  * target (presigned S3, or a signed proxy on a local disk) → confirm. A file that needs no processing
@@ -232,7 +241,9 @@ export function MediaUpload({
       const lost = !(e instanceof ApiError);
       setUnconfirmed(lost);
       setPhase("error");
-      setError(lost ? t("confirmFailed") : e instanceof Error ? e.message : t("failed"));
+      setError(
+        lost ? t("confirmFailed") : isStorageFull(e) ? t("storageFull") : e instanceof Error ? e.message : t("failed"),
+      );
       onChange(null);
     }
   }
@@ -282,6 +293,7 @@ export function MediaUpload({
       if (e.status === null) return t("uploadInterrupted");
       return t("failed");
     }
+    if (isStorageFull(e)) return t("storageFull");
     return e instanceof Error ? e.message : t("failed");
   }
 

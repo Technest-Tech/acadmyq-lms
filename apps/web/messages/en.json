@@ -5754,7 +5754,8 @@
       "type2-lesson-reminders": "Lesson reminders (old private path)",
       "whatsapp-group-alerts": "WhatsApp alerts and lesson reminders",
       "purge-expired-recordings": "Delete expired recordings",
-      "verify-custom-domains": "Check clients' own domains"
+      "verify-custom-domains": "Check clients' own domains",
+      "lms-storage-sweep": "Clean up course media storage"
     },
     "failed": {
       "title": "Failed jobs",
@@ -5786,7 +5787,10 @@
       "trial_ended": "The trial ended {days} days ago and it has not subscribed.",
       "trial_ending": "The trial ends within {days} days.",
       "inactive": "Nobody has signed in for {days} days.",
-      "never_signed_in": "Nobody has ever signed in — created {days} days ago."
+      "never_signed_in": "Nobody has ever signed in — created {days} days ago.",
+      "storage_near": "Course media storage is close to its cap: {used} of {limit} ({percent}%).",
+      "storage_full": "Course media storage is full ({used} of {limit}) — new uploads are being refused.",
+      "storage_over": "Course media storage is {over} over its cap ({used} of {limit}) — new uploads are being refused."
     }
   },
   "platformSettings": {
@@ -6758,6 +6762,9 @@
       "uncapped": "No cap",
       "usedOfCap": "{used} of {cap}",
       "ofCap": "of {cap}",
+      "storageNear": "{percent}% of {cap}, close to the cap",
+      "storageFull": "Full: {percent}% of {cap}",
+      "storageOver": "Over {cap} by {over}",
       "ofTotal": "of {total} total",
       "publishedOfTotal": "published of total",
       "activeLearners": "{count} active",
@@ -7286,7 +7293,8 @@
       "uploadAnother": "Upload another file",
       "uploadExpired": "The upload link expired before the file was sent. Upload the file again.",
       "uploadInterrupted": "The upload was cut off before it finished. Check your connection, then upload the file again.",
-      "confirmFailed": "The file was uploaded, but we couldn't confirm it. Check your connection, then try again."
+      "confirmFailed": "The file was uploaded, but we couldn't confirm it. Check your connection, then try again.",
+      "storageFull": "Your plan's media storage is full, so the file was not accepted. Upgrade your plan, then upload it again."
     },
     "quizzes": {
       "title": "Quizzes",
@@ -10862,6 +10870,9 @@
       "refresh": "Refresh",
       "viewAll": "View all",
       "storageUsed": "{percent}% of your plan's storage used",
+      "storageNear": "You have used {percent}% of your plan's media storage. You are close to the limit.",
+      "storageFull": "Your plan's media storage is full. Your current files keep working, and new files will not be accepted until the storage is increased.",
+      "storageOver": "You are {over} over your plan's media storage. Your current files keep working, and new files will not be accepted until the storage is increased.",
       "noCoursesHint": "Publish your first course and it will show up here, ranked by learners.",
       "noEnrollmentsHint": "Enrolments appear the moment a learner redeems a code.",
       "sections": {

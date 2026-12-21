@@ -12,6 +12,8 @@ use App\Support\Audit;
 use App\Support\AuthContext;
 use App\Support\CustomDomain;
 use App\Support\FeatureCatalog;
+use App\Support\Lms\StorageOversight;
+use App\Support\LmsMedia;
 use App\Support\LmsSite;
 use App\Support\Subdomain;
 use App\Support\Tenancy;
@@ -56,9 +58,32 @@ final class LmsOversightController extends Controller
 
         $stats = json_decode(DB::selectOne('select app.admin_lms_stats() as s')->s, true) ?: [];
 
+        // Storage as the upload path counts it (a lapsed reservation weighs nothing), against the
+        // cap the upload path enforces — so the roster says who is near or over (docs/lms/14 A11).
+        $storage = StorageOversight::forRoster($stats['academies'] ?? [], app(AuthContext::class));
+        $rows = array_map(function (array $row) use ($storage): array {
+            $usage = $storage[(string) $row['academy_id']] ?? null;
+
+            return $usage === null ? $row : [
+                ...$row,
+                'storage_bytes' => $usage['used_bytes'],
+                'storage_limit_bytes' => $usage['limit_bytes'],
+                'storage_percent' => $usage['percent'],
+                'storage_state' => $usage['state'],
+                'storage_over_bytes' => $usage['over_bytes'],
+            ];
+        }, $stats['academies'] ?? []);
+        $listed = ClientTrash::without($rows, 'academy_id');
+        $states = array_count_values(array_column($listed, 'storage_state'));
+
         return response()->json([
-            'academies' => ClientTrash::without($stats['academies'] ?? [], 'academy_id'),
-            'totals' => $stats['totals'] ?? [],
+            'academies' => $listed,
+            'totals' => [
+                ...($stats['totals'] ?? []),
+                'storage_bytes' => array_sum(array_column($rows, 'storage_bytes')),
+                'storage_near' => $states['near'] ?? 0,
+                'storage_full' => $states['full'] ?? 0,
+            ],
         ]);
     }
 
@@ -238,6 +263,11 @@ final class LmsOversightController extends Controller
         }
 
         $data = json_decode($json, true);
+        // What counts against the cap and what the cap is, read the way the client's own upload
+        // path reads them — inside its context. The SQL reader's plain sum also holds reservations
+        // nobody uploaded to, so the headline number is replaced with the counted one.
+        $data['storage'] = $this->inAcademyContext($id, static fn (): array => LmsMedia::usage($id));
+        $data['stats']['storage_bytes'] = $data['storage']['used_bytes'];
         // `ownsRoot` reads the client's entitlement, which is tenant-scoped — resolve it inside that
         // academy's context, or a Super Admin (who has none) would read an empty subscription set
         // and mislabel every client's site link.

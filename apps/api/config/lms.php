@@ -100,6 +100,16 @@ return [
         // Scratch space for one transcode: the source plus its ladder, so about twice the largest
         // upload. Empty = the system temp dir.
         'transcode_tmp' => (string) env('LMS_TRANSCODE_TMP', ''),
+
+        // The nightly cleanup (`lms:storage-sweep`, docs/lms/14 R6) judges nothing younger than
+        // this many hours. Whatever is set here, the grace is never shorter than twice the upload
+        // link's lifetime or the transcode queue's whole window — see LmsMedia::sweepGraceSeconds().
+        'sweep_grace_hours' => (int) env('LMS_SWEEP_GRACE_HOURS', 24),
+
+        // A stored file that no lesson, cover, book or article points at is only REPORTED by the
+        // cleanup, and only once it has been untouched for this many days. Removing such files is a
+        // manual run with --unused.
+        'sweep_unused_days' => (int) env('LMS_SWEEP_UNUSED_DAYS', 7),
     ],
 
 ];

@@ -163,11 +163,11 @@ export function ClientLmsTab({ clientId }: { clientId: string }) {
               icon={HardDrive}
               label={t("totals.storage")}
               value={fmtBytes(detail.stats.storage_bytes)}
-              sub={
-                detail.academy.lms_limits.maxStorageGb != null
-                  ? t("detail.ofCap", { cap: `${detail.academy.lms_limits.maxStorageGb} GB` })
-                  : t("detail.uncapped")
+              sub={storageSub(detail, t)}
+              subTone={
+                detail.storage?.state === "full" ? "crit" : detail.storage?.state === "near" ? "warn" : "neutral"
               }
+              testId="lms-storage-tile"
             />
           </div>
 
@@ -220,6 +220,24 @@ export function ClientLmsTab({ clientId }: { clientId: string }) {
       )}
     </div>
   );
+}
+
+/**
+ * Under the storage figure: the cap, and — from 80% of it — how close the client is. At the cap
+ * its uploads are refused; past it (a finished video can weigh more than its upload) says by how much.
+ */
+function storageSub(detail: LmsAcademyDetail, t: ReturnType<typeof useTranslations>): string {
+  const gb = detail.academy.lms_limits.maxStorageGb;
+  if (gb == null) return t("detail.uncapped");
+  const cap = `${gb} GB`;
+  const usage = detail.storage;
+  if (usage?.state === "full") {
+    return (usage.over_bytes ?? 0) > 0
+      ? t("detail.storageOver", { cap, over: fmtBytes(usage.over_bytes ?? 0) })
+      : t("detail.storageFull", { cap, percent: usage.percent ?? 100 });
+  }
+  if (usage?.state === "near") return t("detail.storageNear", { cap, percent: usage.percent ?? 0 });
+  return t("detail.ofCap", { cap });
 }
 
 /**

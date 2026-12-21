@@ -9,6 +9,7 @@ use App\Services\FinanceLedger;
 use App\Support\Audit;
 use App\Support\AuthContext;
 use App\Support\ClientAttention;
+use App\Support\Lms\StorageOversight;
 use App\Support\SystemHealth;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Artisan;
@@ -41,11 +42,34 @@ final class SystemHealthController extends Controller
         Gate::authorize('platform.manage');
 
         $facts = json_decode((string) DB::selectOne('select app.admin_client_health() as h')->h, true);
+        $accounts = $ledger->summariesByAcademy();
 
         return response()->json(ClientAttention::inbox(
-            is_array($facts) ? $facts : [],
-            $ledger->summariesByAcademy(),
+            $this->withLmsStorage(is_array($facts) ? $facts : []),
+            $accounts,
         ) + ['checked_at' => now()->utc()->toIso8601String()]);
+    }
+
+    /**
+     * Each course-platform client's storage against its cap, joined onto its facts as `lms_storage`
+     * so the inbox can name who is near or over (docs/lms/14 A11). A failure here costs that one
+     * signal, never the page.
+     *
+     * @param  list<array<string,mixed>>  $facts
+     * @return list<array<string,mixed>>
+     */
+    private function withLmsStorage(array $facts): array
+    {
+        try {
+            $storage = DB::transaction(fn (): array => StorageOversight::all(app(AuthContext::class)));
+        } catch (\Throwable) {
+            return $facts;
+        }
+
+        return array_map(
+            static fn (array $row): array => $row + ['lms_storage' => $storage[(string) ($row['id'] ?? '')] ?? null],
+            $facts,
+        );
     }
 
     /** POST /api/admin/system/failed-jobs/{uuid}/retry — put a dead job back on the queue. */

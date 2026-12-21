@@ -155,6 +155,96 @@ describe("SystemHealthScreen", () => {
     expect(screen.getByTestId("tab-attention")).toHaveTextContent("2");
   });
 
+  // Course media storage (docs/lms/v1 V1-06): close to the cap is a warning, at or past it uploads are
+  // already being refused — and both are fixed on the client's course-platform tab.
+  it("lists a client whose course media storage is near, full or over its cap", async () => {
+    vi.mocked(api.getClientAttention).mockResolvedValue(
+      attention([
+        {
+          id: "c1",
+          name: "Over Cap",
+          client_type: "LMS",
+          severity: "CRIT",
+          items: [
+            {
+              code: "storage_full",
+              severity: "CRIT",
+              params: { percent: 104, used_bytes: 5.2e9, limit_bytes: 5e9, over_bytes: 2e8 },
+            },
+          ],
+        },
+        {
+          id: "c2",
+          name: "Exactly Full",
+          client_type: "LMS",
+          severity: "CRIT",
+          items: [
+            {
+              code: "storage_full",
+              severity: "CRIT",
+              params: { percent: 100, used_bytes: 5e9, limit_bytes: 5e9, over_bytes: 0 },
+            },
+          ],
+        },
+        {
+          id: "c3",
+          name: "Nearly Full",
+          client_type: "LMS",
+          severity: "WARN",
+          items: [
+            { code: "storage_near", severity: "WARN", params: { percent: 86, used_bytes: 4.3e9, limit_bytes: 5e9 } },
+          ],
+        },
+      ]),
+    );
+    render(wrap());
+
+    const over = await screen.findByTestId("attention-c1");
+    expect(
+      within(over).getByText(
+        "Course media storage is 200 MB over its cap (5.2 GB of 5.0 GB) — new uploads are being refused.",
+      ),
+    ).toHaveAttribute("href", "/admin/clients/c1?tab=lms");
+
+    expect(
+      within(screen.getByTestId("attention-c2")).getByText(
+        "Course media storage is full (5.0 GB of 5.0 GB) — new uploads are being refused.",
+      ),
+    ).toHaveAttribute("href", "/admin/clients/c2?tab=lms");
+
+    expect(
+      within(screen.getByTestId("attention-c3")).getByText(
+        "Course media storage is close to its cap: 4.3 GB of 5.0 GB (86%).",
+      ),
+    ).toHaveAttribute("href", "/admin/clients/c3?tab=lms");
+  });
+
+  it("names the nightly storage clean-up in words on the system tab", async () => {
+    nav.params = new URLSearchParams("tab=system");
+    vi.mocked(api.getSystemHealth).mockResolvedValue(
+      health({
+        tasks: [
+          {
+            name: "lms-storage-sweep",
+            job: "SweepLmsStorage",
+            cron: "10 4 * * *",
+            last_due_at: iso(130),
+            next_due_at: new Date(Date.now() + 3_600_000).toISOString(),
+            last_ok_at: iso(120),
+            last_failed_at: null,
+            last_error: null,
+            state: "OK",
+          },
+        ],
+      }),
+    );
+    render(wrap());
+
+    const row = await screen.findByTestId("task-lms-storage-sweep");
+    expect(within(row).getByText(H.task["lms-storage-sweep"])).toBeInTheDocument();
+    expect(within(row).getByText(H.tasks.state.OK)).toBeInTheDocument();
+  });
+
   it("names what is down in the headline, whichever tab is open", async () => {
     vi.mocked(api.getSystemHealth).mockResolvedValue(
       health({

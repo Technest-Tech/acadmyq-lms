@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Console\Commands\SweepLmsStorage;
 use App\Jobs\AccountsDailyJob;
 use App\Jobs\AutoDeductUnreportedSessionsJob;
 use App\Jobs\BillGroupMonthsJob;
@@ -39,6 +40,9 @@ final class SystemHealth
      * knows only its name, so this is the one place that says which class does the work — and
      * SystemHealthTest fails when a scheduled job is missing from it.
      *
+     * A scheduled COMMAND may be listed too (`lms-storage-sweep`): its runs are then read under the
+     * class's name, which is what its schedule entry stamps on the way out.
+     *
      * @var array<string, class-string>
      */
     public const JOB_CLASSES = [
@@ -58,6 +62,7 @@ final class SystemHealth
         'type1-student-billing-retry-2' => MonthlyStudentBillingJob::class,
         'type2-lesson-reminders' => LessonReminderJob::class,
         'purge-expired-recordings' => PurgeExpiredRecordingsJob::class,
+        'lms-storage-sweep' => SweepLmsStorage::class,
     ];
 
     /** The cron runs every minute: five silent minutes is a dead cron, not a slow one. */

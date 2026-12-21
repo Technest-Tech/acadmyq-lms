@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Support\Audit;
 use App\Support\AuthContext;
 use App\Support\Lms\HlsTranscoder;
 use App\Support\Lms\TranscodeClock;
@@ -42,6 +43,13 @@ use Throwable;
  *     run clears the ladder a dead run left behind before writing its own.
  *   • The source is deleted in one place only: after this run's READY is committed. A failed run
  *     keeps it, which is what lets the trainer retry without uploading again.
+ *
+ * THE FINAL SIZE IS SETTLED AGAINST THE CAP (docs/lms/14 R6). The upload was admitted by its source's
+ * size; the ladder is whatever ffmpeg made of it, and can be several times bigger. A finished ladder
+ * that takes the academy past its cap is still written READY — the video the trainer uploaded
+ * works, and the one sound copy is never thrown away over a number — but the overage is counted
+ * (`size_bytes` is the ladder's real bytes), recorded (`lms_media.over_cap`), shown to the trainer
+ * and to the Super Admin, and no further upload is admitted until there is room again.
  *
  * The clocks are ordered by {@see TranscodeClock}: ffmpeg gives up first (→ FAILED
  * with a reason), then the job's own limit, then the queue's hand-out-again window. The job rides
@@ -167,10 +175,53 @@ final class TranscodeMediaJob implements ShouldQueue
         }
 
         // The source object was only needed to transcode; drop it so the cap counts renditions once.
+        // The media disk does not throw: a refused delete comes back as false. Either way the source
+        // that stays behind is found and removed by `lms:storage-sweep`.
         try {
-            $disk->delete((string) $asset->storage_key);
+            if ($disk->delete((string) $asset->storage_key) === false) {
+                Log::warning('lms transcode: source cleanup failed', ['asset' => $this->assetId, 'academy' => $this->academyId]);
+            }
         } catch (Throwable $e) {
             Log::warning('lms transcode: source cleanup failed', ['asset' => $this->assetId, 'error' => $e->getMessage()]);
+        }
+
+        $this->reportOverage($bytes, (int) ($asset->size_bytes ?? 0));
+    }
+
+    /**
+     * The ladder is settled: if it weighs more than the source that was admitted and the academy is
+     * now past its cap, put that on the record. Never throws — the video is READY and stays READY.
+     */
+    private function reportOverage(int $ladderBytes, int $sourceBytes): void
+    {
+        if ($ladderBytes <= $sourceBytes) {
+            return; // this settlement took no extra room, whatever the academy's total is
+        }
+
+        try {
+            $usage = $this->inTenant(function () use ($ladderBytes, $sourceBytes): array {
+                $usage = LmsMedia::usage($this->academyId);
+                if ($usage['over_bytes'] > 0) {
+                    Audit::log('lms_media.over_cap', 'media_asset', $this->assetId, $this->academyId, self::SYSTEM_USER_ID, 'SUPER_ADMIN', after: [
+                        'source_bytes' => $sourceBytes,
+                        'ladder_bytes' => $ladderBytes,
+                        'used_bytes' => $usage['used_bytes'],
+                        'limit_bytes' => $usage['limit_bytes'],
+                        'over_bytes' => $usage['over_bytes'],
+                    ]);
+                }
+
+                return $usage;
+            });
+
+            if ($usage['over_bytes'] > 0) {
+                Log::warning('lms transcode: the finished ladder put the academy over its storage cap', [
+                    'asset' => $this->assetId, 'academy' => $this->academyId,
+                    'source_bytes' => $sourceBytes, 'ladder_bytes' => $ladderBytes, 'over_bytes' => $usage['over_bytes'],
+                ]);
+            }
+        } catch (Throwable $e) {
+            Log::warning('lms transcode: could not settle the final size against the cap', ['asset' => $this->assetId, 'error' => $e->getMessage()]);
         }
     }
 
@@ -221,7 +272,7 @@ final class TranscodeMediaJob implements ShouldQueue
             return null;
         }
 
-        return DB::table('media_assets')->where('id', $this->assetId)->first(['id', 'storage_key']);
+        return DB::table('media_assets')->where('id', $this->assetId)->first(['id', 'storage_key', 'size_bytes']);
     }
 
     /** Give the asset back, still PROCESSING, for the next delivery to take. Never throws. */

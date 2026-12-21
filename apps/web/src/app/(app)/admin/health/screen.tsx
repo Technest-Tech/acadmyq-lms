@@ -30,6 +30,7 @@ import { StatusChip, type ChipTone } from "@/components/admin/status-chip";
 import { Th, TR_HEAD } from "@/components/admin/table";
 import { useAuth } from "@/components/auth-provider";
 import { clientTabHref, type ClientTab } from "@/components/clients/client-summary";
+import { fmtBytes } from "@/components/clients/lms-format";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
@@ -72,6 +73,7 @@ const KNOWN_TASKS = new Set([
   "whatsapp-group-alerts",
   "purge-expired-recordings",
   "verify-custom-domains",
+  "lms-storage-sweep",
 ]);
 
 /** Where on the client page each problem gets fixed. */
@@ -85,6 +87,8 @@ const FIX_TAB: Record<AttentionCode, ClientTab> = {
   trial_ending: "subscription",
   inactive: "overview",
   never_signed_in: "overview",
+  storage_near: "lms",
+  storage_full: "lms",
 };
 
 const TASK_TONE: Record<ScheduledTask["state"], ChipTone> = {
@@ -542,6 +546,15 @@ function AttentionTab({ data }: { data: ClientAttention | null }) {
         return t("item.inactive", { days: num("days") });
       case "never_signed_in":
         return t("item.never_signed_in", { days: num("days") });
+      case "storage_near":
+      case "storage_full": {
+        const used = fmtBytes(Number(p.used_bytes ?? 0));
+        const limit = fmtBytes(Number(p.limit_bytes ?? 0));
+        if (item.code === "storage_near") return t("item.storage_near", { used, limit, percent: num("percent") });
+        return Number(p.over_bytes ?? 0) > 0
+          ? t("item.storage_over", { used, limit, over: fmtBytes(Number(p.over_bytes)) })
+          : t("item.storage_full", { used, limit });
+      }
     }
   };
 

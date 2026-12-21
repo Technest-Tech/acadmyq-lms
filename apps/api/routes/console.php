@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Console\Commands\SweepLmsStorage;
 use App\Jobs\AccountsDailyJob;
 use App\Jobs\AutoDeductUnreportedSessionsJob;
 use App\Jobs\BillGroupMonthsJob;
@@ -208,6 +209,19 @@ Schedule::command('demo:booking-messages')->everyMinute()->name('demo-booking-me
 | not grow unbounded. Idempotent and per-academy tenant-isolated, so missed/duplicated runs are safe.
 */
 Schedule::job(new PurgeExpiredRecordingsJob)->dailyAt('03:30')->name('purge-expired-recordings')->withoutOverlapping();
+
+/*
+| Course-platform storage cleanup (docs/lms/14 R6). Each night, per academy: remove upload
+| reservations whose link died long ago, FAILED uploads that stored nothing, ladders left under a
+| failed video, sources left behind a finished one, and folders no row owns — nothing younger than a
+| day, nothing a lesson, cover, book or article points at, never a video being processed. `--force`
+| because by hand the command is only a preview; `--unused` (files nothing points at) is never
+| scheduled. A background command, not a queued job: a storage listing can outlast the ordinary
+| queue's hand-out window. Bounded per run; the next night carries on where this one stopped.
+*/
+Schedule::command('lms:storage-sweep --force')->dailyAt('04:10')->name('lms-storage-sweep')->withoutOverlapping()->runInBackground()
+    ->onSuccess(fn () => JobRuns::ok(SweepLmsStorage::class))
+    ->onFailure(fn () => JobRuns::failed(SweepLmsStorage::class, 'The command exited with an error — see the schedule log.'));
 
 /*
 | Custom-domain DNS checks (docs/custom-domains). Every ten minutes, look at the client domains that

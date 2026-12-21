@@ -25,6 +25,12 @@ use Illuminate\Support\Facades\URL;
  */
 final class LmsMedia
 {
+    /** From this share of the cap the trainer and the Super Admin are warned (docs/lms/14 A11). */
+    public const NEAR_PERCENT = 80;
+
+    /** A row in one of these states is a reservation: space promised to an upload, nothing confirmed. */
+    public const RESERVED_STATUSES = ['PENDING', 'UPLOADING'];
+
     /** The configured media disk (s3-backed in prod, `local` in a storage-less dev box). */
     public static function disk(): string
     {
@@ -84,12 +90,110 @@ final class LmsMedia
         return $gb === null ? null : $gb * 1073741824;
     }
 
-    /** Bytes the academy currently holds across all media_assets (RLS-scoped), optionally excluding one. */
+    /**
+     * Seconds a reservation holds its declared bytes: the lifetime of its upload link, as configured.
+     * Once the link is dead no upload can begin on it, so the room it asked for is free again — an
+     * abandoned reservation must not refuse the next upload for ever (docs/lms/14 R6, A09).
+     */
+    public static function reservationSeconds(): int
+    {
+        return max(1, (int) config('lms.media.upload_ttl_minutes', 60)) * 60;
+    }
+
+    /**
+     * The instant before which a reservation has lapsed. `created_at` is the database's own clock (a
+     * column default), so it is compared with a value that carries its offset — a naive timestamp
+     * would be read in the session's time zone and land hours off.
+     */
+    public static function reservationCutoff(): string
+    {
+        return Carbon::now()->subSeconds(self::reservationSeconds())->toIso8601String();
+    }
+
+    /**
+     * Bytes the academy currently holds across its media_assets (RLS-scoped), optionally excluding
+     * one. Every row counts its `size_bytes` — a reservation only while its upload link is alive.
+     * A lapsed reservation's row stays until `lms:storage-sweep` removes it; it just weighs nothing.
+     *
+     * NOT MEASURED HERE: bytes delivered to learners. This is what is STORED, nothing else. A
+     * transfer meter would need the storage/CDN provider's own delivery logs, summed per academy by
+     * the `lms/<academy>/` key prefix and per billing period, ingested so that a log read twice is
+     * counted once — a count of the playback URLs this API signs says nothing about bytes served.
+     */
     public static function usedBytes(?string $excludeAssetId = null): int
     {
         return (int) DB::table('media_assets')
             ->when($excludeAssetId !== null, fn ($q) => $q->where('id', '!=', $excludeAssetId))
+            ->where(fn ($q) => $q
+                ->whereNotIn('status', self::RESERVED_STATUSES)
+                ->orWhere('created_at', '>', self::reservationCutoff()))
             ->sum('size_bytes');
+    }
+
+    /**
+     * Used against the cap, in the one shape every screen reads (the trainer's dashboard, the Super
+     * Admin's client page, the needs-attention list). Runs under the academy's own tenant context.
+     *
+     * @return array{used_bytes: int, limit_bytes: ?int, percent: ?int, state: string, over_bytes: int, near_percent: int}
+     */
+    public static function usage(string $academyId): array
+    {
+        return self::describe(self::usedBytes(), self::capBytes($academyId));
+    }
+
+    /**
+     * `state` is what a screen acts on:
+     *
+     *   ok    below {@see NEAR_PERCENT} of the cap, or no cap at all
+     *   near  from {@see NEAR_PERCENT} percent — a warning, nothing is refused yet
+     *   full  at or over the cap — every new upload is refused (402 `storage_limit_reached`)
+     *
+     * `over_bytes` is how far past the cap the academy is. That happens without anyone breaking a
+     * rule: a finished HLS ladder can be bigger than the source that was admitted, and a cap can be
+     * lowered. Nothing is deleted for it; it is shown, and uploads wait until there is room.
+     *
+     * @return array{used_bytes: int, limit_bytes: ?int, percent: ?int, state: string, over_bytes: int, near_percent: int}
+     */
+    public static function describe(int $usedBytes, ?int $capBytes): array
+    {
+        $state = 'ok';
+        if ($capBytes !== null) {
+            $state = match (true) {
+                $usedBytes >= $capBytes => 'full',
+                $usedBytes * 100 >= $capBytes * self::NEAR_PERCENT => 'near',
+                default => 'ok',
+            };
+        }
+
+        return [
+            'used_bytes' => $usedBytes,
+            'limit_bytes' => $capBytes,
+            'percent' => $capBytes === null || $capBytes <= 0 ? null : intdiv($usedBytes * 100, $capBytes),
+            'state' => $state,
+            'over_bytes' => $capBytes === null ? 0 : max(0, $usedBytes - $capBytes),
+            'near_percent' => self::NEAR_PERCENT,
+        ];
+    }
+
+    /**
+     * Seconds the cleanup (`lms:storage-sweep`) leaves anything alone. Whatever is configured, never
+     * less than twice the upload link's lifetime (one in which an upload may begin, one for it to
+     * finish and be confirmed) and never less than the transcode queue's whole window (a run that
+     * may still be writing its ladder).
+     */
+    public static function sweepGraceSeconds(): int
+    {
+        return max(
+            (int) config('lms.media.sweep_grace_hours', 24) * 3600,
+            2 * self::reservationSeconds(),
+            self::transcodeWindow(),
+        );
+    }
+
+    /** Seconds a stored file nothing points at must have been untouched before it is reported as unused. */
+    public static function sweepUnusedSeconds(): int
+    {
+        return max(self::sweepGraceSeconds(), (int) config('lms.media.sweep_unused_days', 7) * 86400);
     }
 
     /**

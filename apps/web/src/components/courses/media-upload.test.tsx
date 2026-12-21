@@ -202,6 +202,36 @@ describe("MediaUpload — a new upload", () => {
     expect(onChange).toHaveBeenLastCalledWith(null);
   });
 
+  // The plan's media storage is full (402 storage_limit_reached, docs/lms/v1 V1-06): the trainer is
+  // told that in their own language, not handed the API's English sentence.
+  it("says the plan's storage is full when the server refuses the reservation for that", async () => {
+    vi.mocked(api.requestMediaUpload).mockRejectedValue(
+      new api.ApiError(402, "Your plan storage is full.", { code: "storage_limit_reached" }),
+    );
+    const { onChange, container } = renderUpload({ acceptProcessing: true });
+
+    pickFile(container);
+    await advance();
+
+    expect(screen.getByText(M.storageFull)).toBeInTheDocument();
+    expect(screen.queryByText("Your plan storage is full.")).not.toBeInTheDocument();
+    expect(api.uploadFileToTarget).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("says the same when the file arrived but no longer fits at the confirm", async () => {
+    vi.mocked(api.confirmMediaUploaded).mockRejectedValue(
+      new api.ApiError(402, "Your plan storage is full.", { code: "storage_limit_reached" }),
+    );
+    const { onChange, container } = renderUpload({ acceptProcessing: true });
+
+    pickFile(container);
+    await advance();
+
+    expect(screen.getByText(M.storageFull)).toBeInTheDocument();
+    expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
   it("says the upload was cut off when the connection drops, and promises no resume", async () => {
     vi.mocked(api.uploadFileToTarget).mockRejectedValue(new api.MediaUploadError(null));
     const { container } = renderUpload({ acceptProcessing: true });

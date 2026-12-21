@@ -92,6 +92,17 @@ export function LmsDashboardScreen() {
       ? Math.round((storage.used_bytes / storage.limit_bytes) * 100)
       : undefined;
 
+  // The server decides when to warn (from 80% of the cap) and when uploads stop (at the cap). Past
+  // the cap is possible without anyone's mistake: a finished video can weigh more than its upload.
+  const storageNotice =
+    storage?.state === "full"
+      ? (storage.over_bytes ?? 0) > 0
+        ? t("storageOver", { over: formatBytes(storage.over_bytes ?? 0, locale) })
+        : t("storageFull")
+      : storage?.state === "near"
+        ? t("storageNear", { percent: storage.percent ?? storagePct ?? 0 })
+        : null;
+
   return (
     <div className="space-y-6 pb-4">
       <LmsHero
@@ -115,6 +126,12 @@ export function LmsDashboardScreen() {
 
       {!loading && data.site.subdomain === null && (
         <AlertBanner variant="info" message={t("noSubdomain")} />
+      )}
+
+      {storageNotice !== null && (
+        <div data-testid="storage-notice" data-state={storage?.state}>
+          <AlertBanner variant={storage?.state === "full" ? "error" : "info"} message={storageNotice} />
+        </div>
       )}
 
       {/* ── Key metrics ── */}

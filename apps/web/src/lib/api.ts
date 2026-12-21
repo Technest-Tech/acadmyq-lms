@@ -1696,6 +1696,11 @@ export interface LmsUsageRow {
   active_codes: number;
   redeemed_codes: number;
   storage_bytes: number;
+  /** The cap the upload path enforces, and where the client stands against it. */
+  storage_limit_bytes?: number | null;
+  storage_percent?: number | null;
+  storage_state?: "ok" | "near" | "full";
+  storage_over_bytes?: number;
   media_processing: number;
   media_failed: number;
   certificates: number;
@@ -1713,7 +1718,24 @@ export interface LmsUsageTotals {
   enrollments: number;
   redeemed_codes: number;
   storage_bytes: number;
+  /** How many listed clients are close to their storage cap, and how many are at or over it. */
+  storage_near?: number;
+  storage_full?: number;
   certificates: number;
+}
+
+/**
+ * Media storage against the plan's cap, as the upload path counts it (App\Support\LmsMedia::usage).
+ * `near` from `near_percent` of the cap; `full` at the cap, when every new upload is refused.
+ * `over_bytes` is how far past the cap — a finished video can weigh more than the file uploaded.
+ */
+export interface LmsStorageUsage {
+  used_bytes: number;
+  limit_bytes: number | null;
+  percent?: number | null;
+  state?: "ok" | "near" | "full";
+  over_bytes?: number;
+  near_percent?: number;
 }
 
 /** The LMS client roster (catalogue, learners, enrolment, storage) + platform totals. */
@@ -1800,6 +1822,8 @@ export interface LmsAcademyDetail {
     quiz_attempts: number;
     completed_lessons: number;
   };
+  /** Counted storage against the enforced cap; `stats.storage_bytes` is the same counted figure. */
+  storage?: LmsStorageUsage;
   courses: LmsAcademyCourse[];
   learners: LmsAcademyLearner[];
   recent_enrollments: {
@@ -6299,7 +6323,9 @@ export type AttentionCode =
   | "trial_ended"
   | "trial_ending"
   | "inactive"
-  | "never_signed_in";
+  | "never_signed_in"
+  | "storage_near"
+  | "storage_full";
 
 export interface AttentionItem {
   code: AttentionCode;
@@ -7672,7 +7698,7 @@ export interface LmsDashboard {
     /** Learners holding at least one ACTIVE download entitlement. */
     product_owners: number;
   };
-  storage: { used_bytes: number; limit_bytes: number | null };
+  storage: LmsStorageUsage;
   site: {
     subdomain: string | null;
     /** Absolute URL once DNS is configured, else the in-app `/learn/<subdomain>` path. */
