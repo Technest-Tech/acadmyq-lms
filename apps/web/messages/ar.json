@@ -5793,7 +5793,8 @@
       "never_signed_in": "لم يدخل أحد ولا مرة — أُنشئ منذ {days} يومًا.",
       "storage_near": "مساحة وسائط الدورات قاربت الحد: {used} من {limit} ({percent}%).",
       "storage_full": "مساحة وسائط الدورات ممتلئة ({used} من {limit}) — رفع الملفات الجديدة مرفوض.",
-      "storage_over": "مساحة وسائط الدورات تجاوزت الحد بـ{over} ({used} من {limit}) — رفع الملفات الجديدة مرفوض."
+      "storage_over": "مساحة وسائط الدورات تجاوزت الحد بـ{over} ({used} من {limit}) — رفع الملفات الجديدة مرفوض.",
+      "lms_period_ended": "الفترة المدفوعة لمنصة الدورات انتهت منذ {days} يومًا ولم تُجدَّد."
     }
   },
   "platformSettings": {
@@ -6803,6 +6804,38 @@
         "clear": "مسح التخصيص",
         "inherit": "وراثة",
         "inheriting": "يتبع حدود الخطة."
+      },
+      "period": {
+        "title": "الفترة المدفوعة",
+        "state": {
+          "trial": "تجربة",
+          "trial_ended": "انتهت التجربة",
+          "active": "سارية",
+          "ended": "انتهت ولم تُجدَّد",
+          "paused": "موقوفة"
+        },
+        "interval": {
+          "MONTHLY": "شهري",
+          "YEARLY": "سنوي"
+        },
+        "trialEnds": "التجربة تنتهي {date}",
+        "trialEnded": "التجربة انتهت {date}",
+        "endsOn": "مدفوعة حتى {date}",
+        "endedFlag": "الفترة المدفوعة انتهت {date} ولم تُجدَّد.",
+        "noEnd": "لا يوجد تاريخ انتهاء",
+        "notPaidHint": "التجديد للفترة المدفوعة فقط. فعّل منصة الدورات أو استأنفها من تبويب الاشتراك.",
+        "renew": "تجديد فترة",
+        "confirmEarly": "يضيف التجديد {interval, select, YEARLY {سنة} MONTHLY {شهرًا} other {فترة}} بعد {date}.",
+        "confirmLate": "الفترة انتهت. يبدأ التجديد من اليوم لمدة {interval, select, YEARLY {سنة} MONTHLY {شهر} other {فترة}}.",
+        "reference": "مرجع الدفع (اختياري)",
+        "referencePlaceholder": "رقم الإيصال أو التحويل",
+        "cancel": "إلغاء",
+        "confirm": "تجديد",
+        "renewed": "تم التجديد. مدفوعة حتى {date}.",
+        "replayed": "هذا المرجع مسجّل من قبل. لم يُضف شيء.",
+        "failed": "تعذّر التجديد.",
+        "history": "آخر التجديدات",
+        "historyLine": "من {from} إلى {to}"
       },
       "courses": {
         "title": "الدورات",
@@ -10864,7 +10897,7 @@
       "booksHint": "{published} منشور · {owners} مشترٍ",
       "certificates": "الشهادات الصادرة",
       "storage": "مساحة الوسائط",
-      "storageUncapped": "غير محدودة في خطتك",
+      "storageUncapped": "لم يُحدَّد حد",
       "storageOf": "من {limit}",
       "topCourses": "أبرز الدورات",
       "noCourses": "لا توجد دورات بعد.",
@@ -10894,6 +10927,36 @@
         "coursesDesc": "أضف الأقسام والدروس والاختبارات",
         "codesTitle": "أنشئ رموز وصول",
         "codesDesc": "وزّع رموزًا تفتح الدورات"
+      },
+      "plan": {
+        "title": "خطتك",
+        "trial": "تجربة مجانية: {days, plural, =0 {باقي أقل من يوم} one {باقي يوم واحد} two {باقي يومان} few {باقي # أيام} many {باقي # يومًا} other {باقي # يوم}}، تنتهي في {date}",
+        "trialNoEnd": "تجربة مجانية",
+        "trialEnded": "انتهت تجربتك في {date}",
+        "active": "مدفوعة حتى {date}",
+        "activeNoEnd": "مفعّلة",
+        "ended": "انتهت فترتك المدفوعة في {date} ولم تُجدَّد",
+        "paused": "خطتك متوقفة",
+        "interval": {
+          "MONTHLY": "شهري",
+          "QUARTERLY": "كل 3 شهور",
+          "SEMI_ANNUAL": "كل 6 شهور",
+          "YEARLY": "سنوي"
+        },
+        "usageCourses": "الدورات المنشورة",
+        "usageLearners": "المتعلّمون النشطون",
+        "usageStorage": "مساحة الوسائط",
+        "usedOf": "{used} من {limit}",
+        "noLimit": "{used} · لم يُحدَّد حد",
+        "price": "سعرك",
+        "pay": "ادفع وجدّد",
+        "payHint": "يمكنك الدفع من «خطتك» أدناه.",
+        "contact": "للتجديد تواصل معنا.",
+        "bannerTrial": "تنتهي تجربتك في {date}، {days, plural, =0 {بعد أقل من يوم} one {بعد يوم واحد} two {بعد يومين} few {بعد # أيام} many {بعد # يومًا} other {بعد # يوم}}.",
+        "bannerTrialEnded": "انتهت تجربتك في {date}.",
+        "bannerActive": "تنتهي فترتك المدفوعة في {date}، {days, plural, =0 {بعد أقل من يوم} one {بعد يوم واحد} two {بعد يومين} few {بعد # أيام} many {بعد # يومًا} other {بعد # يوم}}.",
+        "bannerEnded": "انتهت فترتك المدفوعة في {date} ولم تُجدَّد.",
+        "bannerPaused": "خطتك متوقفة."
       }
     },
     "site": {

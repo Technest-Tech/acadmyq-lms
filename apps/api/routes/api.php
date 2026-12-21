@@ -603,6 +603,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::put('/admin/clients/{id}/modules/{module}/features', [ClientController::class, 'updateModuleFeatures']);
     Route::post('/admin/clients/{id}/modules/{module}/subscription/trial', [ClientController::class, 'extendTrial']);
     Route::post('/admin/clients/{id}/modules/{module}/subscription/activate', [ClientController::class, 'activateModule']);
+    Route::post('/admin/clients/{id}/modules/{module}/subscription/renew', [ClientController::class, 'renewModule']); // once per reference
     Route::post('/admin/clients/{id}/modules/{module}/subscription/pause', [ClientController::class, 'pauseModule']);
     Route::post('/admin/clients/{id}/modules/{module}/subscription/end', [ClientController::class, 'endModule']);
 

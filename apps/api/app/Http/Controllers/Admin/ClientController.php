@@ -463,6 +463,47 @@ final class ClientController extends Controller
         return response()->json(['subscription' => $sub]);
     }
 
+    /**
+     * POST /admin/clients/{id}/modules/{module}/subscription/renew — the client paid for one more
+     * period ({@see ModuleBilling::renew()}). `reference` names what it answers: the payment in the
+     * book, or the key the screen made once for the click. The same reference again answers 200 with
+     * the same renewal (`replayed: true`) and extends nothing. A payment recorded in the client's
+     * account does NOT renew by itself: the office decides, here.
+     */
+    public function renewModule(Request $request, string $id, string $module): JsonResponse
+    {
+        Gate::authorize('academy_billing.manage');
+        $module = $this->normalizeModule($module);
+        $this->assertAcademyExists($id);
+
+        $data = $request->validate([
+            'reference' => ['required', 'string', 'min:1', 'max:120'],
+        ]);
+        $ctx = app(AuthContext::class);
+
+        $result = $this->inAcademyContext($id, function () use ($id, $module, $data, $ctx) {
+            $result = $this->modules->renew($id, $module, (string) $data['reference'], $ctx->userId);
+            if ($result === null) {
+                abort(404, 'That module is not enabled for this client.');
+            }
+            if (! $result['replayed']) {
+                $renewal = $result['renewal'];
+                Audit::log('module_subscription.renewed', 'module_subscription', (string) $renewal->subscription_id, $id, $ctx->userId, 'SUPER_ADMIN',
+                    after: [
+                        'module' => $module,
+                        'reference' => $renewal->reference,
+                        'billing_interval' => $renewal->billing_interval,
+                        'current_period_end' => $renewal->period_end,
+                    ],
+                    before: ['current_period_end' => $renewal->previous_period_end]);
+            }
+
+            return $result;
+        });
+
+        return response()->json($result);
+    }
+
     /** POST /admin/clients/{id}/modules/{module}/subscription/pause — scoped suspension (M-BILL-2). */
     public function pauseModule(string $id, string $module): JsonResponse
     {

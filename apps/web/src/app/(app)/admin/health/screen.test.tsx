@@ -219,6 +219,31 @@ describe("SystemHealthScreen", () => {
     ).toHaveAttribute("href", "/admin/clients/c3?tab=lms");
   });
 
+  // The course platform's paid period (docs/lms/v1 V1-07): ran out without a renewal is a warning,
+  // renewed from the client's course-platform tab.
+  it("lists a course platform whose paid period ended without a renewal", async () => {
+    vi.mocked(api.getClientAttention).mockResolvedValue(
+      attention([
+        {
+          id: "c9",
+          name: "Lapsed Trainer",
+          client_type: "LMS",
+          severity: "WARN",
+          items: [
+            { code: "lms_period_ended", severity: "WARN", params: { since: "2027-03-10T12:00:00Z", days: 12 } },
+          ],
+        },
+      ]),
+    );
+    render(wrap());
+
+    expect(
+      within(await screen.findByTestId("attention-c9")).getByText(
+        "The course platform's paid period ended 12 days ago and has not been renewed.",
+      ),
+    ).toHaveAttribute("href", "/admin/clients/c9?tab=lms");
+  });
+
   it("names the nightly storage clean-up in words on the system tab", async () => {
     nav.params = new URLSearchParams("tab=system");
     vi.mocked(api.getSystemHealth).mockResolvedValue(

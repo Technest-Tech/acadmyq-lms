@@ -17,7 +17,7 @@ use Illuminate\Support\Carbon;
  *
  *   CRIT  the client is being hurt now (reminders not going out, lessons stopped, money late,
  *         course uploads refused because the storage is full)
- *   WARN  it will hurt soon, or it is drifting
+ *   WARN  it will hurt soon, or it is drifting (a course platform's paid period ran out unrenewed)
  */
 final class ClientAttention
 {
@@ -167,6 +167,18 @@ final class ClientAttention
             } elseif (($storage['state'] ?? null) === 'near') {
                 $add('storage_near', 'WARN', $params);
             }
+        }
+
+        // ── Course-platform paid period ─────────────────────────────────────────────────────
+        // `lms_period` is the course platform's SubscriptionStanding. A paid period that ran out
+        // without a renewal: the client keeps working (a paying client is stopped only on the
+        // owner's word), so this is a WARN — someone should collect, renew, or decide.
+        $period = is_array($row['lms_period'] ?? null) ? $row['lms_period'] : null;
+        if ($period !== null && ($period['state'] ?? null) === 'ended' && is_string($period['since'] ?? null)) {
+            $add('lms_period_ended', 'WARN', [
+                'since' => $period['since'],
+                'days' => (int) floor(Carbon::parse($period['since'])->diffInDays($now, true)),
+            ]);
         }
 
         // ── Is anyone there? ────────────────────────────────────────────────────────────────

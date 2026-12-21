@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Support\AcademySuspension;
 use App\Support\FeatureCatalog;
 use App\Support\ModuleSubscriptionBackfill;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -362,26 +363,146 @@ final class ModuleBilling
         return $this->current($academyId, $module);
     }
 
-    /** Convert the module's trial (or paused sub) to live paid and open its first period. */
+    /**
+     * Convert the module's trial (or paused sub) to live paid and open its first period.
+     *
+     * A module that is already paid and inside a running period keeps that period: activating it
+     * again (a second click, an agreement saved twice) must never throw away time the client paid
+     * for. Lengthening a paid period is {@see renew()}'s job, once per payment. A trial, a paused
+     * module, or a paid one whose period has run out still opens a fresh period from now.
+     *
+     * Period dates are bound with their offset: a bare Carbon lands hours off under a database
+     * session that is not on UTC.
+     */
     public function activate(string $academyId, string $module): object
     {
         $this->assertModule($module);
         $sub = $this->ensure($academyId, $module);
         $now = now();
 
-        DB::table('module_subscriptions')->where('id', $sub->id)->update([
+        $update = [
             'status' => 'ACTIVE',
             'is_trial' => false,
-            'activated_at' => $sub->activated_at ?? $now,
-            'current_period_start' => $now,
-            'current_period_end' => $this->periodEnd($now, (string) $sub->billing_interval),
+            'activated_at' => $sub->activated_at ?? $now->toIso8601String(),
             'updated_at' => $now,
-        ]);
+        ];
+        if (! $this->inRunningPaidPeriod($sub, $now)) {
+            $update['current_period_start'] = $now->toIso8601String();
+            $update['current_period_end'] = $this->periodEnd($now, (string) $sub->billing_interval)->toIso8601String();
+        }
+
+        DB::table('module_subscriptions')->where('id', $sub->id)->update($update);
 
         $this->recompute($academyId);
         $this->restoreAccess($academyId);
 
         return $this->current($academyId, $module);
+    }
+
+    /**
+     * Renew a paid module for one more interval (docs/lms/v1 V1-07): the Super Admin records that
+     * the client paid for the next period.
+     *
+     * The new period runs from the LATER of now and the current end: renewed early, a whole interval
+     * is added to what is left; renewed late (the period already ran out), it starts on the day the
+     * renewal is recorded and the days in between are not charged back.
+     *
+     * `$reference` names what the renewal answers (the payment in the book, or the key the Super
+     * Admin screen made for one click). The same reference for the same client and module is ONE
+     * renewal: sent again it changes nothing and answers with that renewal (`replayed`), even if the
+     * module was paused since. Renewals of one module take turns at an advisory lock, so two at the
+     * same moment neither extend twice nor overwrite each other's end; the unique index on the
+     * reference is the floor under the lock.
+     *
+     * Only an ACTIVE paid module is renewed: a trial is converted with {@see activate()}, and a
+     * paused one is resumed first — a renewal never lifts a pause, and never touches the client's
+     * own status (an administrative suspension stays what it is). Null when the client holds no
+     * live sub for the module.
+     *
+     * @return array{subscription: ?object, renewal: object, replayed: bool}|null
+     */
+    public function renew(string $academyId, string $module, string $reference, ?string $actorId): ?array
+    {
+        $this->assertModule($module);
+        $reference = trim($reference);
+        if ($reference === '' || mb_strlen($reference) > 120) {
+            throw ValidationException::withMessages(['reference' => ['A renewal needs a reference of at most 120 characters.']]);
+        }
+
+        try {
+            return DB::transaction(fn (): ?array => $this->applyRenewal($academyId, $module, $reference, $actorId));
+        } catch (UniqueConstraintViolationException) {
+            // Only reachable by a writer that skipped the lock: the row it collided with is the answer.
+            $done = $this->renewalByReference($academyId, $module, $reference);
+            if ($done === null) {
+                throw new \LogicException('A renewal collided on its reference but none was found.');
+            }
+
+            return ['subscription' => $this->current($academyId, $module), 'renewal' => $done, 'replayed' => true];
+        }
+    }
+
+    /** @return array{subscription: ?object, renewal: object, replayed: bool}|null */
+    private function applyRenewal(string $academyId, string $module, string $reference, ?string $actorId): ?array
+    {
+        DB::select('select pg_advisory_xact_lock(hashtextextended(?, 0))', ["module-renewal:{$academyId}:{$module}"]);
+
+        $done = $this->renewalByReference($academyId, $module, $reference);
+        if ($done !== null) {
+            return ['subscription' => $this->current($academyId, $module), 'renewal' => $done, 'replayed' => true];
+        }
+
+        $sub = DB::table('module_subscriptions')
+            ->where('academy_id', $academyId)
+            ->where('module', $module)
+            ->where('status', '<>', 'ENDED')
+            ->lockForUpdate()
+            ->first();
+        if ($sub === null) {
+            return null;
+        }
+        if ($sub->status !== 'ACTIVE' || (bool) $sub->is_trial) {
+            // Nothing is written before this check, so the request's transaction has nothing to keep.
+            abort(response()->json([
+                'code' => 'renewal_not_paid',
+                'message' => 'Only a paid, running module is renewed. Convert a trial with activate, and resume a paused module first.',
+            ], 422));
+        }
+
+        $now = now();
+        $previousEnd = $sub->current_period_end !== null ? Carbon::parse($sub->current_period_end) : null;
+        $late = $previousEnd === null || ! $previousEnd->greaterThan($now);
+        $from = $late ? $now->copy() : $previousEnd->copy();
+        $interval = (string) $sub->billing_interval;
+        $newEnd = $this->nextPeriodEnd($from, $interval);
+
+        $update = ['current_period_end' => $newEnd->toIso8601String(), 'updated_at' => $now];
+        if ($late || $sub->current_period_start === null) {
+            $update['current_period_start'] = $from->toIso8601String();
+        }
+        DB::table('module_subscriptions')->where('id', $sub->id)->update($update);
+
+        $id = (string) Str::uuid();
+        DB::table('module_subscription_renewals')->insert([
+            'id' => $id,
+            'academy_id' => $academyId,
+            'subscription_id' => $sub->id,
+            'module' => $module,
+            'reference' => $reference,
+            'billing_interval' => $interval,
+            'previous_period_end' => $previousEnd?->toIso8601String(),
+            'period_start' => $from->toIso8601String(),
+            'period_end' => $newEnd->toIso8601String(),
+            'renewed_by' => $actorId,
+        ]);
+
+        $this->recompute($academyId);
+
+        return [
+            'subscription' => $this->current($academyId, $module),
+            'renewal' => DB::table('module_subscription_renewals')->where('id', $id)->first(),
+            'replayed' => false,
+        ];
     }
 
     /**
@@ -970,6 +1091,34 @@ final class ModuleBilling
     private function periodEnd(Carbon $start, string $interval): Carbon
     {
         return $interval === 'YEARLY' ? $start->copy()->addYear() : $start->copy()->addMonth();
+    }
+
+    /** A paid module still inside its period — activating it again must leave that period alone. */
+    private function inRunningPaidPeriod(object $sub, Carbon $now): bool
+    {
+        return $sub->status === 'ACTIVE'
+            && ! (bool) $sub->is_trial
+            && $sub->current_period_end !== null
+            && Carbon::parse($sub->current_period_end)->greaterThan($now);
+    }
+
+    /**
+     * One interval after $from, never spilling into the month after (31 January + a month is the end
+     * of February, not 3 March), so a run of renewals does not drift off the client's day.
+     */
+    private function nextPeriodEnd(Carbon $from, string $interval): Carbon
+    {
+        return $interval === 'YEARLY' ? $from->copy()->addYearsNoOverflow(1) : $from->copy()->addMonthsNoOverflow(1);
+    }
+
+    /** The renewal already recorded under this reference for the client's module, or null. */
+    private function renewalByReference(string $academyId, string $module, string $reference): ?object
+    {
+        return DB::table('module_subscription_renewals')
+            ->where('academy_id', $academyId)
+            ->where('module', $module)
+            ->where('reference', $reference)
+            ->first();
     }
 
     private function assertModule(string $module): void

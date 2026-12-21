@@ -9,6 +9,7 @@ use App\Services\FinanceLedger;
 use App\Support\Audit;
 use App\Support\AuthContext;
 use App\Support\ClientAttention;
+use App\Support\Lms\PeriodOversight;
 use App\Support\Lms\StorageOversight;
 use App\Support\SystemHealth;
 use Illuminate\Http\JsonResponse;
@@ -60,6 +61,17 @@ final class SystemHealthController extends Controller
      */
     private function withLmsStorage(array $facts): array
     {
+        // And each one's paid period (docs/lms/v1 V1-07), so a period that ran out unrenewed is named.
+        try {
+            $periods = DB::transaction(fn (): array => PeriodOversight::all());
+        } catch (\Throwable) {
+            $periods = [];
+        }
+        $facts = array_map(
+            static fn (array $row): array => $row + ['lms_period' => $periods[(string) ($row['id'] ?? '')]['standing'] ?? null],
+            $facts,
+        );
+
         try {
             $storage = DB::transaction(fn (): array => StorageOversight::all(app(AuthContext::class)));
         } catch (\Throwable) {

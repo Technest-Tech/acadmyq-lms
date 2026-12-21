@@ -3,6 +3,7 @@
 import {
   Award,
   BookOpen,
+  CalendarClock,
   GraduationCap,
   HardDrive,
   Layers,
@@ -16,19 +17,23 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { StatTile } from "@/components/admin/stat-tile";
+import { StatusChip, type ChipTone } from "@/components/admin/status-chip";
 import { Th, TR_HEAD } from "@/components/admin/table";
 import { useAuth } from "@/components/auth-provider";
 import { AlertBanner } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { useToast, type ToastApi } from "@/components/ui/toast";
 import {
   ApiError,
   getLmsAcademy,
+  renewClientModule,
   setLmsCourseStatus,
   setLmsLearnerStatus,
   setLmsLimits,
   type LmsAcademyDetail,
   type LmsCourseStatus,
   type LmsLimits,
+  type SubscriptionState,
 } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -81,7 +86,9 @@ function reportError(
  * to the course platform alone: capacity caps, course takedown, learner blocking.
  *
  * The module's own lifecycle (trial, price, pause) is the Subscription tab's, and the site's
- * address is the Settings tab's — one writer per fact, so neither is repeated here.
+ * address is the Settings tab's — one writer per fact, so neither is repeated here. The one
+ * exception is the paid period: its end, an "ended, not renewed" flag and the renew button sit
+ * here, because this is where a lapsed course platform is looked at.
  */
 export function ClientLmsTab({ clientId }: { clientId: string }) {
   const academyId = clientId;
@@ -184,6 +191,8 @@ export function ClientLmsTab({ clientId }: { clientId: string }) {
             />
           </div>
 
+          {detail.period && <PeriodCard period={detail.period} clientId={clientId} onRenewed={load} />}
+
           {/* Controls */}
           <LimitsCard
             key={JSON.stringify(detail.academy.lms_overrides)}
@@ -238,6 +247,161 @@ function storageSub(detail: LmsAcademyDetail, t: ReturnType<typeof useTranslatio
   }
   if (usage?.state === "near") return t("detail.storageNear", { cap, percent: usage.percent ?? 0 });
   return t("detail.ofCap", { cap });
+}
+
+const PERIOD_TONE: Record<SubscriptionState, ChipTone> = {
+  active: "good",
+  trial: "warn",
+  trial_ended: "crit",
+  ended: "crit",
+  paused: "neutral",
+};
+
+/**
+ * The paid period that governs the course platform: when it ends, a flag once it ended without a
+ * renewal, the latest renewals, and the renew button (Super Admin with billing rights, paid periods
+ * only — the API refuses a trial or a paused module).
+ *
+ * One reference is made when the confirmation opens and is sent again on a retry, so a double click
+ * or a timed-out request that did land adds one period, not two. A typed payment reference (the
+ * receipt number, say) replaces it and is just as safe to send twice.
+ */
+function PeriodCard({
+  period,
+  clientId,
+  onRenewed,
+}: {
+  period: NonNullable<LmsAcademyDetail["period"]>;
+  clientId: string;
+  onRenewed: () => Promise<void>;
+}) {
+  const t = useTranslations("adminLms.detail.period");
+  const locale = useLocale();
+  const toast = useToast();
+  const { can } = useAuth();
+  const [confirming, setConfirming] = useState<{ ref: string; typed: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const { standing } = period;
+  const fmtDate = (s: string | null) => (s ? new Date(s).toLocaleDateString(locale, { dateStyle: "medium" }) : "—");
+  const paid = standing.state === "active" || standing.state === "ended";
+  const canRenew = paid && can("academy_billing.manage");
+  const interval = standing.interval ?? period.renewals[0]?.billing_interval ?? null;
+
+  const open = () => setConfirming({ ref: crypto.randomUUID(), typed: "" });
+
+  const renew = async () => {
+    if (!confirming) return;
+    const reference = confirming.typed.trim() || confirming.ref;
+    setBusy(true);
+    try {
+      const result = await renewClientModule(clientId, period.module, reference);
+      toast.success(result.replayed ? t("replayed") : t("renewed", { date: fmtDate(result.renewal.period_end) }));
+      setConfirming(null);
+      await onRenewed();
+    } catch (e) {
+      // The confirmation stays open with the same reference: trying again cannot add a second period.
+      const code = e instanceof ApiError ? (e.body as { code?: string } | undefined)?.code : undefined;
+      if (code === "renewal_not_paid") toast.error(t("notPaidHint"));
+      else reportError(toast, e, t("failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const endLine = !standing.ends_at
+    ? t("noEnd")
+    : standing.state === "trial"
+      ? t("trialEnds", { date: fmtDate(standing.ends_at) })
+      : standing.state === "trial_ended"
+        ? t("trialEnded", { date: fmtDate(standing.ends_at) })
+        : t("endsOn", { date: fmtDate(standing.ends_at) });
+
+  return (
+    <section className="bg-card rounded-xl p-5 shadow-sm ring-1 ring-foreground/[0.06]" data-testid="lms-period-card">
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <CalendarClock className="text-muted-foreground size-4" aria-hidden />
+        <h2 className="text-sm font-semibold">{t("title")}</h2>
+        <StatusChip tone={PERIOD_TONE[standing.state]} dot>
+          <span data-testid="lms-period-state" data-state={standing.state}>
+            {t(`state.${standing.state}`)}
+          </span>
+        </StatusChip>
+        {interval && <span className="text-muted-foreground text-xs">{t(`interval.${interval}`)}</span>}
+      </div>
+
+      {standing.state === "ended" ? (
+        <div data-testid="lms-period-ended">
+          <AlertBanner variant="error" message={t("endedFlag", { date: fmtDate(standing.since) })} />
+        </div>
+      ) : (
+        <p className="text-sm" data-testid="lms-period-end">
+          {endLine}
+        </p>
+      )}
+
+      {!paid && <p className="text-muted-foreground mt-2 text-xs">{t("notPaidHint")}</p>}
+
+      {canRenew &&
+        (confirming === null ? (
+          <div className="mt-4">
+            <Button size="sm" onClick={open} data-testid="lms-period-renew">
+              {t("renew")}
+            </Button>
+          </div>
+        ) : (
+          <div className="bg-muted/40 mt-4 space-y-3 rounded-lg border p-3 text-sm" data-testid="lms-period-confirm">
+            <p>
+              {standing.state === "ended" || !standing.ends_at
+                ? t("confirmLate", { interval: interval ?? "other" })
+                : t("confirmEarly", { interval: interval ?? "other", date: fmtDate(standing.ends_at) })}
+            </p>
+            <div>
+              <label htmlFor="lms-period-reference" className="mb-1 block text-xs font-medium">
+                {t("reference")}
+              </label>
+              <input
+                id="lms-period-reference"
+                value={confirming.typed}
+                maxLength={120}
+                onChange={(e) => setConfirming((c) => (c ? { ...c, typed: e.target.value } : c))}
+                placeholder={t("referencePlaceholder")}
+                className="bg-background w-full max-w-xs rounded-lg border px-3 py-1.5 text-sm"
+                data-testid="lms-period-reference"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="outline" onClick={() => setConfirming(null)} disabled={busy}>
+                {t("cancel")}
+              </Button>
+              <Button size="sm" onClick={() => void renew()} disabled={busy} data-testid="lms-period-confirm-renew">
+                {busy && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
+                {t("confirm")}
+              </Button>
+            </div>
+          </div>
+        ))}
+
+      {period.renewals.length > 0 && (
+        <div className="mt-4">
+          <p className="text-muted-foreground mb-1.5 text-xs font-medium">{t("history")}</p>
+          <ul className="divide-y rounded-lg border" data-testid="lms-period-renewals">
+            {period.renewals.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-xs">
+                <span className="tabular-nums">
+                  {t("historyLine", { from: fmtDate(r.period_start), to: fmtDate(r.period_end) })}
+                </span>
+                <span className="text-muted-foreground truncate font-mono text-[11px]" title={r.reference}>
+                  {r.reference}
+                </span>
+                <span className="text-muted-foreground tabular-nums">{fmtDate(r.created_at)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
 }
 
 /**

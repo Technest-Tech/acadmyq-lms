@@ -89,6 +89,7 @@ const FIX_TAB: Record<AttentionCode, ClientTab> = {
   never_signed_in: "overview",
   storage_near: "lms",
   storage_full: "lms",
+  lms_period_ended: "lms",
 };
 
 const TASK_TONE: Record<ScheduledTask["state"], ChipTone> = {
@@ -555,6 +556,8 @@ function AttentionTab({ data }: { data: ClientAttention | null }) {
           ? t("item.storage_over", { used, limit, over: fmtBytes(Number(p.over_bytes)) })
           : t("item.storage_full", { used, limit });
       }
+      case "lms_period_ended":
+        return t("item.lms_period_ended", { days: num("days") });
     }
   };
 

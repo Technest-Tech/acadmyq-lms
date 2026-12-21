@@ -4,6 +4,7 @@ import {
   ArrowRight,
   Award,
   BookOpen,
+  CalendarClock,
   Check,
   Copy,
   ExternalLink,
@@ -18,6 +19,7 @@ import {
   Ticket,
   TrendingUp,
   Users,
+  Wallet,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -36,8 +38,9 @@ import {
   StatCard,
 } from "@/components/courses/lms-ui";
 import { AlertBanner } from "@/components/ui/alert";
+import { academyTimeZone } from "@/lib/academy-clock";
 import { getLmsDashboard, type LmsDashboard } from "@/lib/api";
-import { formatNumber } from "@/lib/money";
+import { formatMoney, formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 /**
@@ -127,6 +130,8 @@ export function LmsDashboardScreen() {
       {!loading && data.site.subdomain === null && (
         <AlertBanner variant="info" message={t("noSubdomain")} />
       )}
+
+      {data?.plan && <PlanNotice plan={data.plan} />}
 
       {storageNotice !== null && (
         <div data-testid="storage-notice" data-state={storage?.state}>
@@ -242,6 +247,8 @@ export function LmsDashboardScreen() {
           />
         </div>
       </section>
+
+      {data?.plan && <PlanCard plan={data.plan} storage={data.storage} />}
 
       {/* ── Storage + quick actions ── */}
       <section className="grid grid-cols-1 gap-4 lg:grid-cols-3">
@@ -446,6 +453,180 @@ function SiteActions({
         <RefreshCw className={cn("size-4", refreshing && "animate-spin")} />
       </button>
     </div>
+  );
+}
+
+type Plan = NonNullable<LmsDashboard["plan"]>;
+
+/** A date in the academy's own clock, as the rest of the panel shows dates. */
+function planDate(iso: string | null, locale: string): string {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: academyTimeZone() }).format(new Date(iso));
+}
+
+/**
+ * The warning above everything else (docs/lms/v1 V1-07): from a few days before a trial or a paid
+ * period ends (the server decides when — `standing.warn`), and after a paid period ran out without
+ * a renewal. In-app only. Says how to act: the pay page for the owner, else to contact us.
+ */
+function PlanNotice({ plan }: { plan: Plan }) {
+  const t = useTranslations("lms.dashboard.plan");
+  const locale = useLocale();
+  const s = plan.standing;
+  if (!s.warn) return null;
+
+  const date = planDate(s.state === "trial" || s.state === "active" ? s.ends_at : s.since, locale);
+  const days = s.days_left ?? 0;
+  const status =
+    s.state === "trial"
+      ? t("bannerTrial", { date, days })
+      : s.state === "active"
+        ? t("bannerActive", { date, days })
+        : s.state === "trial_ended"
+          ? t("bannerTrialEnded", { date })
+          : s.state === "ended"
+            ? t("bannerEnded", { date })
+            : t("bannerPaused");
+  const action = plan.pay_url ? t("payHint") : t("contact");
+  const ended = s.state === "ended" || s.state === "trial_ended" || s.state === "paused";
+
+  return (
+    <div data-testid="plan-notice" data-state={s.state}>
+      <AlertBanner variant={ended ? "error" : "info"} message={`${status} ${action}`} />
+    </div>
+  );
+}
+
+/**
+ * The trainer's plan: where it stands, what is used against the caps, what this client agreed to
+ * pay (only ever their own price, from their account — never a catalogue figure) and how to renew.
+ * A cap nobody set reads "no limit set", never "unlimited".
+ */
+function PlanCard({ plan, storage }: { plan: Plan; storage: LmsDashboard["storage"] }) {
+  const t = useTranslations("lms.dashboard.plan");
+  const locale = useLocale();
+  const s = plan.standing;
+
+  const headline =
+    s.state === "trial"
+      ? s.ends_at
+        ? t("trial", { days: s.days_left ?? 0, date: planDate(s.ends_at, locale) })
+        : t("trialNoEnd")
+      : s.state === "trial_ended"
+        ? t("trialEnded", { date: planDate(s.since, locale) })
+        : s.state === "active"
+          ? s.ends_at
+            ? t("active", { date: planDate(s.ends_at, locale) })
+            : t("activeNoEnd")
+          : s.state === "ended"
+            ? t("ended", { date: planDate(s.since, locale) })
+            : t("paused");
+  const tone =
+    s.state === "ended" || s.state === "trial_ended" || s.state === "paused"
+      ? "text-rose-600 dark:text-rose-400"
+      : s.warn
+        ? "text-amber-600 dark:text-amber-400"
+        : "text-emerald-600 dark:text-emerald-400";
+
+  const usage: { key: string; label: string; used: number; limit: number | null; shown: string; cap: string }[] = [
+    {
+      key: "courses",
+      label: t("usageCourses"),
+      used: plan.usage.courses.used,
+      limit: plan.usage.courses.limit,
+      shown: formatNumber(plan.usage.courses.used, locale),
+      cap: plan.usage.courses.limit === null ? "" : formatNumber(plan.usage.courses.limit, locale),
+    },
+    {
+      key: "learners",
+      label: t("usageLearners"),
+      used: plan.usage.learners.used,
+      limit: plan.usage.learners.limit,
+      shown: formatNumber(plan.usage.learners.used, locale),
+      cap: plan.usage.learners.limit === null ? "" : formatNumber(plan.usage.learners.limit, locale),
+    },
+    {
+      key: "storage",
+      label: t("usageStorage"),
+      used: storage.used_bytes,
+      limit: storage.limit_bytes,
+      shown: formatBytes(storage.used_bytes, locale),
+      cap: storage.limit_bytes === null ? "" : formatBytes(storage.limit_bytes, locale),
+    },
+  ];
+
+  return (
+    <Panel Icon={CalendarClock} color="indigo" title={t("title")}>
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2" data-testid="plan-card" data-state={s.state}>
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className={cn("text-sm font-semibold", tone)} data-testid="plan-standing">
+              {headline}
+            </p>
+            {s.interval && (s.state === "active" || s.state === "ended") && (
+              <span className="bg-muted text-muted-foreground rounded-full px-2 py-0.5 text-[11px] font-medium">
+                {t(`interval.${s.interval}`)}
+              </span>
+            )}
+          </div>
+
+          {plan.price && (
+            <p className="text-sm" data-testid="plan-price">
+              <span className="text-muted-foreground">{t("price")}: </span>
+              <span className="font-semibold tabular-nums">
+                {formatMoney({ amount: plan.price.amount_minor, currency: plan.price.currency }, locale, {
+                  trimZeroDecimals: true,
+                })}
+              </span>
+              {t.has(`interval.${plan.price.interval}`) && (
+                <span className="text-muted-foreground"> · {t(`interval.${plan.price.interval}`)}</span>
+              )}
+            </p>
+          )}
+
+          {plan.pay_url ? (
+            <a
+              href={plan.pay_url}
+              target="_blank"
+              rel="noreferrer"
+              className="bg-primary text-primary-foreground inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold"
+              data-testid="plan-pay"
+            >
+              <Wallet className="size-3.5" aria-hidden />
+              {t("pay")}
+            </a>
+          ) : (
+            <p className="text-muted-foreground text-xs" data-testid="plan-contact">
+              {t("contact")}
+            </p>
+          )}
+        </div>
+
+        <ul className="space-y-2.5" data-testid="plan-usage">
+          {usage.map((u) => {
+            const pct = u.limit ? Math.min(100, Math.round((u.used / u.limit) * 100)) : null;
+            return (
+              <li key={u.key} data-testid={`plan-usage-${u.key}`}>
+                <div className="mb-1 flex items-center justify-between gap-3 text-xs">
+                  <span className="font-medium">{u.label}</span>
+                  <span className="text-muted-foreground tabular-nums">
+                    {u.limit === null ? t("noLimit", { used: u.shown }) : t("usedOf", { used: u.shown, limit: u.cap })}
+                  </span>
+                </div>
+                {pct !== null && (
+                  <div className="bg-muted h-1.5 overflow-hidden rounded-full">
+                    <div
+                      className={cn("h-full rounded-full", pct >= 100 ? "bg-rose-500" : pct >= 80 ? "bg-amber-500" : "bg-emerald-500")}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </Panel>
   );
 }
 

@@ -12,10 +12,12 @@ use App\Support\Audit;
 use App\Support\AuthContext;
 use App\Support\CustomDomain;
 use App\Support\FeatureCatalog;
+use App\Support\Lms\PeriodOversight;
 use App\Support\Lms\StorageOversight;
 use App\Support\LmsMedia;
 use App\Support\LmsSite;
 use App\Support\Subdomain;
+use App\Support\SubscriptionStanding;
 use App\Support\Tenancy;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -61,8 +63,17 @@ final class LmsOversightController extends Controller
         // Storage as the upload path counts it (a lapsed reservation weighs nothing), against the
         // cap the upload path enforces — so the roster says who is near or over (docs/lms/14 A11).
         $storage = StorageOversight::forRoster($stats['academies'] ?? [], app(AuthContext::class));
-        $rows = array_map(function (array $row) use ($storage): array {
+        // Paid until when, and who ran out without a renewal (docs/lms/v1 V1-07).
+        $periods = PeriodOversight::all();
+        $rows = array_map(function (array $row) use ($storage, $periods): array {
             $usage = $storage[(string) $row['academy_id']] ?? null;
+            $standing = $periods[(string) $row['academy_id']]['standing'] ?? null;
+            $row += [
+                'period_state' => $standing['state'] ?? null,
+                'period_ends_at' => $standing['ends_at'] ?? null,
+                'period_ended_at' => ($standing['state'] ?? null) === 'ended' ? $standing['since'] : null,
+                'billing_interval' => $standing['interval'] ?? null,
+            ];
 
             return $usage === null ? $row : [
                 ...$row,
@@ -83,6 +94,7 @@ final class LmsOversightController extends Controller
                 'storage_bytes' => array_sum(array_column($rows, 'storage_bytes')),
                 'storage_near' => $states['near'] ?? 0,
                 'storage_full' => $states['full'] ?? 0,
+                'period_ended' => count(array_filter($listed, fn (array $r): bool => $r['period_state'] === 'ended')),
             ],
         ]);
     }
@@ -268,6 +280,26 @@ final class LmsOversightController extends Controller
         // nobody uploaded to, so the headline number is replaced with the counted one.
         $data['storage'] = $this->inAcademyContext($id, static fn (): array => LmsMedia::usage($id));
         $data['stats']['storage_bytes'] = $data['storage']['used_bytes'];
+        // The period the client paid for, read as the trainer's dashboard reads it, the subscription
+        // row that governs the module (what the renew button names) and the latest renewals.
+        $data['period'] = $this->inAcademyContext($id, function () use ($id): ?array {
+            $sub = $this->billing->container($id, 'LMS');
+
+            return $sub === null ? null : [
+                'module' => (string) $sub->module,
+                'standing' => SubscriptionStanding::of($sub),
+                'activated_at' => $sub->activated_at,
+                'current_period_start' => $sub->current_period_start,
+                'current_period_end' => $sub->current_period_end,
+                'renewals' => DB::table('module_subscription_renewals as r')
+                    ->where('r.academy_id', $id)
+                    ->where('r.subscription_id', $sub->id)
+                    ->orderByDesc('r.created_at')
+                    ->limit(5)
+                    ->get(['r.id', 'r.reference', 'r.billing_interval', 'r.previous_period_end', 'r.period_start', 'r.period_end', 'r.renewed_by', 'r.created_at'])
+                    ->all(),
+            ];
+        });
         // `ownsRoot` reads the client's entitlement, which is tenant-scoped — resolve it inside that
         // academy's context, or a Super Admin (who has none) would read an empty subscription set
         // and mislabel every client's site link.

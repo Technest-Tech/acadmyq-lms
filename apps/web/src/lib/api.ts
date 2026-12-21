@@ -927,6 +927,33 @@ export function activateClientModule(
   );
 }
 
+/** One recorded renewal of a paid module (module_subscription_renewals). */
+export interface ModuleRenewal {
+  id: string;
+  reference: string;
+  billing_interval: "MONTHLY" | "YEARLY";
+  previous_period_end: string | null;
+  period_start: string;
+  period_end: string;
+  renewed_by: string | null;
+  created_at: string;
+}
+
+/**
+ * The client paid for one more period. `reference` is made ONCE per confirmed click (or names the
+ * payment): sent again it extends nothing and answers with the same renewal (`replayed: true`).
+ */
+export function renewClientModule(
+  clientId: string,
+  module: ModuleCode,
+  reference: string,
+): Promise<{ subscription: ModuleSubscription; renewal: ModuleRenewal; replayed: boolean }> {
+  return apiFetch(
+    `/api/admin/clients/${clientId}/modules/${module.toLowerCase()}/subscription/renew`,
+    { method: "POST", body: JSON.stringify({ reference }) },
+  );
+}
+
 export function pauseClientModule(
   clientId: string,
   module: ModuleCode,
@@ -1705,6 +1732,26 @@ export interface LmsUsageRow {
   media_failed: number;
   certificates: number;
   last_activity: string | null;
+  /** The trial or paid period (App\Support\SubscriptionStanding); `ended` = paid, ran out unrenewed. */
+  period_state?: SubscriptionState | null;
+  period_ends_at?: string | null;
+  period_ended_at?: string | null;
+  billing_interval?: "MONTHLY" | "YEARLY" | null;
+}
+
+/** Where a client stands on its course-platform subscription (App\Support\SubscriptionStanding). */
+export type SubscriptionState = "trial" | "trial_ended" | "active" | "ended" | "paused";
+
+export interface SubscriptionStanding {
+  state: SubscriptionState;
+  /** End of the trial, or of the paid period (null when no period was ever set). */
+  ends_at: string | null;
+  days_left: number | null;
+  /** When a trial or a paid period ran out. */
+  since: string | null;
+  interval: "MONTHLY" | "YEARLY" | null;
+  /** From the configured days before the end, and while it stays ended. */
+  warn: boolean;
 }
 
 export interface LmsUsageTotals {
@@ -1721,6 +1768,8 @@ export interface LmsUsageTotals {
   /** How many listed clients are close to their storage cap, and how many are at or over it. */
   storage_near?: number;
   storage_full?: number;
+  /** How many listed clients' paid period ran out without a renewal. */
+  period_ended?: number;
   certificates: number;
 }
 
@@ -1824,6 +1873,18 @@ export interface LmsAcademyDetail {
   };
   /** Counted storage against the enforced cap; `stats.storage_bytes` is the same counted figure. */
   storage?: LmsStorageUsage;
+  /**
+   * The period the client paid for, the subscription row that governs the course platform (`module`
+   * — what the renew button names; an old client's is MANAGEMENT) and its latest renewals.
+   */
+  period?: {
+    module: ModuleCode;
+    standing: SubscriptionStanding;
+    activated_at: string | null;
+    current_period_start: string | null;
+    current_period_end: string | null;
+    renewals: ModuleRenewal[];
+  } | null;
   courses: LmsAcademyCourse[];
   learners: LmsAcademyLearner[];
   recent_enrollments: {
@@ -6325,7 +6386,8 @@ export type AttentionCode =
   | "inactive"
   | "never_signed_in"
   | "storage_near"
-  | "storage_full";
+  | "storage_full"
+  | "lms_period_ended";
 
 export interface AttentionItem {
   code: AttentionCode;
@@ -7699,6 +7761,20 @@ export interface LmsDashboard {
     product_owners: number;
   };
   storage: LmsStorageUsage;
+  /**
+   * The trainer's own plan (docs/lms/v1 V1-07): where it stands, usage against the caps (a null
+   * limit = no cap set), the price this client agreed in its account (owner only, null otherwise —
+   * never a catalogue price) and its pay page (owner only). Null when no subscription governs it.
+   */
+  plan?: {
+    standing: SubscriptionStanding;
+    usage: {
+      courses: { used: number; limit: number | null };
+      learners: { used: number; limit: number | null };
+    };
+    price: { amount_minor: number; currency: string; interval: string } | null;
+    pay_url: string | null;
+  } | null;
   site: {
     subdomain: string | null;
     /** Absolute URL once DNS is configured, else the in-app `/learn/<subdomain>` path. */

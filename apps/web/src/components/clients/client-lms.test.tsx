@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthContext } from "@/components/auth-provider";
@@ -14,6 +14,7 @@ import { ClientLmsTab } from "./client-lms";
 vi.mock("@/lib/api", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/api")>()),
   getLmsAcademy: vi.fn(),
+  renewClientModule: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -75,9 +76,9 @@ const usage = (used: number, over: Partial<LmsStorageUsage> = {}): LmsStorageUsa
   ...over,
 });
 
-const wrap = () => (
+const wrap = (permissions: string[] = ["platform.manage"]) => (
   <NextIntlClientProvider locale="en" messages={enMessages}>
-    <AuthContext.Provider value={authValue(makeSession("SUPER_ADMIN", { permissions: ["platform.manage"] }))}>
+    <AuthContext.Provider value={authValue(makeSession("SUPER_ADMIN", { permissions }))}>
       <ToastProvider>
         <ClientLmsTab clientId="c1" />
       </ToastProvider>
@@ -126,5 +127,136 @@ describe("ClientLmsTab — storage against the cap", () => {
     vi.mocked(api.getLmsAcademy).mockResolvedValue(detail(undefined));
     render(wrap());
     expect(await screen.findByTestId("lms-storage-tile")).toHaveTextContent("of 5 GB");
+  });
+});
+
+// The paid period (docs/lms/v1 V1-07): its end, an "ended, not renewed" flag, and a renew button
+// that sends one reference per confirmation — the same one again on a retry.
+
+type Period = NonNullable<LmsAcademyDetail["period"]>;
+const PER = enMessages.adminLms.detail.period;
+const END = "2027-03-10T12:00:00Z";
+
+const withPeriod = (period: Partial<Period> & { standing: Period["standing"] }): LmsAcademyDetail => ({
+  ...detail(usage(GIB)),
+  period: {
+    module: "LMS",
+    activated_at: "2026-03-10T12:00:00Z",
+    current_period_start: "2026-03-10T12:00:00Z",
+    current_period_end: END,
+    renewals: [],
+    ...period,
+  },
+});
+
+const ended = { state: "ended", ends_at: END, days_left: null, since: END, interval: "YEARLY", warn: true } as const;
+const active = { state: "active", ends_at: END, days_left: 80, since: null, interval: "YEARLY", warn: false } as const;
+
+const renewal = (reference: string) => ({
+  subscription: {} as never,
+  renewal: {
+    id: "r1",
+    reference,
+    billing_interval: "YEARLY" as const,
+    previous_period_end: END,
+    period_start: "2027-12-22T10:00:00Z",
+    period_end: "2028-12-22T10:00:00Z",
+    renewed_by: "sa",
+    created_at: "2027-12-22T10:00:00Z",
+  },
+  replayed: false,
+});
+
+describe("ClientLmsTab — paid period and renewal", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("flags a paid period that ended without a renewal", async () => {
+    vi.mocked(api.getLmsAcademy).mockResolvedValue(withPeriod({ standing: ended }));
+    render(wrap());
+
+    expect(await screen.findByTestId("lms-period-state")).toHaveAttribute("data-state", "ended");
+    expect(screen.getByTestId("lms-period-ended")).toHaveTextContent("has not been renewed");
+    // No billing rights, no button.
+    expect(screen.queryByTestId("lms-period-renew")).toBeNull();
+  });
+
+  it("shows the end of a running period and the latest renewals", async () => {
+    vi.mocked(api.getLmsAcademy).mockResolvedValue(
+      withPeriod({ standing: active, renewals: [renewal("pay-2027").renewal] }),
+    );
+    render(wrap(["platform.manage", "academy_billing.manage"]));
+
+    expect(await screen.findByTestId("lms-period-end")).toHaveTextContent("Paid until");
+    expect(screen.queryByTestId("lms-period-ended")).toBeNull();
+    expect(screen.getByTestId("lms-period-renewals")).toHaveTextContent("pay-2027");
+    expect(screen.getByTestId("lms-period-renew")).toBeInTheDocument();
+  });
+
+  it("offers no renewal for a trial, only the way to start a paid period", async () => {
+    vi.mocked(api.getLmsAcademy).mockResolvedValue(
+      withPeriod({
+        standing: { state: "trial", ends_at: END, days_left: 4, since: null, interval: null, warn: false },
+      }),
+    );
+    render(wrap(["platform.manage", "academy_billing.manage"]));
+
+    expect(await screen.findByTestId("lms-period-end")).toHaveTextContent("Trial ends");
+    expect(screen.getByText(PER.notPaidHint)).toBeInTheDocument();
+    expect(screen.queryByTestId("lms-period-renew")).toBeNull();
+  });
+
+  it("renews only after the confirmation, and sends the same reference again on a retry", async () => {
+    vi.mocked(api.getLmsAcademy).mockResolvedValue(withPeriod({ standing: ended }));
+    vi.mocked(api.renewClientModule)
+      .mockRejectedValueOnce(new Error("network"))
+      .mockImplementationOnce(async (_c, _m, ref) => renewal(ref));
+    render(wrap(["platform.manage", "academy_billing.manage"]));
+
+    fireEvent.click(await screen.findByTestId("lms-period-renew"));
+    expect(api.renewClientModule).not.toHaveBeenCalled();
+    expect(screen.getByTestId("lms-period-confirm")).toHaveTextContent("The renewal starts today and runs one year");
+
+    fireEvent.click(screen.getByTestId("lms-period-confirm-renew"));
+    await waitFor(() => expect(api.renewClientModule).toHaveBeenCalledTimes(1));
+    // The first try failed: the confirmation stays, and the retry carries the same reference.
+    await waitFor(() => expect(screen.getByTestId("lms-period-confirm-renew")).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId("lms-period-confirm-renew"));
+    await waitFor(() => expect(api.renewClientModule).toHaveBeenCalledTimes(2));
+
+    const [first, second] = vi.mocked(api.renewClientModule).mock.calls;
+    expect(first?.[0]).toBe("c1");
+    expect(first?.[1]).toBe("LMS");
+    expect(first?.[2]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(second?.[2]).toBe(first?.[2]);
+    await waitFor(() => expect(screen.queryByTestId("lms-period-confirm")).toBeNull());
+    expect(api.getLmsAcademy).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends a typed payment reference instead, and a fresh one for the next confirmation", async () => {
+    vi.mocked(api.getLmsAcademy).mockResolvedValue(withPeriod({ standing: active }));
+    vi.mocked(api.renewClientModule).mockImplementation(async (_c, _m, ref) => renewal(ref));
+    render(wrap(["platform.manage", "academy_billing.manage"]));
+
+    fireEvent.click(await screen.findByTestId("lms-period-renew"));
+    expect(screen.getByTestId("lms-period-confirm")).toHaveTextContent("Adds one year after");
+    fireEvent.change(screen.getByTestId("lms-period-reference"), { target: { value: "  TRX-991  " } });
+    fireEvent.click(screen.getByTestId("lms-period-confirm-renew"));
+    await waitFor(() => expect(api.renewClientModule).toHaveBeenCalledWith("c1", "LMS", "TRX-991"));
+
+    fireEvent.click(await screen.findByTestId("lms-period-renew"));
+    fireEvent.click(screen.getByTestId("lms-period-confirm-renew"));
+    await waitFor(() => expect(api.renewClientModule).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.renewClientModule).mock.calls[1]?.[2]).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("names the module an old client's period lives on", async () => {
+    vi.mocked(api.getLmsAcademy).mockResolvedValue(withPeriod({ standing: ended, module: "MANAGEMENT" }));
+    vi.mocked(api.renewClientModule).mockImplementation(async (_c, _m, ref) => renewal(ref));
+    render(wrap(["platform.manage", "academy_billing.manage"]));
+
+    fireEvent.click(await screen.findByTestId("lms-period-renew"));
+    fireEvent.click(screen.getByTestId("lms-period-confirm-renew"));
+    await waitFor(() => expect(api.renewClientModule).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.renewClientModule).mock.calls[0]?.[1]).toBe("MANAGEMENT");
   });
 });

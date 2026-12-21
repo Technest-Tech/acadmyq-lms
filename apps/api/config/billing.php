@@ -29,4 +29,10 @@ return [
     // Default billing interval for a newly activated subscription.
     'default_interval' => env('BILLING_DEFAULT_INTERVAL', 'MONTHLY'),
 
+    // From how many days before its end a trial / a paid period is announced to the client's owner
+    // on the course platform's dashboard (App\Support\SubscriptionStanding). In-app only: nothing is
+    // sent by email or WhatsApp. A paid period that ended without a renewal is announced from then on.
+    'warn_trial_days' => (int) env('BILLING_WARN_TRIAL_DAYS', 3),
+    'warn_paid_days' => (int) env('BILLING_WARN_PAID_DAYS', 14),
+
 ];

@@ -5793,7 +5793,8 @@
       "never_signed_in": "Nobody has ever signed in — created {days} days ago.",
       "storage_near": "Course media storage is close to its cap: {used} of {limit} ({percent}%).",
       "storage_full": "Course media storage is full ({used} of {limit}) — new uploads are being refused.",
-      "storage_over": "Course media storage is {over} over its cap ({used} of {limit}) — new uploads are being refused."
+      "storage_over": "Course media storage is {over} over its cap ({used} of {limit}) — new uploads are being refused.",
+      "lms_period_ended": "The course platform's paid period ended {days} days ago and has not been renewed."
     }
   },
   "platformSettings": {
@@ -6803,6 +6804,38 @@
         "clear": "Clear overrides",
         "inherit": "Inherit",
         "inheriting": "Following the plan's limits."
+      },
+      "period": {
+        "title": "Paid period",
+        "state": {
+          "trial": "Trial",
+          "trial_ended": "Trial ended",
+          "active": "Active",
+          "ended": "Ended, not renewed",
+          "paused": "Paused"
+        },
+        "interval": {
+          "MONTHLY": "Monthly",
+          "YEARLY": "Yearly"
+        },
+        "trialEnds": "Trial ends {date}",
+        "trialEnded": "Trial ended {date}",
+        "endsOn": "Paid until {date}",
+        "endedFlag": "The paid period ended {date} and has not been renewed.",
+        "noEnd": "No end date set",
+        "notPaidHint": "Renewal is for a paid period. Start or resume the course platform on the Subscription tab.",
+        "renew": "Renew one period",
+        "confirmEarly": "Adds one {interval, select, YEARLY {year} MONTHLY {month} other {period}} after {date}.",
+        "confirmLate": "The period has ended. The renewal starts today and runs one {interval, select, YEARLY {year} MONTHLY {month} other {period}}.",
+        "reference": "Payment reference (optional)",
+        "referencePlaceholder": "Receipt or transfer number",
+        "cancel": "Cancel",
+        "confirm": "Renew",
+        "renewed": "Renewed. Paid until {date}.",
+        "replayed": "This reference is already recorded. Nothing was added.",
+        "failed": "Could not renew.",
+        "history": "Recent renewals",
+        "historyLine": "{from} to {to}"
       },
       "courses": {
         "title": "Courses",
@@ -10864,7 +10897,7 @@
       "booksHint": "{published} published · {owners} buyers",
       "certificates": "Certificates issued",
       "storage": "Media storage",
-      "storageUncapped": "Uncapped on your plan",
+      "storageUncapped": "No limit set",
       "storageOf": "of {limit}",
       "topCourses": "Top courses",
       "noCourses": "No courses yet.",
@@ -10894,6 +10927,36 @@
         "coursesDesc": "Add sections, lessons and quizzes",
         "codesTitle": "Generate access codes",
         "codesDesc": "Hand out codes that unlock courses"
+      },
+      "plan": {
+        "title": "Your plan",
+        "trial": "Free trial: {days, plural, =0 {less than a day} one {# day} other {# days}} left, ends {date}",
+        "trialNoEnd": "Free trial",
+        "trialEnded": "Your trial ended on {date}",
+        "active": "Paid until {date}",
+        "activeNoEnd": "Active",
+        "ended": "Your paid period ended on {date} and has not been renewed",
+        "paused": "Your plan is paused",
+        "interval": {
+          "MONTHLY": "Monthly",
+          "QUARTERLY": "Every 3 months",
+          "SEMI_ANNUAL": "Every 6 months",
+          "YEARLY": "Yearly"
+        },
+        "usageCourses": "Published courses",
+        "usageLearners": "Active learners",
+        "usageStorage": "Media storage",
+        "usedOf": "{used} of {limit}",
+        "noLimit": "{used} · no limit set",
+        "price": "Your price",
+        "pay": "Pay and renew",
+        "payHint": "You can pay from Your plan below.",
+        "contact": "To renew, contact us.",
+        "bannerTrial": "Your trial ends on {date}, in {days, plural, =0 {less than a day} one {# day} other {# days}}.",
+        "bannerTrialEnded": "Your trial ended on {date}.",
+        "bannerActive": "Your paid period ends on {date}, in {days, plural, =0 {less than a day} one {# day} other {# days}}.",
+        "bannerEnded": "Your paid period ended on {date} and has not been renewed.",
+        "bannerPaused": "Your plan is paused."
       }
     },
     "site": {

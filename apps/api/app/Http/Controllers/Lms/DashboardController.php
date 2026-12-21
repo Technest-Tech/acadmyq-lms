@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Lms;
 
 use App\Http\Controllers\Controller;
-use App\Support\CustomDomain;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
+use App\Services\ModuleBilling;
+use App\Services\PlatformAccounts;
+use App\Support\AuthContext;
+use App\Support\CustomDomain;
+use App\Support\Entitlement;
 use App\Support\LmsMedia;
 use App\Support\LmsSite;
+use App\Support\SubscriptionStanding;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -88,10 +93,63 @@ final class DashboardController extends Controller
             // Used against the cap, with the state the screen warns on: `near` from 80 percent,
             // `full` at the cap, and `over_bytes` when a finished video took it past (docs/lms/14 A11).
             'storage' => LmsMedia::usage($academyId),
+            // Where the trainer stands with us: trial or paid until when, what is used against the
+            // caps, what they agreed to pay and how to renew (docs/lms/v1 V1-07, R8).
+            'plan' => $this->plan(
+                $academyId,
+                (int) ($courses->published ?? 0),
+                (int) ($learners->active ?? 0),
+            ),
             'site' => $this->site($academyId),
             'recent_enrollments' => $this->recentEnrollments(),
             'top_courses' => $this->topCourses(),
         ]);
+    }
+
+    /**
+     * The client's course-platform plan, or null when no live subscription governs the module.
+     *
+     * - `standing` — {@see SubscriptionStanding}: trial (ends, days left), active (paid until,
+     *   interval), ended without a renewal (since when), with `warn` from the configured days.
+     * - `usage` — what the caps count (published courses, active learners; storage is the
+     *   dashboard's own `storage` block) against the caps the code enforces. A null limit means no
+     *   cap was set for this client: the screen says so, and never promises "unlimited".
+     * - `price` — ONLY what this client agreed in its account in the platform book (the running
+     *   recurring line), and only to the client's owner. Never the module row's own price (an old
+     *   client's row can carry a copy of the plan catalogue's placeholder) nor the catalogue's.
+     * - `pay_url` — the account's pay page, to the owner, when the client has an account.
+     *
+     * @return array<string,mixed>|null
+     */
+    private function plan(string $academyId, int $publishedCourses, int $activeLearners): ?array
+    {
+        $sub = app(ModuleBilling::class)->container($academyId, 'LMS');
+        if ($sub === null) {
+            return null;
+        }
+
+        $account = null;
+        if (app(AuthContext::class)->role === 'ACADEMY_OWNER') {
+            $raw = DB::selectOne('select app.my_account_plan() as p')->p ?? null;
+            $account = is_string($raw) ? json_decode($raw, true) : null;
+        }
+        $line = is_array($account['recurring'] ?? null) ? $account['recurring'] : null;
+        $token = is_array($account) && is_string($account['pay_token'] ?? null) && $account['pay_token'] !== ''
+            ? $account['pay_token'] : null;
+
+        return [
+            'standing' => SubscriptionStanding::of($sub),
+            'usage' => [
+                'courses' => ['used' => $publishedCourses, 'limit' => Entitlement::limitFor($academyId, 'maxCourses')],
+                'learners' => ['used' => $activeLearners, 'limit' => Entitlement::limitFor($academyId, 'maxLearners')],
+            ],
+            'price' => $line === null || (int) ($line['amount_minor'] ?? 0) <= 0 ? null : [
+                'amount_minor' => (int) $line['amount_minor'],
+                'currency' => (string) $line['currency'],
+                'interval' => (string) $line['interval'],
+            ],
+            'pay_url' => $token === null ? null : app(PlatformAccounts::class)->payUrl($token),
+        ];
     }
 
     /**

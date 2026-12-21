@@ -127,3 +127,139 @@ describe("LmsDashboardScreen — storage notice", () => {
     expect(screen.queryByTestId("storage-notice")).toBeNull();
   });
 });
+
+// The trainer's plan (docs/lms/v1 V1-07): where it stands, what is used against the caps, their own
+// agreed price only, and how to renew — the pay page for the owner, "contact us" for anyone else.
+// The server decides when to warn (`standing.warn`); the screen only says it.
+
+type Plan = NonNullable<LmsDashboard["plan"]>;
+
+const P = enMessages.lms.dashboard.plan;
+const NOON = "2027-03-10T12:00:00Z";
+
+const okStorage: LmsStorageUsage = { used_bytes: GIB, limit_bytes: null, percent: null, state: "ok", over_bytes: 0 };
+
+const withPlan = (plan: Partial<Plan> & { standing: Plan["standing"] }, storage: LmsStorageUsage = okStorage) => ({
+  ...dashboard(storage),
+  plan: {
+    usage: { courses: { used: 1, limit: null }, learners: { used: 4, limit: null } },
+    price: null,
+    pay_url: null,
+    ...plan,
+  },
+});
+
+describe("LmsDashboardScreen — the trainer's plan", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("shows a trial with the days left, no price, and no warning yet", async () => {
+    vi.mocked(api.getLmsDashboard).mockResolvedValue(
+      withPlan({
+        standing: { state: "trial", ends_at: NOON, days_left: 5, since: null, interval: null, warn: false },
+      }),
+    );
+    render(wrap());
+
+    const card = await screen.findByTestId("plan-card");
+    expect(card).toHaveAttribute("data-state", "trial");
+    expect(screen.getByTestId("plan-standing")).toHaveTextContent("Free trial: 5 days left, ends");
+    expect(screen.queryByTestId("plan-notice")).toBeNull();
+    expect(screen.queryByTestId("plan-price")).toBeNull();
+    expect(screen.getByTestId("plan-contact")).toHaveTextContent(P.contact);
+    expect(screen.queryByTestId("plan-pay")).toBeNull();
+  });
+
+  it("says 'no limit set' for a cap nobody set, and never 'unlimited'", async () => {
+    vi.mocked(api.getLmsDashboard).mockResolvedValue(
+      withPlan({
+        standing: { state: "active", ends_at: NOON, days_left: 200, since: null, interval: "YEARLY", warn: false },
+      }),
+    );
+    render(wrap());
+
+    await screen.findByTestId("plan-card");
+    expect(screen.getByTestId("plan-usage-courses")).toHaveTextContent("1 · no limit set");
+    expect(screen.getByTestId("plan-usage-learners")).toHaveTextContent("4 · no limit set");
+    expect(screen.getByTestId("plan-usage-storage")).toHaveTextContent("no limit set");
+    expect(document.body.textContent ?? "").not.toMatch(/unlimited|uncapped/i);
+  });
+
+  it("counts against the caps once they are set", async () => {
+    vi.mocked(api.getLmsDashboard).mockResolvedValue(
+      withPlan(
+        {
+          standing: { state: "active", ends_at: NOON, days_left: 200, since: null, interval: "YEARLY", warn: false },
+          usage: { courses: { used: 1, limit: 3 }, learners: { used: 4, limit: 50 } },
+        },
+        { used_bytes: GIB, limit_bytes: 5 * GIB, percent: 20, state: "ok", over_bytes: 0 },
+      ),
+    );
+    render(wrap());
+
+    await screen.findByTestId("plan-card");
+    expect(screen.getByTestId("plan-usage-courses")).toHaveTextContent("1 of 3");
+    expect(screen.getByTestId("plan-usage-learners")).toHaveTextContent("4 of 50");
+    expect(screen.getByTestId("plan-usage-storage")).toHaveTextContent("of 5 GB");
+  });
+
+  it("warns the owner before a paid period ends, with their price and the pay page", async () => {
+    vi.mocked(api.getLmsDashboard).mockResolvedValue(
+      withPlan({
+        standing: { state: "active", ends_at: NOON, days_left: 10, since: null, interval: "YEARLY", warn: true },
+        price: { amount_minor: 600000, currency: "EGP", interval: "YEARLY" },
+        pay_url: "https://pay.example.test/a/tok",
+      }),
+    );
+    render(wrap());
+
+    const notice = await screen.findByTestId("plan-notice");
+    expect(notice).toHaveAttribute("data-state", "active");
+    expect(notice).toHaveTextContent("Your paid period ends on");
+    expect(notice).toHaveTextContent("in 10 days");
+    expect(notice).toHaveTextContent(P.payHint);
+    expect(screen.getByTestId("plan-price")).toHaveTextContent("6,000");
+    expect(screen.getByTestId("plan-price")).toHaveTextContent("Yearly");
+    expect(screen.getByTestId("plan-pay")).toHaveAttribute("href", "https://pay.example.test/a/tok");
+    expect(screen.queryByTestId("plan-contact")).toBeNull();
+  });
+
+  it("says a paid period ran out without a renewal, and to contact us when there is no pay page", async () => {
+    vi.mocked(api.getLmsDashboard).mockResolvedValue(
+      withPlan({
+        standing: { state: "ended", ends_at: NOON, days_left: null, since: NOON, interval: "YEARLY", warn: true },
+      }),
+    );
+    render(wrap());
+
+    const notice = await screen.findByTestId("plan-notice");
+    expect(notice).toHaveAttribute("data-state", "ended");
+    expect(notice).toHaveTextContent("has not been renewed");
+    expect(notice).toHaveTextContent(P.contact);
+    expect(screen.getByTestId("plan-card")).toHaveAttribute("data-state", "ended");
+    expect(screen.getByTestId("plan-standing")).toHaveTextContent("Your paid period ended on");
+    expect(screen.getByTestId("plan-contact")).toBeInTheDocument();
+  });
+
+  it("warns as a trial runs out", async () => {
+    vi.mocked(api.getLmsDashboard).mockResolvedValue(
+      withPlan({
+        standing: { state: "trial", ends_at: NOON, days_left: 2, since: null, interval: null, warn: true },
+      }),
+    );
+    render(wrap());
+
+    const notice = await screen.findByTestId("plan-notice");
+    expect(notice).toHaveAttribute("data-state", "trial");
+    expect(notice).toHaveTextContent("Your trial ends on");
+    expect(notice).toHaveTextContent("in 2 days");
+  });
+
+  it("shows no plan card when the API sends none", async () => {
+    vi.mocked(api.getLmsDashboard).mockResolvedValue(dashboard(okStorage));
+    render(wrap());
+
+    expect(await screen.findByText(D.storageUncapped)).toBeInTheDocument();
+    expect(screen.queryByTestId("plan-card")).toBeNull();
+    expect(screen.queryByTestId("plan-notice")).toBeNull();
+  });
+});
