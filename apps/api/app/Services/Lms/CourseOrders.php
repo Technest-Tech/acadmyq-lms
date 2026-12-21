@@ -57,8 +57,10 @@ final class CourseOrders
      * re-denominated, and the sales totals add orders up under the academy's one currency. So the
      * currency is fixed once a sale exists, and while any order could still become one.
      *
-     * Every surface that can change `academies.default_currency` for a client calls this BEFORE its
-     * first write. Filtered by academy explicitly, because a Super Admin's session sees every tenant.
+     * Every surface a CLIENT can change `academies.default_currency` from calls this BEFORE its first
+     * write. The Super Admin's own academy edit does not: it is the "contact support" way out the
+     * messages below point to. Filtered by academy explicitly, because a Super Admin's session sees
+     * every tenant.
      */
     public static function assertCurrencyMayChange(string $academyId, string $current): void
     {
@@ -404,8 +406,10 @@ final class CourseOrders
         return DB::transaction(function () use ($academyId, $orderId, $userId, $role, $byLearner): object {
             $order = $this->lock($orderId);
 
-            if (! in_array($order->status, self::OPEN_STATUSES, true)) {
-                abort(422, 'Only an open order can be cancelled.');
+            // A rejected order is not open, but it is not over either (REVIVABLE_STATUSES): closing
+            // it out is the only way a client can settle it without taking the money.
+            if (! in_array($order->status, [...self::OPEN_STATUSES, ...self::REVIVABLE_STATUSES], true)) {
+                abort(422, 'Only an open or rejected order can be cancelled.');
             }
 
             DB::table('course_orders')->where('id', $orderId)->update([

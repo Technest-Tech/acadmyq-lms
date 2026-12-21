@@ -190,7 +190,12 @@ export function CourseEditor({ courseId }: { courseId: string }) {
   // The way out of "this course has no way to be bought": the payment methods page. Whatever the
   // owner typed here is saved first, so the trip there and back costs them nothing.
   async function openPayments() {
-    if (canManage && detailsDirty && details.title.trim() && !coverUploading) {
+    if (canManage && detailsDirty) {
+      // Unsaved edits that cannot be saved right now would be lost by leaving: stay and say so.
+      if (!details.title.trim() || coverUploading) {
+        showAlert("error", t("editor.saveFirst"));
+        return;
+      }
       if (!(await saveDetails())) return;
     }
     router.push("/lms/payments");

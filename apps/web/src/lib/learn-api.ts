@@ -30,6 +30,11 @@ export class LearnApiError extends Error {
   }
 }
 
+/** The stable `code` of a refusal (e.g. `course_not_on_sale`), when the API sent one. */
+export function learnErrorCode(e: unknown): string | undefined {
+  return e instanceof LearnApiError ? (e.body as { code?: string } | null | undefined)?.code : undefined;
+}
+
 async function learnFetch<T>(academy: string, path: string, opts: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",

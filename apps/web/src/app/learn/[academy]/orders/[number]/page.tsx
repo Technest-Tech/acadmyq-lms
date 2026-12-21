@@ -347,6 +347,13 @@ function ReceiptForm({
         {t("orders.uploadTitle")}
       </h2>
 
+      {/* The academy switched its last receiving account off after this order was placed. */}
+      {!method && (
+        <p className="bg-muted/50 text-muted-foreground rounded-xl p-4 text-xs">
+          {t("orders.noMethod")}
+        </p>
+      )}
+
       {method && (
         <div className="bg-muted/50 space-y-2 rounded-xl p-4">
           <p className="text-muted-foreground text-xs">{t("orders.payTo")}</p>

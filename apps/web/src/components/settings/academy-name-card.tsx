@@ -26,6 +26,7 @@ const ONLINE_VALUE: Record<OnlineChoice, boolean | null> = { AUTO: null, ON: tru
 /** Settings card for editing the academy display name (and timezone). */
 export function AcademyNameCard() {
   const t = useTranslations("settings.academy");
+  const tPay = useTranslations("courses.payments");
   const { session, refresh } = useAuth();
   // The online-lessons switch is a centre's; nobody else's card grows a control.
   const isCentre = session?.capabilities?.includes("centre") ?? false;
@@ -89,7 +90,17 @@ export function AcademyNameCard() {
       setSavedFlag(true);
       setTimeout(() => setSavedFlag(false), 2000);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      // The currency is fixed while course orders exist (CourseOrders::assertCurrencyMayChange).
+      const code = err instanceof ApiError ? (err.body as { code?: string } | undefined)?.code : undefined;
+      setError(
+        code === "currency_has_sales"
+          ? tPay("currencyHasSales")
+          : code === "currency_has_open_orders"
+            ? tPay("currencyHasOpenOrders")
+            : err instanceof ApiError
+              ? err.message
+              : String(err),
+      );
     } finally {
       setBusy(false);
     }

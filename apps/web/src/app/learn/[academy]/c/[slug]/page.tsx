@@ -62,6 +62,7 @@ import {
   learnCatalog,
   learnCourse,
   learnEnrollFree,
+  learnErrorCode,
   learnOrders,
   type LearnCourseCard,
   type LearnCourseDetail,
@@ -172,7 +173,13 @@ export default function CourseDetailPage() {
         await learnEnrollFree(academy, slug);
         await refresh();
       } catch (e) {
-        setJoinError(e instanceof Error ? e.message : t("course.enrollFailed"));
+        setJoinError(
+          learnErrorCode(e) === "course_not_on_sale"
+            ? t("catalog.notOnSale")
+            : e instanceof Error
+              ? e.message
+              : t("course.enrollFailed"),
+        );
       } finally {
         setJoining(false);
       }

@@ -611,7 +611,7 @@ function OrderDrawer({
           <div className="flex flex-wrap justify-end gap-2">
             {mode === "view" && (
               <>
-                {open && (
+                {(open || order.status === "REJECTED") && (
                   <Button variant="outline" onClick={() => run(() => cancelCourseOrder(order.id))} disabled={busy}>
                     <Ban className="size-4" />
                     {t("sales.cancel")}

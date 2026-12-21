@@ -461,6 +461,29 @@ it('refuses to change the selling currency while an order could still be paid in
         ->assertJsonPath('order.price_minor', 75000);
 });
 
+it('lets the client close out a rejected order, which frees the currency without taking the money', function () {
+    saleInstapay()->assertOk();
+    $course = saleCourse(['price_minor' => 75000]);
+    salePublish($course['id'])->assertOk();
+    saleOrder(saleLearner(), $course['slug'])->assertCreated();
+
+    Sanctum::actingAs($this->owner);
+    $orderId = $this->getJson('/api/courses/orders')->json('rows.0.id');
+    $this->postJson("/api/courses/orders/{$orderId}/reject", ['reason' => 'Unreadable'])->assertOk();
+    $this->putJson('/api/courses/payment-currency', ['currency' => 'SAR'])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'currency_has_open_orders');
+
+    // Rejected was a dead end before: it could only be approved, which fixes the currency for good.
+    $this->postJson("/api/courses/orders/{$orderId}/cancel")->assertOk()
+        ->assertJsonPath('order.status', 'CANCELLED');
+    $this->putJson('/api/courses/payment-currency', ['currency' => 'SAR'])->assertOk();
+    $this->getJson('/api/courses/payment-methods')->assertJsonPath('currency', 'SAR');
+
+    // A finished order still cannot be cancelled.
+    $this->postJson("/api/courses/orders/{$orderId}/cancel")->assertStatus(422);
+});
+
 it('refuses the same currency change from the academy settings page, and from there alone lets the rest save', function () {
     saleInstapay()->assertOk();
     $course = saleCourse(['price_minor' => 75000]);

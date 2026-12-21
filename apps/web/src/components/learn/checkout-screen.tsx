@@ -29,6 +29,7 @@ import {
   type LearnCheckout,
   type LearnPaymentMethod,
   type LearnPaymentMethodType,
+  learnErrorCode,
 } from "@/lib/learn-api";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -112,7 +113,14 @@ export function CheckoutScreen({ kind }: { kind: "course" | "book" }) {
         : await learnPlaceOrder(academy, slug, body);
       router.push(href(`/orders/${r.order.order_number}`));
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("checkout.failed"));
+      // The course went off sale while this page was open: say it in the site's language.
+      setError(
+        learnErrorCode(e) === "course_not_on_sale"
+          ? t("catalog.notOnSale")
+          : e instanceof Error
+            ? e.message
+            : t("checkout.failed"),
+      );
       setPlacing(false);
     }
   }
