@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Services\Lms\CourseOrders;
 use App\Support\AcademyLevelLabel;
 use App\Support\Audit;
 use App\Support\AuthContext;
@@ -102,6 +103,13 @@ final class AcademyProfileController extends Controller
             ->where('id', $ctx->academyId)
             ->select(['name', 'timezone', 'country', 'default_currency', 'level_label', 'online_lessons', 'levels_enabled'])
             ->first();
+
+        // The same currency is what course prices and course sales are counted in, so this page may
+        // not change it under a course order either. Checked before the first write below.
+        if (isset($data['default_currency'])
+            && strtoupper((string) $data['default_currency']) !== strtoupper((string) ($before->default_currency ?? ''))) {
+            CourseOrders::assertCurrencyMayChange($ctx->academyId, (string) ($before->default_currency ?? ''));
+        }
 
         $name = isset($data['name']) ? trim($data['name']) : (string) ($before->name ?? '');
         $timezone = isset($data['timezone']) ? trim($data['timezone']) : ($before->timezone ?? 'UTC');

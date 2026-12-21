@@ -61,20 +61,66 @@ export type CourseAction =
 export function courseAction(
   course: Pick<
     LearnCourseCard,
-    "is_free" | "sells_online" | "code_enabled" | "checkout_enabled"
+    "is_free" | "sells_online" | "code_enabled" | "checkout_enabled" | "available"
   >,
   enrolled: boolean,
   order?: { status: string } | null,
 ): CourseAction {
   if (enrolled) return "continue";
+  // An order the buyer already opened is still theirs to finish, even if the sale has since closed.
+  if (!course.is_free && order?.status === "UNDER_REVIEW") return "review";
+  if (!course.is_free && order?.status === "AWAITING_PAYMENT") return "pay";
+  // The server's verdict (CourseSale) outranks every flag below: a published course with no door
+  // open, or with nothing in it yet, is shown as not on sale rather than with a button that fails.
+  if (course.available === false) return "unavailable";
   if (course.is_free) return "free";
-  if (order?.status === "UNDER_REVIEW") return "review";
-  if (order?.status === "AWAITING_PAYMENT") return "pay";
   if (course.sells_online === true) return "buy";
   // An older API build sends neither flag; codes were the only door before checkout existed, so
   // absence has to mean "codes on" or such a deployment would lose its only way in.
   if (course.code_enabled !== false) return "redeem";
   return "unavailable";
+}
+
+/** The payment method types the page has words for; anything else is never named. */
+const NAMED_METHODS = ["INSTAPAY", "VODAFONE_CASH", "BANK_TRANSFER"] as const;
+export type NamedPaymentMethod = (typeof NAMED_METHODS)[number];
+
+/**
+ * Which ways to pay the Buy hint may name: only the ones the academy has live right now, in the
+ * academy's own order. Empty means "say nothing specific" — the course is not sold at checkout, the
+ * only live method is a free-form one, or an older API did not send the list.
+ */
+export function buyMethods(course: {
+  sells_online?: boolean;
+  payment_methods?: string[];
+}): NamedPaymentMethod[] {
+  if (course.sells_online !== true) return [];
+  const named = (course.payment_methods ?? []).filter((m): m is NamedPaymentMethod =>
+    (NAMED_METHODS as readonly string[]).includes(m),
+  );
+  return [...new Set(named)];
+}
+
+/**
+ * The line under a Buy button: how paying works, naming only the ways this academy really takes
+ * money. With none it can name, the line stays general rather than listing a fixed three.
+ */
+export function useBuyHint(): (course: {
+  sells_online?: boolean;
+  payment_methods?: string[];
+}) => string {
+  const t = useTranslations("learn");
+  const locale = useLocale();
+
+  return (course) => {
+    const methods = buyMethods(course);
+    if (methods.length === 0) return t("course.buyHintPlain");
+    return t("course.buyHint", {
+      methods: new Intl.ListFormat(locale, { style: "long", type: "disjunction" }).format(
+        methods.map((m) => t(`course.buyMethod.${m}`)),
+      ),
+    });
+  };
 }
 
 /** Is redeeming a code worth offering as the SECONDARY action next to `action`? */

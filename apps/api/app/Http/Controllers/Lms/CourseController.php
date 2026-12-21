@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Lms;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
 use App\Services\Lms\Capacity;
+use App\Services\Lms\CourseSale;
 use App\Support\Audit;
 use App\Support\DataTable;
 use App\Support\LmsMedia;
@@ -191,7 +192,7 @@ final class CourseController extends Controller
         }
 
         return response()->json([
-            'course' => $this->presentCourse($course),
+            'course' => $this->presentCourse($course, hasLessons: $lessons->isNotEmpty()),
             'sections' => $sections->map(fn (object $s): array => [
                 'id' => (string) $s->id,
                 'title' => (string) $s->title,
@@ -244,7 +245,16 @@ final class CourseController extends Controller
         Audit::log('course.update', 'course', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
             after: $update, before: ['title' => $course->title]);
 
-        return response()->json(['ok' => true, 'changed' => array_keys($update)]);
+        // An edit is never refused for closing the course's last door (a price with nowhere to pay
+        // it, codes switched off) and never unpublishes it — but the editor is told at once, so a
+        // live course that just went off sale does not wait for a reload to say so.
+        $sale = CourseSale::state(
+            (object) array_merge((array) $course, $update),
+            CourseSale::acceptsPayments($academyId),
+            CourseSale::hasLessons($id),
+        );
+
+        return response()->json(['ok' => true, 'changed' => array_keys($update), 'sale' => $sale]);
     }
 
     /** POST /api/courses/{id}/publish — set the course's status (DRAFT ↔ PUBLISHED ↔ ARCHIVED). */
@@ -336,7 +346,7 @@ final class CourseController extends Controller
      */
     private function hasActivePaymentMethod(): bool
     {
-        return DB::table('lms_payment_methods')->where('is_active', true)->exists();
+        return CourseSale::acceptsPayments($this->currentAcademyId());
     }
 
     /**
@@ -429,7 +439,7 @@ final class CourseController extends Controller
         return is_array($decoded) ? array_values(array_filter($decoded, 'is_string')) : [];
     }
 
-    private function presentCourse(object $c, ?bool $acceptsPayments = null): object
+    private function presentCourse(object $c, ?bool $acceptsPayments = null, ?bool $hasLessons = null): object
     {
         $c->created_at = $this->iso($c->created_at ?? null);
         // The column holds a storage key or a url; the client only ever sees a loadable url.
@@ -451,10 +461,18 @@ final class CourseController extends Controller
         // the Buy button also depends on the client having a live receiving account, which is a
         // site-wide fact the course editor cannot see from the row alone.
         if (property_exists($c, 'checkout_enabled')) {
-            $c->checkout_enabled = (bool) $c->checkout_enabled;
-            $c->code_enabled = (bool) $c->code_enabled;
-            $acceptsPayments ??= $this->hasActivePaymentMethod();
-            $c->sells_online = $c->checkout_enabled && ! $c->is_free && $acceptsPayments;
+            // The list carries `lesson_count`; the editor passes what it already loaded.
+            $hasLessons ??= property_exists($c, 'lesson_count')
+                ? (int) $c->lesson_count > 0
+                : CourseSale::hasLessons((string) $c->id);
+            $sale = CourseSale::state($c, $acceptsPayments ?? $this->hasActivePaymentMethod(), $hasLessons);
+            $c->checkout_enabled = $sale['checkout_enabled'];
+            $c->code_enabled = $sale['code_enabled'];
+            $c->sells_online = $sale['sells_online'];
+            // The whole answer (CourseSale): can a visitor get this course right now, and if not,
+            // which of the two things is missing. A published course with a blocker is off sale.
+            $c->available = $sale['available'];
+            $c->sale_blocker = $sale['sale_blocker'];
         }
         foreach (array_keys(self::SALES_LISTS) as $field) {
             if (property_exists($c, $field)) {

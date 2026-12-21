@@ -10,9 +10,10 @@ import {
   Smartphone,
   Wallet,
 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { courseError } from "@/components/courses/course-errors";
 import { Field, inputClass, selectClass, textareaClass } from "@/components/courses/form-bits";
 import { PageHeader, Panel, SectionTitle } from "@/components/courses/lms-ui";
 import { AlertBanner } from "@/components/ui/alert";
@@ -52,11 +53,15 @@ const CURRENCIES = ["EGP", "SAR", "AED", "USD", "EUR", "GBP", "KWD", "QAR", "JOD
 
 export function PaymentsManager() {
   const t = useTranslations("courses");
+  const locale = useLocale();
   const { can } = useAuth();
   const canManage = can("payment_method.manage");
   const canSetCurrency = can("payment_settings.manage");
 
   const [methods, setMethods] = useState<LmsPaymentMethod[]>([]);
+  // Published courses that are sold at checkout only and have just lost (or never had) a live
+  // method: still published, but off sale. Named here because this page is where it is fixed.
+  const [offSale, setOffSale] = useState<{ id: string; title: string }[]>([]);
   // The academy's own defaults (Settings → Academy) open the pickers; the form can still change them.
   const defaults = useAcademyDefaults();
   const [currency, setCurrency] = useState(defaults.currency || "EGP");
@@ -75,6 +80,7 @@ export function PaymentsManager() {
       .then((r) => {
         setMethods(r.methods);
         setCurrency(r.currency);
+        setOffSale(r.off_sale_courses ?? []);
       })
       .catch(() => showAlert("error", t("alerts.failed")))
       .finally(() => setLoading(false));
@@ -90,6 +96,7 @@ export function PaymentsManager() {
     try {
       const r = await saveLmsPaymentMethods(methods);
       setMethods(r.methods);
+      setOffSale(r.off_sale_courses ?? []);
       setDirty(false);
       showAlert("success", t("payments.saved"));
     } catch (e) {
@@ -109,7 +116,9 @@ export function PaymentsManager() {
       showAlert("success", t("payments.currencySaved"));
     } catch (e) {
       setCurrency(previous);
-      showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
+      // A refusal for existing sales or open orders comes with a code and is said in the page's
+      // own language; anything else keeps the API's message.
+      showAlert("error", courseError(e, t));
     }
   }
 
@@ -138,6 +147,20 @@ export function PaymentsManager() {
 
       {!loading && activeCount === 0 && (
         <AlertBanner variant="info" message={t("payments.noneActiveWarning")} />
+      )}
+
+      {!loading && offSale.length > 0 && (
+        <AlertBanner
+          variant="info"
+          message={t("payments.offSaleCourses", {
+            count: offSale.length,
+            titles: offSale
+              .slice(0, 3)
+              .map((c) => c.title)
+              .join(locale === "ar" ? "، " : ", "),
+            more: Math.max(0, offSale.length - 3),
+          })}
+        />
       )}
 
       <Panel Icon={CircleDollarSign} color="amber" title={t("payments.currency")}>

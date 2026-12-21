@@ -322,6 +322,11 @@ export interface LearnCourseCard {
   code_enabled?: boolean;
   /** The honest Buy-button predicate: priced + checkout on + the client has a live payment method. */
   sells_online?: boolean;
+  /**
+   * The server's whole answer: can a visitor get this course right now (free, buy or code, and it
+   * has a lesson). `false` = still published, but not on sale. Optional: an older API omits it.
+   */
+  available?: boolean;
   /** Sales metadata (docs/lms/09 §4) — null until the client fills it in; never invented. */
   level?: LearnCourseLevel | null;
   category?: string | null;
@@ -379,6 +384,13 @@ export interface LearnCourseDetail {
     checkout_enabled?: boolean;
     code_enabled?: boolean;
     sells_online?: boolean;
+    available?: boolean;
+    /**
+     * The ways to pay the academy really has live, by type — what the Buy hint may name. Never
+     * account details (those are on the checkout screen, after sign-in). Empty when the course is
+     * not sold at checkout; absent from an older API.
+     */
+    payment_methods?: string[];
     level?: LearnCourseLevel | null;
     category?: string | null;
     /**

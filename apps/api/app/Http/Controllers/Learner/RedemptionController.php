@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Learner;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
+use App\Services\Lms\CourseSale;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -155,6 +156,12 @@ final class RedemptionController extends Controller
         }
 
         if ($existing === null) {
+            // A course whose last lesson was deleted stays published but is not on offer
+            // (CourseSale) — checked before the write, and never against someone already inside.
+            if (! CourseSale::hasLessons((string) $course->id)) {
+                CourseSale::refuseSale();
+            }
+
             DB::table('enrollments')->insert([
                 'id' => (string) Str::uuid(),
                 'academy_id' => $academyId,

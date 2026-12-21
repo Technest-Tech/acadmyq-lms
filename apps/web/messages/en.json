@@ -6809,6 +6809,7 @@
         "needsLesson": "Add at least one lesson before publishing.",
         "moderated": "Course updated.",
         "limitReached": "This client is at its published course limit. Raise it under Capacity caps first.",
+        "notPurchasable": "This paid course has no active payment method and no access codes, so it cannot be published yet.",
         "failed": "Could not update the course."
       },
       "learners": {
@@ -7162,6 +7163,7 @@
     "status": {
       "DRAFT": "Draft",
       "PUBLISHED": "Published",
+      "OFF_SALE": "Published · not on sale",
       "ARCHIVED": "Archived"
     },
     "filter": {
@@ -7194,6 +7196,10 @@
       "archive": "Archive",
       "restore": "Restore to draft",
       "publishHint": "Add at least one lesson before publishing.",
+      "needsSaleRoute": "A paid course needs a way to be bought before you publish it: switch on a payment method, or accept access codes.",
+      "offSaleNoRoute": "Published, but nobody can buy it right now. Switch on a payment method or accept access codes. Students who already have it keep their access.",
+      "offSaleNoLessons": "Published, but it has no lessons, so it is not offered on your site. Add a lesson to put it back on sale.",
+      "openPayments": "Payment methods",
       "addSection": "Add section",
       "sectionTitle": "Section title",
       "renameSection": "Rename",
@@ -7355,6 +7361,7 @@
       "saved": "Saved.",
       "courseLimit": "Published course limit reached. Archive a course or upgrade your plan.",
       "learnerLimit": "Active learner limit reached. Check your plan before reactivating a learner.",
+      "notPurchasable": "This paid course has no way to be bought yet. Switch on a payment method or accept access codes, then publish.",
       "published": "Course published.",
       "unpublished": "Course moved to draft.",
       "archived": "Course archived.",
@@ -7618,6 +7625,9 @@
       "currencyLabel": "Sell in",
       "currencyHint": "Every course price is in this currency. It cannot be changed once you have sold a course.",
       "currencySaved": "Currency updated.",
+      "currencyHasSales": "You have already sold in this currency, so it cannot be changed here. Contact support.",
+      "currencyHasOpenOrders": "Some orders in this currency are still awaiting payment, under review or rejected. Settle them first, or contact support.",
+      "offSaleCourses": "Published courses nobody can buy right now ({count}): {titles}{more, plural, =0 {} other { and # more}}. Switch on a payment method, or accept access codes on them.",
       "accountName": "Account holder name",
       "accountNameHint": "The name the student will see on their transfer screen — it must match.",
       "bankName": "Bank",
@@ -7707,6 +7717,7 @@
       "tabAll": "All courses",
       "tabMine": "My courses",
       "free": "Free",
+      "notOnSale": "Not on sale now",
       "new": "New",
       "students": "{count, plural, one {# student} other {# students}}",
       "loading": "Loading courses…",
@@ -7797,7 +7808,7 @@
       "includesReadings": "{count, plural, one {# reading} other {# readings}}",
       "includesDownloads": "{count, plural, one {# downloadable resource} other {# downloadable resources}}",
       "includesQuizzes": "{count, plural, one {# quiz} other {# quizzes}}",
-      "includesLifetime": "Full lifetime access",
+      "includesAccess": "Access for the period set in the site's terms",
       "includesDevices": "Access on phone, tablet and computer",
       "oneOff": "One-off payment",
       "previewCta": "Preview this course",
@@ -7808,7 +7819,13 @@
       "instructors": "Your teachers",
       "buy": "Buy this course",
       "haveCode": "I have an access code",
-      "buyHint": "Pay by InstaPay, Vodafone Cash or bank transfer, upload the receipt, and we unlock it.",
+      "buyHint": "Pay by {methods}, upload the receipt, and we unlock it.",
+      "buyHintPlain": "Pay the way shown at checkout, upload the receipt, and we unlock it.",
+      "buyMethod": {
+        "INSTAPAY": "InstaPay",
+        "VODAFONE_CASH": "Vodafone Cash",
+        "BANK_TRANSFER": "bank transfer"
+      },
       "notForSale": "This course is not on sale right now. Get in touch and we'll help.",
       "outcomes": "What you'll learn",
       "requirements": "Before you start",

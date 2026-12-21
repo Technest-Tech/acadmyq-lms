@@ -6,6 +6,8 @@ namespace App\Http\Controllers\Lms;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
+use App\Services\Lms\CourseOrders;
+use App\Services\Lms\CourseSale;
 use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -66,6 +68,10 @@ final class PaymentMethodController extends Controller
             'methods' => $methods,
             'currency' => $this->academyCurrency(),
             'active_count' => count(array_filter($methods, fn (array $m): bool => $m['is_active'])),
+            // Switching the last method off is the owner's call and is never refused — but these
+            // published courses are sold at checkout only, so they are off sale until a method is
+            // live again or codes are turned on for them (CourseSale). The screen says so.
+            'off_sale_courses' => CourseSale::waitingForPaymentMethod($this->currentAcademyId()),
         ]);
     }
 
@@ -163,15 +169,20 @@ final class PaymentMethodController extends Controller
 
         // Course prices are stored bare (minor units, no currency of their own — docs/lms/01), so
         // switching the currency RE-DENOMINATES every existing price rather than converting it. That
-        // is a decision the client has to make knowingly, so it is refused once a sale exists.
-        if (DB::table('course_orders')->whereIn('status', ['PAID', 'REFUNDED'])->exists()) {
-            abort(422, 'This academy has already sold courses in '.$before.'. Contact support to change the currency.');
-        }
+        // is a decision the client has to make knowingly, so it is refused once a sale exists — and
+        // while an order is still open, which would otherwise be paid in the old currency later.
+        CourseOrders::assertCurrencyMayChange($academyId, $before);
 
-        DB::table('academies')->where('id', $academyId)->update([
-            'default_currency' => $currency,
-            'updated_at' => now(),
-        ]);
+        // `academies` is writable by a Super Admin only (RLS), so a plain UPDATE from the owner's
+        // session matches no row and reports success anyway. The tenant-scoped definer function the
+        // academy settings page uses is the write that actually lands; country is passed back as it
+        // is, because that function sets it too.
+        $country = (string) (DB::table('academies')->where('id', $academyId)->value('country') ?? '');
+        $saved = DB::selectOne('select app.update_academy_defaults(?, ?) as ok', [$country, $currency])?->ok;
+        if (! $saved) {
+            abort(500, 'Could not change the currency.');
+        }
+        $this->academyCurrency = null;
 
         Audit::log('academy.currency_changed', 'academy', $academyId, $academyId,
             $this->ctx()->userId, $this->ctx()->role,

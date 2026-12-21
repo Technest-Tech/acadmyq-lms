@@ -15,6 +15,7 @@ import {
   Settings2,
   Trash2,
   Undo2,
+  Wallet,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
@@ -153,7 +154,8 @@ export function CourseEditor({ courseId }: { courseId: string }) {
       .catch(() => setNotFound(true));
   }, [courseId, refreshToken]);
 
-  async function saveDetails() {
+  /** Resolves to whether the save landed, so a caller can stop before navigating away. */
+  async function saveDetails(): Promise<boolean> {
     setBusy(true);
     try {
       await updateCourse(courseId, {
@@ -176,11 +178,22 @@ export function CourseEditor({ courseId }: { courseId: string }) {
       setDetailsDirty(false);
       refresh();
       showAlert("success", t("alerts.saved"));
+      return true;
     } catch {
       showAlert("error", t("alerts.failed"));
+      return false;
     } finally {
       setBusy(false);
     }
+  }
+
+  // The way out of "this course has no way to be bought": the payment methods page. Whatever the
+  // owner typed here is saved first, so the trip there and back costs them nothing.
+  async function openPayments() {
+    if (canManage && detailsDirty && details.title.trim() && !coverUploading) {
+      if (!(await saveDetails())) return;
+    }
+    router.push("/lms/payments");
   }
 
   async function changeStatus(status: CourseStatus, successKey: string) {
@@ -266,6 +279,18 @@ export function CourseEditor({ courseId }: { courseId: string }) {
     0,
   );
   const canPublish = lessonCount > 0;
+  // The server's rule (CourseSale), repeated for guidance only — the API is what refuses. A live
+  // course reports its own blocker; before publishing, a priced course needs a door that opens.
+  const saleNotice =
+    course.status === "PUBLISHED"
+      ? course.sale_blocker === "NO_LESSONS"
+        ? ("editor.offSaleNoLessons" as const)
+        : course.sale_blocker === "NO_PAYMENT_ROUTE"
+          ? ("editor.offSaleNoRoute" as const)
+          : null
+      : !course.is_free && !course.sells_online && !course.code_enabled
+        ? ("editor.needsSaleRoute" as const)
+        : null;
 
   return (
     <div className="space-y-5 pb-4">
@@ -442,7 +467,10 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                   <span className="text-muted-foreground text-xs font-medium">
                     {t("editor.currentStatus")}
                   </span>
-                  <CourseStatusBadge status={course.status} />
+                  <CourseStatusBadge
+                    status={course.status}
+                    offSale={Boolean(course.sale_blocker)}
+                  />
                 </div>
                 <p className="text-muted-foreground text-xs leading-relaxed">
                   {t(`editor.statusHint.${course.status}`)}
@@ -452,6 +480,24 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                   <p className="text-amber-600 dark:text-amber-400 text-xs font-medium">
                     {t("editor.publishHint")}
                   </p>
+                )}
+
+                {saleNotice && (
+                  <div className="space-y-2">
+                    <p className="text-amber-600 dark:text-amber-400 text-xs leading-relaxed font-medium">
+                      {t(saleNotice)}
+                    </p>
+                    {saleNotice !== "editor.offSaleNoLessons" && can("course_order.read") && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void openPayments()}
+                        disabled={busy}
+                      >
+                        <Wallet /> {t("editor.openPayments")}
+                      </Button>
+                    )}
+                  </div>
                 )}
 
                 <div className="flex flex-col gap-2 pt-1">

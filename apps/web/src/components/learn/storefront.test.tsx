@@ -1,15 +1,19 @@
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
+  buyMethods,
   courseAction,
   offersCode,
   splitExpertise,
+  useBuyHint,
   useDefaultFaq,
   useHeroCta,
   type CourseAction,
 } from "@/components/learn/storefront";
 import type { LearnCourseCard } from "@/lib/learn-api";
 import { renderInSite } from "@/test/learn-site";
+import arMessages from "../../../messages/ar.json";
+import enMessages from "../../../messages/en.json";
 
 /**
  * The storefront's adaptive layer (docs/lms/09 §2, §4, §8).
@@ -85,6 +89,117 @@ describe("courseAction", () => {
 
   it("treats an older API build (no flags at all) as code-only, as it was", () => {
     expect(courseAction(card(), false)).toBe("redeem");
+  });
+
+  it("takes the server's word that a published course is off sale, whatever its flags say", () => {
+    // Its last lesson was deleted: free, or sold online with a live method, it still has no button.
+    expect(courseAction(card({ is_free: true, price_minor: 0, available: false }), false)).toBe(
+      "unavailable",
+    );
+    expect(courseAction(card({ sells_online: true, available: false }), false)).toBe(
+      "unavailable",
+    );
+    // The last payment method was switched off and codes are off.
+    expect(
+      courseAction(
+        card({ checkout_enabled: true, sells_online: false, code_enabled: false, available: false }),
+        false,
+      ),
+    ).toBe("unavailable");
+  });
+
+  it("still lets a buyer finish the order they opened before the sale closed", () => {
+    const closed = card({ sells_online: false, code_enabled: false, available: false });
+
+    expect(courseAction(closed, false, { status: "AWAITING_PAYMENT" })).toBe("pay");
+    expect(courseAction(closed, false, { status: "UNDER_REVIEW" })).toBe("review");
+    // And someone already inside keeps learning.
+    expect(courseAction(closed, true)).toBe("continue");
+  });
+
+  it("follows the doors as the owner opens and closes them (A04)", () => {
+    // Free: one click.
+    expect(courseAction(card({ is_free: true, price_minor: 0, available: true }), false)).toBe(
+      "free",
+    );
+    // Priced, with a live method.
+    expect(
+      courseAction(card({ sells_online: true, code_enabled: false, available: true }), false),
+    ).toBe("buy");
+    // The last method is switched off: nothing to press.
+    expect(
+      courseAction(card({ sells_online: false, code_enabled: false, available: false }), false),
+    ).toBe("unavailable");
+    // Codes are turned on: the code is the way in.
+    expect(
+      courseAction(card({ sells_online: false, code_enabled: true, available: true }), false),
+    ).toBe("redeem");
+  });
+});
+
+describe("buyMethods", () => {
+  it("names only the methods the academy has live, in its order", () => {
+    expect(buyMethods({ sells_online: true, payment_methods: ["INSTAPAY"] })).toEqual([
+      "INSTAPAY",
+    ]);
+    expect(
+      buyMethods({ sells_online: true, payment_methods: ["BANK_TRANSFER", "INSTAPAY"] }),
+    ).toEqual(["BANK_TRANSFER", "INSTAPAY"]);
+  });
+
+  it("names nothing it has no words for, and nothing at all when the list is missing", () => {
+    // A free-form method ("pay at the office") is real, but the hint cannot name it.
+    expect(buyMethods({ sells_online: true, payment_methods: ["OTHER"] })).toEqual([]);
+    expect(buyMethods({ sells_online: true, payment_methods: ["INSTAPAY", "OTHER"] })).toEqual([
+      "INSTAPAY",
+    ]);
+    // An older API build sends no list: say nothing specific rather than guess the old fixed three.
+    expect(buyMethods({ sells_online: true })).toEqual([]);
+  });
+
+  it("names no method for a course that is not sold at checkout", () => {
+    expect(buyMethods({ sells_online: false, payment_methods: ["INSTAPAY"] })).toEqual([]);
+  });
+});
+
+/** Renders the hint a visitor reads under the Buy button. */
+function BuyHintProbe({ methods }: { methods?: string[] }) {
+  const hint = useBuyHint();
+  return <p data-testid="hint">{hint({ sells_online: true, payment_methods: methods })}</p>;
+}
+
+describe("useBuyHint", () => {
+  it("promises only the method that is switched on, in the visitor's language", () => {
+    renderInSite(<BuyHintProbe methods={["INSTAPAY"]} />, { locale: "en" });
+    expect(screen.getByTestId("hint")).toHaveTextContent(
+      "Pay by InstaPay, upload the receipt, and we unlock it.",
+    );
+    expect(screen.getByTestId("hint")).not.toHaveTextContent("Vodafone");
+  });
+
+  it("joins several live methods the way the language does", () => {
+    renderInSite(<BuyHintProbe methods={["INSTAPAY", "BANK_TRANSFER"]} />, { locale: "ar" });
+    expect(screen.getByTestId("hint")).toHaveTextContent(
+      "ادفع عبر إنستا باي أو تحويل بنكي، ارفع الإيصال، ونفتح لك الكورس.",
+    );
+    expect(screen.getByTestId("hint")).not.toHaveTextContent("فودافون");
+  });
+
+  it("names no method when it knows none by name", () => {
+    renderInSite(<BuyHintProbe methods={["OTHER"]} />, { locale: "en" });
+    expect(screen.getByTestId("hint")).toHaveTextContent(
+      "Pay the way shown at checkout, upload the receipt, and we unlock it.",
+    );
+  });
+});
+
+describe("the access promise", () => {
+  it("no longer says lifetime or unlimited, in either language", () => {
+    expect(JSON.stringify(enMessages.learn.course)).not.toMatch(/lifetime|unlimited|forever/i);
+    expect(JSON.stringify(arMessages.learn.course)).not.toMatch(/دائم|بلا حدود|مدى الحياة|للأبد/);
+    // What replaced it points at the site's own terms, where the access period is actually set.
+    expect(enMessages.learn.course.includesAccess).toMatch(/terms/);
+    expect(arMessages.learn.course.includesAccess).toMatch(/شروط/);
   });
 });
 

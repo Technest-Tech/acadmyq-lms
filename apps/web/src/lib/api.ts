@@ -7525,7 +7525,17 @@ export interface CourseRow {
   code_enabled: boolean;
   /** Derived: priced + checkout on + the client has a live receiving account. */
   sells_online: boolean;
+  /**
+   * The server's whole answer to "can a visitor get this course right now" (CourseSale): it has a
+   * lesson, and it is free, sold at checkout with a live account, or unlocked by codes. A PUBLISHED
+   * course with a blocker stays published but is off sale. Optional: an older API omits both.
+   */
+  available?: boolean;
+  sale_blocker?: CourseSaleBlocker | null;
 }
+
+/** Why a course cannot be acquired: nothing in it yet, or priced with no way to pay or unlock. */
+export type CourseSaleBlocker = "NO_LESSONS" | "NO_PAYMENT_ROUTE";
 
 export interface CourseSummary {
   draft: number;
@@ -7732,7 +7742,12 @@ export function updateCourse(
     slug?: string;
     cover_image_path?: string | null;
   },
-): Promise<{ ok: boolean; changed: string[] }> {
+): Promise<{
+  ok: boolean;
+  changed: string[];
+  /** The course's sale state after the edit — an edit can take a live course off sale. */
+  sale?: { available: boolean; sale_blocker: CourseSaleBlocker | null };
+}> {
   return apiFetch(`/api/courses/${id}`, {
     method: "PATCH",
     body: JSON.stringify(patch),
@@ -10573,27 +10588,35 @@ export interface LmsPaymentMethod {
   position: number;
 }
 
-export function getLmsPaymentMethods(): Promise<{
+export interface LmsPaymentMethodsResult {
   methods: LmsPaymentMethod[];
   currency: string;
   active_count: number;
-}> {
+  /**
+   * Published courses sold at checkout only while no method is live: they stay published but are
+   * off sale until a method is switched on or codes are turned on for them. Optional: older API.
+   */
+  off_sale_courses?: { id: string; title: string }[];
+}
+
+export function getLmsPaymentMethods(): Promise<LmsPaymentMethodsResult> {
   return apiFetch("/api/courses/payment-methods");
 }
 
 /** Saves all four slots in one write — no half-configured method can exist. */
-export function saveLmsPaymentMethods(methods: LmsPaymentMethod[]): Promise<{
-  methods: LmsPaymentMethod[];
-  currency: string;
-  active_count: number;
-}> {
+export function saveLmsPaymentMethods(
+  methods: LmsPaymentMethod[],
+): Promise<LmsPaymentMethodsResult> {
   return apiFetch("/api/courses/payment-methods", {
     method: "PUT",
     body: JSON.stringify({ methods }),
   });
 }
 
-/** Refused once a sale exists: prices are stored bare, so this re-denominates rather than converts. */
+/**
+ * Refused (422 `currency_has_sales` / `currency_has_open_orders`) once a sale exists or while an
+ * order is still open: prices are stored bare, so this re-denominates rather than converts.
+ */
 export function setLmsCurrency(
   currency: string,
 ): Promise<{ ok: boolean; currency: string }> {

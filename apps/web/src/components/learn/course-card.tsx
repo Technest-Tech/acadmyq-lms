@@ -48,10 +48,27 @@ function CourseMeta({ course, className }: { course: LearnCourseCard; className?
 }
 
 /** The price headline, or the free badge. Shared so the two card shapes never drift apart. */
-function CoursePrice({ course, className }: { course: LearnCourseCard; className?: string }) {
+function CoursePrice({
+  course,
+  className,
+  enrolled = false,
+}: {
+  course: LearnCourseCard;
+  className?: string;
+  enrolled?: boolean;
+}) {
   const t = useTranslations("learn");
   const price = useCoursePrice();
 
+  // Published, but the server says it cannot be had right now (no way to pay or unlock it, or
+  // nothing in it yet): say so where the price would be, instead of a price that looks buyable.
+  if (course.available === false && !enrolled) {
+    return (
+      <span className="text-muted-foreground text-sm font-semibold">
+        {t("catalog.notOnSale")}
+      </span>
+    );
+  }
   if (course.is_free) {
     return (
       <span
@@ -284,12 +301,12 @@ export function CourseRow({ course }: { course: LearnCourseCard }) {
         <CourseMeta course={course} className="mt-auto pt-1.5" />
 
         <div className="flex items-center gap-3 pt-1 sm:hidden">
-          <CoursePrice course={course} className="text-sm" />
+          <CoursePrice course={course} enrolled={enrolled} className="text-sm" />
         </div>
       </div>
 
       <div className="hidden shrink-0 flex-col items-end justify-between gap-3 sm:flex">
-        <CoursePrice course={course} className="text-lg" />
+        <CoursePrice course={course} enrolled={enrolled} className="text-lg" />
         {(course.learner_count ?? 0) >= 5 && (
           <span className="text-muted-foreground inline-flex items-center gap-1.5 text-xs">
             <Users className="size-3.5 opacity-70" aria-hidden />

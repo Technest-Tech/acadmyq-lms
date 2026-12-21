@@ -432,7 +432,9 @@ function CourseCard({
             </span>
           )}
           <span className="ms-auto rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-semibold text-slate-700 shadow-sm backdrop-blur-sm dark:bg-slate-900/80 dark:text-slate-200">
-            {t(`status.${course.status}`)}
+            {course.status === "PUBLISHED" && course.sale_blocker
+              ? t("status.OFF_SALE")
+              : t(`status.${course.status}`)}
           </span>
         </div>
       </div>
@@ -616,7 +618,7 @@ function CourseRowItem({
         locale={locale}
         className="hidden sm:inline-flex"
       />
-      <CourseStatusBadge status={course.status} />
+      <CourseStatusBadge status={course.status} offSale={Boolean(course.sale_blocker)} />
       {canManage && (
         <CourseActionsMenu course={course} onDelete={onDelete} onStatus={onStatus} />
       )}

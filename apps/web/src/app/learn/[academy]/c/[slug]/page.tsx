@@ -12,7 +12,6 @@ import {
   Download,
   FileText,
   HelpCircle,
-  Infinity as InfinityIcon,
   Lock,
   MessageCircle,
   PlayCircle,
@@ -52,6 +51,7 @@ import { SiteModal } from "@/components/learn/site-modal";
 import {
   courseAction,
   offersCode,
+  useBuyHint,
   salesBlocks,
   splitExpertise,
   useCoursePrice,
@@ -682,7 +682,9 @@ function EnrolCard({
   const bookingForm =
     action === "continue" ? undefined : commerce.bookings?.find((b) => b.ask_course);
 
-  const codeEnabled = course.code_enabled !== false;
+  // Names only the ways to pay this academy really has live (the API sends their types, never the
+  // accounts) — storefront.tsx.
+  const buyHint = useBuyHint()(course);
 
   const share = async () => {
     try {
@@ -786,9 +788,9 @@ function EnrolCard({
           </p>
         )}
 
-        {(action === "buy" || action === "redeem") && codeEnabled && (
+        {(action === "buy" || action === "redeem") && (
           <p className="text-muted-foreground text-center text-xs leading-relaxed">
-            {action === "buy" ? t("course.buyHint") : t("redeem.hint")}
+            {action === "buy" ? buyHint : t("redeem.hint")}
           </p>
         )}
         {action === "pay" && (
@@ -984,7 +986,8 @@ function IncludesList({ sections }: { sections: LearnSection[] }) {
       label: t("course.includesQuizzes", { count: stats.quizzes }),
     });
   }
-  rows.push({ icon: InfinityIcon, label: t("course.includesLifetime") });
+  // How long access lasts is what the site's terms say, not a promise this page can make.
+  rows.push({ icon: BadgeCheck, label: t("course.includesAccess") });
   rows.push({ icon: Smartphone, label: t("course.includesDevices") });
   rows.push({ icon: Award, label: t("course.certificateIncluded") });
 

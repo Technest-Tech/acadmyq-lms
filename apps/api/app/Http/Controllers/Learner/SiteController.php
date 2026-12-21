@@ -96,9 +96,13 @@ final class SiteController extends Controller
                 'title' => (string) $free->title,
             ],
             // A Buy button is only honest when the course allows checkout AND somewhere exists to
-            // send the money (docs/lms/10 §1) — the same predicate the catalogue applies per card.
+            // send the money (docs/lms/10 §1) — the same predicate the catalogue applies per card
+            // (CourseSale), including that a course with no lesson left in it is not sold.
             'checkout' => $acceptsPayments && $published()->where('price_minor', '>', 0)
-                ->where('checkout_enabled', true)->exists(),
+                ->where('checkout_enabled', true)
+                ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('lessons')
+                    ->whereColumn('lessons.course_id', 'courses.id'))
+                ->exists(),
             'codes' => $published()->where('code_enabled', true)->exists(),
             'paid' => $published()->where('price_minor', '>', 0)->exists(),
             'books' => $this->books($acceptsPayments),

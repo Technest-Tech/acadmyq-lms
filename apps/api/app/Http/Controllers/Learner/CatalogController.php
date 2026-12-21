@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\BuildsCourseOutline;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
+use App\Services\Lms\CourseSale;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +27,7 @@ final class CatalogController extends Controller
     {
         $academyId = $this->currentAcademyId();
         $currency = $this->academyCurrency($academyId);
-        $acceptsPayments = $this->siteAcceptsPayments();
+        $acceptsPayments = CourseSale::acceptsPayments($academyId);
 
         $courses = DB::table('courses as c')
             ->where('c.status', 'PUBLISHED')
@@ -64,7 +65,7 @@ final class CatalogController extends Controller
                 // never filled them in gets no facets rather than a filter over "null".
                 'level' => $c->level,
                 'category' => $c->category,
-            ] + $this->channels($c, $acceptsPayments));
+            ] + $this->channels($c, $acceptsPayments, (int) $c->lesson_count > 0));
 
         return response()->json(['courses' => $courses]);
     }
@@ -74,18 +75,23 @@ final class CatalogController extends Controller
      *
      * `sells_online` is deliberately NOT just the course's own flag: a Buy button with no receiving
      * account behind it strands the buyer on a checkout with nowhere to pay, so the site-wide fact
-     * "this client has a live payment method" is folded in here, once, rather than in the template.
+     * "this client has a live payment method" is folded in — by CourseSale, the same rule publishing
+     * and checkout apply — rather than in the template.
+     *
+     * `available` is the whole answer: false for a published course with no door open (or nothing
+     * in it), which stays on the site but must be shown as not on sale.
      *
      * @return array<string,bool>
      */
-    private function channels(object $c, bool $acceptsPayments): array
+    private function channels(object $c, bool $acceptsPayments, bool $hasLessons): array
     {
-        $free = (int) $c->price_minor === 0;
+        $sale = CourseSale::state($c, $acceptsPayments, $hasLessons);
 
         return [
-            'checkout_enabled' => (bool) $c->checkout_enabled,
-            'code_enabled' => (bool) $c->code_enabled,
-            'sells_online' => ! $free && (bool) $c->checkout_enabled && $acceptsPayments,
+            'checkout_enabled' => $sale['checkout_enabled'],
+            'code_enabled' => $sale['code_enabled'],
+            'sells_online' => $sale['sells_online'],
+            'available' => $sale['available'],
         ];
     }
 
@@ -108,22 +114,10 @@ final class CatalogController extends Controller
         ));
     }
 
-    /**
-     * Does this client have any active receiving account?
-     *
-     * Deliberately NOT memoised on the instance: Laravel caches the controller object on the Route,
-     * so an instance property survives between requests and would happily serve a stale "yes" after
-     * the client switched their last method off. Each action computes it once and passes it down.
-     */
-    private function siteAcceptsPayments(): bool
-    {
-        return DB::table('lms_payment_methods')->where('is_active', true)->exists();
-    }
-
     /** GET /api/learn/courses/{slug} — a course's public outline (preview lessons carry content). */
     public function show(string $slug): JsonResponse
     {
-        $this->currentAcademyId();
+        $academyId = $this->currentAcademyId();
 
         $course = DB::table('courses')
             ->where('slug', $slug)
@@ -145,6 +139,13 @@ final class CatalogController extends Controller
             ->where('status', 'ACTIVE')
             ->count();
 
+        $sections = $this->outline((string) $course->id, includeContent: false);
+        $hasLessons = collect($sections)->contains(fn (array $s): bool => $s['lessons'] !== []);
+        // Never memoised on the instance: Laravel caches the controller on the Route, so a property
+        // would serve a stale "yes" after the client switched their last method off.
+        $methods = CourseSale::activeMethodTypes($academyId);
+        $channels = $this->channels($course, $methods !== [], $hasLessons);
+
         return response()->json([
             'course' => [
                 'id' => (string) $course->id,
@@ -157,7 +158,7 @@ final class CatalogController extends Controller
                 'published_at' => $this->iso($course->published_at),
                 'updated_at' => $this->iso($course->updated_at),
                 'price_minor' => (int) $course->price_minor,
-                'currency' => $this->academyCurrency((string) $this->currentAcademyId()),
+                'currency' => $this->academyCurrency($academyId),
                 'is_free' => (int) $course->price_minor === 0,
                 'level' => $course->level,
                 'category' => $course->category,
@@ -166,8 +167,11 @@ final class CatalogController extends Controller
                 'outcomes' => $this->jsonList($course->outcomes),
                 'requirements' => $this->jsonList($course->requirements),
                 'audience' => $this->jsonList($course->audience),
-            ] + $this->channels($course, $this->siteAcceptsPayments()),
-            'sections' => $this->outline((string) $course->id, includeContent: false),
+                // The ways to pay that are really live, so the page names those and no others.
+                // Types only — the account each one pays into is shown at checkout, after sign-in.
+                'payment_methods' => $channels['sells_online'] ? $methods : [],
+            ] + $channels,
+            'sections' => $sections,
         ]);
     }
 }

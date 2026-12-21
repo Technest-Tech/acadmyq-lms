@@ -41,6 +41,43 @@ final class CourseOrders
 
     private const STAFF_RECEIPT_UPLOADED = 'LMS_RECEIPT_UPLOADED';
 
+    /**
+     * Not open, but not over either: a rejected order takes a new receipt, and the client can still
+     * approve it as it stands. Until it is paid or the buyer gives up, it can become a sale.
+     */
+    private const REVIVABLE_STATUSES = ['REJECTED'];
+
+    // ── The selling currency ────────────────────────────────────────────────────────────────────
+
+    /**
+     * Refuse a change of the academy's currency that would mislabel money (docs/lms/14 A07).
+     *
+     * An order carries the price AND the currency it was placed in, so it is never rewritten. What a
+     * change would break is everything around it: course prices are bare numbers that would be
+     * re-denominated, and the sales totals add orders up under the academy's one currency. So the
+     * currency is fixed once a sale exists, and while any order could still become one.
+     *
+     * Every surface that can change `academies.default_currency` for a client calls this BEFORE its
+     * first write. Filtered by academy explicitly, because a Super Admin's session sees every tenant.
+     */
+    public static function assertCurrencyMayChange(string $academyId, string $current): void
+    {
+        $orders = fn () => DB::table('course_orders')->where('academy_id', $academyId);
+
+        if ($orders()->whereIn('status', ['PAID', 'REFUNDED'])->exists()) {
+            abort(response()->json([
+                'code' => 'currency_has_sales',
+                'message' => 'This academy has already sold courses in '.$current.'. Contact support to change the currency.',
+            ], 422));
+        }
+        if ($orders()->whereIn('status', [...self::OPEN_STATUSES, ...self::REVIVABLE_STATUSES])->exists()) {
+            abort(response()->json([
+                'code' => 'currency_has_open_orders',
+                'message' => 'Some orders in '.$current.' are still awaiting payment, under review or rejected. Settle them before changing the currency, or contact support.',
+            ], 422));
+        }
+    }
+
     // ── Placing an order ────────────────────────────────────────────────────────────────────────
 
     /**

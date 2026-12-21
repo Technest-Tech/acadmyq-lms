@@ -47,10 +47,22 @@ const LIMIT_CODES = ["course_limit_reached", "learner_limit_reached"];
  * refusal at the client's cap gets `atLimit` instead: the API's text for it is written for the
  * client's owner ("upgrade your plan"), not for the Super Admin who can simply raise the cap.
  */
-function reportError(toast: ToastApi, e: unknown, fallback: string, atLimit?: string) {
+function reportError(
+  toast: ToastApi,
+  e: unknown,
+  fallback: string,
+  atLimit?: string,
+  notPurchasable?: string,
+) {
   const code = e instanceof ApiError ? (e.body as { code?: string } | undefined)?.code : undefined;
   if (atLimit && code && LIMIT_CODES.includes(code)) {
     toast.error(atLimit);
+    return;
+  }
+  // A paid course with no live payment method and no codes is not published by anyone
+  // (App\Services\Lms\CourseSale) — said in the admin's language, not the API's English.
+  if (notPurchasable && code === "course_not_purchasable") {
+    toast.error(notPurchasable);
     return;
   }
   const message = e instanceof ApiError && e.message ? e.message : fallback;
@@ -363,7 +375,13 @@ function CoursesCard({
       await onChanged();
       toast.success(t("detail.courses.moderated"));
     } catch (e) {
-      reportError(toast, e, t("detail.courses.failed"), t("detail.courses.limitReached"));
+      reportError(
+        toast,
+        e,
+        t("detail.courses.failed"),
+        t("detail.courses.limitReached"),
+        t("detail.courses.notPurchasable"),
+      );
     } finally {
       setBusy(null);
     }

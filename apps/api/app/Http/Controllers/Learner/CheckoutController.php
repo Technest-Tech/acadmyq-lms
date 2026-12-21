@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CourseOrders;
+use App\Services\Lms\CourseSale;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -100,8 +101,16 @@ final class CheckoutController extends Controller
             ], 409);
         }
 
-        if ($this->activeMethods() === []) {
-            abort(422, 'This course site is not accepting online orders right now.');
+        // The same rule that decides what the catalogue offers (CourseSale): no live receiving
+        // account, or nothing in the course yet, and no new order is opened — whatever the page
+        // the buyer still had open said.
+        $sale = CourseSale::state(
+            $course,
+            CourseSale::acceptsPayments($academyId),
+            CourseSale::hasLessons((string) $course->id),
+        );
+        if (! $sale['sells_online'] || ! $sale['available']) {
+            CourseSale::refuseSale();
         }
 
         $order = $this->orders->place(
@@ -365,7 +374,7 @@ final class CheckoutController extends Controller
             abort(422, 'This course is free — no payment is needed.');
         }
         if (! $course->checkout_enabled) {
-            abort(422, 'This course is not sold online.');
+            CourseSale::refuseSale('This course is not sold online.');
         }
 
         return $course;

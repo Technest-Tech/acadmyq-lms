@@ -25,12 +25,19 @@ final class Capacity
     {
         self::lock($academyId, 'courses');
         $query = DB::table('courses')->where('academy_id', $academyId)->where('id', $id)->whereNull('deleted_at');
-        $course = (clone $query)->lockForUpdate()->first(['title', 'status', 'published_at']);
+        $course = (clone $query)->lockForUpdate()
+            ->first(['title', 'status', 'published_at', 'price_minor', 'checkout_enabled', 'code_enabled']);
         abort_if($course === null, 404, 'Course not found.');
 
         if ($status === 'PUBLISHED') {
-            if (DB::table('lessons')->where('course_id', $id)->doesntExist()) {
+            if (! CourseSale::hasLessons($id)) {
                 throw ValidationException::withMessages(['status' => ['Add at least one lesson before publishing this course.']]);
+            }
+            // Going live needs a way in (CourseSale). A course that is already live is left alone:
+            // it is shown as off sale instead, so this never fires on a re-publish.
+            if ($course->status !== 'PUBLISHED'
+                && ! CourseSale::state($course, CourseSale::acceptsPayments($academyId), hasLessons: true)['available']) {
+                CourseSale::refusePublish();
             }
             $cap = Entitlement::limitFor($academyId, 'maxCourses');
             if ($course->status !== 'PUBLISHED' && $cap !== null && DB::table('courses')

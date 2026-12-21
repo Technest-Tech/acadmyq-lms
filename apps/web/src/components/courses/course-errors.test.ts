@@ -13,6 +13,16 @@ describe("courseError", () => {
     expect(courseError(atCap("learner_limit_reached"), t)).toBe("t:alerts.learnerLimit");
   });
 
+  it("translates a refused publish and a refused currency change the same way", () => {
+    const refused = (code: string) => new ApiError(422, "English from the API", { code });
+
+    expect(courseError(refused("course_not_purchasable"), t)).toBe("t:alerts.notPurchasable");
+    expect(courseError(refused("currency_has_sales"), t)).toBe("t:payments.currencyHasSales");
+    expect(courseError(refused("currency_has_open_orders"), t)).toBe(
+      "t:payments.currencyHasOpenOrders",
+    );
+  });
+
   it("keeps the API's own message for any other refusal", () => {
     expect(courseError(new ApiError(422, "Add at least one lesson.", { errors: {} }), t)).toBe(
       "Add at least one lesson.",
