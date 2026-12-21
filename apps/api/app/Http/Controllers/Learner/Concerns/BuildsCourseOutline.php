@@ -78,7 +78,8 @@ trait BuildsCourseOutline
             $out['body'] = $l->body;
             $out['attachment_path'] = $l->attachment_path;
             // Uploaded media (VIDEO_UPLOAD / uploaded AUDIO): expose only whether it's READY — never
-            // the storage key. The client fetches a short-lived playback url from /lessons/{id}/playback.
+            // the storage key. The client fetches a short-lived playback url from /lessons/{id}/playback
+            // (enrolled), or from /courses/{slug}/lessons/{id}/preview for a visitor's free preview.
             if ($l->media_asset_id !== null) {
                 $out['has_media'] = true;
                 $out['media_status'] = (string) ($mediaStatus[(string) $l->media_asset_id] ?? 'PENDING');

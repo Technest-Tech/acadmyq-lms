@@ -5,7 +5,12 @@ import { Download, FileText, Loader2, Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { YoutubePlayer } from "@/components/learn/youtube-player";
-import { learnPlayback, type LearnLesson } from "@/lib/learn-api";
+import {
+  LearnApiError,
+  learnPlayback,
+  learnPreviewPlayback,
+  type LearnLesson,
+} from "@/lib/learn-api";
 import { QuizRunner } from "./quiz-runner";
 
 /**
@@ -25,9 +30,47 @@ export interface LessonPlaybackProps {
   onEnded?: () => void;
 }
 
+/**
+ * Why a playback request was refused, as a `learn.*` message key — never the API's own English
+ * sentence, which is what a visitor on an Arabic site used to be shown. The two playback routes
+ * (the enrolled player and the visitor's free preview) refuse with these statuses; the preview route
+ * adds a `code` where the status alone is ambiguous.
+ */
+export type PlaybackErrorKey =
+  | "player.signInNeeded"
+  | "player.notEnrolled"
+  | "player.previewEnded"
+  | "player.processing"
+  | "player.unavailable"
+  | "player.tooMany"
+  | "errors.generic";
+
+export function playbackErrorKey(error: unknown): PlaybackErrorKey {
+  if (!(error instanceof LearnApiError)) return "errors.generic";
+  const body = error.body as { code?: unknown } | null | undefined;
+  const code = typeof body?.code === "string" ? body.code : null;
+
+  if (code === "not_a_preview") return "player.previewEnded";
+  switch (error.status) {
+    case 401:
+      return "player.signInNeeded";
+    case 403:
+      return "player.notEnrolled";
+    case 404:
+      return "player.unavailable";
+    case 409:
+      return "player.processing";
+    case 429:
+      return "player.tooMany";
+    default:
+      return "errors.generic";
+  }
+}
+
 export function LessonContent({
   lesson,
   academy,
+  previewOf,
   onComplete,
   startAt,
   autoPlay,
@@ -36,12 +79,27 @@ export function LessonContent({
 }: {
   lesson: LearnLesson;
   academy: string;
+  /**
+   * The course's slug when this is the free preview on the public course page. Uploaded media is
+   * then fetched from the visitor's preview route, which needs no sign-in; without it the lesson
+   * plays through the enrolled player.
+   */
+  previewOf?: string;
   onComplete?: () => void;
 } & LessonPlaybackProps) {
   const t = useTranslations("learn");
 
   // A quiz carries its own content (the questions) and completes itself on a pass.
   if (lesson.type === "QUIZ") {
+    // Its questions and attempts belong to an enrolled learner, so a preview only says so.
+    if (previewOf !== undefined) {
+      return (
+        <div className="text-muted-foreground flex flex-col items-center gap-2 rounded-xl border border-dashed py-16 text-sm">
+          <Lock className="size-5 opacity-50" />
+          {t("player.previewQuiz")}
+        </div>
+      );
+    }
     return (
       <QuizRunner
         academy={academy}
@@ -95,6 +153,7 @@ export function LessonContent({
       <UploadedMedia
         academy={academy}
         lesson={lesson}
+        previewOf={previewOf}
         startAt={startAt}
         autoPlay={autoPlay}
         onTime={onTime}
@@ -150,37 +209,50 @@ type Playback = {
   protocol: "hls" | "progressive";
 };
 
-/** Resolves the enrollment-gated signed playback URL, then renders the right player for its protocol. */
+/**
+ * Resolves the signed playback URL — from the enrolment-gated player, or from the visitor's preview
+ * route when `previewOf` names the course — then renders the right player for its protocol.
+ */
 function UploadedMedia({
   academy,
   lesson,
+  previewOf,
   ...playbackProps
-}: { academy: string; lesson: LearnLesson } & LessonPlaybackProps) {
+}: {
+  academy: string;
+  lesson: LearnLesson;
+  previewOf?: string;
+} & LessonPlaybackProps) {
   const t = useTranslations("learn");
   const [playback, setPlayback] = useState<Playback | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<PlaybackErrorKey | null>(null);
 
   useEffect(() => {
     let active = true;
     setPlayback(null);
     setError(null);
-    learnPlayback(academy, lesson.id)
+    (previewOf !== undefined
+      ? learnPreviewPlayback(academy, previewOf, lesson.id)
+      : learnPlayback(academy, lesson.id)
+    )
       .then((r) => {
         if (active) setPlayback(r);
       })
       .catch((e) => {
-        if (active)
-          setError(e instanceof Error ? e.message : t("errors.generic"));
+        if (active) setError(playbackErrorKey(e));
       });
     return () => {
       active = false;
     };
-  }, [academy, lesson.id, t]);
+  }, [academy, lesson.id, previewOf]);
 
   if (error) {
     return (
-      <div className="rounded-xl border border-dashed p-4 text-sm text-red-600">
-        {error}
+      <div
+        role="alert"
+        className="rounded-xl border border-dashed p-4 text-sm text-red-600"
+      >
+        {t(error)}
       </div>
     );
   }

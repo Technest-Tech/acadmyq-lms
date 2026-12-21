@@ -523,6 +523,23 @@ export function learnPlayback(
   return learnFetch(academy, `/lessons/${lessonId}/playback`);
 }
 
+/**
+ * The same, for a FREE PREVIEW lesson on the public course page — no sign-in, no enrolment. The API
+ * answers only for a preview lesson of the published course `slug`; a refusal carries a `code`
+ * (`not_a_preview`, `preview_not_ready`, `preview_not_found`, `preview_no_media`) in its body.
+ */
+export function learnPreviewPlayback(
+  academy: string,
+  slug: string,
+  lessonId: string,
+): Promise<{
+  url: string;
+  kind: "VIDEO" | "AUDIO";
+  protocol: "hls" | "progressive";
+}> {
+  return learnFetch(academy, `/courses/${slug}/lessons/${lessonId}/preview`);
+}
+
 // ── quizzes & certificates (docs/lms/04) ───────────────────────────────────────
 
 export type LearnQuestionType = "SINGLE" | "MULTIPLE" | "TRUE_FALSE";

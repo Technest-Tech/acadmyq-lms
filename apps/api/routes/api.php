@@ -86,6 +86,7 @@ use App\Http\Controllers\Learner\CheckoutController as LearnerCheckoutController
 use App\Http\Controllers\Learner\NotificationController as LearnerNotificationController;
 use App\Http\Controllers\Learner\PasswordResetController as LearnerPasswordResetController;
 use App\Http\Controllers\Learner\PlayerController as LearnerPlayerController;
+use App\Http\Controllers\Learner\PreviewController as LearnerPreviewController;
 use App\Http\Controllers\Learner\ProductController as LearnerProductController;
 use App\Http\Controllers\Learner\QuizController as LearnerQuizController;
 use App\Http\Controllers\Learner\RedemptionController as LearnerRedemptionController;
@@ -454,6 +455,13 @@ Route::middleware(['throttle:learn-read', 'resolve.academy', 'site.open'])->pref
     Route::get('/site', [LearnerSiteController::class, 'show']);
     Route::get('/courses', [LearnerCatalogController::class, 'index']);
     Route::get('/courses/{slug}', [LearnerCatalogController::class, 'show'])->where('slug', '[a-z0-9-]+');
+    // The free preview lesson (docs/lms/14 R4). Public on purpose — the course page advertises it to
+    // people who have no account yet — and narrow on purpose: a preview lesson of a published
+    // course, once its upload is READY, and nothing else. The player's `/lessons/{id}/playback`
+    // below stays behind learner.auth and the enrolment check. Its own, tighter throttle: every
+    // answer is a signed URL to a video file.
+    Route::get('/courses/{slug}/lessons/{id}/preview', [LearnerPreviewController::class, 'playback'])
+        ->middleware('throttle:learn-preview')->where('slug', '[a-z0-9-]+')->whereUuid('id');
     // The bookshop (docs/lms/11). Public, like the course catalogue — and so is the free sample,
     // deliberately: asking someone to register before they can read a sample chapter is exactly the
     // friction that loses the sale. Paid files are never resolvable from here.

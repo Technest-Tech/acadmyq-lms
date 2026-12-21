@@ -125,6 +125,13 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(5)->by('booking|'.$perTenant($request)),
             Limit::perHour(20)->by('booking|'.$perTenant($request)),
         ]);
+
+        // The free preview lesson's playback (docs/lms/14 R4): an anonymous read whose answer is a
+        // signed URL to a video file. The page asks once per opened preview, so this is far above
+        // one person's browsing — and it is per IP, which on a mobile carrier is many people behind
+        // one address, hence a minute window only and no hourly cap that a busy launch day could
+        // reach. A script minting URLs in a loop is what it stops.
+        RateLimiter::for('learn-preview', fn (Request $request) => Limit::perMinute(60)->by('preview|'.$perTenant($request)));
     }
 
     /**

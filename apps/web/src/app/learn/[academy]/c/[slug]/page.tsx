@@ -612,7 +612,7 @@ export default function CourseDetailPage() {
           title={preview.title}
           description={t("course.previewNote")}
         >
-          <LessonContent lesson={preview} academy={academy} />
+          <LessonContent lesson={preview} academy={academy} previewOf={slug} />
           {previews.length > 1 && (
             <div className="mt-5 space-y-1.5 border-t pt-4">
               <p className="text-muted-foreground text-xs font-semibold tracking-wide uppercase">
