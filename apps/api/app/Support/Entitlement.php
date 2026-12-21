@@ -374,6 +374,7 @@ final class Entitlement
     //                + add-on feature keys
     //                − feature_flags(enabled = false)          ← platform kill-switch, applied last
     //   limits       = ⋃ ALL live subs: overrides.limits ∩ MODULE_LIMIT_KEYS[module]
+    //                  (+ overrides.trialLimits while the sub is a trial, under overrides.limits)
     //
     // The ONLY thing that takes a feature away from one client is that client's own switch, stored
     // in its module row's `overrides.disabled` and written from the client profile. Limits keep
@@ -405,11 +406,14 @@ final class Entitlement
 
             // Caps apply from EVERY live sub, grantable or not: pausing a module must never quietly
             // uncap the client.
-            $limits = self::mergeScopedLimits(
-                $limits,
-                is_array($overrides['limits'] ?? null) ? $overrides['limits'] : [],
-                FeatureCatalog::limitKeysOfModule($module),
-            );
+            $own = is_array($overrides['limits'] ?? null) ? $overrides['limits'] : [];
+            // A trial opened from the public site carries its own caps (`overrides.trialLimits`,
+            // Lms\TrainerSignup). They hold while the sub is a trial, running or run out, and go
+            // when it is activated. A cap the office set for this client wins over the trial's.
+            if ((bool) $sub->is_trial && is_array($overrides['trialLimits'] ?? null)) {
+                $own += $overrides['trialLimits'];
+            }
+            $limits = self::mergeScopedLimits($limits, $own, FeatureCatalog::limitKeysOfModule($module));
 
             if (! self::subGrants($sub)) {
                 continue;

@@ -119,7 +119,7 @@ function courseLogout($test): void
 it('opens one empty course platform for a trainer who proved their email, with the course module and nothing else', function () {
     // Subdomain routing is on, as in production: the trainer's way in is still the platform's sign-in,
     // because `<address>/login` on a course platform's address is the learners' sign-in.
-    config(['billing.trial_days' => 9, 'lms.site.root_domain' => 'sites.example.test']);
+    config(['billing.trial_days' => 4, 'lms.trial.days' => 9, 'lms.site.root_domain' => 'sites.example.test']);
     $ticket = courseProve($this, 'start', courseForm())->assertOk()->assertJsonMissingPath('existing')->json('ticket');
 
     // Nothing is built on the queue: there is no demo to live through.
@@ -147,7 +147,8 @@ it('opens one empty course platform for a trainer who proved their email, with t
     expect((int) $subs[0]->base_price_minor)->toBe(0);
     expect((int) $subs[0]->total_cost_minor)->toBe(0);
     expect($subs[0]->plan_id)->toBeNull();
-    expect($subs[0]->overrides)->toBeNull();
+    // Nothing but the trial's own caps: no feature switch, no price, no cap that outlives the trial.
+    expect(json_decode((string) $subs[0]->overrides, true))->toBe(['trialLimits' => config('lms.trial.limits')]);
 
     $users = DB::table('users')->where('academy_id', $id)->get();
     expect($users)->toHaveCount(1);
@@ -196,6 +197,7 @@ it('takes nothing about modules, prices, roles or the trial from what the visito
         'role' => 'SUPER_ADMIN', 'roles' => ['SUPER_ADMIN'], 'status' => 'ACTIVE', 'is_trial' => false,
         'trial_days' => 3650, 'plan_id' => (string) Str::uuid(), 'price_minor' => 1, 'default_currency' => 'USD',
         'billing_interval' => 'YEARLY', 'limits' => ['maxCourses' => 999999], 'academy_id' => (string) Str::uuid(),
+        'trialLimits' => ['maxCourses' => 999999], 'trial_limits' => ['maxLearners' => 999999], 'overrides' => ['limits' => []],
     ]))->assertOk()->assertJsonStructure(['ticket']);
 
     [$id] = workspacesOf($this, 'sara@example.com');
@@ -203,9 +205,10 @@ it('takes nothing about modules, prices, roles or the trial from what the visito
     $academy = DB::table('academies')->where('id', $id)->first();
     expect([$academy->client_type, $academy->status, trim($academy->default_currency)])->toBe(['LMS', 'TRIAL', 'EGP']);
     $sub = DB::table('module_subscriptions')->where('academy_id', $id)->sole();
-    expect([$sub->module, (bool) $sub->is_trial, $sub->plan_id, $sub->overrides, $sub->billing_interval])
-        ->toBe(['LMS', true, null, null, config('billing.default_interval')]);
-    expect(abs(Carbon::parse($sub->trial_end)->timestamp - now()->addDays((int) config('billing.trial_days'))->timestamp))->toBeLessThan(5);
+    // The trial's caps and length are the platform's settings, whatever the visitor typed.
+    expect([$sub->module, (bool) $sub->is_trial, $sub->plan_id, json_decode((string) $sub->overrides, true), $sub->billing_interval])
+        ->toBe(['LMS', true, null, ['trialLimits' => config('lms.trial.limits')], config('billing.default_interval')]);
+    expect(abs(Carbon::parse($sub->trial_end)->timestamp - now()->addDays((int) config('lms.trial.days'))->timestamp))->toBeLessThan(5);
     expect(DB::table('user_roles')->where('academy_id', $id)->pluck('role')->all())->toBe(['ACADEMY_OWNER']);
     $this->clearTenantContext();
     Queue::assertNothingPushed();
@@ -394,7 +397,7 @@ it('keeps a trainer account out of reach of everything that clears demo academie
 });
 
 it('ends the trial without removing anything, and an activation keeps the same academy, address, courses and learners', function () {
-    config(['billing.trial_days' => 7]);
+    config(['lms.trial.days' => 7]);
     courseProve($this, 'start', courseForm())->assertOk();
     [$id] = workspacesOf($this, 'sara@example.com');
 
@@ -465,6 +468,90 @@ it('ends the trial without removing anything, and an activation keeps the same a
     coursePost($this, 'progress', ['ticket' => $ticket])->assertOk()
         ->assertJsonPath('status', 'READY')->assertJsonPath('expires', null)->assertJsonPath('password', null);
     $this->travelBack();
+});
+
+// ── the trial's own length and caps (decided 22 December 2026) ───────────────
+
+/** What the code enforces for this academy right now: [courses, learners, storage GB]. */
+function courseCaps($test, string $id): array
+{
+    test()->enterAcademyAsSuperAdmin($id);
+    $caps = array_map(fn (string $key) => Entitlement::limitFor($id, $key), ['maxCourses', 'maxLearners', 'maxStorageGb']);
+    test()->clearTenantContext();
+
+    return $caps;
+}
+
+it('gives a self-opened course platform its own trial length and caps, enforces them, lets the office raise one, and lifts them on activation', function () {
+    config([
+        'billing.trial_days' => 4,
+        'lms.trial.days' => 7,
+        'lms.trial.limits' => ['maxCourses' => 2, 'maxLearners' => 25, 'maxStorageGb' => 5],
+    ]);
+    $ticket = courseProve($this, 'start', courseForm())->assertOk()->json('ticket');
+    $expires = coursePost($this, 'progress', ['ticket' => $ticket])->assertOk()->json('expires');
+    // Seven days: the course platform's own number, not the school trial's four.
+    expect(abs(Carbon::parse($expires)->timestamp - now()->addDays(7)->timestamp))->toBeLessThan(5);
+    [$id] = workspacesOf($this, 'sara@example.com');
+
+    expect(courseCaps($this, $id))->toBe([2, 25, 5]);
+
+    // Enforced by the same rule as any cap (V1-01): the third course stays a draft.
+    courseLogin($this)->assertOk();
+    $publish = function (string $title) {
+        $courseId = $this->postJson('/api/courses', ['title' => $title])->assertCreated()->json('courseId');
+        $sectionId = $this->postJson("/api/courses/{$courseId}/sections", ['title' => 'S1'])->json('sectionId');
+        $this->postJson("/api/courses/{$courseId}/lessons", ['section_id' => $sectionId, 'type' => 'TEXT', 'title' => 'Intro', 'body' => 'hello'])->assertCreated();
+
+        return $this->postJson("/api/courses/{$courseId}/publish", ['status' => 'PUBLISHED']);
+    };
+    $publish('One')->assertOk();
+    $publish('Two')->assertOk();
+    $publish('Three')->assertStatus(402)->assertJsonPath('code', 'course_limit_reached');
+    // The trainer sees the same numbers the code enforces.
+    $this->getJson('/api/courses/dashboard')->assertOk()
+        ->assertJsonPath('plan.usage.courses.limit', 2)->assertJsonPath('plan.usage.learners.limit', 25);
+    courseLogout($this);
+
+    // The office raises one cap for this trainer: its number wins, the rest of the trial's caps stay.
+    Sanctum::actingAs($this->makeUser(null, 'SUPER_ADMIN'));
+    $this->postJson("/api/admin/lms/academies/{$id}/limits", ['limits' => ['maxCourses' => 10]])->assertOk();
+    $this->clearTenantContext();
+    expect(courseCaps($this, $id))->toBe([10, 25, 5]);
+    // Clearing the office's number puts the trial's back; it does not uncap the trial.
+    $this->postJson("/api/admin/lms/academies/{$id}/limits", ['limits' => null])->assertOk();
+    $this->clearTenantContext();
+    expect(courseCaps($this, $id))->toBe([2, 25, 5]);
+
+    // A trial that ran out is still capped: pausing never uncaps.
+    $this->travel(8)->days();
+    app()->call([new ExpireAcademyTrialsJob, 'handle']);
+    $this->clearTenantContext();
+    expect(courseCaps($this, $id))->toBe([2, 25, 5]);
+
+    // Paid: the trial's caps are not the plan's. They go with the trial, and nothing is left behind to forget.
+    $this->postJson("/api/admin/clients/{$id}/modules/lms/subscription/activate")->assertOk();
+    app()['auth']->forgetGuards();
+    $this->clearTenantContext();
+    expect(courseCaps($this, $id))->toBe([null, null, null]);
+    $this->travelBack();
+});
+
+it('caps only the trial a trainer opened from the site: one the office opens has no caps, and a zero in the settings is a real cap', function () {
+    // The office's own course-platform client, on trial through the module engine: no caps, as before.
+    $this->asSuperAdmin();
+    $office = $this->createAcademy(overrides: ['client_type' => 'LMS', 'status' => 'TRIAL']);
+    $this->clearTenantContext();
+    $this->enterAcademyAsSuperAdmin($office);
+    app(ModuleBilling::class)->startTrial($office, 'LMS');
+    $this->clearTenantContext();
+    expect(courseCaps($this, $office))->toBe([null, null, null]);
+
+    // A key the settings leave out is no cap; a zero is one.
+    config(['lms.trial.limits' => ['maxCourses' => 0, 'maxStorageGb' => 1]]);
+    courseProve($this, 'start', courseForm())->assertOk();
+    [$id] = workspacesOf($this, 'sara@example.com');
+    expect(courseCaps($this, $id))->toBe([0, null, 1]);
 });
 
 // ── the school-management trial behind the same door ─────────────────────────

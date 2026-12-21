@@ -35,7 +35,8 @@ use Throwable;
  *
  * The visitor chooses a name, an address and a password. Everything else is fixed here, the same
  * way the Super Admin's own "new course-platform client" form fixes it: the client type, its one
- * module on the platform's trial length, no price, no caps, and the owner role.
+ * module on the course platform's trial length and trial caps (`lms.trial`), no price, and the owner
+ * role.
  *
  * One email, one account. Whoever proves an email that already owns a course platform is handed
  * that one again, from any device and however many times they ask.
@@ -291,12 +292,16 @@ final class TrainerSignup
                 'source' => 'web_signup',
             ]);
 
-            // The platform's own trial of the course module: its length from Settings, no price, no caps.
-            $sub = $this->modules->startTrial($academyId, 'LMS');
+            // The course platform's own trial: its length and its caps from `lms.trial`, no price. The
+            // caps are the trial's, not the client's: they go when the office activates the plan.
+            $this->modules->startTrial($academyId, 'LMS', (int) config('lms.trial.days', 7));
+            $sub = $this->modules->setTrialLimits($academyId, 'LMS', (array) config('lms.trial.limits', []))
+                ?? throw new RuntimeException('The course module was not opened.');
             Audit::log('module_subscription.enabled', 'module_subscription', $sub->id, $academyId, Audit::SYSTEM_ACTOR_ID, 'SUPER_ADMIN', after: [
                 'module' => 'LMS',
                 'mode' => 'trial',
                 'trial_end' => $sub->trial_end,
+                'trial_limits' => (array) config('lms.trial.limits', []),
                 'source' => 'web_signup',
             ]);
 

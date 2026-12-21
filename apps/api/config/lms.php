@@ -55,23 +55,51 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | After the trainer's plan lapses (docs/lms/14 R7) — PLACEHOLDER
+    | The trial of a course platform a trainer opens from the public site
+    |--------------------------------------------------------------------------
+    |
+    | Decided by the product owner on 22 December 2026 (docs/lms/v1/PROGRESS.md).
+    | Its length is the course platform's own, apart from the school trial's
+    | `billing.trial_days`: a trainer needs time to upload a course before
+    | there is anything to try.
+    |
+    | The caps hold only while the account is a trial (Lms\TrainerSignup writes
+    | them as `overrides.trialLimits`, Support\Entitlement reads them while
+    | `is_trial`): activating the plan lifts them, and the plan's own caps are
+    | then whatever the office sets. A key left EMPTY here is no cap; 0 is a
+    | real cap (nothing may be published / nobody may register / no upload).
+    | A course platform the office opens itself is not capped by these.
+    |
+    */
+
+    'trial' => [
+        'days' => max(1, (int) env('LMS_TRIAL_DAYS', 7)),
+        'limits' => array_filter([
+            'maxCourses' => is_numeric($cap = env('LMS_TRIAL_MAX_COURSES', 2)) ? max(0, (int) $cap) : null,
+            'maxLearners' => is_numeric($cap = env('LMS_TRIAL_MAX_LEARNERS', 25)) ? max(0, (int) $cap) : null,
+            'maxStorageGb' => is_numeric($cap = env('LMS_TRIAL_MAX_STORAGE_GB', 5)) ? max(0, (int) $cap) : null,
+        ], fn (?int $cap): bool => $cap !== null),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | After the trainer's plan lapses (docs/lms/14 R7)
     |--------------------------------------------------------------------------
     |
     | When a course platform's plan ends by its lifecycle (a trial runs out, the
     | module is paused for non-payment) the site stays open to the learners who
     | already have something there and sells nothing new (Lms\SiteStanding).
     | This is how many days that lasts, counted from the lapse; after it the
-    | site answers 404 until the plan is renewed. EMPTY = no end: learners keep
-    | access until a Super Admin suspends the client on purpose.
+    | site answers 404 until the plan is renewed. Nothing is deleted.
     |
-    | Not decided yet. The real number is the product owner's call; until then
-    | leave it unset. It never shortens the trainer's way back: a lapsed owner
-    | is offered the renewal at sign-in whatever this says.
+    | 30 days: decided by the product owner on 22 December 2026. Set EMPTY
+    | (`LMS_LAPSED_ACCESS_DAYS=`) for no end, 0 to close at once. It never
+    | shortens the trainer's way back: a lapsed owner is offered the renewal at
+    | sign-in whatever this says.
     |
     */
 
-    'lapsed_access_days' => is_numeric($lapsedDays = env('LMS_LAPSED_ACCESS_DAYS')) ? max(0, (int) $lapsedDays) : null,
+    'lapsed_access_days' => is_numeric($lapsedDays = env('LMS_LAPSED_ACCESS_DAYS', 30)) ? max(0, (int) $lapsedDays) : null,
 
     'media' => [
         // Default to the S3 disk only when object storage is actually configured; otherwise the

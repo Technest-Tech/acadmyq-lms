@@ -613,6 +613,43 @@ final class ModuleBilling
     }
 
     /**
+     * Set (or clear) the caps that hold only while the module is a TRIAL (`overrides.trialLimits`,
+     * read by Entitlement::resolveFromModules). Apart from {@see setLimitOverrides()}: those are the
+     * office's caps for the client and stay when it pays; these belong to the trial and go with it.
+     *
+     * @param  array<string,int>  $limits
+     */
+    public function setTrialLimits(string $academyId, string $module, array $limits): ?object
+    {
+        $this->assertModule($module);
+        $sub = $this->container($academyId, $module);
+        if ($sub === null) {
+            return null;
+        }
+
+        $limits = array_intersect_key(
+            array_map('intval', $limits),
+            array_flip(FeatureCatalog::limitKeysOfModule($module)),
+        );
+
+        $ov = $this->decodeOverrides($sub->overrides);
+        if ($limits !== []) {
+            $ov['trialLimits'] = $limits;
+        } else {
+            unset($ov['trialLimits']);
+        }
+
+        DB::table('module_subscriptions')->where('id', $sub->id)->update([
+            'overrides' => $ov === [] ? null : json_encode($ov),
+            'updated_at' => now(),
+        ]);
+
+        $this->recompute($academyId);
+
+        return $this->container($academyId, $module);
+    }
+
+    /**
      * The live subscription that REPRESENTS a module for this client — the dedicated `$module` row
      * when one exists, else the live row whose PLAN belongs to that module.
      *
