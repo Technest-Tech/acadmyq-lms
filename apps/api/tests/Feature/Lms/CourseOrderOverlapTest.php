@@ -243,15 +243,24 @@ it('keeps the course open after a refund when a code unlocked it before the orde
     $refund->assertJsonPath('access.kept', true)->assertJsonPath('access.because', 'code');
 });
 
-it('keeps the course open after a refund when a code was redeemed after the purchase', function () {
+it('pulls the course on a refund when a code was typed after the purchase, and leaves that code whole', function () {
     $number = ($this->buy)()->assertCreated()->json('order.order_number');
     $this->approveOrder($number)->assertOk();
+
+    // The learner already holds the course, so the code is not spent on it (RedemptionController):
+    // the order is still the only thing giving access.
     $code = ($this->code)();
-    $this->onSite()->postJson('/api/learn/redeem', ['code' => $code])->assertOk();
+    $this->onSite()->postJson('/api/learn/redeem', ['code' => $code])
+        ->assertOk()->assertJsonPath('already_enrolled', true);
 
     $refund = $this->refundOrder($number)->assertOk();
+    expect(($this->opens)())->toBeFalse();
+    $refund->assertJsonPath('access.kept', false);
+
+    // The code was never used, so it opens the course now.
+    $this->onSite()->postJson('/api/learn/redeem', ['code' => $code])
+        ->assertOk()->assertJsonPath('already_enrolled', false);
     expect(($this->opens)())->toBeTrue();
-    $refund->assertJsonPath('access.kept', true)->assertJsonPath('access.because', 'code');
 });
 
 it('keeps the course open after a refund when the learner had joined it free', function () {
