@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CourseSale;
+use App\Services\Lms\SiteStanding;
 use App\Support\Lms\BookingForms;
 use App\Support\LmsSite;
 use App\Support\LmsSiteProfile;
@@ -45,7 +46,10 @@ final class SiteController extends Controller
                 $academy === null ? [] : (array) $academy,
             ),
             'stats' => $this->stats(),
-            'commerce' => $this->commerce(),
+            // OPEN, or LAPSED when the trainer's plan has stopped: the site then serves the learners
+            // it has and offers nothing new, so every door in `commerce` reads closed.
+            'standing' => SiteStanding::current(),
+            'commerce' => SiteStanding::isLapsed() ? $this->closedCommerce($this->commerce()) : $this->commerce(),
             'academy' => [
                 'name' => (string) ($academy->name ?? ''),
                 'subdomain' => $academy->subdomain ?? null,
@@ -111,6 +115,30 @@ final class SiteController extends Controller
             // render before any other fetch, so the list rides the site document.
             'bookings' => BookingForms::forSite(),
         ];
+    }
+
+    /**
+     * The same facts with every way in shut, for a lapsed site: no free taster, no checkout, no codes,
+     * no free book, no booking form. What exists (`paid`, `books.any`, the sample chapters) stays
+     * true, so the header still leads an owner to the courses and books they have.
+     *
+     * @param  array<string,mixed>  $commerce
+     * @return array<string,mixed>
+     */
+    private function closedCommerce(array $commerce): array
+    {
+        return array_replace($commerce, [
+            'free' => false,
+            'free_course' => null,
+            'checkout' => false,
+            'codes' => false,
+            'books' => array_replace($commerce['books'], [
+                'free' => false,
+                'free_book' => null,
+                'checkout' => false,
+            ]),
+            'bookings' => [],
+        ]);
     }
 
     /**

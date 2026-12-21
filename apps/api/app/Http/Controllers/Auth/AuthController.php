@@ -6,6 +6,8 @@ namespace App\Http\Controllers\Auth;
 
 use App\Domain\LessonPolicy;
 use App\Http\Controllers\Controller;
+use App\Services\Lms\SiteStanding;
+use App\Services\PlatformAccounts;
 use App\Support\AcademyLevelLabel;
 use App\Support\AcademyProfile;
 use App\Support\AcademySettings;
@@ -93,6 +95,12 @@ final class AuthController extends Controller
             return $this->refuse($request, 'This trial has expired.', 'academy_suspended');
         }
         if ($role !== 'SUPER_ADMIN' && $academyId !== null && $this->academyIsSuspended($academyId)) {
+            // A course trainer whose plan simply ran out is told so, with the way to renew. Only the
+            // owner, only here — after the password was checked, so an email alone learns nothing.
+            if ($role === 'ACADEMY_OWNER' && ($lapsed = $this->planLapsed((string) $user->getKey(), $academyId)) !== null) {
+                return $this->refuse($request, 'Your course platform plan has ended.', 'plan_lapsed', $lapsed);
+            }
+
             return $this->refuse($request, 'This academy is suspended.', 'academy_suspended');
         }
 
@@ -308,14 +316,44 @@ final class AuthController extends Controller
      * Turn a just-authenticated attempt away: tear the session down and answer 403 with a machine
      * `code` the sign-in screen can translate (the account exists, so there is nothing to hide —
      * unlike a wrong password, which stays deliberately neutral).
+     *
+     * @param  array<string,mixed>  $extra
      */
-    private function refuse(Request $request, string $message, string $code): JsonResponse
+    private function refuse(Request $request, string $message, string $code, array $extra = []): JsonResponse
     {
         Auth::guard('web')->logout();
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return response()->json(['message' => $message, 'code' => $code], 403);
+        return response()->json(['message' => $message, 'code' => $code] + $extra, 403);
+    }
+
+    /**
+     * For the owner of a suspended academy: did its course platform stop by its own lifecycle (a
+     * trial ran out, the plan was paused for payment) rather than by a Super Admin's decision?
+     * Then the answer carries the way back: the academy's pay link when it has an account with us,
+     * or null, and the sign-in screen says "contact us to renew" instead.
+     *
+     * Reads only, inside the academy's own context: nothing is created for a sign-in attempt.
+     *
+     * @return array{pay_url: ?string}|null
+     */
+    private function planLapsed(string $userId, string $academyId): ?array
+    {
+        return Tenancy::withContext(
+            new AuthContext($userId, $academyId, 'ACADEMY_OWNER', []),
+            function () use ($academyId): ?array {
+                if (SiteStanding::lapsedSince($academyId) === null) {
+                    return null;
+                }
+
+                $raw = DB::selectOne('select app.my_account_dues() as d')->d ?? null;
+                $account = is_string($raw) ? json_decode($raw, true) : null;
+                $token = is_array($account) ? trim((string) ($account['pay_token'] ?? '')) : '';
+
+                return ['pay_url' => $token === '' ? null : app(PlatformAccounts::class)->payUrl($token)];
+            },
+        );
     }
 
     /**

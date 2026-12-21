@@ -63,6 +63,7 @@ export function LearnProvider({
   site: published,
   stats,
   commerce,
+  lapsed = false,
   academyName,
   siteUrl,
   children,
@@ -71,6 +72,8 @@ export function LearnProvider({
   site: LearnSiteContent;
   stats: LearnSiteStats;
   commerce?: LearnSiteCommerce;
+  /** The site answered `standing: LAPSED` — see LearnContextValue.lapsed. */
+  lapsed?: boolean;
   academyName: string;
   siteUrl?: string | null;
   children: ReactNode;
@@ -151,6 +154,7 @@ export function LearnProvider({
       site,
       stats,
       commerce: resolvedCommerce,
+      lapsed,
       siteName,
       siteUrl: siteUrl ?? null,
       learner,
@@ -168,6 +172,7 @@ export function LearnProvider({
       site,
       stats,
       resolvedCommerce,
+      lapsed,
       siteName,
       siteUrl,
       learner,
@@ -191,6 +196,16 @@ export function LearnProvider({
         ) : (
           <div className="flex min-h-screen flex-col">
             <SiteHeader />
+            {/* Said once, above every page: the visitor who came to buy learns why there is no
+                Buy button, and a learner who already has courses learns they can still sign in. */}
+            {lapsed && (
+              <p
+                role="status"
+                className="bg-muted text-muted-foreground border-b px-4 py-2.5 text-center text-sm"
+              >
+                {t("lapsed.banner")}
+              </p>
+            )}
             <main className="flex-1">{children}</main>
             <SiteFooter />
             {/* Everywhere but the player: a floating CTA over a lesson video is exactly the kind of

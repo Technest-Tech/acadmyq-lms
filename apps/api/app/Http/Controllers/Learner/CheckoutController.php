@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CourseOrders;
 use App\Services\Lms\CourseSale;
+use App\Services\Lms\SiteStanding;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -43,6 +44,10 @@ final class CheckoutController extends Controller
      * bought, the price, the client's active receiving accounts, and the learner's order if they
      * already started one. `open_order` is the order "buy" would return to, so it includes a
      * rejected order that is waiting for a corrected receipt.
+     *
+     * On a lapsed site nobody is shown accounts to pay into: someone who already holds the course
+     * is sent on to it as always, anyone else gets 422 `site_lapsed` (their own orders stay
+     * reachable from the orders page).
      */
     public function show(string $slug): JsonResponse
     {
@@ -56,6 +61,8 @@ final class CheckoutController extends Controller
                 'course' => $this->courseDto($course),
             ]);
         }
+
+        SiteStanding::refuseNew();
 
         $open = $this->orders->liveOrder((string) $learner->getKey(), 'COURSE', (string) $course->id);
 
@@ -82,6 +89,7 @@ final class CheckoutController extends Controller
     public function store(Request $request, string $slug): JsonResponse
     {
         $academyId = $this->currentAcademyId();
+        SiteStanding::refuseNew();
         $learner = $this->learner();
         $course = $this->sellableCourse($slug);
 
@@ -145,6 +153,8 @@ final class CheckoutController extends Controller
             ]);
         }
 
+        SiteStanding::refuseNew();
+
         $open = $this->orders->liveOrder((string) $learner->getKey(), 'PRODUCT', (string) $product->id);
 
         return response()->json([
@@ -165,6 +175,7 @@ final class CheckoutController extends Controller
     public function storeProduct(Request $request, string $slug): JsonResponse
     {
         $academyId = $this->currentAcademyId();
+        SiteStanding::refuseNew();
         $learner = $this->learner();
         $product = $this->sellableProduct($slug);
 
@@ -275,17 +286,23 @@ final class CheckoutController extends Controller
                 'item_type' => $isProduct ? 'PRODUCT' : 'COURSE',
             ],
             'receipts' => $receipts,
-            // Only an order that still needs paying shows account numbers.
-            'payment_methods' => in_array($order->status, ['AWAITING_PAYMENT', 'UNDER_REVIEW', 'REJECTED'], true)
+            // Only an order that still needs paying shows account numbers, and never on a lapsed
+            // site: nobody is asked to send new money to a trainer whose plan has stopped.
+            'payment_methods' => ! SiteStanding::isLapsed()
+                && in_array($order->status, ['AWAITING_PAYMENT', 'UNDER_REVIEW', 'REJECTED'], true)
                 ? $this->activeMethods()
                 : [],
         ]);
     }
 
-    /** POST /api/learn/orders/{number}/method — switch the receiving account before paying. */
+    /**
+     * POST /api/learn/orders/{number}/method — switch the receiving account before paying. Refused
+     * on a lapsed site (422 `site_lapsed`), which shows no accounts to switch to.
+     */
     public function chooseMethod(Request $request, string $number): JsonResponse
     {
         $this->currentAcademyId();
+        SiteStanding::refuseNew();
         $order = $this->ownOrder($number);
 
         $data = $request->validate(['payment_method_id' => ['required', 'uuid']]);
@@ -304,6 +321,9 @@ final class CheckoutController extends Controller
      *
      * The file goes to the PRIVATE disk; only its key is stored. Staff read it back through a
      * capability-gated stream, never a public URL (docs/lms/10 §2).
+     *
+     * Still taken on a lapsed site: the learner may have sent the money before the plan stopped,
+     * and their proof must not be lost. It waits, UNDER_REVIEW, for the trainer to come back.
      */
     public function uploadReceipt(Request $request, string $number): JsonResponse
     {

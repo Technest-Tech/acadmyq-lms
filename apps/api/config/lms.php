@@ -53,6 +53,26 @@ return [
         'scheme' => (string) env('LMS_SITE_SCHEME', 'https'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | After the trainer's plan lapses (docs/lms/14 R7) — PLACEHOLDER
+    |--------------------------------------------------------------------------
+    |
+    | When a course platform's plan ends by its lifecycle (a trial runs out, the
+    | module is paused for non-payment) the site stays open to the learners who
+    | already have something there and sells nothing new (Lms\SiteStanding).
+    | This is how many days that lasts, counted from the lapse; after it the
+    | site answers 404 until the plan is renewed. EMPTY = no end: learners keep
+    | access until a Super Admin suspends the client on purpose.
+    |
+    | Not decided yet. The real number is the product owner's call; until then
+    | leave it unset. It never shortens the trainer's way back: a lapsed owner
+    | is offered the renewal at sign-in whatever this says.
+    |
+    */
+
+    'lapsed_access_days' => is_numeric($lapsedDays = env('LMS_LAPSED_ACCESS_DAYS')) ? max(0, (int) $lapsedDays) : null,
+
     'media' => [
         // Default to the S3 disk only when object storage is actually configured; otherwise the
         // `local` disk + signed-proxy delivery, so a plain dev box needs zero storage setup.

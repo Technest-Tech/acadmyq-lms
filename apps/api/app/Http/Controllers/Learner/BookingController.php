@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Models\Learner;
+use App\Services\Lms\SiteStanding;
 use App\Support\Lms\BookingForms;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -46,10 +47,14 @@ final class BookingController extends Controller
         ]);
     }
 
-    /** POST /api/learn/bookings/{slug} — take a request. */
+    /**
+     * POST /api/learn/bookings/{slug} — take a request. A lapsed site takes none (422 `site_lapsed`):
+     * nobody would be there to answer it.
+     */
     public function store(Request $request, string $slug): JsonResponse
     {
         $academyId = $this->currentAcademyId();
+        SiteStanding::refuseNew();
         $form = $this->activeForm($slug);
         $choices = BookingForms::choices($form->choices);
 

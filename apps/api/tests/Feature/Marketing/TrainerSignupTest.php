@@ -418,7 +418,8 @@ it('ends the trial without removing anything, and an activation keeps the same a
     $this->clearTenantContext();
     app()->call([new ExpireAcademyTrialsJob, 'handle']);
     $this->clearTenantContext();
-    courseLogin($this)->assertForbidden()->assertJsonPath('code', 'academy_suspended');
+    // Refused, and told it is the plan that ran out (V1-07), not a suspension.
+    courseLogin($this)->assertForbidden()->assertJsonPath('code', 'plan_lapsed');
 
     // Asking again, by either route, opens no second account and says the trial is over.
     foreach ([['start', courseForm(['subdomain' => 'fresh-start'])], ['back', ['intent' => 'courses', 'email' => 'sara@example.com']]] as [$step, $body]) {

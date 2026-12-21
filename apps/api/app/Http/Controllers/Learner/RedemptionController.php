@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CourseSale;
+use App\Services\Lms\SiteStanding;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -49,10 +50,14 @@ final class RedemptionController extends Controller
      *
      * An enrolment that already exists is never rewritten, and one this code gave and staff later
      * removed is not handed back by typing the same code again.
+     *
+     * A lapsed site takes no code at all (422 `site_lapsed`): a code is a new sale, even one this
+     * learner typed before. It is not spent, so it still works once the trainer renews.
      */
     public function redeem(Request $request): JsonResponse
     {
         $academyId = $this->currentAcademyId();
+        SiteStanding::refuseNew();
         $learnerId = $this->learner()->getKey();
 
         $data = $request->validate([
@@ -240,6 +245,10 @@ final class RedemptionController extends Controller
         }
 
         if ($existing === null) {
+            // A lapsed site lets no one new in, free or not; someone already inside is answered
+            // as before.
+            SiteStanding::refuseNew();
+
             // A course with no lesson left, or none that can be opened yet, stays published but
             // is not on offer (CourseSale) — checked before the write, and never against someone
             // already inside.

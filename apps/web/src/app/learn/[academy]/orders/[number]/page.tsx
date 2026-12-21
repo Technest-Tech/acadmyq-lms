@@ -48,7 +48,7 @@ export default function OrderPage() {
   const t = useTranslations("learn");
   const locale = useLocale();
   const href = useLearnHref();
-  const { academy, learner, loading: authLoading, openAuth, refresh } = useLearn();
+  const { academy, learner, loading: authLoading, openAuth, refresh, lapsed } = useLearn();
   const params = useParams<{ number: string }>();
   const number = params.number;
 
@@ -198,6 +198,7 @@ export default function OrderPage() {
             academy={academy}
             number={number}
             methods={methods}
+            lapsed={lapsed}
             selectedMethodId={order.payment_method_id}
             onMethodChange={async (id) => {
               await learnChooseMethod(academy, number, id);
@@ -322,6 +323,7 @@ function ReceiptForm({
   academy,
   number,
   methods,
+  lapsed = false,
   selectedMethodId,
   onMethodChange,
   onUploaded,
@@ -330,6 +332,11 @@ function ReceiptForm({
   academy: string;
   number: string;
   methods: LearnPaymentMethod[];
+  /**
+   * The trainer's plan lapsed: the API sends no accounts, so nobody is asked to send new money, but
+   * a transfer already made can still be proven here and waits for the trainer's review.
+   */
+  lapsed?: boolean;
   selectedMethodId: string | null;
   onMethodChange: (id: string) => Promise<void>;
   onUploaded: () => void;
@@ -381,10 +388,11 @@ function ReceiptForm({
         {t("orders.uploadTitle")}
       </h2>
 
-      {/* The academy switched its last receiving account off after this order was placed. */}
+      {/* The academy switched its last receiving account off after this order was placed, or
+          its plan lapsed and it takes no new payments. */}
       {!method && (
         <p className="bg-muted/50 text-muted-foreground rounded-xl p-4 text-xs">
-          {t("orders.noMethod")}
+          {lapsed ? t("orders.siteLapsed") : t("orders.noMethod")}
         </p>
       )}
 

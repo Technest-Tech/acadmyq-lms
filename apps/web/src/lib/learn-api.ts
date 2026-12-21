@@ -35,6 +35,14 @@ export function learnErrorCode(e: unknown): string | undefined {
   return e instanceof LearnApiError ? (e.body as { code?: string } | null | undefined)?.code : undefined;
 }
 
+/**
+ * The trainer's plan has lapsed: the site keeps serving the learners it has and refuses anything new
+ * (an account, a code, an order, a free join, a booking) with this one code.
+ */
+export function isSiteLapsed(e: unknown): boolean {
+  return learnErrorCode(e) === "site_lapsed";
+}
+
 async function learnFetch<T>(academy: string, path: string, opts: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -291,6 +299,11 @@ export interface LearnSiteBooks {
 export interface LearnSite {
   site: LearnSiteContent;
   stats: LearnSiteStats;
+  /**
+   * LAPSED when the trainer's plan has stopped: learners keep what they have, nothing new starts and
+   * `commerce` reads every door closed. Absent from an older API build — treat that as OPEN.
+   */
+  standing?: "OPEN" | "LAPSED";
   /** Absent from an older API build — treat a missing block as "nothing is switched on". */
   commerce?: LearnSiteCommerce;
   academy: { name: string; subdomain: string | null; url?: string | null };
@@ -859,6 +872,11 @@ export interface LearnProductCard {
   checkout_enabled: boolean;
   /** The honest Buy-button predicate: priced + checkout on + a live receiving account. */
   sells_online: boolean;
+  /**
+   * Someone who does not own it can take it now (claim it free, or buy it). False on a lapsed site.
+   * Absent from an older API build — then go by `is_free` / `sells_online`.
+   */
+  available?: boolean;
   published_at: string | null;
   updated_at: string | null;
 }

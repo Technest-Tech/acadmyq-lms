@@ -66,6 +66,7 @@ export function learnValue(fixture: LearnFixture = {}): LearnContextValue {
     site: siteFixture(fixture.site),
     stats: { courses: 0, lessons: 0, learners: 0, certificates: 0 },
     commerce: { ...NO_COMMERCE, ...fixture.commerce },
+    lapsed: false,
     siteName: "Noor",
     siteUrl: null,
     learner: null,

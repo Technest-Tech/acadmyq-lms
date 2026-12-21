@@ -14,7 +14,12 @@ import { fieldClass, submitClass } from "@/components/learn/auth-forms";
 import { useLearn } from "@/components/learn/context";
 import { Container, CtaButton, PageHero } from "@/components/learn/sections";
 import { whatsappHref } from "@/components/learn/site-chrome";
-import { LearnApiError, learnSubmitBooking, type LearnBookingForm } from "@/lib/learn-api";
+import {
+  isSiteLapsed,
+  LearnApiError,
+  learnSubmitBooking,
+  type LearnBookingForm,
+} from "@/lib/learn-api";
 import { cn } from "@/lib/utils";
 
 /**
@@ -49,6 +54,7 @@ export function BookingScreen({
   courses: { id: string; title: string; slug: string }[];
 }) {
   const t = useTranslations("learn.booking");
+  const tLearn = useTranslations("learn");
   const { academy, site, siteName, learner } = useLearn();
   const uid = useId();
 
@@ -112,7 +118,8 @@ export function BookingScreen({
       setDone(true);
       window.scrollTo({ top: 0, behavior: "smooth" });
     } catch (err) {
-      setErrors(mapErrors(err, t));
+      // The trainer's plan lapsed: the site takes no bookings, and says so in the site's words.
+      setErrors(isSiteLapsed(err) ? { form: tLearn("errors.siteLapsed") } : mapErrors(err, t));
     } finally {
       setBusy(false);
     }

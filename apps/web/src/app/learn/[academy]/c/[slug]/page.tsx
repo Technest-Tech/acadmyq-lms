@@ -60,6 +60,7 @@ import {
   type CourseAction,
 } from "@/components/learn/storefront";
 import {
+  isSiteLapsed,
   learnCatalog,
   learnCourse,
   learnEnrollFree,
@@ -169,11 +170,13 @@ export default function CourseDetailPage() {
         await refresh();
       } catch (e) {
         setJoinError(
-          learnErrorCode(e) === "course_not_on_sale"
-            ? t("catalog.notOnSale")
-            : e instanceof Error
-              ? e.message
-              : t("course.enrollFailed"),
+          isSiteLapsed(e)
+            ? t("errors.siteLapsed")
+            : learnErrorCode(e) === "course_not_on_sale"
+              ? t("catalog.notOnSale")
+              : e instanceof Error
+                ? e.message
+                : t("course.enrollFailed"),
         );
       } finally {
         setJoining(false);
@@ -677,7 +680,7 @@ function EnrolCard({
   const t = useTranslations("learn");
   const price = useCoursePrice();
   const requestCodeHref = useRequestCodeHref(course.title);
-  const { commerce } = useLearn();
+  const { commerce, lapsed } = useLearn();
   const [copied, setCopied] = useState(false);
   // "Book this course" (docs/lms/13): the client's first form that asks which course, with this one
   // already picked. Under the client's own name for it, and never for someone already enrolled.
@@ -760,7 +763,8 @@ function EnrolCard({
         />
 
         {/* Secondary doors, only where they are real. */}
-        {offersCode(course, action) && (
+        {/* A lapsed site takes no code, even beside an order the learner still has open. */}
+        {!lapsed && offersCode(course, action) && (
           <CtaButton variant="outline" onClick={onRedeem} className="w-full">
             <Ticket className="size-4" aria-hidden />
             {t("course.haveCode")}
@@ -786,7 +790,7 @@ function EnrolCard({
         )}
         {action === "unavailable" && !bookingForm && (
           <p className="text-muted-foreground rounded-xl border border-dashed p-4 text-center text-sm">
-            {t("course.notForSale")}
+            {lapsed ? t("errors.siteLapsed") : t("course.notForSale")}
           </p>
         )}
 

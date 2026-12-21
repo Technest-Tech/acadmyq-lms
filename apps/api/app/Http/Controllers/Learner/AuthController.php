@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Models\Learner;
 use App\Services\Lms\Capacity;
+use App\Services\Lms\SiteStanding;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -24,10 +25,14 @@ final class AuthController extends Controller
 {
     use InteractsWithLearner;
 
-    /** POST /api/learn/auth/register — self-signup for this academy's course site. */
+    /**
+     * POST /api/learn/auth/register — self-signup for this academy's course site. A lapsed site takes
+     * no new learners (its existing learners still sign in, see login).
+     */
     public function register(Request $request): JsonResponse
     {
         $academyId = $this->currentAcademyId();
+        SiteStanding::refuseNew();
         $data = $request->validate([
             'full_name' => ['required', 'string', 'max:255'],
             'email' => ['required', 'email', 'max:255'],

@@ -20,6 +20,10 @@ use Illuminate\Support\Facades\DB;
  * Publishing, the owner's editor, the public catalogue, checkout, the free join and code redemption
  * all read this class, so a course is never advertised by one of them and refused by another.
  *
+ * The whole site can be off sale too: when the trainer's plan lapses every course reads SITE_LAPSED on
+ * the learner site, so each of those callers says "not available" without knowing why
+ * ({@see SiteStanding}).
+ *
  * The rule refuses only at the moment of publishing. Once a course is live nothing here unpublishes
  * it: when its last door closes (the last receiving account is switched off, codes are turned off,
  * a price is added, the last lesson is deleted, its only video fails) it stays published and its
@@ -36,6 +40,12 @@ final class CourseSale
 
     /** Priced, and neither checkout (with a live account) nor a code can unlock it. */
     public const NO_PAYMENT_ROUTE = 'NO_PAYMENT_ROUTE';
+
+    /**
+     * The trainer's plan lapsed ({@see SiteStanding}): the site serves what learners already own and
+     * offers nothing new, whatever the course itself is set to. Only ever on a lapsed site's request.
+     */
+    public const SITE_LAPSED = 'SITE_LAPSED';
 
     /**
      * The academy's live receiving accounts, by type and in the order the checkout lists them.
@@ -138,7 +148,8 @@ final class CourseSale
         $free = (int) ($course->price_minor ?? 0) === 0;
         $checkout = (bool) $course->checkout_enabled;
         $codes = (bool) $course->code_enabled;
-        $sellsOnline = ! $free && $checkout && $acceptsPayments;
+        $lapsed = SiteStanding::isLapsed();
+        $sellsOnline = ! $lapsed && ! $free && $checkout && $acceptsPayments;
 
         if ($hasLessons && $hasReadyLesson === null) {
             if (! isset($course->id)) {
@@ -148,6 +159,7 @@ final class CourseSale
         }
 
         $blocker = match (true) {
+            $lapsed => self::SITE_LAPSED,
             ! $hasLessons => self::NO_LESSONS,
             ! $hasReadyLesson => self::NO_READY_LESSON,
             ! $free && ! $sellsOnline && ! $codes => self::NO_PAYMENT_ROUTE,
@@ -211,9 +223,13 @@ final class CourseSale
         ], 422));
     }
 
-    /** Refuse a purchase or a free join for a course that is not on offer right now. */
+    /**
+     * Refuse a purchase or a free join for a course that is not on offer right now. On a lapsed site
+     * the refusal says so instead, whichever caller reached it.
+     */
     public static function refuseSale(string $message = 'This course is not on sale right now.'): never
     {
+        SiteStanding::refuseNew();
         abort(response()->json(['code' => 'course_not_on_sale', 'message' => $message], 422));
     }
 }

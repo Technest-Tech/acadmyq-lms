@@ -1,10 +1,10 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LearnApiError, type LearnRedeemResult } from "@/lib/learn-api";
 import { renderInSite } from "@/test/learn-site";
 import arMessages from "../../../messages/ar.json";
 import enMessages from "../../../messages/en.json";
-import { RedeemForm, redeemBanner } from "./auth-forms";
+import { AuthForm, RedeemForm, redeemBanner } from "./auth-forms";
 
 /**
  * Redeeming a code (docs/lms/v1/REVIEW-829cad4 §3).
@@ -14,7 +14,7 @@ import { RedeemForm, redeemBanner } from "./auth-forms";
  * untouched; some of the code's courses open later. Each has to read in the site's language.
  */
 
-const api = vi.hoisted(() => ({ learnRedeem: vi.fn() }));
+const api = vi.hoisted(() => ({ learnRedeem: vi.fn(), learnRegister: vi.fn() }));
 
 vi.mock("@/lib/learn-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/learn-api")>()),
@@ -45,6 +45,7 @@ async function redeem(locale: "ar" | "en" = "en") {
 
 beforeEach(() => {
   api.learnRedeem.mockReset();
+  api.learnRegister.mockReset();
 });
 
 describe("RedeemForm", () => {
@@ -132,6 +133,61 @@ describe("redeemBanner", () => {
       for (const key of ["unlocked", "alreadyEnrolled", "alreadyUsed", "pending", "notOpenYet"] as const) {
         expect(messages[key]).toBeTruthy();
       }
+    }
+  });
+});
+
+// ── a lapsed site (V1-07): learners keep signing in, nobody new gets in, and the site says why ──
+describe("the forms on a lapsed site", () => {
+  const lapsedRefusal = () =>
+    new LearnApiError(422, "This site is not taking new sign-ups or orders right now.", {
+      code: "site_lapsed",
+    });
+
+  it("says a code is not taken right now, in the site's language", async () => {
+    api.learnRedeem.mockRejectedValue(lapsedRefusal());
+
+    await redeem("ar");
+
+    expect(await screen.findByText(arMessages.learn.errors.siteLapsed)).toBeInTheDocument();
+  });
+
+  it("says why a new account was refused instead of 'check your details'", async () => {
+    api.learnRegister.mockRejectedValue(lapsedRefusal());
+    renderInSite(
+      <AuthForm academy="noor" mode="register" onModeChange={() => {}} onDone={() => {}} />,
+    );
+    const auth = enMessages.learn.auth;
+    fireEvent.change(screen.getByLabelText(auth.fullName), { target: { value: "Carol" } });
+    fireEvent.change(screen.getByLabelText(auth.email), { target: { value: "carol@example.com" } });
+    fireEvent.change(screen.getByLabelText(auth.password), { target: { value: "password123" } });
+    fireEvent.click(screen.getByRole("button", { name: auth.register }));
+
+    expect(await screen.findByText(enMessages.learn.errors.siteLapsed)).toBeInTheDocument();
+    expect(screen.queryByText(auth.registerFailed)).not.toBeInTheDocument();
+  });
+
+  it("does not offer to create an account on a lapsed site, and still does on a live one", () => {
+    const auth = enMessages.learn.auth;
+    renderInSite(<AuthForm academy="noor" mode="login" onModeChange={() => {}} onDone={() => {}} />, {
+      value: { lapsed: true },
+    });
+    expect(screen.queryByRole("button", { name: auth.createOne })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: auth.signIn })).toBeInTheDocument();
+    cleanup();
+
+    renderInSite(<AuthForm academy="noor" mode="login" onModeChange={() => {}} onDone={() => {}} />);
+    expect(screen.getByRole("button", { name: auth.createOne })).toBeInTheDocument();
+  });
+
+  it("has its lines in both languages", () => {
+    for (const messages of [arMessages, enMessages]) {
+      expect(messages.learn.errors.siteLapsed).toBeTruthy();
+      expect(messages.learn.lapsed.banner).toBeTruthy();
+      expect(messages.learn.orders.siteLapsed).toBeTruthy();
+      expect(messages.auth.planLapsed).toBeTruthy();
+      expect(messages.auth.planLapsedPay).toBeTruthy();
+      expect(messages.auth.planLapsedContact).toBeTruthy();
     }
   });
 });

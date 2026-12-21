@@ -84,6 +84,7 @@ export default async function LearnLayout({
       site={data.site}
       stats={data.stats}
       commerce={data.commerce}
+      lapsed={data.standing === "LAPSED"}
       academyName={data.academy.name}
       siteUrl={data.academy.url ?? null}
     >

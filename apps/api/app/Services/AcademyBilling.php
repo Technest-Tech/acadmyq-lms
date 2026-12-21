@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\AcademySuspension;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -143,10 +144,7 @@ final class AcademyBilling
         ]);
 
         // A trial extension restores access for an academy parked on TRIAL/SUSPENDED.
-        DB::table('academies')->where('id', $academyId)->update([
-            'status' => 'TRIAL',
-            'suspended_at' => null,
-            'suspended_reason' => null,
+        DB::table('academies')->where('id', $academyId)->update(['status' => 'TRIAL'] + AcademySuspension::LIFTED + [
             'updated_at' => now(),
         ]);
 
@@ -169,10 +167,7 @@ final class AcademyBilling
             'updated_at' => $now,
         ]);
 
-        DB::table('academies')->where('id', $academyId)->update([
-            'status' => 'ACTIVE',
-            'suspended_at' => null,
-            'suspended_reason' => null,
+        DB::table('academies')->where('id', $academyId)->update(['status' => 'ACTIVE'] + AcademySuspension::LIFTED + [
             'updated_at' => $now,
         ]);
 
@@ -203,12 +198,10 @@ final class AcademyBilling
 
         $suspend = (bool) config('billing.trial_expiry_suspends', true);
         if ($suspend) {
-            DB::table('academies')->where('id', $academyId)->update([
-                'status' => 'SUSPENDED',
-                'suspended_at' => $now,
-                'suspended_reason' => 'Trial expired',
-                'updated_at' => $now,
-            ]);
+            // The trial's own end: a lapse, not a decision to close the academy (AcademySuspension).
+            DB::table('academies')->where('id', $academyId)->update(
+                AcademySuspension::columns($academyId, AcademySuspension::LAPSED, AcademySuspension::REASON_TRIAL_EXPIRED),
+            );
         }
 
         return ['expired' => true, 'suspended' => $suspend];

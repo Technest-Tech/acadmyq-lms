@@ -19,6 +19,7 @@ import { useLearn, useLearnHref } from "@/components/learn/context";
 import { CourseThumb, Pill } from "@/components/learn/course-bits";
 import { Container, CtaButton } from "@/components/learn/sections";
 import {
+  isSiteLapsed,
   learnClaimProduct,
   learnProduct,
   learnProductAccess,
@@ -38,6 +39,7 @@ import { cn } from "@/lib/utils";
  *
  * The CTA is computed from real facts in this order, so it is never a button that cannot work:
  *   owned          → Download
+ *   not available  → the site's plan lapsed: nothing new is handed out, the line says why
  *   free           → Get it free (signed in) / Sign in
  *   sells_online   → Buy
  *   otherwise      → nothing for sale here; the contact page is the fallback.
@@ -47,7 +49,7 @@ export default function BookPage() {
   const locale = useLocale();
   const href = useLearnHref();
   const router = useRouter();
-  const { academy, learner, openAuth } = useLearn();
+  const { academy, learner, openAuth, lapsed } = useLearn();
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
 
@@ -93,7 +95,13 @@ export default function BookPage() {
       await learnClaimProduct(academy, slug);
       loadAccess();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("books.claimFailed"));
+      setError(
+        isSiteLapsed(e)
+          ? t("errors.siteLapsed")
+          : e instanceof Error
+            ? e.message
+            : t("books.claimFailed"),
+      );
     } finally {
       setClaiming(false);
     }
@@ -209,6 +217,8 @@ export default function BookPage() {
                         {t("books.download")}
                       </CtaButton>
                     </>
+                  ) : lapsed ? (
+                    <p className="text-muted-foreground text-sm">{t("errors.siteLapsed")}</p>
                   ) : book.is_free ? (
                     <CtaButton className="w-full" loading={claiming} onClick={() => void claim()}>
                       {claiming ? (

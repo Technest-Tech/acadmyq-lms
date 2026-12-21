@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
-use App\Support\Entitlement;
+use App\Services\Lms\SiteStanding;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -30,6 +29,13 @@ use Symfony\Component\HttpFoundation\Response;
  * "suspended" status would tell any passer-by which of the platform's clients are in trouble, which
  * is the client's business and not the visitor's.
  *
+ * With one exception (docs/lms/14 R7): a plan that ran out by its own lifecycle — a trial that
+ * ended, a module paused for non-payment — no longer takes the site away from the people who already
+ * paid the trainer. {@see SiteStanding} decides OPEN, LAPSED or CLOSED; only CLOSED is the 404. A
+ * LAPSED site keeps serving what learners own and refuses anything new, and this guard leaves that
+ * answer on the request for the controllers and the sale rule to read. A deliberate Super Admin
+ * suspension, a deleted client and a client without the course platform are CLOSED, as before.
+ *
  * Deliberately NOT applied to `GET /api/site`. That endpoint decides which product answers on a
  * host and paints a management client's branded sign-in; a suspended school's staff must still
  * reach their own door, where the login endpoint tells them, in as many words, that the academy is
@@ -44,16 +50,14 @@ final class EnsureCourseSiteOpen
             abort(404, 'Unknown course site.');
         }
 
-        // Readable under the context ResolveAcademyContext just set: academies_select is
+        // Read under the context ResolveAcademyContext just set: academies_select is
         // `id = app.current_academy_id()`, so this can only ever describe the host's own academy.
-        $status = (string) (DB::table('academies')->where('id', $academyId)->value('status') ?? '');
-        if ($status === 'SUSPENDED') {
+        $standing = SiteStanding::of($academyId);
+        if ($standing === SiteStanding::CLOSED) {
             abort(404, 'Unknown course site.');
         }
 
-        if (! in_array('lms', Entitlement::resolve($academyId)['capabilities'], true)) {
-            abort(404, 'Unknown course site.');
-        }
+        $request->attributes->set(SiteStanding::ATTRIBUTE, $standing);
 
         return $next($request);
     }

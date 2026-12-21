@@ -4,8 +4,9 @@ import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import arMessages from "../../../messages/ar.json";
 import enMessages from "../../../messages/en.json";
+import { WHATSAPP } from "@/content/marketing/site";
 import { ApiError } from "@/lib/api";
-import { LoginScreen } from "./login-screen";
+import { LoginScreen, planLapsedRenewal } from "./login-screen";
 
 const replace = vi.fn();
 const prefetch = vi.fn();
@@ -175,5 +176,66 @@ describe("LoginScreen after the password is accepted", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent(enMessages.auth.serverError);
     expect(screen.getByRole("button", { name: enMessages.auth.signIn })).toBeEnabled();
+  });
+});
+
+// ── a course trainer whose plan ran out (V1-07): told why, and shown the way back ──
+describe("LoginScreen for a lapsed course plan", () => {
+  async function signIn() {
+    const user = userEvent.setup();
+    renderLogin(NOOR);
+    await user.type(screen.getByLabelText(enMessages.auth.email), "trainer@noor.test");
+    await user.type(screen.getByLabelText(enMessages.auth.password), "password");
+    await user.click(screen.getByRole("button", { name: enMessages.auth.signIn }));
+  }
+
+  it("says the plan ended and links to the account's own pay page", async () => {
+    login.mockRejectedValue(
+      new ApiError(403, "Your course platform plan has ended.", {
+        code: "plan_lapsed",
+        pay_url: "https://app.example.test/a/tok123",
+      }),
+    );
+    await signIn();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(enMessages.auth.planLapsed);
+    expect(screen.getByRole("link", { name: enMessages.auth.planLapsedPay })).toHaveAttribute(
+      "href",
+      "https://app.example.test/a/tok123",
+    );
+    expect(screen.queryByText(enMessages.auth.academySuspended)).not.toBeInTheDocument();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("points to us on WhatsApp when there is no pay page yet", async () => {
+    login.mockRejectedValue(
+      new ApiError(403, "Your course platform plan has ended.", { code: "plan_lapsed", pay_url: null }),
+    );
+    await signIn();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(enMessages.auth.planLapsed);
+    expect(screen.getByRole("link", { name: enMessages.auth.planLapsedContact })).toHaveAttribute(
+      "href",
+      WHATSAPP.url,
+    );
+    expect(screen.queryByRole("link", { name: enMessages.auth.planLapsedPay })).not.toBeInTheDocument();
+  });
+
+  it("keeps a deliberate suspension as it was: no renewal line", async () => {
+    login.mockRejectedValue(new ApiError(403, "This academy is suspended.", { code: "academy_suspended" }));
+    await signIn();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(enMessages.auth.academySuspended);
+    expect(screen.queryByRole("link", { name: enMessages.auth.planLapsedPay })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: enMessages.auth.planLapsedContact })).not.toBeInTheDocument();
+  });
+
+  it("follows only an http(s) pay link, and only on a plan_lapsed refusal", () => {
+    const lapsed = (payUrl: unknown) => new ApiError(403, "x", { code: "plan_lapsed", pay_url: payUrl });
+    expect(planLapsedRenewal(lapsed("https://app.example.test/a/t"))).toBe("https://app.example.test/a/t");
+    expect(planLapsedRenewal(lapsed("javascript:alert(1)"))).toBeNull();
+    expect(planLapsedRenewal(lapsed(undefined))).toBeNull();
+    expect(planLapsedRenewal(new ApiError(403, "x", { code: "academy_suspended" }))).toBeUndefined();
+    expect(planLapsedRenewal(new ApiError(422, "x", { code: "plan_lapsed" }))).toBeUndefined();
   });
 });

@@ -29,6 +29,7 @@ import {
   type LearnCheckout,
   type LearnPaymentMethod,
   type LearnPaymentMethodType,
+  isSiteLapsed,
   learnErrorCode,
 } from "@/lib/learn-api";
 import { formatMoney } from "@/lib/money";
@@ -99,7 +100,15 @@ export function CheckoutScreen({ kind }: { kind: "course" | "book" }) {
         setData(d);
         setMethodId(d.open_order?.payment_method_id ?? d.payment_methods?.[0]?.id ?? null);
       })
-      .catch((e) => setError(e instanceof Error ? e.message : t("checkout.failed")));
+      .catch((e) =>
+        setError(
+          isSiteLapsed(e)
+            ? t("errors.siteLapsed")
+            : e instanceof Error
+              ? e.message
+              : t("checkout.failed"),
+        ),
+      );
   }, [academy, slug, learner, isBook, t]);
 
   async function place() {
@@ -115,11 +124,13 @@ export function CheckoutScreen({ kind }: { kind: "course" | "book" }) {
     } catch (e) {
       // The course went off sale while this page was open: say it in the site's language.
       setError(
-        learnErrorCode(e) === "course_not_on_sale"
-          ? t("catalog.notOnSale")
-          : e instanceof Error
-            ? e.message
-            : t("checkout.failed"),
+        isSiteLapsed(e)
+          ? t("errors.siteLapsed")
+          : learnErrorCode(e) === "course_not_on_sale"
+            ? t("catalog.notOnSale")
+            : e instanceof Error
+              ? e.message
+              : t("checkout.failed"),
       );
       setPlacing(false);
     }

@@ -1350,6 +1350,9 @@
     "resetMissing": "This link is incomplete. Request a new reset link.",
     "backToLogin": "Back to sign in",
     "academySuspended": "This academy is suspended. Contact the platform to restore access.",
+    "planLapsed": "Your course platform plan has ended. Your courses, learners and orders are all kept. Renew to get back in.",
+    "planLapsedPay": "Renew your plan",
+    "planLapsedContact": "Contact us on WhatsApp to renew",
     "roleInactive": "Your role has been deactivated. Contact your academy's owner.",
     "noRole": "No role is assigned to this account yet. Contact your academy's owner.",
     "changePassword": "Change password",
@@ -7699,7 +7702,11 @@
   },
   "learn": {
     "errors": {
-      "generic": "Something went wrong. Please try again."
+      "generic": "Something went wrong. Please try again.",
+      "siteLapsed": "This site is not taking new sign-ups or orders right now."
+    },
+    "lapsed": {
+      "banner": "This site is not taking new sign-ups or orders right now. Already have courses here? Sign in and keep learning."
     },
     "auth": {
       "signIn": "Sign in",
@@ -8270,6 +8277,7 @@
       "uploadTitle": "Upload your transfer receipt",
       "payTo": "Send the money to",
       "noMethod": "The transfer details are not shown right now. Ask the academy for them, then upload your receipt here.",
+      "siteLapsed": "This site is not taking new payments right now. If you already sent the money, upload your receipt here and it will be reviewed.",
       "chooseFile": "Choose a screenshot or PDF",
       "fileHint": "A photo of the transfer confirmation is fine — up to 8 MB.",
       "senderName": "Sender's name",

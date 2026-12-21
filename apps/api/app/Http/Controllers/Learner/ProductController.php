@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Learner;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
+use App\Services\Lms\SiteStanding;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -200,10 +201,14 @@ final class ProductController extends Controller
      *
      * The book twin of `RedemptionController::enrollFree`: no order, no receipt, no code — a signed-in
      * learner clicks once and owns it. Idempotent, so a double-click is not an error.
+     *
+     * A lapsed site gives nothing new away (422 `site_lapsed`); what was claimed before stays in the
+     * library.
      */
     public function claim(string $slug): JsonResponse
     {
         $academyId = $this->currentAcademyId();
+        SiteStanding::refuseNew();
         $product = $this->publishedProduct($slug);
         $learnerId = (string) $this->learner()->getKey();
 
@@ -252,6 +257,8 @@ final class ProductController extends Controller
     private function card(object $p, string $currency, bool $acceptsPayments): array
     {
         $free = (int) $p->price_minor === 0;
+        $lapsed = SiteStanding::isLapsed();
+        $sellsOnline = ! $lapsed && ! $free && (bool) $p->checkout_enabled && $acceptsPayments;
 
         return [
             'id' => (string) $p->id,
@@ -267,7 +274,10 @@ final class ProductController extends Controller
             'checkout_enabled' => (bool) $p->checkout_enabled,
             // Same honesty rule as a course (docs/lms/10 §1): a Buy button needs the switch AND a
             // live receiving account, or the buyer lands on a checkout with nowhere to pay.
-            'sells_online' => ! $free && (bool) $p->checkout_enabled && $acceptsPayments,
+            'sells_online' => $sellsOnline,
+            // Can someone who does not own it take it now (claim it free, or buy it)? Never on a
+            // lapsed site (SiteStanding), whatever the item is set to.
+            'available' => ! $lapsed && ($free || $sellsOnline),
             'published_at' => $this->iso($p->published_at),
             'updated_at' => $this->iso($p->updated_at ?? null),
         ];

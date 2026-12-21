@@ -27,6 +27,12 @@ export interface LearnContextValue {
    */
   commerce: LearnSiteCommerce;
   /**
+   * The trainer's plan has lapsed: learners who already have something here keep it, and nothing
+   * new starts (no account, code, order, free join or booking). `commerce` already reads all-closed;
+   * this is for the few places that must say why.
+   */
+  lapsed: boolean;
+  /**
    * Display name, already resolved: the client's brand name → the academy's name → translated
    * neutral copy. Never the subdomain handle — see lib/learn-brand.ts for why that matters.
    */

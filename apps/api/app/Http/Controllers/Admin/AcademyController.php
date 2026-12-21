@@ -9,6 +9,7 @@ use App\Services\AcademyBilling;
 use App\Services\ClientTrash;
 use App\Services\ModuleBilling;
 use App\Support\AcademyProfile;
+use App\Support\AcademySuspension;
 use App\Support\Audit;
 use App\Support\AuthContext;
 use App\Support\FeatureCatalog;
@@ -648,10 +649,13 @@ final class AcademyController extends Controller
         $action = $status === 'SUSPENDED' ? 'academy.suspend' : 'academy.reactivate';
 
         $this->inAcademyContext($id, function () use ($id, $status, $reason, $existing, $ctx, $action) {
+            // A Super Admin's suspension is a decision, never a lapse: the course site closes outright
+            // (AcademySuspension, Lms\SiteStanding). Reactivating lifts it, whatever kind it was.
             DB::table('academies')->where('id', $id)->update([
                 'status' => $status,
                 'suspended_at' => $status === 'SUSPENDED' ? now() : null,
                 'suspended_reason' => $status === 'SUSPENDED' ? $reason : null,
+                'suspension_kind' => $status === 'SUSPENDED' ? AcademySuspension::ADMIN : null,
                 'updated_at' => now(),
             ]);
 

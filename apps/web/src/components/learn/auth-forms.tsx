@@ -3,9 +3,11 @@
 import { Eye, EyeOff, Loader2, Ticket } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useId, useState, type ReactNode } from "react";
+import { useContext, useId, useState, type ReactNode } from "react";
+import { LearnContext } from "@/components/learn/context";
 import { AlertBanner } from "@/components/ui/alert";
 import {
+  isSiteLapsed,
   learnErrorCode,
   learnLogin,
   learnRedeem,
@@ -174,6 +176,8 @@ export function AuthForm({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Read without `useLearn`, which throws: these forms also render outside a site's provider.
+  const lapsed = useContext(LearnContext)?.lapsed ?? false;
 
   /**
    * Turn whatever came back into something a student can act on. 401/422 mean "these details are
@@ -181,6 +185,8 @@ export function AuthForm({
    */
   function messageFor(e: unknown): string {
     const status = e instanceof LearnApiError ? e.status : 0;
+    // The trainer's plan lapsed: the site takes no new accounts. Not "check your details".
+    if (isSiteLapsed(e)) return t("errors.siteLapsed");
     if (
       e instanceof LearnApiError &&
       (e.body as { code?: string } | null)?.code === "learner_limit_reached"
@@ -314,22 +320,25 @@ export function AuthForm({
       )}
 
       {/* The switch is a sentence with a real link in it, not a grey line of text that happens to
-          be clickable — the two accounts of "I'm new" and "I'm back" are the fork of this screen. */}
-      <p className="border-t pt-4 text-center text-sm">
-        <span className="text-muted-foreground">
-          {mode === "login" ? t("auth.newHere") : t("auth.already")}
-        </span>{" "}
-        <button
-          type="button"
-          className="text-primary rounded font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
-          onClick={() => {
-            onModeChange(mode === "login" ? "register" : "login");
-            setError(null);
-          }}
-        >
-          {mode === "login" ? t("auth.createOne") : t("auth.signInInstead")}
-        </button>
-      </p>
+          be clickable — the two accounts of "I'm new" and "I'm back" are the fork of this screen.
+          A lapsed site takes no new accounts, so it does not offer the way to make one. */}
+      {lapsed && mode === "login" ? null : (
+        <p className="border-t pt-4 text-center text-sm">
+          <span className="text-muted-foreground">
+            {mode === "login" ? t("auth.newHere") : t("auth.already")}
+          </span>{" "}
+          <button
+            type="button"
+            className="text-primary rounded font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+            onClick={() => {
+              onModeChange(mode === "login" ? "register" : "login");
+              setError(null);
+            }}
+          >
+            {mode === "login" ? t("auth.createOne") : t("auth.signInInstead")}
+          </button>
+        </p>
+      )}
     </form>
   );
 }
@@ -383,11 +392,13 @@ export function RedeemForm({
       // refusal that carries a code is said in the site's language: the course is not open, and
       // the learner's code is still theirs.
       setError(
-        learnErrorCode(e) === "code_course_unavailable"
-          ? t("redeem.notOpenYet")
-          : e instanceof Error
-            ? e.message
-            : t("errors.generic"),
+        isSiteLapsed(e)
+          ? t("errors.siteLapsed")
+          : learnErrorCode(e) === "code_course_unavailable"
+            ? t("redeem.notOpenYet")
+            : e instanceof Error
+              ? e.message
+              : t("errors.generic"),
       );
     } finally {
       setBusy(false);

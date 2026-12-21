@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
+import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail, MessageCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { AuthCard, authInputClass } from "@/components/auth/auth-card";
 import { ctaClass } from "@/components/marketing/ui";
+import { WHATSAPP } from "@/content/marketing/site";
 import { ApiError, getMe, login } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -42,6 +43,20 @@ export interface LoginBrand {
 /** How long a successful sign-in waits on the client-side route change before forcing a load. */
 const HARD_NAV_AFTER_MS = 6000;
 
+/**
+ * The way back for a course trainer whose plan ran out (403 `plan_lapsed`, sent only after the
+ * password was right): their own pay link when they have an account with us, else null — "contact
+ * us to renew". Undefined for every other answer. Only an http(s) link is ever followed.
+ */
+export function planLapsedRenewal(err: unknown): string | null | undefined {
+  if (!(err instanceof ApiError) || err.status !== 403) return undefined;
+  const body = err.body as { code?: string; pay_url?: unknown } | undefined;
+  if (body?.code !== "plan_lapsed") return undefined;
+  return typeof body.pay_url === "string" && /^https?:\/\//i.test(body.pay_url)
+    ? body.pay_url
+    : null;
+}
+
 export function LoginScreen({ brand }: { brand?: LoginBrand | null }) {
   const t = useTranslations();
   const router = useRouter();
@@ -49,6 +64,8 @@ export function LoginScreen({ brand }: { brand?: LoginBrand | null }) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Set only for a lapsed course plan: the pay link, or null for "contact us". */
+  const [renewal, setRenewal] = useState<string | null | undefined>(undefined);
   const [submitting, setSubmitting] = useState(false);
   const fallback = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -80,12 +97,14 @@ export function LoginScreen({ brand }: { brand?: LoginBrand | null }) {
     event.preventDefault();
     if (submitting) return;
     setError(null);
+    setRenewal(undefined);
     setSubmitting(true);
     try {
       await login(email, password, brand?.handle);
     } catch (err) {
       setSubmitting(false);
       setError(errorMessage(err));
+      setRenewal(planLapsedRenewal(err));
       return;
     }
 
@@ -111,6 +130,7 @@ export function LoginScreen({ brand }: { brand?: LoginBrand | null }) {
       err.status === 403
         ? (err.body as { code?: string } | undefined)?.code
         : undefined;
+    if (code === "plan_lapsed") return t("auth.planLapsed");
     if (code === "academy_suspended") return t("auth.academySuspended");
     if (code === "role_inactive") return t("auth.roleInactive");
     if (code === "no_role") return t("auth.noRole");
@@ -232,6 +252,26 @@ export function LoginScreen({ brand }: { brand?: LoginBrand | null }) {
             className="border-destructive/25 bg-destructive/8 rounded-xl border px-3.5 py-3"
           >
             <p className="text-destructive text-sm">{error}</p>
+            {typeof renewal === "string" && (
+              <a
+                href={renewal}
+                className="text-primary mt-2 inline-flex items-center gap-1.5 text-sm font-bold underline-offset-4 hover:underline"
+              >
+                {t("auth.planLapsedPay")}
+                <ArrowRight className="size-4 rtl:rotate-180" aria-hidden />
+              </a>
+            )}
+            {renewal === null && (
+              <a
+                href={WHATSAPP.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary mt-2 inline-flex items-center gap-1.5 text-sm font-bold underline-offset-4 hover:underline"
+              >
+                <MessageCircle className="size-4" aria-hidden />
+                {t("auth.planLapsedContact")}
+              </a>
+            )}
           </div>
         )}
 

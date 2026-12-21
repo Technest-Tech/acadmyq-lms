@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Support\AcademySuspension;
 use App\Support\FeatureCatalog;
 use App\Support\ModuleSubscriptionBackfill;
 use Illuminate\Support\Carbon;
@@ -386,6 +387,10 @@ final class ModuleBilling
     /**
      * Pause the module's subscription (scoped suspension, M-BILL-2): only this module's capabilities
      * drop. The client is fully SUSPENDED only when no ACTIVE module remains.
+     *
+     * A pause is the plan's lifecycle (unpaid, not renewed), not a decision to close the client, so the
+     * suspension it causes is a LAPSE (AcademySuspension). `paused_at` keeps the first moment it
+     * stopped: pausing an already-paused module does not restart the learners' window.
      */
     public function pause(string $academyId, string $module): ?object
     {
@@ -397,16 +402,22 @@ final class ModuleBilling
 
         DB::table('module_subscriptions')->where('id', $sub->id)->update([
             'status' => 'PAUSED',
+            'paused_at' => $sub->status === 'PAUSED' && ($sub->paused_at ?? null) !== null
+                ? $sub->paused_at
+                : now()->toIso8601String(),
             'updated_at' => now(),
         ]);
 
-        $this->suspendIfNothingActive($academyId, 'All module subscriptions paused');
+        $this->suspendIfNothingActive($academyId, AcademySuspension::REASON_ALL_PAUSED, AcademySuspension::LAPSED);
         $this->syncLegacy($academyId);
 
         return $this->current($academyId, $module);
     }
 
-    /** Remove the module from the client: the live sub becomes ENDED history (M-SUB-2). */
+    /**
+     * Remove the module from the client: the live sub becomes ENDED history (M-SUB-2). Removing a
+     * client's last module is a Super Admin's decision, so the suspension it causes is ADMIN.
+     */
     public function end(string $academyId, string $module): void
     {
         $this->assertModule($module);
@@ -421,7 +432,7 @@ final class ModuleBilling
             'updated_at' => now(),
         ]);
 
-        $this->suspendIfNothingActive($academyId, 'All module subscriptions ended');
+        $this->suspendIfNothingActive($academyId, AcademySuspension::REASON_ALL_ENDED, AcademySuspension::ADMIN);
         $this->syncLegacy($academyId);
     }
 
@@ -698,6 +709,8 @@ final class ModuleBilling
 
             DB::table('module_subscriptions')->where('id', $sub->id)->update([
                 'status' => 'PAUSED',
+                // It stopped when the trial ended, not when this sweep noticed.
+                'paused_at' => DB::raw('trial_end'),
                 'updated_at' => $now,
             ]);
             $expired[] = (string) $sub->module;
@@ -705,7 +718,7 @@ final class ModuleBilling
 
         $suspended = false;
         if ($expired !== [] && (bool) config('billing.trial_expiry_suspends', true)) {
-            $suspended = $this->suspendIfNothingActive($academyId, 'Trial expired');
+            $suspended = $this->suspendIfNothingActive($academyId, AcademySuspension::REASON_TRIAL_EXPIRED, AcademySuspension::LAPSED);
         }
         if ($expired !== []) {
             $this->syncLegacy($academyId);
@@ -916,28 +929,23 @@ final class ModuleBilling
 
         $label = $active->every(fn (object $s): bool => (bool) $s->is_trial) ? 'TRIAL' : 'ACTIVE';
 
-        DB::table('academies')->where('id', $academyId)->update([
-            'status' => $label,
-            'suspended_at' => null,
-            'suspended_reason' => null,
+        DB::table('academies')->where('id', $academyId)->update(['status' => $label] + AcademySuspension::LIFTED + [
             'updated_at' => now(),
         ]);
     }
 
-    /** Suspend the client when NO active module remains (scoped suspension's outer edge). */
-    private function suspendIfNothingActive(string $academyId, string $reason): bool
+    /**
+     * Suspend the client when NO active module remains (scoped suspension's outer edge), recording
+     * whether that is the plan's lifecycle or a person's decision (AcademySuspension).
+     */
+    private function suspendIfNothingActive(string $academyId, string $reason, string $kind): bool
     {
         $anyActive = $this->all($academyId)->contains(fn (object $s): bool => $s->status === 'ACTIVE');
         if ($anyActive) {
             return false;
         }
 
-        DB::table('academies')->where('id', $academyId)->update([
-            'status' => 'SUSPENDED',
-            'suspended_at' => now(),
-            'suspended_reason' => $reason,
-            'updated_at' => now(),
-        ]);
+        DB::table('academies')->where('id', $academyId)->update(AcademySuspension::columns($academyId, $kind, $reason));
 
         return true;
     }
