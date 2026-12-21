@@ -7514,6 +7514,11 @@ export interface CourseRow {
   published_at: string | null;
   created_at: string;
   lesson_count: number;
+  /**
+   * Whether any of those lessons can be opened right now (a video still processing, or one that
+   * failed, is a lesson and cannot). Sent with the course list; optional for an older API.
+   */
+  has_ready_lesson?: boolean;
   /** One-off unlock price in integer minor units, in the academy's currency. 0 = free. */
   price_minor: number;
   /** ISO 4217 code the price is denominated in (the academy's default currency). */
@@ -7527,15 +7532,19 @@ export interface CourseRow {
   sells_online: boolean;
   /**
    * The server's whole answer to "can a visitor get this course right now" (CourseSale): it has a
-   * lesson, and it is free, sold at checkout with a live account, or unlocked by codes. A PUBLISHED
-   * course with a blocker stays published but is off sale. Optional: an older API omits both.
+   * lesson that can be opened, and it is free, sold at checkout with a live account, or unlocked by
+   * codes. A PUBLISHED course with a blocker stays published but is off sale. Optional: an older API
+   * omits both.
    */
   available?: boolean;
   sale_blocker?: CourseSaleBlocker | null;
 }
 
-/** Why a course cannot be acquired: nothing in it yet, or priced with no way to pay or unlock. */
-export type CourseSaleBlocker = "NO_LESSONS" | "NO_PAYMENT_ROUTE";
+/**
+ * Why a course cannot be acquired: nothing in it yet; lessons, but none that can be opened (each
+ * waits on a video still processing, or one that failed); or priced with no way to pay or unlock.
+ */
+export type CourseSaleBlocker = "NO_LESSONS" | "NO_READY_LESSON" | "NO_PAYMENT_ROUTE";
 
 export interface CourseSummary {
   draft: number;

@@ -33,11 +33,16 @@ final class Capacity
             if (! CourseSale::hasLessons($id)) {
                 throw ValidationException::withMessages(['status' => ['Add at least one lesson before publishing this course.']]);
             }
-            // Going live needs a way in (CourseSale). A course that is already live is left alone:
-            // it is shown as off sale instead, so this never fires on a re-publish.
-            if ($course->status !== 'PUBLISHED'
-                && ! CourseSale::state($course, CourseSale::acceptsPayments($academyId), hasLessons: true)['available']) {
-                CourseSale::refusePublish();
+            // Going live needs a lesson that can be opened and a way in (CourseSale). A course that
+            // is already live is left alone: it is shown as off sale instead, so neither refusal
+            // fires on a re-publish.
+            if ($course->status !== 'PUBLISHED') {
+                if (! CourseSale::hasReadyLesson($id)) {
+                    CourseSale::refusePublishUnready();
+                }
+                if (! CourseSale::state($course, CourseSale::acceptsPayments($academyId), hasLessons: true, hasReadyLesson: true)['available']) {
+                    CourseSale::refusePublish();
+                }
             }
             $cap = Entitlement::limitFor($academyId, 'maxCourses');
             if ($course->status !== 'PUBLISHED' && $cap !== null && DB::table('courses')

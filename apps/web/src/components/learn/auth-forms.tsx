@@ -6,12 +6,14 @@ import { useTranslations } from "next-intl";
 import { useId, useState, type ReactNode } from "react";
 import { AlertBanner } from "@/components/ui/alert";
 import {
+  learnErrorCode,
   learnLogin,
   learnRedeem,
   learnRegister,
   LearnApiError,
   setLearnToken,
   type LearnProfile,
+  type LearnRedeemResult,
 } from "@/lib/learn-api";
 import { cn } from "@/lib/utils";
 
@@ -333,6 +335,24 @@ export function AuthForm({
 }
 
 /**
+ * Which line a finished redemption opens with. Three different things can have happened, and only
+ * the first used the code up for something new:
+ *  - courses were unlocked;
+ *  - the learner already held what the code opens, so it was left unused;
+ *  - they had used this code before and nothing new has opened on it since.
+ */
+export function redeemBanner(
+  result: Pick<LearnRedeemResult, "already_enrolled" | "courses">,
+): {
+  variant: "success" | "info";
+  key: "redeem.unlocked" | "redeem.alreadyEnrolled" | "redeem.alreadyUsed";
+} {
+  if (result.already_enrolled) return { variant: "info", key: "redeem.alreadyEnrolled" };
+  if (result.courses.length === 0) return { variant: "info", key: "redeem.alreadyUsed" };
+  return { variant: "success", key: "redeem.unlocked" };
+}
+
+/**
  * Code redemption. On success it lists what was unlocked rather than closing silently — the code is
  * the moment the student paid for, and "it worked, here is your course" is the whole reassurance.
  */
@@ -350,38 +370,54 @@ export function RedeemForm({
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [unlocked, setUnlocked] = useState<string[] | null>(null);
+  const [result, setResult] = useState<LearnRedeemResult | null>(null);
 
   async function submit() {
     setBusy(true);
     setError(null);
     try {
-      const res = await learnRedeem(academy, code.trim());
-      setUnlocked(res.courses.map((c) => c.title));
+      setResult(await learnRedeem(academy, code.trim()));
     } catch (e) {
       // A redeem failure IS the message — "this code was already used", "no such code" — and the
-      // API writes those for the learner, so it is the one place a server string belongs.
-      setError(e instanceof Error ? e.message : t("errors.generic"));
+      // API writes those for the learner, so it is the one place a server string belongs. The one
+      // refusal that carries a code is said in the site's language: the course is not open, and
+      // the learner's code is still theirs.
+      setError(
+        learnErrorCode(e) === "code_course_unavailable"
+          ? t("redeem.notOpenYet")
+          : e instanceof Error
+            ? e.message
+            : t("errors.generic"),
+      );
     } finally {
       setBusy(false);
     }
   }
 
-  if (unlocked) {
+  if (result) {
+    const banner = redeemBanner(result);
+    const pending = result.pending_count ?? 0;
     return (
       <div className="space-y-4">
-        <AlertBanner variant="success" message={t("redeem.unlocked")} />
-        <ul className="space-y-1.5">
-          {unlocked.map((title) => (
-            <li
-              key={title}
-              className="border-border/70 flex items-center gap-2 rounded-xl border px-3 py-2 text-sm"
-            >
-              <Ticket className="text-primary size-4 shrink-0" aria-hidden />
-              {title}
-            </li>
-          ))}
-        </ul>
+        <AlertBanner variant={banner.variant} message={t(banner.key)} />
+        {result.courses.length > 0 && (
+          <ul className="space-y-1.5">
+            {result.courses.map((course) => (
+              <li
+                key={course.id}
+                className="border-border/70 flex items-center gap-2 rounded-xl border px-3 py-2 text-sm"
+              >
+                <Ticket className="text-primary size-4 shrink-0" aria-hidden />
+                {course.title}
+              </li>
+            ))}
+          </ul>
+        )}
+        {pending > 0 && (
+          <p className="text-muted-foreground text-sm leading-relaxed">
+            {t("redeem.pending", { count: pending })}
+          </p>
+        )}
         <button type="button" className={submitClass} onClick={onDone}>
           {doneLabel ?? t("redeem.done")}
         </button>

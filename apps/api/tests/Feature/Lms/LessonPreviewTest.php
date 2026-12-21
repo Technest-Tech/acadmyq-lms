@@ -309,15 +309,20 @@ it('refuses the preview of a course that is not published', function (string $st
         ->assertJsonMissingPath('url');
 })->with(['DRAFT', 'ARCHIVED', 'DELETED']);
 
-it('says the preview is not ready while its upload is not READY, instead of a broken url', function (string $status) {
+it('says the preview is not ready while its upload is not READY, instead of a broken url', function (string $status, string $code) {
     $this->asAcademy($this->academy);
     DB::table('media_assets')->where('id', $this->previewAsset)->update(['status' => $status]);
 
     previewAs()->getJson(previewUrl($this->slug, $this->previewLesson))
         ->assertStatus(409)
-        ->assertJsonPath('code', 'preview_not_ready')
+        ->assertJsonPath('code', $code)
         ->assertJsonMissingPath('url');
-})->with(['UPLOADING', 'PROCESSING', 'FAILED']);
+})->with([
+    ['UPLOADING', 'preview_not_ready'],
+    ['PROCESSING', 'preview_not_ready'],
+    // A failed upload is not "still processing": it gets its own answer (CourseReadyContentTest).
+    ['FAILED', 'preview_failed'],
+]);
 
 it('has nothing to issue for a preview lesson whose content already travels with the course page', function () {
     Sanctum::actingAs($this->owner);

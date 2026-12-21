@@ -43,6 +43,9 @@ final class CatalogController extends Controller
                 DB::raw('(select coalesce(sum(l.duration_seconds), 0) from lessons l where l.course_id = c.id) as duration_seconds'),
                 DB::raw('(select count(*) from lessons l where l.course_id = c.id and l.is_preview) as preview_count'),
                 DB::raw("(select count(*) from enrollments e where e.course_id = c.id and e.status = 'ACTIVE') as learner_count"),
+                // `lesson_count` is what the card shows; whether any of those lessons can be opened
+                // right now is what decides the sale (CourseSale) — same statement, no extra query.
+                DB::raw(CourseSale::hasReadyLessonSql('c.id').' as has_ready_lesson'),
             ])
             ->map(fn (object $c): array => [
                 'id' => (string) $c->id,
@@ -65,7 +68,7 @@ final class CatalogController extends Controller
                 // never filled them in gets no facets rather than a filter over "null".
                 'level' => $c->level,
                 'category' => $c->category,
-            ] + $this->channels($c, $acceptsPayments, (int) $c->lesson_count > 0));
+            ] + $this->channels($c, $acceptsPayments, (int) $c->lesson_count > 0, (bool) $c->has_ready_lesson));
 
         return response()->json(['courses' => $courses]);
     }
@@ -79,13 +82,14 @@ final class CatalogController extends Controller
      * and checkout apply — rather than in the template.
      *
      * `available` is the whole answer: false for a published course with no door open (or nothing
-     * in it), which stays on the site but must be shown as not on sale.
+     * in it, or nothing in it that can be opened yet), which stays on the site but must be shown as
+     * not on sale.
      *
      * @return array<string,bool>
      */
-    private function channels(object $c, bool $acceptsPayments, bool $hasLessons): array
+    private function channels(object $c, bool $acceptsPayments, bool $hasLessons, bool $hasReadyLesson): array
     {
-        $sale = CourseSale::state($c, $acceptsPayments, $hasLessons);
+        $sale = CourseSale::state($c, $acceptsPayments, $hasLessons, $hasReadyLesson);
 
         return [
             'checkout_enabled' => $sale['checkout_enabled'],
@@ -144,7 +148,14 @@ final class CatalogController extends Controller
         // Never memoised on the instance: Laravel caches the controller on the Route, so a property
         // would serve a stale "yes" after the client switched their last method off.
         $methods = CourseSale::activeMethodTypes($academyId);
-        $channels = $this->channels($course, $methods !== [], $hasLessons);
+        // The outline lists every lesson, including a video still being processed; the sale turns
+        // on whether one of them can be opened.
+        $channels = $this->channels(
+            $course,
+            $methods !== [],
+            $hasLessons,
+            $hasLessons && CourseSale::hasReadyLesson((string) $course->id),
+        );
 
         return response()->json([
             'course' => [

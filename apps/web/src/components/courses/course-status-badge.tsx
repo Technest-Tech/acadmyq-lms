@@ -13,8 +13,9 @@ const TONES: Record<CourseStatus, PillTone> = {
 
 /**
  * A small pill for a course's lifecycle status. `offSale` is a published course the server reports
- * as not obtainable right now (no way to pay or unlock it, or no lesson left): still live, so it
- * keeps its place in the list, but it must not read as a healthy "Published".
+ * as not obtainable right now (no way to pay or unlock it, no lesson left, or no lesson that can be
+ * opened yet): still live, so it keeps its place in the list, but it must not read as a healthy
+ * "Published".
  */
 export function CourseStatusBadge({
   status,

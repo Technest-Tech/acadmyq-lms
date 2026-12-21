@@ -53,6 +53,7 @@ function reportError(
   fallback: string,
   atLimit?: string,
   notPurchasable?: string,
+  contentNotReady?: string,
 ) {
   const code = e instanceof ApiError ? (e.body as { code?: string } | undefined)?.code : undefined;
   if (atLimit && code && LIMIT_CODES.includes(code)) {
@@ -63,6 +64,11 @@ function reportError(
   // (App\Services\Lms\CourseSale) — said in the admin's language, not the API's English.
   if (notPurchasable && code === "course_not_purchasable") {
     toast.error(notPurchasable);
+    return;
+  }
+  // Nor is a course whose lessons all wait on a video that is processing or failed.
+  if (contentNotReady && code === "course_content_not_ready") {
+    toast.error(contentNotReady);
     return;
   }
   const message = e instanceof ApiError && e.message ? e.message : fallback;
@@ -381,6 +387,7 @@ function CoursesCard({
         t("detail.courses.failed"),
         t("detail.courses.limitReached"),
         t("detail.courses.notPurchasable"),
+        t("detail.courses.contentNotReady"),
       );
     } finally {
       setBusy(null);

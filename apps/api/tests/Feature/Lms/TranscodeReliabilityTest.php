@@ -572,7 +572,12 @@ it('saves a lesson on a video that is still processing, and reports its state wi
         ->assertJsonPath('sections.0.lessons.0.media_asset_id', $assetId)
         ->assertJsonPath('sections.0.lessons.0.media_status', 'PROCESSING');
 
-    // A learner is told it is not ready rather than handed a broken player.
+    // A learner is told it is not ready rather than handed a broken player. The course goes live
+    // on a lesson that can be opened: a video still processing is not enough to publish on
+    // (CourseReadyContentTest).
+    $this->postJson("/api/courses/{$courseId}/lessons", [
+        'section_id' => $sectionId, 'type' => 'TEXT', 'title' => 'Notes', 'body' => 'Body',
+    ])->assertCreated();
     $this->postJson("/api/courses/{$courseId}/publish", ['status' => 'PUBLISHED'])->assertOk();
     app()['auth']->forgetGuards();
     $learner = ['X-Academy' => 'vodsite'];
@@ -580,7 +585,8 @@ it('saves a lesson on a video that is still processing, and reports its state wi
         'full_name' => 'Vee', 'email' => 'vee@example.com', 'password' => 'password123',
     ])->json('token');
     $this->withHeaders($learner + ['Authorization' => "Bearer {$token}"])
-        ->getJson("/api/learn/lessons/{$lessonId}/playback")->assertStatus(409);
+        ->getJson("/api/learn/lessons/{$lessonId}/playback")->assertStatus(409)
+        ->assertJsonPath('code', 'media_processing');
 
     app()['auth']->forgetGuards();
     $this->flushHeaders();

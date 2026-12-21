@@ -5,6 +5,8 @@ const messages = {
   learner_limit_reached: "alerts.learnerLimit",
   // A paid course with no live payment method and no codes cannot be published (CourseSale).
   course_not_purchasable: "alerts.notPurchasable",
+  // Its lessons all wait on a video that is still processing, or that failed (CourseSale).
+  course_content_not_ready: "alerts.contentNotReady",
   // The selling currency is fixed by a sale, or held by an order that can still be paid.
   currency_has_sales: "payments.currencyHasSales",
   currency_has_open_orders: "payments.currencyHasOpenOrders",

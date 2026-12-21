@@ -17,6 +17,7 @@ describe("courseError", () => {
     const refused = (code: string) => new ApiError(422, "English from the API", { code });
 
     expect(courseError(refused("course_not_purchasable"), t)).toBe("t:alerts.notPurchasable");
+    expect(courseError(refused("course_content_not_ready"), t)).toBe("t:alerts.contentNotReady");
     expect(courseError(refused("currency_has_sales"), t)).toBe("t:payments.currencyHasSales");
     expect(courseError(refused("currency_has_open_orders"), t)).toBe(
       "t:payments.currencyHasOpenOrders",

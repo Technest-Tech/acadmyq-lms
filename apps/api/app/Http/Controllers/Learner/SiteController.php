@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Learner;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
+use App\Services\Lms\CourseSale;
 use App\Support\Lms\BookingForms;
 use App\Support\LmsSite;
 use App\Support\LmsSiteProfile;
@@ -80,10 +81,10 @@ final class SiteController extends Controller
         // go straight to the course instead of dumping the visitor in an unfiltered catalogue.
         $free = $published()
             ->where('price_minor', 0)
-            // With lessons, always: offering "start with a free course" and landing the visitor on
-            // an empty one is worse than not offering it.
-            ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('lessons')
-                ->whereColumn('lessons.course_id', 'courses.id'))
+            // With a lesson that can be opened, always: offering "start with a free course" and
+            // landing the visitor on an empty one — or on a video that will not play — is worse
+            // than not offering it.
+            ->whereRaw(CourseSale::hasReadyLessonSql('courses.id'))
             ->orderByDesc('published_at')
             ->first(['slug', 'title']);
 
@@ -97,11 +98,10 @@ final class SiteController extends Controller
             ],
             // A Buy button is only honest when the course allows checkout AND somewhere exists to
             // send the money (docs/lms/10 §1) — the same predicate the catalogue applies per card
-            // (CourseSale), including that a course with no lesson left in it is not sold.
+            // (CourseSale), including that a course with no lesson to open in it is not sold.
             'checkout' => $acceptsPayments && $published()->where('price_minor', '>', 0)
                 ->where('checkout_enabled', true)
-                ->whereExists(fn ($q) => $q->select(DB::raw(1))->from('lessons')
-                    ->whereColumn('lessons.course_id', 'courses.id'))
+                ->whereRaw(CourseSale::hasReadyLessonSql('courses.id'))
                 ->exists(),
             'codes' => $published()->where('code_enabled', true)->exists(),
             'paid' => $published()->where('price_minor', '>', 0)->exists(),

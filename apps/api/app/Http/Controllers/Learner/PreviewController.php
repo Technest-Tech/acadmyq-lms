@@ -25,7 +25,7 @@ use Illuminate\Support\Facades\DB;
  *  - the course site is open (`resolve.academy` + `site.open`, on the whole `/learn` prefix);
  *  - the course named in the address is PUBLISHED and not deleted;
  *  - the lesson belongs to THAT course and is flagged as a preview right now;
- *  - its upload is READY.
+ *  - its upload is READY (a refusal says whether it is still processing or has failed).
  *
  * It reads and never writes: no learner is involved, so no progress is recorded. The storage key
  * stays on the server; the visitor gets the same short-lived signed URL the player hands out.
@@ -65,9 +65,12 @@ final class PreviewController extends Controller
 
         $asset = DB::table('media_assets')
             ->where('id', $lesson->media_asset_id)
-            ->where('status', 'READY')
-            ->first(['id', 'kind', 'playback_path', 'storage_key', 'hls_manifest_key']);
-        if ($asset === null) {
+            ->first(['id', 'kind', 'status', 'playback_path', 'storage_key', 'hls_manifest_key']);
+        // A failed upload is not "still processing": it stays failed until the trainer retries it.
+        if ($asset !== null && (string) $asset->status === 'FAILED') {
+            $this->refuse(409, 'preview_failed', 'This preview is not available right now.');
+        }
+        if ($asset === null || (string) $asset->status !== 'READY') {
             $this->refuse(409, 'preview_not_ready', 'This preview is still processing.');
         }
 

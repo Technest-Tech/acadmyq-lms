@@ -10,16 +10,22 @@ use App\Services\Lms\CourseSale;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
  * Code redemption (docs/lms/03) — the academy's paywall substitute. A signed-in learner enters a
- * code; if it is live, unexpired, under its redemption cap, and not already used by them, they become
- * enrolled in every course the code unlocks. The whole request already runs inside the
+ * code; if it is live, unexpired and under its redemption cap, they become enrolled in the courses
+ * it covers that can be opened right now. The whole request already runs inside the
  * ResolveAcademyContext transaction, so the `lockForUpdate` + cap check is race-safe: two learners
  * racing a single-use code cannot both win.
+ *
+ * A code is used up only for something it opens. What it would give THIS learner is worked out
+ * first, from the same rule the catalogue sells by ({@see CourseSale}); a code that would give
+ * nothing is turned away before anything is written, because the request's transaction commits on
+ * a refusal — a count or an enrolment written first would stay.
  *
  * A price_minor = 0 course needs no code at all: `enrollFree` is the one-click path for it, creating
  * the same enrollment row with a null `source_code_id` (the column already allows it).
@@ -28,11 +34,26 @@ final class RedemptionController extends Controller
 {
     use InteractsWithLearner;
 
-    /** POST /api/learn/redeem — redeem a code → enrollment(s). */
+    /**
+     * POST /api/learn/redeem — redeem a code → enrollment(s).
+     *
+     * The answer, for a code that is valid:
+     *  - it opens a course now → the use is counted once and the learner is enrolled in every course
+     *    of the code that is open (published, with a lesson that can be opened);
+     *  - some of its courses are not open yet → those are left alone and counted in `pending_count`.
+     *    The code stays this learner's: entering it again later enrols them in what has opened since,
+     *    with no second use counted and whether or not the code has expired or filled up meanwhile;
+     *  - the learner already holds every course it could open → 200 `already_enrolled`, nothing
+     *    written, so the code is still whole for someone else;
+     *  - nothing it covers is open → 422 `code_course_unavailable`, nothing written.
+     *
+     * An enrolment that already exists is never rewritten, and one this code gave and staff later
+     * removed is not handed back by typing the same code again.
+     */
     public function redeem(Request $request): JsonResponse
     {
         $academyId = $this->currentAcademyId();
-        $learner = $this->learner();
+        $learnerId = $this->learner()->getKey();
 
         $data = $request->validate([
             'code' => ['required', 'string', 'max:64'],
@@ -51,41 +72,95 @@ final class RedemptionController extends Controller
         if (! $code->is_active) {
             throw ValidationException::withMessages(['code' => ['That code is no longer active.']]);
         }
-        if ($code->expires_at !== null && Carbon::parse($code->expires_at)->isPast()) {
+
+        // The expiry and the cap are about a FIRST use. A learner who redeemed in time already
+        // holds the code, and comes back only for the courses that were not open on the day.
+        $already = DB::table('code_redemptions')
+            ->where('code_id', $code->id)
+            ->where('learner_id', $learnerId)
+            ->exists();
+
+        if (! $already && $code->expires_at !== null && Carbon::parse($code->expires_at)->isPast()) {
             throw ValidationException::withMessages(['code' => ['That code has expired.']]);
         }
 
         // A course whose owner switched codes OFF (docs/lms/10 §1) stops honouring them, even for a
         // code that was minted while they were on — otherwise the switch would be decorative. The
         // code's other courses still unlock, so a mixed batch degrades instead of failing whole.
-        $unlockable = DB::table('access_code_courses as acc')
+        $covered = DB::table('access_code_courses as acc')
             ->join('courses as c', 'c.id', '=', 'acc.course_id')
             ->where('acc.code_id', $code->id)
             ->where('c.code_enabled', true)
             ->whereNull('c.deleted_at')
-            ->pluck('acc.course_id');
+            ->orderBy('c.title')
+            ->get([
+                'c.id', 'c.title', 'c.slug', 'c.status',
+                DB::raw(CourseSale::hasReadyLessonSql('c.id').' as has_ready_lesson'),
+            ]);
 
-        if ($unlockable->isEmpty()) {
+        if ($covered->isEmpty()) {
             throw ValidationException::withMessages([
                 'code' => ['This code no longer unlocks any course. Please buy the course instead.'],
             ]);
         }
+        // A spent code is spent whatever its courses are doing — said before anything about them.
+        if (! $already && $code->max_redemptions !== null && $code->redemptions_count >= $code->max_redemptions) {
+            throw ValidationException::withMessages(['code' => ['That code has been fully used.']]);
+        }
 
-        $already = DB::table('code_redemptions')
-            ->where('code_id', $code->id)
-            ->where('learner_id', $learner->getKey())
-            ->exists();
+        // Open = what the site itself offers by code right now: published, with something to open.
+        // A draft, an archived course, an empty one, one whose only video is not ready: not open.
+        $isOpen = fn (object $c): bool => (string) $c->status === 'PUBLISHED' && (bool) $c->has_ready_lesson;
+
+        $mine = DB::table('enrollments')
+            ->where('learner_id', $learnerId)
+            ->whereIn('course_id', $covered->pluck('id'))
+            ->get(['course_id', 'status', 'source_code_id'])
+            ->keyBy(fn (object $e): string => (string) $e->course_id);
+        $holds = fn (object $c): bool => (string) ($mine->get((string) $c->id)->status ?? '') === 'ACTIVE';
+
+        // What the code can still give this learner: a course they are not in. Access that was
+        // removed comes back with a code that never gave it; the code that did give it does so
+        // once, or re-typing it would undo the removal.
+        $canGive = function (object $c) use ($holds, $mine, $code): bool {
+            if ($holds($c)) {
+                return false;
+            }
+            $enrollment = $mine->get((string) $c->id);
+
+            return $enrollment === null || (string) $enrollment->source_code_id !== (string) $code->id;
+        };
+
+        // Given now: the open ones. Left for later, and counted for the learner: the rest.
+        $grants = $covered->filter($isOpen)->filter($canGive);
+        $pending = $covered->reject($isOpen)->filter($canGive)->count();
 
         if (! $already) {
-            if ($code->max_redemptions !== null && $code->redemptions_count >= $code->max_redemptions) {
-                throw ValidationException::withMessages(['code' => ['That code has been fully used.']]);
+            if ($grants->isEmpty()) {
+                $held = $covered->filter($isOpen)->filter($holds);
+                if ($held->isEmpty()) {
+                    // Nothing was written above, and nothing is: the code is as it was.
+                    abort(response()->json([
+                        'code' => 'code_course_unavailable',
+                        'message' => 'The course this code opens is not available right now. Your code has not been used — try it again later.',
+                    ], 422));
+                }
+
+                // They already have what it opens. The code is not spent on it.
+                return response()->json([
+                    'ok' => true,
+                    'already_redeemed' => false,
+                    'already_enrolled' => true,
+                    'courses' => $this->presentCourses($held),
+                    'pending_count' => $pending,
+                ]);
             }
 
             DB::table('code_redemptions')->insert([
                 'id' => (string) Str::uuid(),
                 'academy_id' => $academyId,
                 'code_id' => $code->id,
-                'learner_id' => $learner->getKey(),
+                'learner_id' => $learnerId,
             ]);
             DB::table('access_codes')->where('id', $code->id)->update([
                 'redemptions_count' => $code->redemptions_count + 1,
@@ -93,11 +168,9 @@ final class RedemptionController extends Controller
             ]);
         }
 
-        // Enroll in every course the code still unlocks (idempotent on learner+course).
-        $courseIds = $unlockable;
-        foreach ($courseIds as $courseId) {
+        foreach ($grants as $course) {
             DB::table('enrollments')->updateOrInsert(
-                ['learner_id' => $learner->getKey(), 'course_id' => $courseId],
+                ['learner_id' => $learnerId, 'course_id' => $course->id],
                 [
                     'academy_id' => $academyId,
                     'source_code_id' => $code->id,
@@ -107,23 +180,34 @@ final class RedemptionController extends Controller
             );
         }
 
-        // The now-unlocked, published courses (what the learner can immediately open).
-        $courses = DB::table('courses')
-            ->whereIn('id', $courseIds)
-            ->where('status', 'PUBLISHED')
-            ->whereNull('deleted_at')
-            ->get(['id', 'title', 'slug'])
-            ->map(fn (object $c): array => [
-                'id' => (string) $c->id,
-                'title' => (string) $c->title,
-                'slug' => (string) $c->slug,
-            ]);
+        // What the learner can open with this code: the courses just added, and the ones on the
+        // site they already held.
+        $granted = $grants->pluck('id')->map('strval')->all();
+        $courses = $covered->filter(fn (object $c): bool => in_array((string) $c->id, $granted, true)
+            || ((string) $c->status === 'PUBLISHED' && $holds($c)));
 
         return response()->json([
             'ok' => true,
             'already_redeemed' => $already,
-            'courses' => $courses,
+            'already_enrolled' => false,
+            'courses' => $this->presentCourses($courses),
+            // Courses of this code that are not open yet. Counted, never named: a draft is not
+            // public. The same code opens them for this learner later.
+            'pending_count' => $pending,
         ]);
+    }
+
+    /**
+     * @param  Collection<int, object>  $courses
+     * @return list<array{id: string, title: string, slug: string}>
+     */
+    private function presentCourses(Collection $courses): array
+    {
+        return $courses->map(fn (object $c): array => [
+            'id' => (string) $c->id,
+            'title' => (string) $c->title,
+            'slug' => (string) $c->slug,
+        ])->values()->all();
     }
 
     /** POST /api/learn/courses/{slug}/enroll — self-enroll in a FREE course, no code needed. */
@@ -156,9 +240,10 @@ final class RedemptionController extends Controller
         }
 
         if ($existing === null) {
-            // A course whose last lesson was deleted stays published but is not on offer
-            // (CourseSale) — checked before the write, and never against someone already inside.
-            if (! CourseSale::hasLessons((string) $course->id)) {
+            // A course with no lesson left, or none that can be opened yet, stays published but
+            // is not on offer (CourseSale) — checked before the write, and never against someone
+            // already inside.
+            if (! CourseSale::hasReadyLesson((string) $course->id)) {
                 CourseSale::refuseSale();
             }
 

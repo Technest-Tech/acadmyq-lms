@@ -95,10 +95,16 @@ final class PlayerController extends Controller
 
         $asset = DB::table('media_assets')
             ->where('id', $lesson->media_asset_id)
-            ->where('status', 'READY')
-            ->first(['id', 'kind', 'playback_path', 'storage_key', 'hls_manifest_key']);
-        if ($asset === null) {
-            abort(409, 'This lesson is still processing.');
+            ->first(['id', 'kind', 'status', 'playback_path', 'storage_key', 'hls_manifest_key']);
+        // Not playable yet, and the two reasons are told apart: "still processing" is only true
+        // while it is — a video that failed stays failed until the trainer retries it, and a
+        // learner told to "check back shortly" would wait for ever. Only the stable code and a
+        // plain sentence go out: never the failure reason, never a storage key.
+        if ($asset === null || (string) $asset->status !== 'READY') {
+            $failed = $asset !== null && (string) $asset->status === 'FAILED';
+            abort(response()->json($failed
+                ? ['code' => 'media_failed', 'message' => 'This video is not available right now.']
+                : ['code' => 'media_processing', 'message' => 'This lesson is still processing.'], 409));
         }
 
         // A transcoded video plays via hls.js (protocol=hls); audio and a progressive-MP4 v0 video

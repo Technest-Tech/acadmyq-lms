@@ -152,6 +152,56 @@ describe("the enrolled player", () => {
   });
 });
 
+describe("an uploaded video that is not playable", () => {
+  it("says a failed video is unavailable, not that it is still processing", () => {
+    renderIn(
+      <LessonContent
+        lesson={lesson({ media_status: "FAILED" })}
+        academy="noor"
+      />,
+      "ar",
+    );
+
+    expect(screen.getByText(AR.player.failed)).toBeInTheDocument();
+    expect(screen.queryByText(AR.player.processing)).not.toBeInTheDocument();
+    // Nothing to ask the API for: there is no file to play.
+    expect(api.learnPlayback).not.toHaveBeenCalled();
+  });
+
+  it("still says processing while the video really is being processed", () => {
+    renderIn(
+      <LessonContent
+        lesson={lesson({ media_status: "PROCESSING" })}
+        academy="noor"
+      />,
+    );
+
+    expect(screen.getByText(EN.player.processing)).toBeInTheDocument();
+    expect(screen.queryByText(EN.player.failed)).not.toBeInTheDocument();
+  });
+
+  it("says the same when the video fails after the page was loaded", async () => {
+    api.learnPlayback.mockRejectedValue(
+      new LearnApiError(409, "This video is not available right now.", {
+        code: "media_failed",
+      }),
+    );
+
+    renderIn(<LessonContent lesson={lesson()} academy="noor" />, "ar");
+
+    expect(await screen.findByText(AR.player.failed)).toBeInTheDocument();
+    expect(
+      screen.queryByText("This video is not available right now."),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not promise the learner that anyone was told, or say why it failed", () => {
+    for (const text of [AR.player.failed, EN.player.failed]) {
+      expect(text).not.toMatch(/notified|been told|تم إبلاغ|أُبلغ|ffmpeg/i);
+    }
+  });
+});
+
 describe("playbackErrorKey", () => {
   const refusal = (status: number, code?: string) =>
     new LearnApiError(status, "raw english", code ? { code } : null);
@@ -166,6 +216,13 @@ describe("playbackErrorKey", () => {
       "player.processing",
     );
     expect(playbackErrorKey(refusal(409))).toBe("player.processing");
+    expect(playbackErrorKey(refusal(409, "media_processing"))).toBe(
+      "player.processing",
+    );
+    expect(playbackErrorKey(refusal(409, "media_failed"))).toBe("player.failed");
+    expect(playbackErrorKey(refusal(409, "preview_failed"))).toBe(
+      "player.failed",
+    );
     expect(playbackErrorKey(refusal(404, "preview_not_found"))).toBe(
       "player.unavailable",
     );
@@ -188,6 +245,7 @@ describe("playbackErrorKey", () => {
       expect(messages.player.notEnrolled).toBeTruthy();
       expect(messages.player.previewEnded).toBeTruthy();
       expect(messages.player.processing).toBeTruthy();
+      expect(messages.player.failed).toBeTruthy();
       expect(messages.player.unavailable).toBeTruthy();
       expect(messages.player.tooMany).toBeTruthy();
       expect(messages.player.previewQuiz).toBeTruthy();

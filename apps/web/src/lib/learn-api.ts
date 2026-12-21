@@ -329,7 +329,8 @@ export interface LearnCourseCard {
   sells_online?: boolean;
   /**
    * The server's whole answer: can a visitor get this course right now (free, buy or code, and it
-   * has a lesson). `false` = still published, but not on sale. Optional: an older API omits it.
+   * has a lesson that can be opened — not only a video still processing, or one that failed).
+   * `false` = still published, but not on sale. Optional: an older API omits it.
    */
   available?: boolean;
   /** Sales metadata (docs/lms/09 §4) — null until the client fills it in; never invented. */
@@ -464,14 +465,23 @@ export function learnCourse(academy: string, slug: string): Promise<LearnCourseD
   return learnFetch(academy, `/courses/${slug}`);
 }
 
-export function learnRedeem(
-  academy: string,
-  code: string,
-): Promise<{
+/**
+ * What redeeming a code did. A code is only used up for something it opens: with nothing open the
+ * API refuses (`code_course_unavailable`, see `learnErrorCode`) and the code stays as it was.
+ */
+export interface LearnRedeemResult {
   ok: boolean;
+  /** This learner had already used the code: no second use was counted. */
   already_redeemed: boolean;
+  /** They already hold everything the code opens now, so it was NOT used. Optional: an older API omits it. */
+  already_enrolled?: boolean;
+  /** The courses they can open with it now — newly added, and the ones they already held. */
   courses: { id: string; title: string; slug: string }[];
-}> {
+  /** Courses of the code that are not open yet; the same code opens them later, at no extra use. */
+  pending_count?: number;
+}
+
+export function learnRedeem(academy: string, code: string): Promise<LearnRedeemResult> {
   return learnFetch(academy, "/redeem", {
     method: "POST",
     body: JSON.stringify({ code }),
@@ -531,7 +541,8 @@ export function learnPlayback(
 /**
  * The same, for a FREE PREVIEW lesson on the public course page — no sign-in, no enrolment. The API
  * answers only for a preview lesson of the published course `slug`; a refusal carries a `code`
- * (`not_a_preview`, `preview_not_ready`, `preview_not_found`, `preview_no_media`) in its body.
+ * (`not_a_preview`, `preview_not_ready`, `preview_failed`, `preview_not_found`, `preview_no_media`)
+ * in its body.
  */
 export function learnPreviewPlayback(
   academy: string,

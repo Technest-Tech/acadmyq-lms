@@ -55,6 +55,9 @@ final class CourseController extends Controller
                 'c.cover_image_path', 'c.price_minor', 'c.checkout_enabled', 'c.code_enabled',
                 'c.published_at', 'c.created_at',
                 DB::raw('(select count(*) from lessons l where l.course_id = c.id) as lesson_count'),
+                // How many lessons there are, and whether any can be opened yet, are two facts
+                // (CourseSale): a video still being processed is a lesson, and nothing to sell.
+                DB::raw(CourseSale::hasReadyLessonSql('c.id').' as has_ready_lesson'),
             ]);
 
         $result = DataTable::paginate($query, $request, [
@@ -202,7 +205,11 @@ final class CourseController extends Controller
         }
 
         return response()->json([
-            'course' => $this->presentCourse($course, hasLessons: $lessons->isNotEmpty()),
+            'course' => $this->presentCourse(
+                $course,
+                hasLessons: $lessons->isNotEmpty(),
+                hasReadyLesson: $lessons->isNotEmpty() && CourseSale::hasReadyLesson($id),
+            ),
             'sections' => $sections->map(fn (object $s): array => [
                 'id' => (string) $s->id,
                 'title' => (string) $s->title,
@@ -262,6 +269,7 @@ final class CourseController extends Controller
             (object) array_merge((array) $course, $update),
             CourseSale::acceptsPayments($academyId),
             CourseSale::hasLessons($id),
+            CourseSale::hasReadyLesson($id),
         );
 
         return response()->json(['ok' => true, 'changed' => array_keys($update), 'sale' => $sale]);
@@ -449,8 +457,12 @@ final class CourseController extends Controller
         return is_array($decoded) ? array_values(array_filter($decoded, 'is_string')) : [];
     }
 
-    private function presentCourse(object $c, ?bool $acceptsPayments = null, ?bool $hasLessons = null): object
-    {
+    private function presentCourse(
+        object $c,
+        ?bool $acceptsPayments = null,
+        ?bool $hasLessons = null,
+        ?bool $hasReadyLesson = null,
+    ): object {
         $c->created_at = $this->iso($c->created_at ?? null);
         // The column holds a storage key or a url; the client only ever sees a loadable url.
         if (property_exists($c, 'cover_image_path')) {
@@ -462,6 +474,9 @@ final class CourseController extends Controller
         if (property_exists($c, 'lesson_count')) {
             $c->lesson_count = (int) $c->lesson_count;
         }
+        if (property_exists($c, 'has_ready_lesson')) {
+            $c->has_ready_lesson = (bool) $c->has_ready_lesson;
+        }
         // Price is money: integer minor units + the academy's currency. `is_free` is derived so the
         // client renders a "Free" pill without reimplementing the 0-means-free rule.
         $c->price_minor = (int) ($c->price_minor ?? 0);
@@ -471,16 +486,23 @@ final class CourseController extends Controller
         // the Buy button also depends on the client having a live receiving account, which is a
         // site-wide fact the course editor cannot see from the row alone.
         if (property_exists($c, 'checkout_enabled')) {
-            // The list carries `lesson_count`; the editor passes what it already loaded.
+            // The list carries `lesson_count` and `has_ready_lesson`; the editor passes what it
+            // already loaded. Left null, CourseSale reads the missing fact itself.
             $hasLessons ??= property_exists($c, 'lesson_count')
                 ? (int) $c->lesson_count > 0
                 : CourseSale::hasLessons((string) $c->id);
-            $sale = CourseSale::state($c, $acceptsPayments ?? $this->hasActivePaymentMethod(), $hasLessons);
+            $hasReadyLesson ??= property_exists($c, 'has_ready_lesson') ? $c->has_ready_lesson : null;
+            $sale = CourseSale::state(
+                $c,
+                $acceptsPayments ?? $this->hasActivePaymentMethod(),
+                $hasLessons,
+                $hasReadyLesson,
+            );
             $c->checkout_enabled = $sale['checkout_enabled'];
             $c->code_enabled = $sale['code_enabled'];
             $c->sells_online = $sale['sells_online'];
             // The whole answer (CourseSale): can a visitor get this course right now, and if not,
-            // which of the two things is missing. A published course with a blocker is off sale.
+            // which thing is missing. A published course with a blocker is off sale.
             $c->available = $sale['available'];
             $c->sale_blocker = $sale['sale_blocker'];
         }

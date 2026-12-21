@@ -6810,6 +6810,7 @@
         "moderated": "Course updated.",
         "limitReached": "This client is at its published course limit. Raise it under Capacity caps first.",
         "notPurchasable": "This paid course has no active payment method and no access codes, so it cannot be published yet.",
+        "contentNotReady": "No lesson in this course can be opened yet (its video is still processing, or failed), so it cannot be published yet.",
         "failed": "Could not update the course."
       },
       "learners": {
@@ -7199,6 +7200,8 @@
       "needsSaleRoute": "A paid course needs a way to be bought before you publish it: switch on a payment method, or accept access codes.",
       "offSaleNoRoute": "Published, but nobody can buy it right now. Switch on a payment method or accept access codes. Students who already have it keep their access.",
       "offSaleNoLessons": "Published, but it has no lessons, so it is not offered on your site. Add a lesson to put it back on sale.",
+      "offSaleNotReady": "Published, but no lesson can be opened yet: the video is still processing, or it failed. It goes back on sale by itself once a lesson is ready. Retry a failed video, or add another lesson. Students who already have it keep their access.",
+      "notReadyToPublish": "No lesson can be opened yet: the video is still processing, or it failed. Publish once it is ready, or add another lesson.",
       "openPayments": "Payment methods",
       "saveFirst": "Save the course details first, then open payment methods.",
       "addSection": "Add section",
@@ -7377,6 +7380,7 @@
       "courseLimit": "Published course limit reached. Archive a course or upgrade your plan.",
       "learnerLimit": "Active learner limit reached. Check your plan before reactivating a learner.",
       "notPurchasable": "This paid course has no way to be bought yet. Switch on a payment method or accept access codes, then publish.",
+      "contentNotReady": "No lesson in this course can be opened yet. Wait for the video to finish processing (or retry it if it failed), or add another lesson, then publish.",
       "published": "Course published.",
       "unpublished": "Course moved to draft.",
       "archived": "Course archived.",
@@ -7721,6 +7725,10 @@
       "hint": "Enter the code your teacher gave you to unlock the course.",
       "submit": "Redeem",
       "unlocked": "Unlocked! You now have access to:",
+      "alreadyEnrolled": "You already have what this code opens, so the code was not used:",
+      "alreadyUsed": "You have already used this code.",
+      "pending": "{count, plural, one {One more course on this code is not open yet.} other {# more courses on this code are not open yet.}} Enter the same code again later. It will not be counted twice.",
+      "notOpenYet": "The course this code opens is not available right now. Your code has not been used. Try it again later.",
       "done": "Start learning",
       "signInFirst": "Sign in or create an account, then enter your code."
     },
@@ -7883,6 +7891,7 @@
       "unavailable": "This lesson isn't available right now.",
       "tooMany": "Too many attempts. Wait a minute and try again.",
       "processing": "This video is still processing — check back shortly.",
+      "failed": "This video isn't available right now. If it stays that way, contact the academy.",
       "signInNeeded": "Sign in to watch this course.",
       "notEnrolled": "Redeem a code to unlock this course.",
       "freeJoin": "This course is free — enroll to start watching.",

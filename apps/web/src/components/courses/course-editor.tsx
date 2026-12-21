@@ -66,6 +66,7 @@ import {
   type Lesson,
 } from "@/lib/api";
 import { courseError } from "./course-errors";
+import { courseSaleNotice } from "./sale-notice";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -285,17 +286,9 @@ export function CourseEditor({ courseId }: { courseId: string }) {
   );
   const canPublish = lessonCount > 0;
   // The server's rule (CourseSale), repeated for guidance only — the API is what refuses. A live
-  // course reports its own blocker; before publishing, a priced course needs a door that opens.
-  const saleNotice =
-    course.status === "PUBLISHED"
-      ? course.sale_blocker === "NO_LESSONS"
-        ? ("editor.offSaleNoLessons" as const)
-        : course.sale_blocker === "NO_PAYMENT_ROUTE"
-          ? ("editor.offSaleNoRoute" as const)
-          : null
-      : !course.is_free && !course.sells_online && !course.code_enabled
-        ? ("editor.needsSaleRoute" as const)
-        : null;
+  // course reports its own blocker; before publishing, a course needs a lesson that can be opened
+  // and, if priced, a door that opens.
+  const saleNotice = courseSaleNotice(course);
 
   return (
     <div className="space-y-5 pb-4">
@@ -490,9 +483,9 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                 {saleNotice && (
                   <div className="space-y-2">
                     <p className="text-amber-600 dark:text-amber-400 text-xs leading-relaxed font-medium">
-                      {t(saleNotice)}
+                      {t(saleNotice.key)}
                     </p>
-                    {saleNotice !== "editor.offSaleNoLessons" && can("course_order.read") && (
+                    {saleNotice.fix === "payments" && can("course_order.read") && (
                       <Button
                         variant="outline"
                         size="sm"

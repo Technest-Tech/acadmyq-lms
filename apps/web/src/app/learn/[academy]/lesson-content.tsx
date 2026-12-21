@@ -1,7 +1,7 @@
 "use client";
 
 import type Hls from "hls.js";
-import { Download, FileText, Loader2, Lock } from "lucide-react";
+import { CircleAlert, Download, FileText, Loader2, Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { YoutubePlayer } from "@/components/learn/youtube-player";
@@ -41,6 +41,7 @@ export type PlaybackErrorKey =
   | "player.notEnrolled"
   | "player.previewEnded"
   | "player.processing"
+  | "player.failed"
   | "player.unavailable"
   | "player.tooMany"
   | "errors.generic";
@@ -51,6 +52,9 @@ export function playbackErrorKey(error: unknown): PlaybackErrorKey {
   const code = typeof body?.code === "string" ? body.code : null;
 
   if (code === "not_a_preview") return "player.previewEnded";
+  // A 409 is "not playable yet", for two different reasons: still processing clears by itself, a
+  // failed video does not — so it must not promise "check back shortly".
+  if (code === "media_failed" || code === "preview_failed") return "player.failed";
   switch (error.status) {
     case 401:
       return "player.signInNeeded";
@@ -141,6 +145,19 @@ export function LessonContent({
 
   // Uploaded video / audio (docs/lms/04): fetch a short-lived signed url just in time.
   if (lesson.type === "VIDEO_UPLOAD" || (lesson.type === "AUDIO" && uploaded)) {
+    // A video that failed stays failed until the trainer retries it: say it is unavailable, not
+    // "still processing" for ever. The reason it failed is the trainer's to read, never shown here.
+    if (lesson.media_status === "FAILED") {
+      return (
+        <div
+          role="status"
+          className="text-muted-foreground flex items-center gap-2 rounded-xl border border-dashed p-4 text-sm"
+        >
+          <CircleAlert className="size-4 shrink-0" aria-hidden />
+          {t("player.failed")}
+        </div>
+      );
+    }
     if (lesson.media_status && lesson.media_status !== "READY") {
       return (
         <div className="text-muted-foreground flex items-center gap-2 rounded-xl border border-dashed p-4 text-sm">
