@@ -236,7 +236,7 @@ it('refuses an address that is reserved, malformed or taken before any code goes
     $this->createAcademy(overrides: ['subdomain' => 'coursesite']);
     $this->clearTenantContext();
 
-    foreach (['admin', 'login', 'acadmyq', 'ab', 'has space', '-edge', 'edge-', 'under_score', 'xn--80ak6aa92e', 'try-abc123', str_repeat('a', 64), ''] as $handle) {
+    foreach (['admin', 'login', 'acadmyq', 'ab', 'has space', '-edge', 'edge-', 'under_score', 'xn--80ak6aa92e', 'try-abc123', 'try', 'demo', 'demo-quran', 'demo-centre', str_repeat('a', 64), ''] as $handle) {
         coursePost($this, 'start', courseForm(['subdomain' => $handle]))->assertUnprocessable()->assertJsonValidationErrors('subdomain');
     }
     coursePost($this, 'start', courseForm(['subdomain' => 'CourseSite']))

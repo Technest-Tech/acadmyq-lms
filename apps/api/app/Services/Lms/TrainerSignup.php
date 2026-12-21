@@ -45,8 +45,12 @@ final class TrainerSignup
     /** What the visitor's request must carry to be read as this product, and not the trial. */
     public const INTENT = 'courses';
 
-    /** The demo trials' own addresses ({@see TrialAcademies::reserve()}); never a client's. */
-    private const DEMO_ADDRESS = '/^try-/';
+    /**
+     * The demo side's own addresses, never a client's: the trials' `try-…` ({@see TrialAcademies::reserve()})
+     * and the fixed demo academies' `demo-…` (QuranDemo / CentreDemo), which a visitor could otherwise
+     * take on a database where that demo is not built — and then the demo could not be built at all.
+     */
+    private const DEMO_ADDRESS = '/^(try|demo)(-|$)/';
 
     /** What the Super Admin's form gives a new course-platform client. */
     private const CURRENCY = 'EGP';
