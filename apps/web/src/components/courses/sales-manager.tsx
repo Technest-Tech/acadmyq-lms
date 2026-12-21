@@ -24,6 +24,7 @@ import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { duplicatePaidOrder, refundKeptReason } from "@/components/courses/course-errors";
 import { Field, inputClass, selectClass, textareaClass } from "@/components/courses/form-bits";
 import {
   EmptyState,
@@ -539,6 +540,8 @@ export function SalesManager() {
             setOpenId(null);
           }}
           onError={() => showAlert("error", t("alerts.failed"))}
+          // Stays until dismissed: it tells the desk the refund did not take the access away.
+          onNotice={(message) => setAlert({ variant: "success", message })}
         />
       )}
     </div>
@@ -558,12 +561,14 @@ function OrderDrawer({
   onClose,
   onChanged,
   onError,
+  onNotice,
 }: {
   orderId: string;
   canManage: boolean;
   onClose: () => void;
   onChanged: () => void;
   onError: () => void;
+  onNotice: (message: string) => void;
 }) {
   const t = useTranslations("courses");
   const locale = useLocale();
@@ -574,6 +579,8 @@ function OrderDrawer({
   const [mode, setMode] = useState<"view" | "reject" | "refund">("view");
   const [reason, setReason] = useState("");
   const [keepAccess, setKeepAccess] = useState(false);
+  /** Why the last decision was refused, when the API said so in a way this screen has words for. */
+  const [refusal, setRefusal] = useState<string | null>(null);
 
   useEffect(() => {
     getCourseOrder(orderId)
@@ -586,11 +593,15 @@ function OrderDrawer({
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
+    setRefusal(null);
     try {
       await fn();
       onChanged();
-    } catch {
-      onError();
+    } catch (e) {
+      // A second order for something this buyer already paid for: say which order, in the drawer.
+      const paid = duplicatePaidOrder(e);
+      if (paid) setRefusal(t("sales.duplicatePaid", { number: paid }));
+      else onError();
     } finally {
       setBusy(false);
     }
@@ -660,12 +671,14 @@ function OrderDrawer({
                   variant="destructive"
                   disabled={busy}
                   onClick={() =>
-                    run(() =>
-                      refundCourseOrder(order.id, {
+                    run(async () => {
+                      const r = await refundCourseOrder(order.id, {
                         reason: reason.trim() || null,
                         keep_access: keepAccess,
-                      }),
-                    )
+                      });
+                      const kept = refundKeptReason(r.access);
+                      if (kept) onNotice(t(`sales.refundKept.${kept}`));
+                    })
                   }
                 >
                   <RotateCcw className="size-4" />
@@ -718,6 +731,7 @@ function OrderDrawer({
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_1.1fr]">
           <div className="space-y-4">
+            {refusal && <AlertBanner variant="error" message={refusal} />}
             <div className="flex flex-wrap items-center gap-2">
               <StatusPill tone={STATUS_TONE[order.status]}>{t(`sales.status.${order.status}`)}</StatusPill>
               <span className="text-lg font-bold tabular-nums">

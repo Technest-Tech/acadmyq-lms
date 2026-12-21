@@ -4,13 +4,14 @@ import {
   buyMethods,
   courseAction,
   offersCode,
+  orderToContinue,
   splitExpertise,
   useBuyHint,
   useDefaultFaq,
   useHeroCta,
   type CourseAction,
 } from "@/components/learn/storefront";
-import type { LearnCourseCard } from "@/lib/learn-api";
+import { LearnApiError, learnReplacingOrder, type LearnCourseCard } from "@/lib/learn-api";
 import { renderInSite } from "@/test/learn-site";
 import arMessages from "../../../messages/ar.json";
 import enMessages from "../../../messages/en.json";
@@ -70,6 +71,18 @@ describe("courseAction", () => {
         status: "UNDER_REVIEW",
       }),
     ).toBe("review");
+  });
+
+  it("sends a buyer whose receipt was refused back to that order, not to a second Buy", () => {
+    expect(
+      courseAction(card({ sells_online: true }), false, { status: "REJECTED" }),
+    ).toBe("fix");
+    // The sale closing afterwards does not take their order away from them.
+    expect(
+      courseAction(card({ sells_online: false, code_enabled: false, available: false }), false, {
+        status: "REJECTED",
+      }),
+    ).toBe("fix");
   });
 
   it("ignores a finished order — that course is bought, not buying", () => {
@@ -203,10 +216,88 @@ describe("the access promise", () => {
   });
 });
 
+describe("orderToContinue", () => {
+  const order = (status: string, number: string, patch: object = {}) => ({
+    status,
+    order_number: number,
+    course_slug: "tajweed",
+    ...patch,
+  });
+
+  it("goes back to a rejected order: it still takes a corrected receipt", () => {
+    expect(orderToContinue([order("REJECTED", "ORD-1")], "tajweed")?.order_number).toBe("ORD-1");
+  });
+
+  it("prefers the open order when an older rejected one sits beside it", () => {
+    // Newest first, as the API lists them; and the other way round, to show order does not decide.
+    const orders = [order("AWAITING_PAYMENT", "ORD-2"), order("REJECTED", "ORD-1")];
+
+    expect(orderToContinue(orders, "tajweed")?.order_number).toBe("ORD-2");
+    expect(orderToContinue([...orders].reverse(), "tajweed")?.order_number).toBe("ORD-2");
+  });
+
+  it("finds nothing to continue among finished orders, other courses and books", () => {
+    expect(
+      orderToContinue(
+        [
+          order("CANCELLED", "ORD-1"),
+          order("REFUNDED", "ORD-2"),
+          order("PAID", "ORD-3"),
+          order("REJECTED", "ORD-4", { course_slug: "fiqh" }),
+          order("AWAITING_PAYMENT", "ORD-5", { item_type: "PRODUCT" }),
+        ],
+        "tajweed",
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("learnReplacingOrder", () => {
+  it("reads which order to go to from a refused receipt", () => {
+    const refused = (code: string) =>
+      new LearnApiError(409, "English from the API", { code, order_number: "ORD-000002" });
+
+    expect(learnReplacingOrder(refused("order_replaced"))).toEqual({
+      order_number: "ORD-000002",
+      status: "AWAITING_PAYMENT",
+    });
+    expect(learnReplacingOrder(refused("item_already_paid"))).toEqual({
+      order_number: "ORD-000002",
+      status: "PAID",
+    });
+  });
+
+  it("is null for any other failure", () => {
+    expect(learnReplacingOrder(new LearnApiError(422, "x", { code: "course_not_on_sale" }))).toBeNull();
+    expect(learnReplacingOrder(new LearnApiError(409, "x", { code: "order_replaced" }))).toBeNull();
+    expect(learnReplacingOrder(new Error("network"))).toBeNull();
+  });
+});
+
+describe("the words for an order that needs another look", () => {
+  it("exist in both languages for every new state", () => {
+    for (const messages of [arMessages, enMessages]) {
+      expect(messages.learn.course.fixOrder).toBeTruthy();
+      expect(messages.learn.course.orderRejectedHint).toBeTruthy();
+      expect(messages.learn.checkout.resumeRejected).toContain("{number}");
+      expect(messages.learn.orders.replaced).toContain("{number}");
+      expect(messages.learn.orders.alreadyPaid).toContain("{number}");
+      expect(messages.learn.orders.openOther).toContain("{number}");
+      expect(messages.courses.sales.duplicatePaid).toContain("{number}");
+      expect(Object.keys(messages.courses.sales.refundKept).sort()).toEqual([
+        "code",
+        "other_access",
+        "other_paid_order",
+      ]);
+    }
+  });
+});
+
 describe("offersCode", () => {
   it("offers the code beside a Buy button", () => {
     expect(offersCode(card({ code_enabled: true }), "buy")).toBe(true);
     expect(offersCode(card({ code_enabled: true }), "pay")).toBe(true);
+    expect(offersCode(card({ code_enabled: true }), "fix")).toBe(true);
   });
 
   it("never duplicates the primary action", () => {
@@ -396,6 +487,7 @@ describe("CourseAction", () => {
       "buy",
       "pay",
       "review",
+      "fix",
       "redeem",
       "unavailable",
     ];

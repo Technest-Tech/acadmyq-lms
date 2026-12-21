@@ -23,9 +23,11 @@ import {
   learnCancelOrder,
   learnChooseMethod,
   learnOrder,
+  learnReplacingOrder,
   learnUploadReceipt,
   type LearnCheckout,
   type LearnOrder,
+  type LearnOrderPointer,
   type LearnOrderReceipt,
   type LearnPaymentMethod,
 } from "@/lib/learn-api";
@@ -54,6 +56,8 @@ export default function OrderPage() {
   const [course, setCourse] = useState<LearnCheckout["course"] | null>(null);
   const [receipts, setReceipts] = useState<LearnOrderReceipt[]>([]);
   const [methods, setMethods] = useState<LearnPaymentMethod[]>([]);
+  /** Another order for the same item that this one should give way to (see `learnOrder`). */
+  const [continueWith, setContinueWith] = useState<LearnOrderPointer | null>(null);
   const [missing, setMissing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,6 +75,7 @@ export default function OrderPage() {
         setCourse(r.course);
         setReceipts(r.receipts);
         setMethods(r.payment_methods);
+        setContinueWith(r.continue_with ?? null);
       })
       .catch(() => setMissing(true));
   }, [academy, number, learner, reloadToken]);
@@ -99,7 +104,9 @@ export default function OrderPage() {
     );
   }
 
-  const canUpload = ["AWAITING_PAYMENT", "UNDER_REVIEW", "REJECTED"].includes(order.status);
+  const unfinished = ["AWAITING_PAYMENT", "UNDER_REVIEW", "REJECTED"].includes(order.status);
+  // An order another one has overtaken takes no more receipts: the money belongs on the other one.
+  const canUpload = unfinished && !continueWith;
   const banner = BANNERS[order.status];
 
   async function cancel() {
@@ -141,6 +148,22 @@ export default function OrderPage() {
           </div>
         </div>
 
+        {unfinished && continueWith && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-100">
+            <p className="text-sm leading-relaxed">
+              {t(continueWith.status === "PAID" ? "orders.alreadyPaid" : "orders.replaced", {
+                number: continueWith.order_number,
+              })}
+            </p>
+            <Link
+              href={href(`/orders/${continueWith.order_number}`)}
+              className="text-sm font-semibold underline underline-offset-4"
+            >
+              {t("orders.openOther", { number: continueWith.order_number })}
+            </Link>
+          </div>
+        )}
+
         {order.status === "PAID" && course && (
           <CtaButton href={href(`/watch/${course.slug}`)} className="w-full sm:w-auto">
             <PlayCircle className="size-4" aria-hidden />
@@ -181,6 +204,7 @@ export default function OrderPage() {
               setReloadToken((n) => n + 1);
             }}
             onUploaded={() => setReloadToken((n) => n + 1)}
+            onReplaced={setContinueWith}
           />
         )}
 
@@ -228,7 +252,8 @@ export default function OrderPage() {
           <Link href={href("/orders")} className="text-muted-foreground text-sm hover:underline">
             {t("orders.allOrders")}
           </Link>
-          {["AWAITING_PAYMENT", "UNDER_REVIEW"].includes(order.status) && (
+          {/* A rejected order can be closed too: that is the step that lets a fresh one be placed. */}
+          {unfinished && (
             <button
               type="button"
               onClick={cancel}
@@ -300,6 +325,7 @@ function ReceiptForm({
   selectedMethodId,
   onMethodChange,
   onUploaded,
+  onReplaced,
 }: {
   academy: string;
   number: string;
@@ -307,6 +333,8 @@ function ReceiptForm({
   selectedMethodId: string | null;
   onMethodChange: (id: string) => Promise<void>;
   onUploaded: () => void;
+  /** The API refused the receipt because another order for the same item has taken over. */
+  onReplaced: (other: LearnOrderPointer) => void;
 }) {
   const t = useTranslations("learn");
   const [file, setFile] = useState<File | null>(null);
@@ -334,6 +362,12 @@ function ReceiptForm({
       setReference("");
       onUploaded();
     } catch (err) {
+      const other = learnReplacingOrder(err);
+      if (other) {
+        // The page shows where to go instead, in the site's language, and puts this form away.
+        onReplaced(other);
+        return;
+      }
       setError(err instanceof Error ? err.message : t("orders.uploadFailed"));
     } finally {
       setBusy(false);

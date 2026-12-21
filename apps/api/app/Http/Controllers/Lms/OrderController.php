@@ -279,7 +279,12 @@ final class OrderController extends Controller
         ]);
     }
 
-    /** POST /api/courses/orders/{id}/approve — mark PAID and unlock the course. */
+    /**
+     * POST /api/courses/orders/{id}/approve — mark PAID and unlock the course.
+     *
+     * 409 `duplicate_paid_order` (with the paid order's number) when this learner has already paid
+     * for the same item in another order: the sale is not counted twice.
+     */
     public function approve(Request $request, string $id): JsonResponse
     {
         Gate::authorize('course_order.manage');
@@ -315,7 +320,13 @@ final class OrderController extends Controller
         return response()->json(['ok' => true, 'order' => $this->rowDto($order)]);
     }
 
-    /** POST /api/courses/orders/{id}/refund — money back; access goes too unless kept explicitly. */
+    /**
+     * POST /api/courses/orders/{id}/refund — money back; access goes too unless kept explicitly.
+     *
+     * `access` tells the desk what happened to it: `kept` with `because` = `requested` (their own
+     * choice), `other_paid_order`, `code` or `other_access` when the learner still holds the item
+     * another way and the refund left it alone.
+     */
     public function refund(Request $request, string $id): JsonResponse
     {
         Gate::authorize('course_order.manage');
@@ -333,7 +344,11 @@ final class OrderController extends Controller
             $this->ctx()->role,
         );
 
-        return response()->json(['ok' => true, 'order' => $this->rowDto($order)]);
+        return response()->json([
+            'ok' => true,
+            'order' => $this->rowDto($order),
+            'access' => $order->refund_access,
+        ]);
     }
 
     /** POST /api/courses/orders/{id}/cancel — close out a stale unpaid order. */

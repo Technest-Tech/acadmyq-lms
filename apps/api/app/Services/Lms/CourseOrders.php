@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Lms;
 
 use App\Support\Audit;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -23,6 +25,11 @@ use Illuminate\Support\Str;
  * `product_entitlements` row. Everything between placing and deciding is identical, which is the
  * whole reason products reuse this class instead of growing a second sales desk: one queue, one
  * receipt inbox, one order-number sequence. Only {@see grantAccess} and {@see revokeAccess} branch.
+ *
+ * One learner, one item, ONE order that can still become a sale ({@see LIVE_STATUSES}). Buying again
+ * leads back to that order, a rejected one included, and a second is opened only after the first is
+ * closed. Orders that already sit side by side in a database (written before that rule) are refused
+ * in words wherever they would collide: {@see assertTakesReceipt}, {@see approve}.
  *
  * Everything runs under the caller's tenant context: RLS is the backstop on every write, and the
  * learner routes reach this class inside ResolveAcademyContext's transaction, so the row locks below
@@ -46,6 +53,9 @@ final class CourseOrders
      * approve it as it stands. Until it is paid or the buyer gives up, it can become a sale.
      */
     private const REVIVABLE_STATUSES = ['REJECTED'];
+
+    /** Every status from which an order can still become a sale: at most one such order per learner and item. */
+    public const LIVE_STATUSES = [...self::OPEN_STATUSES, ...self::REVIVABLE_STATUSES];
 
     // ── The selling currency ────────────────────────────────────────────────────────────────────
 
@@ -83,11 +93,17 @@ final class CourseOrders
     // ── Placing an order ────────────────────────────────────────────────────────────────────────
 
     /**
-     * Create (or return) the learner's open order for a course or a digital product.
+     * Create (or return) the learner's order for a course or a digital product.
      *
      * Idempotent by design: a double-click, a back-button, or two tabs all land on the SAME order
-     * rather than minting duplicates — the partial unique indexes `course_orders_one_open_course_idx`
-     * / `…_product_idx` are the database's half of that promise, this lookup is the friendly half.
+     * rather than minting duplicates. So does buying again after a rejection: the rejected order
+     * still takes a new receipt, and a second order beside it is how one purchase came to be paid
+     * for, approved and refunded twice. A fresh order starts only once the old one is closed.
+     *
+     * Two requests at the same moment wait for each other at {@see lockPair}, so the second finds
+     * what the first wrote. The partial unique indexes `course_orders_one_open_course_idx` /
+     * `…_product_idx` stay as the database's half of the promise: a duplicate they catch (a request
+     * that never took the lock) is answered with the order that won, not with an error.
      *
      * @param  object  $item  the courses / digital_products row (id, title, slug, price_minor)
      * @param  object  $learner  the learners row / model (id, full_name, email, phone)
@@ -103,64 +119,165 @@ final class CourseOrders
         string $itemType = 'COURSE',
     ): object {
         $learnerId = (string) ($learner->id ?? $learner->getKey());
-        $itemColumn = $this->itemColumn($itemType);
+        $itemId = (string) $item->id;
 
-        $existing = DB::table('course_orders')
-            ->where('learner_id', $learnerId)
-            ->where($itemColumn, $item->id)
-            ->whereIn('status', self::OPEN_STATUSES)
-            ->first();
+        $this->lockPair($learnerId, $itemId);
 
+        $existing = $this->liveOrder($learnerId, $itemType, $itemId);
         if ($existing !== null) {
-            if ($paymentMethodId !== null && $existing->status === 'AWAITING_PAYMENT') {
-                $this->setMethod($existing, $paymentMethodId);
-                $existing = $this->find((string) $existing->id);
-            }
-
-            return $existing;
+            return $this->resume($existing, $paymentMethodId);
         }
 
-        $id = (string) Str::uuid();
-        $number = (string) DB::selectOne(
-            'select app.next_course_order_number(?) as n',
-            [$academyId],
-        )->n;
+        try {
+            // Its own savepoint: a unique violation aborts the PostgreSQL transaction it happens in,
+            // and the request still has an answer to give. The order number goes back with it.
+            $id = DB::transaction(function () use ($academyId, $item, $learner, $learnerId, $currency, $paymentMethodId, $itemType): string {
+                $id = (string) Str::uuid();
+                $number = (string) DB::selectOne(
+                    'select app.next_course_order_number(?) as n',
+                    [$academyId],
+                )->n;
 
-        // No explicit choice ⇒ the client's first live account. The checkout screen preselects the
-        // same one, and an order with no method attached would strand the buyer at upload time.
-        $method = $paymentMethodId === null
-            ? $this->defaultMethod()
-            : DB::table('lms_payment_methods')
-                ->where('id', $paymentMethodId)->where('is_active', true)->first(['id', 'type']);
+                // No explicit choice ⇒ the client's first live account. The checkout screen preselects
+                // the same one, and an order with no method attached would strand the buyer at upload
+                // time.
+                $method = $paymentMethodId === null
+                    ? $this->defaultMethod()
+                    : DB::table('lms_payment_methods')
+                        ->where('id', $paymentMethodId)->where('is_active', true)->first(['id', 'type']);
 
-        DB::table('course_orders')->insert([
-            'id' => $id,
-            'academy_id' => $academyId,
-            'order_number' => $number,
-            'learner_id' => $learnerId,
-            'item_type' => $itemType,
-            // Exactly one of these is non-null; the DB's course_orders_item_chk says the same thing.
-            'course_id' => $itemType === 'COURSE' ? $item->id : null,
-            'product_id' => $itemType === 'PRODUCT' ? $item->id : null,
-            'price_minor' => (int) $item->price_minor,
-            'currency' => $currency,
-            'status' => 'AWAITING_PAYMENT',
-            'channel' => 'MANUAL',
-            'payment_method_id' => $method?->id,
-            'payment_method_type' => $method?->type,
-            'buyer_name' => $learner->full_name ?? null,
-            'buyer_email' => $learner->email ?? null,
-            'buyer_phone' => $learner->phone ?? null,
-            'terms_accepted_at' => now(),
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+                DB::table('course_orders')->insert([
+                    'id' => $id,
+                    'academy_id' => $academyId,
+                    'order_number' => $number,
+                    'learner_id' => $learnerId,
+                    'item_type' => $itemType,
+                    // Exactly one of these is non-null; the DB's course_orders_item_chk says the same thing.
+                    'course_id' => $itemType === 'COURSE' ? $item->id : null,
+                    'product_id' => $itemType === 'PRODUCT' ? $item->id : null,
+                    'price_minor' => (int) $item->price_minor,
+                    'currency' => $currency,
+                    'status' => 'AWAITING_PAYMENT',
+                    'channel' => 'MANUAL',
+                    'payment_method_id' => $method?->id,
+                    'payment_method_type' => $method?->type,
+                    'buyer_name' => $learner->full_name ?? null,
+                    'buyer_email' => $learner->email ?? null,
+                    'buyer_phone' => $learner->phone ?? null,
+                    'terms_accepted_at' => now(),
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                return $id;
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            $existing = $this->liveOrder($learnerId, $itemType, $itemId);
+            if ($existing === null) {
+                throw $e;
+            }
+
+            return $this->resume($existing, $paymentMethodId);
+        }
 
         $order = $this->find($id);
 
         $this->notifyStaff($academyId, self::STAFF_ORDER_PLACED, $order, $this->item($order));
 
         return $order;
+    }
+
+    /** Hand back an order the learner already has, on the receiving account they just picked. */
+    private function resume(object $order, ?string $paymentMethodId): object
+    {
+        if ($paymentMethodId !== null && in_array($order->status, ['AWAITING_PAYMENT', 'REJECTED'], true)) {
+            $this->setMethod($order, $paymentMethodId);
+
+            return $this->find((string) $order->id);
+        }
+
+        return $order;
+    }
+
+    /**
+     * The learner's order for an item that can still become a sale, or null: the open one first,
+     * otherwise the latest rejected one. What "buy" returns to and what the checkout offers to
+     * continue.
+     *
+     * @param  'COURSE'|'PRODUCT'  $itemType
+     */
+    public function liveOrder(string $learnerId, string $itemType, string $itemId): ?object
+    {
+        return DB::table('course_orders')
+            ->where('learner_id', $learnerId)
+            ->where($this->itemColumn($itemType), $itemId)
+            ->whereIn('status', self::LIVE_STATUSES)
+            ->orderByRaw("case when status = 'REJECTED' then 1 else 0 end")
+            ->orderByDesc('created_at')
+            ->first();
+    }
+
+    /**
+     * The order a learner should use INSTEAD of this one, or null when this one is theirs to finish.
+     *
+     * Only orders written before "one live order per learner and item" can have one: a paid order
+     * for the same item (it is bought, nothing is left to pay), or, for a rejected order, the newer
+     * open order that took its place.
+     */
+    public function replacedBy(object $order): ?object
+    {
+        if (! in_array($order->status, self::LIVE_STATUSES, true)) {
+            return null;
+        }
+
+        $paid = $this->paidSibling($order);
+        if ($paid !== null || $order->status !== 'REJECTED') {
+            return $paid;
+        }
+
+        return $this->siblings($order)->whereIn('status', self::OPEN_STATUSES)->orderByDesc('created_at')->first();
+    }
+
+    /** The same learner's OTHER orders for the same item. */
+    private function siblings(object $order): Builder
+    {
+        [$column, $itemId] = $this->pair($order);
+
+        return DB::table('course_orders')
+            ->where('learner_id', $order->learner_id)
+            ->where($column, $itemId)
+            ->where('id', '!=', $order->id);
+    }
+
+    /** Another PAID order by the same learner for the same item, or null. */
+    private function paidSibling(object $order): ?object
+    {
+        return $this->siblings($order)->where('status', 'PAID')->orderByDesc('confirmed_at')->first();
+    }
+
+    /**
+     * Which column holds this order's item, and the item's id.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function pair(object $order): array
+    {
+        return (string) ($order->item_type ?? 'COURSE') === 'PRODUCT'
+            ? ['product_id', (string) $order->product_id]
+            : ['course_id', (string) $order->course_id];
+    }
+
+    /**
+     * One request at a time per learner and item, until the caller's transaction ends.
+     *
+     * Every decision below reads the pair's other orders before it writes: is one already live, is
+     * one already paid, does another still hold the access. Row locks cannot guard that (the row
+     * that matters may not exist yet, or belongs to the other request), so the pair itself is
+     * locked. Taken BEFORE any row lock, always, so two requests cannot hold each other's rows.
+     */
+    private function lockPair(string $learnerId, string $itemId): void
+    {
+        DB::select('select pg_advisory_xact_lock(hashtextextended(?, 0))', ["lms:order:$learnerId:$itemId"]);
     }
 
     /** Which `course_orders` column holds this item type's id. */
@@ -201,6 +318,40 @@ final class CourseOrders
     // ── The learner attaches proof ──────────────────────────────────────────────────────────────
 
     /**
+     * Refuse a receipt this order cannot take, before anything is stored: an order that is over, or
+     * one that another order for the same item has overtaken ({@see replacedBy}).
+     *
+     * The second kind only exists in databases written before "one live order per learner and
+     * item". Reopening a rejected order beside a newer open one would break the unique index (it
+     * used to answer 500), and a receipt for an item that is already paid is money sent twice. Both
+     * are answered with the number of the order to go to, so the site can link to it.
+     */
+    public function assertTakesReceipt(object $order): void
+    {
+        if (! in_array($order->status, self::LIVE_STATUSES, true)) {
+            abort(422, 'This order can no longer accept a payment receipt.');
+        }
+
+        $other = $this->replacedBy($order);
+        if ($other !== null) {
+            $this->refuseReplaced($other);
+        }
+    }
+
+    private function refuseReplaced(object $other): never
+    {
+        $paid = $other->status === 'PAID';
+
+        abort(response()->json([
+            'code' => $paid ? 'item_already_paid' : 'order_replaced',
+            'message' => $paid
+                ? 'This item is already paid for in order '.$other->order_number.'.'
+                : 'You have a newer order for this item: '.$other->order_number.'. Continue with that one.',
+            'order_number' => (string) $other->order_number,
+        ], 409));
+    }
+
+    /**
      * Record a transfer receipt and move the order into review.
      *
      * A REJECTED order accepts a new receipt: a blurry screenshot must not cost someone the sale
@@ -210,9 +361,10 @@ final class CourseOrders
      */
     public function attachReceipt(string $academyId, object $order, string $filePath, array $data): string
     {
-        if (! in_array($order->status, ['AWAITING_PAYMENT', 'UNDER_REVIEW', 'REJECTED'], true)) {
-            abort(422, 'This order can no longer accept a payment receipt.');
-        }
+        $this->lockPair((string) $order->learner_id, $this->pair($order)[1]);
+        // Re-read under the lock: the caller's copy may predate a decision made a moment ago.
+        $order = $this->lock((string) $order->id);
+        $this->assertTakesReceipt($order);
 
         $methodId = $data['method_id'] ?? $order->payment_method_id;
         $method = $methodId === null ? null : DB::table('lms_payment_methods')
@@ -225,31 +377,44 @@ final class CourseOrders
         }
 
         $receiptId = (string) Str::uuid();
-        DB::table('course_order_receipts')->insert([
-            'id' => $receiptId,
-            'academy_id' => $academyId,
-            'order_id' => $order->id,
-            'method_id' => $method->id,
-            'method_type' => $method->type,
-            'file_path' => $filePath,
-            'sender_name' => $data['sender_name'] ?? null,
-            'sender_reference' => $data['sender_reference'] ?? null,
-            'amount_minor' => $data['amount_minor'] ?? null,
-            'paid_at' => $data['paid_at'] ?? null,
-            'note' => $data['note'] ?? null,
-            'review_status' => 'PENDING',
-            'created_at' => now(),
-            'updated_at' => now(),
-        ]);
 
-        DB::table('course_orders')->where('id', $order->id)->update([
-            'status' => 'UNDER_REVIEW',
-            'payment_method_id' => $method->id,
-            'payment_method_type' => $method->type,
-            'submitted_at' => now(),
-            'rejection_reason' => null,
-            'updated_at' => now(),
-        ]);
+        try {
+            // The receipt and the status move together, in a savepoint the unique index can undo.
+            DB::transaction(function () use ($academyId, $order, $filePath, $data, $method, $receiptId): void {
+                DB::table('course_order_receipts')->insert([
+                    'id' => $receiptId,
+                    'academy_id' => $academyId,
+                    'order_id' => $order->id,
+                    'method_id' => $method->id,
+                    'method_type' => $method->type,
+                    'file_path' => $filePath,
+                    'sender_name' => $data['sender_name'] ?? null,
+                    'sender_reference' => $data['sender_reference'] ?? null,
+                    'amount_minor' => $data['amount_minor'] ?? null,
+                    'paid_at' => $data['paid_at'] ?? null,
+                    'note' => $data['note'] ?? null,
+                    'review_status' => 'PENDING',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
+                DB::table('course_orders')->where('id', $order->id)->update([
+                    'status' => 'UNDER_REVIEW',
+                    'payment_method_id' => $method->id,
+                    'payment_method_type' => $method->type,
+                    'submitted_at' => now(),
+                    'rejection_reason' => null,
+                    'updated_at' => now(),
+                ]);
+            });
+        } catch (UniqueConstraintViolationException $e) {
+            // An open order this request could not see (written without the lock) holds the pair.
+            $other = $this->siblings($order)->whereIn('status', self::OPEN_STATUSES)->first();
+            if ($other === null) {
+                throw $e;
+            }
+            $this->refuseReplaced($other);
+        }
 
         $order = $this->find((string) $order->id);
         $item = $this->item($order);
@@ -268,17 +433,38 @@ final class CourseOrders
      *
      * `AWAITING_PAYMENT` is approvable too: cash in hand at the office is a real way to be paid, and
      * forcing the client to fake a receipt upload to record it would be theatre.
+     *
+     * Refused with `duplicate_paid_order` while another order by the same learner for the same item
+     * is PAID. A learner who already holds the item another way (a code, a free join, staff) can
+     * still be approved: that is a first payment, and it is recorded.
      */
     public function approve(string $academyId, string $orderId, ?string $userId, ?string $role, ?string $note = null): object
     {
-        return DB::transaction(function () use ($academyId, $orderId, $userId, $role, $note): object {
+        $seen = $this->find($orderId);
+
+        return DB::transaction(function () use ($academyId, $orderId, $userId, $role, $note, $seen): object {
+            $this->lockPair((string) $seen->learner_id, $this->pair($seen)[1]);
             $order = $this->lock($orderId);
 
             if ($order->status === 'PAID') {
                 return $order;
             }
-            if (! in_array($order->status, ['AWAITING_PAYMENT', 'UNDER_REVIEW', 'REJECTED'], true)) {
+            if (! in_array($order->status, self::LIVE_STATUSES, true)) {
                 abort(422, 'Only an open order can be approved.');
+            }
+
+            // One purchase, one sale. A second order for an item this learner has already paid for
+            // (two orders side by side, from before buying again led back to the first) would add the
+            // price to the sales total a second time, so the desk is told instead: close this order,
+            // or refund the paid one first. Checked before the first write.
+            $paid = $this->paidSibling($order);
+            if ($paid !== null) {
+                abort(response()->json([
+                    'code' => 'duplicate_paid_order',
+                    'message' => 'This learner has already paid for this item in order '.$paid->order_number
+                        .'. Cancel this order, or refund that one first.',
+                    'order_number' => (string) $paid->order_number,
+                ], 409));
             }
 
             DB::table('course_orders')->where('id', $orderId)->update([
@@ -361,6 +547,11 @@ final class CourseOrders
     /**
      * Refund a PAID order. Access is pulled by default — a refund that leaves the course watchable
      * is a giveaway — but `$keepAccess` covers the goodwill case the client explicitly chooses.
+     *
+     * Pulled means: what THIS order gave. A learner who still holds the item another way keeps it
+     * ({@see revokeAccess}), and the returned row says so in `refund_access`, so the desk is told
+     * rather than left to find out: `['kept' => bool, 'because' => null|'requested'|
+     * 'other_paid_order'|'code'|'other_access']`.
      */
     public function refund(
         string $academyId,
@@ -370,7 +561,10 @@ final class CourseOrders
         ?string $userId,
         ?string $role,
     ): object {
-        return DB::transaction(function () use ($academyId, $orderId, $reason, $keepAccess, $userId, $role): object {
+        $seen = $this->find($orderId);
+
+        return DB::transaction(function () use ($academyId, $orderId, $reason, $keepAccess, $userId, $role, $seen): object {
+            $this->lockPair((string) $seen->learner_id, $this->pair($seen)[1]);
             $order = $this->lock($orderId);
 
             if ($order->status !== 'PAID') {
@@ -385,16 +579,23 @@ final class CourseOrders
                 'updated_at' => now(),
             ]);
 
-            if (! $keepAccess) {
-                $this->revokeAccess($order);
-            }
+            $access = $keepAccess
+                ? ['kept' => true, 'because' => 'requested']
+                : $this->revokeAccess($order);
 
             $fresh = $this->find($orderId);
 
             $this->notifyLearner($academyId, $fresh, $this->item($fresh), 'ORDER_REFUNDED', $reason);
             Audit::log('course_order.refund', 'course_order', $orderId, $academyId, $userId, $role,
-                after: ['status' => 'REFUNDED', 'kept_access' => $keepAccess, 'reason' => $reason],
+                after: [
+                    'status' => 'REFUNDED',
+                    'kept_access' => $access['kept'],
+                    'kept_because' => $access['because'],
+                    'reason' => $reason,
+                ],
                 before: ['status' => 'PAID']);
+
+            $fresh->refund_access = $access;
 
             return $fresh;
         });
@@ -477,53 +678,101 @@ final class CourseOrders
     // ── Access (docs/lms/11) ────────────────────────────────────────────────────────────────────
 
     /**
-     * Give the buyer what they paid for. `updateOrInsert` on both sides so re-approving a refunded
-     * order — or a learner whose access was once revoked — RESTORES it rather than colliding on the
-     * unique (learner, item) index.
+     * Give the buyer what they paid for: a new access row, or a REVOKED one restored (re-buying
+     * after a refund), with this order recorded as where it came from.
+     *
+     * A learner who is ALREADY in (a code, a free join, staff, an earlier order) keeps that row
+     * exactly as it is. The access stands on its own, the order does not take it over, and that is
+     * what lets a later refund of this order leave it alone ({@see revokeAccess}).
      */
     private function grantAccess(string $academyId, object $order, string $orderId): void
     {
-        if ((string) ($order->item_type ?? 'COURSE') === 'PRODUCT') {
-            DB::table('product_entitlements')->updateOrInsert(
-                ['learner_id' => $order->learner_id, 'product_id' => $order->product_id],
-                [
-                    'academy_id' => $academyId,
-                    'source_order_id' => $orderId,
-                    'status' => 'ACTIVE',
-                    'granted_at' => now(),
-                ],
-            );
+        $isProduct = (string) ($order->item_type ?? 'COURSE') === 'PRODUCT';
+        $table = $isProduct ? 'product_entitlements' : 'enrollments';
+        [$column, $itemId] = $this->pair($order);
+
+        $held = DB::table($table)
+            ->where('learner_id', $order->learner_id)
+            ->where($column, $itemId)
+            ->lockForUpdate()
+            ->first();
+
+        if ($held !== null && $held->status === 'ACTIVE') {
+            return;
+        }
+
+        $values = [
+            'academy_id' => $academyId,
+            'source_order_id' => $orderId,
+            'status' => 'ACTIVE',
+            ($isProduct ? 'granted_at' : 'enrolled_at') => now(),
+        ];
+        if (! $isProduct) {
+            // A code that once opened this course was revoked with the row; the order is now the
+            // only thing giving access, and a refund must be able to see that.
+            $values['source_code_id'] = null;
+        }
+
+        if ($held === null) {
+            DB::table($table)->insert($values + ['learner_id' => $order->learner_id, $column => $itemId]);
 
             return;
         }
 
-        DB::table('enrollments')->updateOrInsert(
-            ['learner_id' => $order->learner_id, 'course_id' => $order->course_id],
-            [
-                'academy_id' => $academyId,
-                'source_order_id' => $orderId,
-                'status' => 'ACTIVE',
-                'enrolled_at' => now(),
-            ],
-        );
+        DB::table($table)->where('id', $held->id)->update($values);
     }
 
-    /** Pull it back on a refund. REVOKED, not deleted — the history of who once owned what survives. */
-    private function revokeAccess(object $order): void
+    /**
+     * Pull back, on a refund, what this order gave. REVOKED, not deleted: the history of who once
+     * owned what survives.
+     *
+     * Access is left in place while the learner still holds the item another way:
+     *  - `other_paid_order`: another PAID order for the same item, which now carries the access;
+     *  - `code`: an access code also opened the course;
+     *  - `other_access`: the access was never this order's (a free join, staff, an earlier order),
+     *    because the learner was already in when it was approved.
+     *
+     * @return array{kept: bool, because: ?string}
+     */
+    private function revokeAccess(object $order): array
     {
-        if ((string) ($order->item_type ?? 'COURSE') === 'PRODUCT') {
-            DB::table('product_entitlements')
-                ->where('learner_id', $order->learner_id)
-                ->where('product_id', $order->product_id)
-                ->update(['status' => 'REVOKED']);
+        $isProduct = (string) ($order->item_type ?? 'COURSE') === 'PRODUCT';
+        $table = $isProduct ? 'product_entitlements' : 'enrollments';
+        [$column, $itemId] = $this->pair($order);
 
-            return;
+        $held = DB::table($table)
+            ->where('learner_id', $order->learner_id)
+            ->where($column, $itemId)
+            ->lockForUpdate()
+            ->first();
+
+        // Never granted, or already taken away: nothing here is this refund's to pull.
+        if ($held === null || $held->status !== 'ACTIVE') {
+            return ['kept' => false, 'because' => null];
         }
 
-        DB::table('enrollments')
-            ->where('learner_id', $order->learner_id)
-            ->where('course_id', $order->course_id)
-            ->update(['status' => 'REVOKED']);
+        $paid = $this->paidSibling($order);
+        if ($paid !== null) {
+            DB::table($table)->where('id', $held->id)->update(['source_order_id' => $paid->id]);
+
+            return ['kept' => true, 'because' => 'other_paid_order'];
+        }
+
+        $fromCode = ! $isProduct && $held->source_code_id !== null;
+
+        if ((string) ($held->source_order_id ?? '') !== (string) $order->id) {
+            return ['kept' => true, 'because' => $fromCode ? 'code' : 'other_access'];
+        }
+
+        if ($fromCode) {
+            DB::table($table)->where('id', $held->id)->update(['source_order_id' => null]);
+
+            return ['kept' => true, 'because' => 'code'];
+        }
+
+        DB::table($table)->where('id', $held->id)->update(['status' => 'REVOKED']);
+
+        return ['kept' => false, 'because' => null];
     }
 
     // ── Notifications (docs/lms/10 §5) ──────────────────────────────────────────────────────────

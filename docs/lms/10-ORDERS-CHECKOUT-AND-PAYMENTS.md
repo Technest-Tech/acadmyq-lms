@@ -121,9 +121,14 @@ AWAITING_PAYMENT ──receipt uploaded──▶ UNDER_REVIEW ──approve─�
 - **PAID is the only state that enrolls**, and it is written in the same transaction as the
   enrollment. There is no window where a paid order has no access.
 - **REJECTED is not terminal.** The learner sees the reason and can attach a corrected receipt —
-  a fat-fingered screenshot must not cost them the order.
-- **REFUNDED** revokes the enrollment by default (the staff popup can keep access, for a goodwill
-  refund).
+  a fat-fingered screenshot must not cost them the order. Until it is paid or closed it is still the
+  learner's one order for that item: buying again leads back to it (rule 2 in §3).
+- **One sale per purchase.** Approving is refused (409 `duplicate_paid_order`, with the paid order's
+  number) while the same learner has another PAID order for the same item.
+- **REFUNDED** revokes the access that order gave by default (the staff popup can keep access, for a
+  goodwill refund). A learner who still holds the item another way keeps it, and the response says
+  why in `access.because`: `other_paid_order`, `code`, or `other_access` (they were already in when
+  the order was approved: a free join, staff, an earlier order).
 - **CANCELLED** is the learner's own out, or a staff cleanup of a stale unpaid order.
 
 **Order numbers** come from `app.next_course_order_number(academy)`, backed by a per-academy counter
@@ -219,9 +224,16 @@ course page ──[اشترِ الكورس]──▶ sign in / register ──�
 Rules the API enforces (the UI mirrors them, but the server is the authority):
 
 1. **You cannot order what you already own.** An ACTIVE enrollment → 409 with a link to the player.
-2. **One open order per learner+course.** A second attempt returns the existing open order rather
-   than creating a duplicate — the partial unique index `(learner_id, course_id) where status in
-   ('AWAITING_PAYMENT','UNDER_REVIEW')` makes that a database guarantee, not a race.
+2. **One order that can still become a sale per learner+item** (AWAITING_PAYMENT, UNDER_REVIEW or
+   REJECTED). A second attempt returns that order rather than creating a duplicate, a rejected one
+   included; a fresh order is placed only after it is cancelled. Requests for the same learner and
+   item take one advisory lock (`CourseOrders::lockPair`), and the partial unique index
+   `(learner_id, course_id) where status in ('AWAITING_PAYMENT','UNDER_REVIEW')` stays as the
+   database's backstop: a duplicate it catches is answered with the existing order. Orders already
+   side by side from before this rule are refused in words: a receipt on the overtaken one answers
+   409 `order_replaced` / `item_already_paid` with the number of the order to use, and
+   `GET /learn/orders/{number}` carries it as `continue_with`. `php artisan lms:order-overlaps`
+   lists them, read-only.
 3. **Price is snapshotted at order time.** The client raising the price mid-review does not change
    what the learner owes.
 4. **Consent is recorded.** No `terms_accepted_at`, no order.

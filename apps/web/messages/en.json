@@ -7552,6 +7552,12 @@
       "refundReason": "Refund note",
       "keepAccess": "Keep their access to the course",
       "keepAccessHint": "For a goodwill refund. Off by default — a refund normally takes the course back.",
+      "duplicatePaid": "This buyer has already paid for this item in order {number}. Cancel this order, or refund that one first.",
+      "refundKept": {
+        "other_paid_order": "Refunded. Access stays: the buyer has another paid order for the same item.",
+        "code": "Refunded. Access stays: the buyer also unlocked the course with a code.",
+        "other_access": "Refunded. Access stays: the buyer already had it before this order. You can remove it from the Learners page."
+      },
       "rejectedFor": "Rejected",
       "refundedFor": "Refunded",
       "stat": {
@@ -7849,6 +7855,8 @@
       "orderReview": "Payment under review",
       "orderReviewHint": "We're checking your transfer — access opens as soon as it's confirmed.",
       "orderAwaitingHint": "Your order is waiting for the transfer and the receipt.",
+      "fixOrder": "Send a new receipt",
+      "orderRejectedHint": "We couldn't confirm your receipt. Open the order to see why and send a new one.",
       "viewOrder": "Open the order",
       "refundLink": "Refund policy",
       "termsLink": "Terms",
@@ -8204,6 +8212,7 @@
       "failed": "We couldn't open checkout. Please try again.",
       "alreadyOwned": "You already own this course",
       "resume": "You already started order {number}.",
+      "resumeRejected": "Your order {number} is waiting for a new receipt.",
       "resumeCta": "Continue that order",
       "chooseMethod": "Where to send the money",
       "noMethods": "This site isn't accepting online payments yet. Please contact us to buy this course.",
@@ -8250,6 +8259,9 @@
       "reference": "Transaction reference",
       "submitReceipt": "Send the receipt",
       "uploadFailed": "We couldn't upload that file. Please try again.",
+      "replaced": "You have a newer order for the same purchase: {number}. Finish the payment there.",
+      "alreadyPaid": "This purchase is already paid for in order {number}. Don't send the money again.",
+      "openOther": "Open order {number}",
       "status": {
         "AWAITING_PAYMENT": "Awaiting payment",
         "UNDER_REVIEW": "Under review",

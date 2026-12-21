@@ -40,8 +40,9 @@ final class CheckoutController extends Controller
 
     /**
      * GET /api/learn/checkout/{slug} — everything the checkout screen renders: the course being
-     * bought, the price, the client's active receiving accounts, and the learner's open order if
-     * they already started one.
+     * bought, the price, the client's active receiving accounts, and the learner's order if they
+     * already started one. `open_order` is the order "buy" would return to, so it includes a
+     * rejected order that is waiting for a corrected receipt.
      */
     public function show(string $slug): JsonResponse
     {
@@ -56,11 +57,7 @@ final class CheckoutController extends Controller
             ]);
         }
 
-        $open = DB::table('course_orders')
-            ->where('learner_id', $learner->getKey())
-            ->where('course_id', $course->id)
-            ->whereIn('status', CourseOrders::OPEN_STATUSES)
-            ->first();
+        $open = $this->orders->liveOrder((string) $learner->getKey(), 'COURSE', (string) $course->id);
 
         return response()->json([
             'already_enrolled' => false,
@@ -148,11 +145,7 @@ final class CheckoutController extends Controller
             ]);
         }
 
-        $open = DB::table('course_orders')
-            ->where('learner_id', $learner->getKey())
-            ->where('product_id', $product->id)
-            ->whereIn('status', CourseOrders::OPEN_STATUSES)
-            ->first();
+        $open = $this->orders->liveOrder((string) $learner->getKey(), 'PRODUCT', (string) $product->id);
 
         return response()->json([
             'already_owned' => false,
@@ -266,8 +259,15 @@ final class CheckoutController extends Controller
                 'created_at' => $this->iso($r->created_at),
             ]);
 
+        // Set only for an order left beside another by an older build: the order to go to instead.
+        $replacement = $this->orders->replacedBy($order);
+
         return response()->json([
             'order' => $this->orderDto($order),
+            'continue_with' => $replacement === null ? null : [
+                'order_number' => (string) $replacement->order_number,
+                'status' => (string) $replacement->status,
+            ],
             // `course` stays the key an existing status page reads; `item` is the honest name and
             // carries the type, so the page can label a book "download" and a course "start".
             'course' => $item === null ? null : $this->courseDto($item),
@@ -319,6 +319,9 @@ final class CheckoutController extends Controller
             'paid_at' => ['sometimes', 'nullable', 'date'],
             'note' => ['sometimes', 'nullable', 'string', 'max:1000'],
         ]);
+
+        // Before the file is kept: a refused receipt leaves nothing behind on the disk.
+        $this->orders->assertTakesReceipt($order);
 
         $file = $request->file('receipt');
         $ext = $file->extension() ?: 'jpg';

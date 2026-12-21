@@ -47,6 +47,7 @@ export type CourseAction =
   | "buy" // priced, checkout open, a live receiving account exists
   | "pay" // an order is already open and waiting for the transfer/receipt
   | "review" // the receipt is in, the client is checking it
+  | "fix" // the receipt was refused: the same order takes a corrected one
   | "redeem" // priced, no checkout: an access code is the way in
   | "unavailable"; // no door is open — say so plainly rather than fake a button
 
@@ -70,6 +71,9 @@ export function courseAction(
   // An order the buyer already opened is still theirs to finish, even if the sale has since closed.
   if (!course.is_free && order?.status === "UNDER_REVIEW") return "review";
   if (!course.is_free && order?.status === "AWAITING_PAYMENT") return "pay";
+  // A refused receipt is not the end of the order: sending the buyer to "Buy" again is how one
+  // purchase used to end up as two orders.
+  if (!course.is_free && order?.status === "REJECTED") return "fix";
   // The server's verdict (CourseSale) outranks every flag below: a published course with no door
   // open, or with nothing in it yet, is shown as not on sale rather than with a button that fails.
   if (course.available === false) return "unavailable";
@@ -79,6 +83,22 @@ export function courseAction(
   // absence has to mean "codes on" or such a deployment would lose its only way in.
   if (course.code_enabled !== false) return "redeem";
   return "unavailable";
+}
+
+/**
+ * The order for this course the buyer should go back to, out of all their orders: the one still
+ * open, otherwise the one whose receipt was refused (it takes a corrected receipt). Finished orders
+ * are history, and null means "Buy" is the right button.
+ */
+export function orderToContinue<
+  T extends { status: string; course_slug?: string | null; item_type?: string },
+>(orders: T[], slug: string): T | null {
+  const mine = orders.filter((o) => o.course_slug === slug && o.item_type !== "PRODUCT");
+  return (
+    mine.find((o) => o.status === "AWAITING_PAYMENT" || o.status === "UNDER_REVIEW") ??
+    mine.find((o) => o.status === "REJECTED") ??
+    null
+  );
 }
 
 /** The payment method types the page has words for; anything else is never named. */
@@ -128,7 +148,9 @@ export function offersCode(
   course: Pick<LearnCourseCard, "code_enabled">,
   action: CourseAction,
 ): boolean {
-  return course.code_enabled !== false && (action === "buy" || action === "pay");
+  return (
+    course.code_enabled !== false && (action === "buy" || action === "pay" || action === "fix")
+  );
 }
 
 /**

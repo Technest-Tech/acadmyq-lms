@@ -187,7 +187,9 @@ export function CheckoutScreen({ kind }: { kind: "course" | "book" }) {
         {open && (
           <div className="border-primary/30 bg-primary/5 mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
             <p className="text-sm">
-              {t("checkout.resume", { number: open.order_number })}
+              {t(open.status === "REJECTED" ? "checkout.resumeRejected" : "checkout.resume", {
+                number: open.order_number,
+              })}
             </p>
             <Link
               href={href(`/orders/${open.order_number}`)}

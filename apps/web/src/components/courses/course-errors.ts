@@ -24,3 +24,32 @@ export function courseError(
   }
   return error instanceof Error ? error.message : t("alerts.failed");
 }
+
+/**
+ * The number of the order that already paid for the item, when an approval was refused as a second
+ * sale of the same purchase (`duplicate_paid_order`). Null for any other failure.
+ */
+export function duplicatePaidOrder(error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  const body = error.body as { code?: string; order_number?: unknown } | undefined;
+  if (body?.code !== "duplicate_paid_order") return null;
+  return typeof body.order_number === "string" && body.order_number !== ""
+    ? body.order_number
+    : null;
+}
+
+const KEPT_REASONS = ["other_paid_order", "code", "other_access"] as const;
+export type RefundKeptReason = (typeof KEPT_REASONS)[number];
+
+/**
+ * Why a refund left the buyer's access in place when the desk did not ask for that, or null when
+ * the refund did what was asked (access pulled, or kept on request).
+ */
+export function refundKeptReason(
+  access: { kept?: boolean; because?: string | null } | null | undefined,
+): RefundKeptReason | null {
+  if (!access?.kept) return null;
+  return (KEPT_REASONS as readonly string[]).includes(access.because ?? "")
+    ? (access.because as RefundKeptReason)
+    : null;
+}

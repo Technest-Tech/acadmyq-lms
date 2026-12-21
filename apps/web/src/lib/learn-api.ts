@@ -657,6 +657,27 @@ export interface LearnOrder {
   course_cover?: string | null;
 }
 
+/** Another of the learner's orders, by number — enough to link to it. */
+export interface LearnOrderPointer {
+  order_number: string;
+  status: LearnOrderStatus;
+}
+
+/**
+ * The order a refused receipt points to: the API answers `order_replaced` / `item_already_paid`
+ * with the number of the order to go to instead.
+ */
+export function learnReplacingOrder(e: unknown): LearnOrderPointer | null {
+  const code = learnErrorCode(e);
+  if (code !== "order_replaced" && code !== "item_already_paid") return null;
+  const number = (e as LearnApiError).body as { order_number?: unknown } | null | undefined;
+  if (typeof number?.order_number !== "string" || number.order_number === "") return null;
+  return {
+    order_number: number.order_number,
+    status: code === "item_already_paid" ? "PAID" : "AWAITING_PAYMENT",
+  };
+}
+
 export interface LearnOrderReceipt {
   id: string;
   method_type: LearnPaymentMethodType;
@@ -683,7 +704,10 @@ export interface LearnCheckout {
   };
   currency?: string;
   payment_methods?: LearnPaymentMethod[];
-  /** The order they already started, if any — checkout is resumable, never duplicated. */
+  /**
+   * The order they already started, if any — checkout is resumable, never duplicated. A REJECTED
+   * order counts: it is waiting for a corrected receipt, and "buy" leads back to it.
+   */
   open_order?: LearnOrder | null;
   buyer?: { full_name: string; email: string; phone: string | null };
 }
@@ -717,6 +741,11 @@ export function learnOrder(
   item?: (LearnCheckout["course"] & { item_type: "COURSE" | "PRODUCT" }) | null;
   receipts: LearnOrderReceipt[];
   payment_methods: LearnPaymentMethod[];
+  /**
+   * The order to use instead of this one, when another order for the same item has overtaken it:
+   * a PAID one (nothing is left to pay) or a newer open one. Null for an order that stands alone.
+   */
+  continue_with?: LearnOrderPointer | null;
 }> {
   return learnFetch(academy, `/orders/${number}`);
 }

@@ -10584,7 +10584,18 @@ export function rejectCourseOrder(
 export function refundCourseOrder(
   id: string,
   input: { reason?: string | null; keep_access?: boolean } = {},
-): Promise<{ ok: boolean; order: CourseOrderRow }> {
+): Promise<{
+  ok: boolean;
+  order: CourseOrderRow;
+  /**
+   * What happened to the buyer's access. `kept` without asking means they still hold the item
+   * another way: another paid order, a code, or access they had before this order.
+   */
+  access?: {
+    kept: boolean;
+    because: "requested" | "other_paid_order" | "code" | "other_access" | null;
+  };
+}> {
   return apiFetch(`/api/courses/orders/${id}/refund`, {
     method: "POST",
     body: JSON.stringify(input),

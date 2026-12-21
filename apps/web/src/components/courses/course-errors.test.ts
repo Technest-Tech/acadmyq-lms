@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "@/lib/api";
-import { courseError } from "./course-errors";
+import { courseError, duplicatePaidOrder, refundKeptReason } from "./course-errors";
 
 const t = (key: string) => `t:${key}`;
 
@@ -33,5 +33,37 @@ describe("courseError", () => {
 
   it("falls back to the generic failure when nothing useful was thrown", () => {
     expect(courseError("boom", t)).toBe("t:alerts.failed");
+  });
+});
+
+describe("duplicatePaidOrder", () => {
+  it("reads the paid order's number from a refused second approval", () => {
+    const refused = new ApiError(409, "English from the API", {
+      code: "duplicate_paid_order",
+      order_number: "ORD-000007",
+    });
+
+    expect(duplicatePaidOrder(refused)).toBe("ORD-000007");
+  });
+
+  it("is null for any other failure, so the screen keeps its generic message", () => {
+    expect(duplicatePaidOrder(new ApiError(422, "Only an open order can be approved."))).toBeNull();
+    expect(duplicatePaidOrder(new ApiError(409, "x", { code: "duplicate_paid_order" }))).toBeNull();
+    expect(duplicatePaidOrder(new Error("network"))).toBeNull();
+  });
+});
+
+describe("refundKeptReason", () => {
+  it("names why access stayed when the desk did not ask to keep it", () => {
+    expect(refundKeptReason({ kept: true, because: "other_paid_order" })).toBe("other_paid_order");
+    expect(refundKeptReason({ kept: true, because: "code" })).toBe("code");
+    expect(refundKeptReason({ kept: true, because: "other_access" })).toBe("other_access");
+  });
+
+  it("says nothing when the refund did what was asked", () => {
+    expect(refundKeptReason({ kept: false, because: null })).toBeNull();
+    expect(refundKeptReason({ kept: true, because: "requested" })).toBeNull();
+    // An older API build sends no `access` at all.
+    expect(refundKeptReason(undefined)).toBeNull();
   });
 });

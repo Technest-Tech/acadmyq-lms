@@ -51,6 +51,7 @@ import { SiteModal } from "@/components/learn/site-modal";
 import {
   courseAction,
   offersCode,
+  orderToContinue,
   useBuyHint,
   salesBlocks,
   splitExpertise,
@@ -136,13 +137,7 @@ export default function CourseDetailPage() {
     learnOrders(academy)
       .then((r) => {
         if (!live) return;
-        setOrder(
-          r.orders.find(
-            (o) =>
-              o.course_slug === slug &&
-              (o.status === "AWAITING_PAYMENT" || o.status === "UNDER_REVIEW"),
-          ) ?? null,
-        );
+        setOrder(orderToContinue(r.orders, slug));
       })
       .catch(() => undefined);
     return () => {
@@ -810,6 +805,11 @@ function EnrolCard({
             {t("course.orderReviewHint")}
           </p>
         )}
+        {action === "fix" && (
+          <p className="text-muted-foreground text-center text-xs leading-relaxed">
+            {t("course.orderRejectedHint")}
+          </p>
+        )}
 
         {joinError && (
           <p className="text-destructive text-sm" role="alert">
@@ -819,7 +819,7 @@ function EnrolCard({
 
         {/* What a buyer wants next to a price: what happens if this isn't for them. Shown only on a
             site that actually takes money, where a refund is a thing that can happen. */}
-        {(action === "buy" || action === "pay" || action === "review") && (
+        {(action === "buy" || action === "pay" || action === "review" || action === "fix") && (
           <p className="text-muted-foreground flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">
             <Link
               href={`/learn/${academy}/legal/refund`}
@@ -942,6 +942,17 @@ function PrimaryAction({
         >
           <RefreshCw className="size-4" aria-hidden />
           {t("course.orderReview")}
+        </CtaButton>
+      );
+    case "fix":
+      return (
+        <CtaButton
+          href={`/learn/${academy}/orders/${order?.order_number ?? ""}`}
+          className={className}
+          size={size}
+        >
+          <RefreshCw className="size-4" aria-hidden />
+          {t("course.fixOrder")}
         </CtaButton>
       );
     case "redeem":
