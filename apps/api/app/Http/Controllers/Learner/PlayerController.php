@@ -79,7 +79,14 @@ final class PlayerController extends Controller
         if ($lesson === null) {
             abort(404, 'Lesson not found.');
         }
-        if (! (bool) $lesson->is_preview) {
+        // A free preview is open to any signed-in learner only while its course is on the site. On a
+        // draft, archived or deleted course it is a lesson like any other: enrolment decides.
+        $openPreview = (bool) $lesson->is_preview && DB::table('courses')
+            ->where('id', $lesson->course_id)
+            ->where('status', 'PUBLISHED')
+            ->whereNull('deleted_at')
+            ->exists();
+        if (! $openPreview) {
             $this->assertEnrolled((string) $lesson->course_id);
         }
         if (! in_array((string) $lesson->type, ['VIDEO_UPLOAD', 'AUDIO'], true) || $lesson->media_asset_id === null) {

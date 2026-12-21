@@ -395,6 +395,25 @@ it('writes no learner progress when a visitor plays the preview', function () {
 });
 
 // ── the full player is untouched ─────────────────────────────────────────────
+it('does not let the player hand a preview to a learner who has not enrolled once the course leaves the site', function (string $state) {
+    // The player's preview exemption is for a course people can see. Signed in but not enrolled,
+    // a learner who kept the lesson's id must not play it from a draft, archived or deleted course.
+    $token = previewLearnerToken();
+    previewAs($token)->getJson("/api/learn/lessons/{$this->previewLesson}/playback")->assertOk();
+
+    Sanctum::actingAs($this->owner);
+    if ($state === 'DELETED') {
+        $this->deleteJson("/api/courses/{$this->courseId}")->assertOk();
+    } else {
+        $this->postJson("/api/courses/{$this->courseId}/publish", ['status' => $state])->assertOk();
+    }
+    app()['auth']->forgetGuards();
+
+    previewAs($token)->getJson("/api/learn/lessons/{$this->previewLesson}/playback")
+        ->assertForbidden()
+        ->assertJsonMissingPath('url');
+})->with(['DRAFT', 'ARCHIVED', 'DELETED']);
+
 it('keeps the full player behind sign-in and enrolment, and working for an enrolled learner', function () {
     // A visitor is still turned away from the player, preview lesson or not.
     previewAs()->getJson("/api/learn/lessons/{$this->previewLesson}/playback")->assertUnauthorized();
