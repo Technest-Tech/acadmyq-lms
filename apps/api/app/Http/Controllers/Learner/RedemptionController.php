@@ -48,8 +48,10 @@ final class RedemptionController extends Controller
      *    written, so the code is still whole for someone else;
      *  - nothing it covers is open → 422 `code_course_unavailable`, nothing written.
      *
-     * An enrolment that already exists is never rewritten, and one this code gave and staff later
-     * removed is not handed back by typing the same code again.
+     * An enrolment that already exists is never rewritten. A code this learner has already used
+     * opens only courses they have never held: access that was taken away (by the office, or by a
+     * refund) comes back with something new — a purchase, a code they have not used, the office —
+     * and never by typing an old code again.
      *
      * A lapsed site takes no code at all (422 `site_lapsed`): a code is a new sale, even one this
      * learner typed before. It is not spent, so it still works once the trainer renews.
@@ -120,20 +122,24 @@ final class RedemptionController extends Controller
         $mine = DB::table('enrollments')
             ->where('learner_id', $learnerId)
             ->whereIn('course_id', $covered->pluck('id'))
-            ->get(['course_id', 'status', 'source_code_id'])
+            ->get(['course_id', 'status'])
             ->keyBy(fn (object $e): string => (string) $e->course_id);
         $holds = fn (object $c): bool => (string) ($mine->get((string) $c->id)->status ?? '') === 'ACTIVE';
 
-        // What the code can still give this learner: a course they are not in. Access that was
-        // removed comes back with a code that never gave it; the code that did give it does so
-        // once, or re-typing it would undo the removal.
-        $canGive = function (object $c) use ($holds, $mine, $code): bool {
+        // What the code can still give this learner: a course they are not in.
+        //
+        // A first use is a new grant, counted below, and restores access that was removed, as a new
+        // purchase would. A code the learner has ALREADY used gives only what they never held: the
+        // courses that were not open on the day. It must not re-open a removed one, or typing it
+        // again would undo the removal for free. Whether this code was the one that gave the lost
+        // access cannot be read back from the row (an order that re-activates it becomes its
+        // source, and so does a second code), so the row's existence is the test, not its source.
+        $canGive = function (object $c) use ($holds, $mine, $already): bool {
             if ($holds($c)) {
                 return false;
             }
-            $enrollment = $mine->get((string) $c->id);
 
-            return $enrollment === null || (string) $enrollment->source_code_id !== (string) $code->id;
+            return ! $already || $mine->get((string) $c->id) === null;
         };
 
         // Given now: the open ones. Left for later, and counted for the learner: the rest.

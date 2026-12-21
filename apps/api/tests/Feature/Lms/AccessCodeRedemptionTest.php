@@ -413,3 +413,64 @@ it('does not hand access back when a learner whose access was removed enters the
     codeContent($token, $course['slug'])->assertOk();
     expect(codeLedger($fresh))->toBe(['used' => 1, 'redemptions' => 1, 'enrollments' => 1]);
 });
+
+it('does not hand access back through a first code after a second code gave the course and it was removed again', function () {
+    $course = codeCourse('Removed twice');
+    $first = codeIssue([$course['id']]);
+    $second = codeIssue([$course['id']]);
+    $token = codeLearner();
+
+    $revoke = function (): void {
+        $this->asAcademy($this->academy);
+        DB::table('enrollments')->where('academy_id', $this->academy)->update(['status' => 'REVOKED']);
+    };
+
+    codeRedeem($token, $first)->assertOk();
+    $revoke();
+    // A code the learner has not used is a new grant.
+    codeRedeem($token, $second)->assertOk()->assertJsonPath('courses.0.slug', $course['slug']);
+    codeContent($token, $course['slug'])->assertOk();
+    $revoke();
+
+    // Both codes were used by this learner, and the access each gave was taken away.
+    foreach ([$first, $second] as $code) {
+        codeRedeem($token, $code)->assertOk()
+            ->assertJsonPath('already_redeemed', true)
+            ->assertJsonPath('courses', []);
+        codeContent($token, $course['slug'])->assertStatus(403);
+    }
+    expect(codeLedger($first))->toBe(['used' => 1, 'redemptions' => 1, 'enrollments' => 1])
+        ->and(codeLedger($second))->toBe(['used' => 1, 'redemptions' => 1, 'enrollments' => 1]);
+});
+
+it('opens a waiting course of a used code only for a learner who never held that course', function () {
+    $ready = codeCourse('Ready now');
+    $later = codeCourse('Coming later', publish: false);
+    $bundle = codeIssue([$ready['id'], $later['id']], max: null);
+
+    // Two learners use the bundle while the second course is still a draft.
+    $never = codeLearner('never@example.com');
+    $lost = codeLearner('lost@example.com');
+    codeRedeem($never, $bundle)->assertOk()->assertJsonPath('pending_count', 1);
+    codeRedeem($lost, $bundle)->assertOk()->assertJsonPath('pending_count', 1);
+
+    // The course opens. One of them gets in with another code, and the office removes that access.
+    codeSetStatus($later['id'], 'PUBLISHED')->assertOk();
+    $single = codeIssue([$later['id']]);
+    codeRedeem($lost, $single)->assertOk()->assertJsonPath('courses.0.slug', $later['slug']);
+    $this->asAcademy($this->academy);
+    DB::table('enrollments')->where('academy_id', $this->academy)
+        ->where('course_id', $later['id'])->update(['status' => 'REVOKED']);
+
+    // The bundle the learner already used does not undo the removal…
+    $again = codeRedeem($lost, $bundle)->assertOk()
+        ->assertJsonPath('already_redeemed', true)
+        ->assertJsonPath('pending_count', 0);
+    expect(collect($again->json('courses'))->pluck('slug')->all())->toBe([$ready['slug']]);
+    codeContent($lost, $later['slug'])->assertStatus(403);
+
+    // …and still opens the waiting course for the learner who never had it, at no second use.
+    codeRedeem($never, $bundle)->assertOk()->assertJsonPath('already_redeemed', true);
+    codeContent($never, $later['slug'])->assertOk();
+    expect(codeLedger($bundle)['used'])->toBe(2);
+});

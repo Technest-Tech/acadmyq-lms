@@ -346,6 +346,46 @@ it('does not let a code that staff revoked keep the course open after a later pu
     $refund->assertJsonPath('access.kept', false);
 });
 
+it('does not hand the course back to an old code after it was removed, bought and refunded', function () {
+    // docs/lms/v1/DECISIONS.md, the hole from the 22 December review.
+    $code = ($this->code)();
+    $this->onSite()->postJson('/api/learn/redeem', ['code' => $code])->assertOk();
+    expect(($this->opens)())->toBeTrue();
+
+    $this->asAcademy($this->academy);
+    $learnerId = DB::table('learners')->where('email', 'mariam@example.com')->value('id');
+    $this->atDesk()->postJson("/api/courses/learners/{$learnerId}/enrollment", [
+        'course_id' => $this->courseId, 'status' => 'REVOKED',
+    ])->assertOk();
+    expect(($this->opens)())->toBeFalse();
+
+    // Bought, approved, refunded: the order gave the course and took it back.
+    $number = ($this->buy)()->assertCreated()->json('order.order_number');
+    $this->approveOrder($number)->assertOk();
+    expect(($this->opens)())->toBeTrue();
+    $this->refundOrder($number)->assertOk()->assertJsonPath('access.kept', false);
+    expect(($this->opens)())->toBeFalse();
+
+    // The code already gave this course once. Typing it again changes nothing.
+    $this->onSite()->postJson('/api/learn/redeem', ['code' => $code])
+        ->assertOk()
+        ->assertJsonPath('already_redeemed', true)
+        ->assertJsonPath('courses', []);
+    expect(($this->opens)())->toBeFalse();
+
+    $this->asAcademy($this->academy);
+    $row = DB::table('access_codes')->where('academy_id', $this->academy)->where('code', $code)->first();
+    expect((int) $row->redemptions_count)->toBe(1)
+        ->and(DB::table('code_redemptions')->where('code_id', $row->id)->count())->toBe(1)
+        ->and(DB::table('enrollments')->where('academy_id', $this->academy)->value('status'))->toBe('REVOKED');
+
+    // Something new opens it again: a code the learner has not used, counted as a use.
+    $fresh = ($this->code)();
+    $this->onSite()->postJson('/api/learn/redeem', ['code' => $fresh])
+        ->assertOk()->assertJsonPath('already_redeemed', false);
+    expect(($this->opens)())->toBeTrue();
+});
+
 // ── what is already in a database ────────────────────────────────────────────
 
 it('lists the overlapping orders already in a database for a person to settle, and changes nothing', function () {
