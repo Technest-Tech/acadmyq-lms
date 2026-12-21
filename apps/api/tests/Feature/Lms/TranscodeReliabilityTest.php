@@ -11,6 +11,7 @@ use App\Support\Lms\TranscodeResult;
 use App\Support\LmsMedia;
 use App\Support\Tenancy;
 use Database\Seeders\DemoAcademySeeder;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Queue\TimeoutExceededException;
 use Illuminate\Support\Facades\Artisan;
@@ -494,7 +495,7 @@ it('lets go of a video when a run throws past its own failure handling, so the r
         }
     };
     $job = new TranscodeMediaJob($assetId, $this->academy);
-    expect(fn () => $job->handle($broken))->toThrow(Illuminate\Database\QueryException::class);
+    expect(fn () => $job->handle($broken))->toThrow(QueryException::class);
 
     // Still PROCESSING, the source kept — and nobody holding it, so the next delivery is not
     // turned away by the dead run's own claim.
