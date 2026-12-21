@@ -101,6 +101,12 @@ return [
         // upload. Empty = the system temp dir.
         'transcode_tmp' => (string) env('LMS_TRANSCODE_TMP', ''),
 
+        // Whether the NIGHTLY cleanup really removes. Off by default: the scheduled run is then a
+        // preview that deletes nothing, so a server's bucket is untouched until someone has read a
+        // dry run there (`php artisan lms:storage-sweep`) and switched this on. A run by hand with
+        // --force removes whatever this says.
+        'sweep_delete' => (bool) env('LMS_SWEEP_DELETE', false),
+
         // The nightly cleanup (`lms:storage-sweep`, docs/lms/14 R6) judges nothing younger than
         // this many hours. Whatever is set here, the grace is never shorter than twice the upload
         // link's lifetime or the transcode queue's whole window — see LmsMedia::sweepGraceSeconds().

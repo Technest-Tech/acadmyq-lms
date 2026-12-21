@@ -510,11 +510,31 @@ it('never judges anything younger than the upload link, the transcode window or 
     expect(LmsMedia::sweepGraceSeconds())->toBe(2 * 86400);
 });
 
-it('runs every night with --force, and the health page can see it', function () {
+it('deletes nothing on the nightly run until the server switches deleting on', function () {
+    Sanctum::actingAs($this->owner);
+    $abandoned = v6sReserve();
+    $late = v6sPut("lms/{$this->academy}/{$abandoned}/source.mp4");
+    $this->travel(3)->days();
+
+    // A fresh deploy: the schedule runs, and it is a preview.
+    expect(config('lms.media.sweep_delete'))->toBeFalse();
+    [$code, $out] = v6sSweep(['--nightly' => true]);
+    expect($code)->toBe(0)->and($out)->toContain('DRY RUN')->toContain($abandoned)
+        ->and(v6sRow($this->academy, $abandoned))->not->toBeNull()
+        ->and(v6sExists($late))->toBeTrue();
+
+    config(['lms.media.sweep_delete' => true]);
+    [$code, $out] = v6sSweep(['--nightly' => true]);
+    expect($code)->toBe(0)->and($out)->not->toContain('DRY RUN')
+        ->and(v6sRow($this->academy, $abandoned))->toBeNull()
+        ->and(v6sExists($late))->toBeFalse();
+});
+
+it('runs every night as the nightly run, and the health page can see it', function () {
     $event = collect(app(Schedule::class)->events())->first(fn ($e) => $e->description === 'lms-storage-sweep');
     expect($event)->not->toBeNull()
-        ->and($event->command)->toContain('lms:storage-sweep')->toContain('--force')
-        ->and($event->command)->not->toContain('--unused')
+        ->and($event->command)->toContain('lms:storage-sweep')->toContain('--nightly')
+        ->and($event->command)->not->toContain('--force')->not->toContain('--unused')
         ->and($event->expression)->toBe('10 4 * * *')
         ->and(SystemHealth::JOB_CLASSES['lms-storage-sweep'] ?? null)->toBe(SweepLmsStorage::class);
 

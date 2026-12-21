@@ -23,9 +23,14 @@ use Throwable;
  *
  *   php artisan lms:storage-sweep                    list what would be removed; remove nothing
  *   php artisan lms:storage-sweep --academy=<uuid>   the same, for one client
- *   php artisan lms:storage-sweep --force            remove it (this is what the nightly run does)
+ *   php artisan lms:storage-sweep --force            remove it
  *   php artisan lms:storage-sweep --unused           preview ALSO removing files nothing points at
  *   php artisan lms:storage-sweep --unused --force   … and remove those too. Never scheduled.
+ *   php artisan lms:storage-sweep --nightly          what the schedule runs: removes only where
+ *                                                    LMS_SWEEP_DELETE is on, otherwise the same preview
+ *
+ * The nightly run starts as a preview on purpose: a server deletes nothing from its bucket until
+ * someone has read a dry run there and switched LMS_SWEEP_DELETE on.
  *
  * Add -v to list every file instead of the first few of each item.
  *
@@ -44,6 +49,7 @@ final class SweepLmsStorage extends Command
     protected $signature = 'lms:storage-sweep
         {--academy= : Limit to one academy id}
         {--force : Really remove. Without it nothing is removed, only listed}
+        {--nightly : The scheduled run: removes only when LMS_SWEEP_DELETE is on, otherwise a preview}
         {--unused : Also remove stored files that no lesson, cover, book or article points at}
         {--limit=500 : The most items one run removes}
         {--max-seconds=600 : Start no new academy after this many seconds}';
@@ -52,7 +58,8 @@ final class SweepLmsStorage extends Command
 
     public function handle(StorageSweep $sweep): int
     {
-        $force = (bool) $this->option('force');
+        $force = (bool) $this->option('force')
+            || ($this->option('nightly') && (bool) config('lms.media.sweep_delete'));
         $unused = (bool) $this->option('unused');
         $limit = max(1, (int) $this->option('limit'));
         $deadline = microtime(true) + max(1, (int) $this->option('max-seconds'));

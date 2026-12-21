@@ -214,12 +214,12 @@ Schedule::job(new PurgeExpiredRecordingsJob)->dailyAt('03:30')->name('purge-expi
 | Course-platform storage cleanup (docs/lms/14 R6). Each night, per academy: remove upload
 | reservations whose link died long ago, FAILED uploads that stored nothing, ladders left under a
 | failed video, sources left behind a finished one, and folders no row owns — nothing younger than a
-| day, nothing a lesson, cover, book or article points at, never a video being processed. `--force`
-| because by hand the command is only a preview; `--unused` (files nothing points at) is never
-| scheduled. A background command, not a queued job: a storage listing can outlast the ordinary
+| day, nothing a lesson, cover, book or article points at, never a video being processed. `--nightly`
+| removes only on a server where LMS_SWEEP_DELETE is on; until then each night is a preview that
+| deletes nothing. `--unused` (files nothing points at) is never scheduled. A background command, not a queued job: a storage listing can outlast the ordinary
 | queue's hand-out window. Bounded per run; the next night carries on where this one stopped.
 */
-Schedule::command('lms:storage-sweep --force')->dailyAt('04:10')->name('lms-storage-sweep')->withoutOverlapping()->runInBackground()
+Schedule::command('lms:storage-sweep --nightly')->dailyAt('04:10')->name('lms-storage-sweep')->withoutOverlapping()->runInBackground()
     ->onSuccess(fn () => JobRuns::ok(SweepLmsStorage::class))
     ->onFailure(fn () => JobRuns::failed(SweepLmsStorage::class, 'The command exited with an error — see the schedule log.'));
 
