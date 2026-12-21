@@ -907,3 +907,34 @@ describe("AppShell — the platform Super Admin's own panel in the modern look",
     expect(screen.queryByTestId("bottom-nav")).toBeNull();
   });
 });
+
+describe("AppShell — the course platform beside or instead of the school (docs/lms/v1, A13)", () => {
+  const permissions = ["student.read", "teacher.read", "schedule.read", "invoice.read", "payout.read", "course.read", "learner.read"];
+  const school = ["students", "teachers", "schedule", "invoices", "payroll"];
+
+  it("gives a trainer who opened a course platform that workspace alone, and its own home", async () => {
+    pathname = "/dashboard";
+    renderShell("ACADEMY_OWNER", { permissions, capabilities: ["lms", "lms.only"] });
+    await ready();
+
+    const keys = navKeys();
+    expect(keys).toEqual(expect.arrayContaining(["lmsHome", "courses", "lmsLearners"]));
+    for (const key of [...school, "dashboard", "settings"]) expect(keys).not.toContain(key);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/lms"));
+  });
+
+  it("keeps a school's own pages when it also holds the course platform, and when that is switched off again", async () => {
+    const both = renderShell("ACADEMY_OWNER", { permissions, capabilities: ["invoicing", "payroll", "lms"] });
+    await ready();
+    expect(navKeys()).toEqual(expect.arrayContaining([...school, "dashboard", "lmsHome", "courses", "lmsLearners"]));
+    expect(replace).not.toHaveBeenCalled();
+    both.unmount();
+
+    renderShell("ACADEMY_OWNER", { permissions, capabilities: ["invoicing", "payroll"] });
+    await ready();
+    const keys = navKeys();
+    expect(keys).toEqual(expect.arrayContaining([...school, "dashboard"]));
+    expect(keys).not.toContain("lmsHome");
+    expect(keys).not.toContain("lmsLearners");
+  });
+});

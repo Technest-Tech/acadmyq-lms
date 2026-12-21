@@ -23,6 +23,11 @@ import { DemoSlots, NO_TIME, slotLabel } from "./demo-slots";
 import type { Locale } from "@/i18n/config";
 import { apiBase } from "@/lib/api-base";
 import { cn } from "@/lib/utils";
+import {
+  displayHost,
+  SUBDOMAIN_RE,
+  subdomainUrl,
+} from "@/components/clients/client-summary";
 
 /**
  * The demo-request form — the site's one conversion action, and a real one: it posts to
@@ -69,6 +74,7 @@ export function DemoForm({
   locale,
   subscribe = false,
   trial = false,
+  courses = false,
   offer = "",
   className,
   defaultProduct,
@@ -77,6 +83,11 @@ export function DemoForm({
   locale: Locale;
   subscribe?: boolean;
   trial?: boolean;
+  /**
+   * With `trial`: the visitor came to open their own course platform, not an academy trial. The
+   * server is asked for that product by name, and makes nothing else of the request.
+   */
+  courses?: boolean;
   offer?: string;
   className?: string;
   /** What is ticked when the form opens. Left out, the visitor has to say what they came for. */
@@ -91,19 +102,30 @@ export function DemoForm({
   const checking = trial && enabled === null;
   const [access, setAccess] = useState<SavedTrial | null>(null);
   const [back, setBack] = useState(false);
+  const [handle, setHandle] = useState("");
+  const [signupErrors, setSignupErrors] = useState<{
+    subdomain?: string;
+    password?: string;
+  }>({});
   useEffect(() => {
     if (!trial) return;
     const resume = () => {
       const saved = readTrial();
-      if (saved) setAccess(saved);
+      // A sign-up left half-way on the other product's page is not this page's to pick up.
+      if (saved && (saved.product === "courses") === courses) setAccess(saved);
     };
     resume();
     // The email's link, opened in a tab that is already on this page, only changes the hash.
     window.addEventListener("hashchange", resume);
     return () => window.removeEventListener("hashchange", resume);
-  }, [trial]);
+  }, [trial, courses]);
   const codeSent = (nonce: string, email: string) => {
-    const next = { nonce, email, until: Date.now() + CODE_MS };
+    const next: SavedTrial = {
+      nonce,
+      email,
+      until: Date.now() + CODE_MS,
+      ...(courses ? { product: "courses" } : {}),
+    };
     saveTrial(next);
     setAccess(next);
     setBack(false);
@@ -120,7 +142,10 @@ export function DemoForm({
       c.abort();
       setAuto(false);
     }, 8000);
-    fetch(trialUrl(), { signal: c.signal, cache: "no-store" })
+    fetch(trialUrl() + (courses ? "?intent=courses" : ""), {
+      signal: c.signal,
+      cache: "no-store",
+    })
       .then((r) => r.json())
       .then((data) => setAuto(data.enabled === true))
       .catch(() => {
@@ -131,7 +156,7 @@ export function DemoForm({
       clearTimeout(timeout);
       c.abort();
     };
-  }, [trial]);
+  }, [trial, courses]);
   const f = t.form;
   const pathname = usePathname();
   const uid = useId();
@@ -147,7 +172,25 @@ export function DemoForm({
 
   const custom = product === "CUSTOM_BUILD";
   const academy = trial || subscribe || product === "ACADEMY_MANAGEMENT";
-  const students = !offer && (academy || product === "COURSE_PLATFORM");
+  /** Opening the account here and now: the address and the password are asked for. */
+  const signup = auto && courses;
+  const students =
+    !offer && !signup && (academy || product === "COURSE_PLATFORM");
+  const address = subdomainUrl(handle);
+  const signupText = {
+    subdomain: ar
+      ? "اكتب عنوان من ٣ حروف على الأقل: حروف إنجليزي صغيرة وأرقام وشرطة (-)."
+      : "Enter an address of at least 3 characters: lowercase letters, numbers and hyphens.",
+    taken: ar
+      ? "العنوان ده محجوز. اختار عنوان تاني."
+      : "That address is taken. Choose another.",
+    refused: ar
+      ? "العنوان ده مش متاح. جرّب عنوان تاني."
+      : "That address isn’t available. Try another.",
+    password: ar
+      ? "كلمة المرور ٨ حروف على الأقل."
+      : "The password needs at least 8 characters.",
+  };
 
   const id = (name: string) => `${uid}-${name}`;
   const errorId = (name: FieldName) => `${uid}-${name}-error`;
@@ -168,10 +211,25 @@ export function DemoForm({
     if (value("phone").length < 6) local.phone = f.errors.phone;
     if (auto && !value("email")) local.email = f.errors.email;
     if (auto && value("academy").length < 2) {
-      setFormError(ar ? "اكتب اسم الأكاديمية." : "Enter the academy name.");
+      setFormError(
+        courses
+          ? ar
+            ? "اكتب اسم منصتك."
+            : "Enter your platform name."
+          : ar
+            ? "اكتب اسم الأكاديمية."
+            : "Enter the academy name.",
+      );
       return;
     }
     if (!data.get("consent")) local.consent = f.errors.consent;
+    // Not trimmed: a password is what was typed.
+    const password = String(data.get("password") ?? "");
+    const mine: typeof signupErrors = {};
+    if (signup && (handle.length < 3 || !SUBDOMAIN_RE.test(handle)))
+      mine.subdomain = signupText.subdomain;
+    if (signup && password.length < 8) mine.password = signupText.password;
+    setSignupErrors(mine);
 
     // Open times were on offer and none was answered for: without one nothing gets booked.
     const times = form.elements.namedItem("slot") as HTMLSelectElement | null;
@@ -183,6 +241,13 @@ export function DemoForm({
       setFormError(null);
       const first = Object.keys(local)[0];
       (first ? document.getElementById(id(first)) : times)?.focus();
+
+      return;
+    }
+    if (Object.keys(mine).length > 0) {
+      setFieldErrors({});
+      setFormError(null);
+      document.getElementById(id(Object.keys(mine)[0]!))?.focus();
 
       return;
     }
@@ -232,7 +297,13 @@ export function DemoForm({
         website: value("website"),
       };
       const res = auto
-        ? await trialPost("start", payload)
+        ? await trialPost(
+            "start",
+            // The product is named, and only then: without it this is the academy trial.
+            signup
+              ? { ...payload, intent: "courses", subdomain: handle, password }
+              : payload,
+          )
         : await fetch(`${apiBase()}/api/public/demo-requests`, {
             method: "POST",
             headers: {
@@ -301,6 +372,22 @@ export function DemoForm({
         const mapped: Partial<Record<FieldName, string>> = {};
         for (const name of FIELD_NAMES) {
           if (returned[name]) mapped[name] = f.errors[name];
+        }
+        const refused: typeof signupErrors = {};
+        if (signup && returned.subdomain)
+          refused.subdomain =
+            returned.subdomain[0] === "taken"
+              ? signupText.taken
+              : signupText.refused;
+        if (signup && returned.password)
+          refused.password = signupText.password;
+        setSignupErrors(refused);
+        if (Object.keys(mapped).length === 0 && Object.keys(refused).length) {
+          setStatus("idle");
+          setFieldErrors({});
+          document.getElementById(id(Object.keys(refused)[0]!))?.focus();
+
+          return;
         }
         // A booking is confirmed on WhatsApp, so a local number from outside Egypt is not enough.
         if (returned.phone && payload.slot)
@@ -398,12 +485,18 @@ export function DemoForm({
           ticket={access.ticket}
           until={access.until}
           ar={ar}
+          courses={courses}
           restart={() => leave(false)}
           back={() => leave(true)}
         />
       )}
       {auto && back && !access && (
-        <TrialReturn ar={ar} sent={codeSent} cancel={() => setBack(false)} />
+        <TrialReturn
+          ar={ar}
+          courses={courses}
+          sent={codeSent}
+          cancel={() => setBack(false)}
+        />
       )}
       <div
         hidden={trial && (!!access || (auto && back))}
@@ -417,11 +510,15 @@ export function DemoForm({
             ? ar
               ? "بيانات التواصل"
               : "Contact details"
-            : trial
+            : signup
               ? ar
-                ? "طلب حساب تجريبي"
-                : "Trial request"
-              : f.title}
+                ? "افتح حسابك"
+                : "Open your account"
+              : trial
+                ? ar
+                  ? "طلب حساب تجريبي"
+                  : "Trial request"
+                : f.title}
         </h3>
         <p className="text-muted-foreground mt-2 text-sm leading-relaxed">
           {!trial
@@ -430,13 +527,17 @@ export function DemoForm({
               ? ar
                 ? "بنتأكد من إمكانية التفعيل التلقائي…"
                 : "Checking availability…"
-              : auto
+              : signup
                 ? ar
-                  ? "هنبعت رمز تأكيد لبريدك. بعد التأكيد هنجهّز أكاديميتك تلقائيًا ببيانات للتجربة."
-                  : "Verify your email with a code and we’ll automatically set up your academy with sample data."
-                : ar
-                  ? "سيب بياناتك وهنكلمك عشان نفعّل التجربة."
-                  : "Leave your details and we’ll contact you to set up your trial."}
+                  ? "هنبعت رمز تأكيد لبريدك. بعد التأكيد حسابك يتفتح فاضي وجاهز لأول كورس."
+                  : "We’ll email you a code. Once you confirm it, your account opens empty and ready for your first course."
+                : auto
+                  ? ar
+                    ? "هنبعت رمز تأكيد لبريدك. بعد التأكيد هنجهّز أكاديميتك تلقائيًا ببيانات للتجربة."
+                    : "Verify your email with a code and we’ll automatically set up your academy with sample data."
+                  : ar
+                    ? "سيب بياناتك وهنكلمك عشان نفعّل التجربة."
+                    : "Leave your details and we’ll contact you to set up your trial."}
         </p>
 
         {auto && (
@@ -445,9 +546,13 @@ export function DemoForm({
             className="aq-text"
             onClick={() => setBack(true)}
           >
-            {ar
-              ? "عندك تجربة مفتوحة؟ ارجع لتجربتك"
-              : "Already have a trial? Return to your trial"}
+            {courses
+              ? ar
+                ? "عندك حساب؟ ارجع لمنصتك"
+                : "Already have an account? Return to it"
+              : ar
+                ? "عندك تجربة مفتوحة؟ ارجع لتجربتك"
+                : "Already have a trial? Return to your trial"}
           </button>
         )}
 
@@ -609,13 +714,17 @@ export function DemoForm({
             <Field
               id={id("academy")}
               label={
-                academy
+                trial && courses
                   ? ar
-                    ? "اسم الأكاديمية"
-                    : "Academy"
-                  : ar
-                    ? "اسم شغلك أو مشروعك"
-                    : "Business or project name"
+                    ? "اسم منصتك"
+                    : "Platform name"
+                  : academy
+                    ? ar
+                      ? "اسم الأكاديمية"
+                      : "Academy"
+                    : ar
+                      ? "اسم شغلك أو مشروعك"
+                      : "Business or project name"
               }
               required={auto}
               optional={auto ? undefined : f.fields.optional}
@@ -644,7 +753,90 @@ export function DemoForm({
               </Field>
             )}
           </div>
-          {auto && (
+          {signup && (
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field
+                id={id("subdomain")}
+                label={ar ? "عنوان موقعك" : "Your site address"}
+                required
+                hint={
+                  address?.startsWith("http")
+                    ? (ar ? "طلابك هيدخلوا على " : "Your learners will open ") +
+                      displayHost(address)
+                    : ar
+                      ? "حروف إنجليزي صغيرة وأرقام وشرطة (-)."
+                      : "Lowercase letters, numbers and hyphens."
+                }
+                hintId={`${uid}-subdomain-hint`}
+                error={signupErrors.subdomain}
+                errorId={`${uid}-subdomain-error`}
+              >
+                <input
+                  id={id("subdomain")}
+                  name="subdomain"
+                  type="text"
+                  dir="ltr"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  maxLength={63}
+                  value={handle}
+                  onChange={(e) => {
+                    setHandle(
+                      e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""),
+                    );
+                    setSignupErrors((errors) => ({
+                      ...errors,
+                      subdomain: undefined,
+                    }));
+                  }}
+                  aria-invalid={Boolean(signupErrors.subdomain)}
+                  aria-describedby={
+                    signupErrors.subdomain
+                      ? `${uid}-subdomain-error`
+                      : `${uid}-subdomain-hint`
+                  }
+                  className={cn(
+                    inputClass(Boolean(signupErrors.subdomain)),
+                    "text-start",
+                  )}
+                />
+              </Field>
+              <Field
+                id={id("password")}
+                label={ar ? "كلمة المرور" : "Password"}
+                required
+                hint={
+                  ar
+                    ? "٨ حروف على الأقل. هتدخل بيها على منصتك."
+                    : "At least 8 characters. You’ll sign in with it."
+                }
+                hintId={`${uid}-password-hint`}
+                error={signupErrors.password}
+                errorId={`${uid}-password-error`}
+              >
+                <input
+                  id={id("password")}
+                  name="password"
+                  type="password"
+                  dir="ltr"
+                  autoComplete="new-password"
+                  maxLength={255}
+                  aria-invalid={Boolean(signupErrors.password)}
+                  aria-describedby={
+                    signupErrors.password
+                      ? `${uid}-password-error`
+                      : `${uid}-password-hint`
+                  }
+                  className={cn(
+                    inputClass(Boolean(signupErrors.password)),
+                    "text-start",
+                  )}
+                />
+              </Field>
+            </div>
+          )}
+          {auto && !courses && (
             <label>
               {ar ? "نوع الأكاديمية" : "Academy type"}
               <select

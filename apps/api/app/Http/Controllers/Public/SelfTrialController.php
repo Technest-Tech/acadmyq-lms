@@ -8,10 +8,13 @@ use App\Demo\TrialAcademies;
 use App\Demo\WebTrials;
 use App\Http\Controllers\Controller;
 use App\Jobs\BuildTrialAcademyJob;
+use App\Services\Lms\TrainerSignup;
+use App\Support\Subdomain;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -21,11 +24,19 @@ use Illuminate\Validation\ValidationException;
  * A visitor opens their own trial: prove the email, wait for the build, get the login details.
  * Closing the page at any point loses nothing. The same email, proved again with a code, leads back
  * to the same trial ({@see WebTrials}).
+ *
+ * A request that names the courses product (`intent=courses`) goes through the same steps to a
+ * different end: the trainer's own, empty course platform ({@see TrainerSignup}), made in the
+ * request itself. A request that names no product is the school-management trial, as it always was.
  */
 final class SelfTrialController extends Controller
 {
-    public function status(): JsonResponse
+    public function status(Request $request): JsonResponse
     {
+        if ($request->query('intent') === TrainerSignup::INTENT) {
+            return $this->answer(['enabled' => TrainerSignup::enabled()]);
+        }
+
         return $this->answer(['enabled' => WebTrials::enabled()]);
     }
 
@@ -33,6 +44,9 @@ final class SelfTrialController extends Controller
     public function start(Request $request): JsonResponse
     {
         abort_unless(WebTrials::enabled(), 404);
+        if ($request->has('intent')) {
+            return $this->startCourses($request);
+        }
 
         return $this->sendCode($request->validate([
             'email' => ['required', 'email:rfc', 'max:180'],
@@ -53,6 +67,15 @@ final class SelfTrialController extends Controller
     public function back(Request $request): JsonResponse
     {
         abort_unless(WebTrials::enabled(), 404);
+        if ($request->has('intent')) {
+            abort_unless(TrainerSignup::enabled(), 404);
+
+            return $this->sendCode($request->validate([
+                'intent' => ['required', Rule::in([TrainerSignup::INTENT])],
+                'email' => ['required', 'email:rfc', 'max:180'],
+                'website' => ['prohibited'],
+            ]));
+        }
 
         return $this->sendCode($request->validate([
             'email' => ['required', 'email:rfc', 'max:180'],
@@ -75,6 +98,9 @@ final class SelfTrialController extends Controller
         }
         [$key,,$data] = $entry;
         Cache::forget('trial-send:'.$key); // The wait between codes is for codes nobody typed.
+        if (($data['intent'] ?? null) === TrainerSignup::INTENT) {
+            return $this->enterCourses($ref, $data);
+        }
         $email = $this->address($data['email']);
         $limit = 'trial-reserved:'.$key;
         $new = isset($data['academy']);
@@ -126,9 +152,60 @@ final class SelfTrialController extends Controller
         abort_unless(WebTrials::enabled(), 404);
         $ticket = $request->validate(['ticket' => ['required', 'string', 'size:64', 'alpha_num']])['ticket'];
         $lead = WebTrials::byTicket($ticket);
+        if ($lead === null && ($course = TrainerSignup::byTicket($ticket)) !== null) {
+            return $this->answer(TrainerSignup::state(...$course));
+        }
         abort_unless($lead !== null, 404);
 
         return $this->answer(WebTrials::state($lead));
+    }
+
+    /**
+     * Ask for a course platform. The address is checked now, so nobody waits for a code only to
+     * hear it is taken; whether the email already has an account is not said until it is proved.
+     */
+    private function startCourses(Request $request): JsonResponse
+    {
+        abort_unless(TrainerSignup::enabled(), 404);
+        if (is_string($request->input('subdomain'))) {
+            $request->merge(['subdomain' => Subdomain::normalize($request->input('subdomain'))]);
+        }
+        $data = $request->validate(TrainerSignup::rules());
+        if (TrainerSignup::addressTaken($data['subdomain'])) {
+            throw ValidationException::withMessages(['subdomain' => 'taken']);
+        }
+        // Kept with the code for ten minutes, so never as typed.
+        $data['password'] = Hash::make($data['password']);
+
+        return $this->sendCode($data);
+    }
+
+    /**
+     * The code was right: open the trainer's course platform, or lead back to the one they have.
+     * A failure keeps the code, so the same click works once the fault has passed.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function enterCourses(string $ref, array $data): JsonResponse
+    {
+        abort_unless(TrainerSignup::enabled(), 404);
+        $email = $this->address($data['email']);
+        try {
+            $found = app(TrainerSignup::class)->enter($data, $email);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => 'Trial setup unavailable.'], 503);
+        }
+        Cache::forget($ref);
+        if ($found['status'] !== 'READY') {
+            return $this->answer(['status' => $found['status']]);
+        }
+        if (! $found['existing']) {
+            TrainerSignup::welcome($found['academyId'], $email);
+        }
+
+        return $this->answer(['ticket' => TrainerSignup::ticket($found['academyId'], $email, WebTrials::PAGE_TTL)] + ($found['existing'] ? ['existing' => true] : []));
     }
 
     /** @param array<string, mixed> $data what the code will unlock, kept until it is typed */

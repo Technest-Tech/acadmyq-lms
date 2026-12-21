@@ -61,6 +61,7 @@ export function TrialAccess({
   ticket: opened = "",
   until,
   ar,
+  courses = false,
   restart,
   back,
   email,
@@ -71,6 +72,8 @@ export function TrialAccess({
   /** When the code stops working, for a page that was closed and reopened. */
   until?: number;
   ar: boolean;
+  /** A trainer's own course platform, not an academy trial: same steps, its own words. */
+  courses?: boolean;
   restart: () => void;
   /** Ask for a code to an email that already has a trial. */
   back: () => void;
@@ -100,14 +103,34 @@ export function TrialAccess({
     "البريد ده اتسجّل بيه طلب تجربة قبل كده. لو محتاج بيانات الدخول تواصل معانا.",
     "A trial was already requested with this email. Contact us if you need help signing in.",
   );
-  const none = t(
-    "مفيش تجربة مفتوحة بالبريد ده. ارجع وابدأ تجربة جديدة، أو جرّب بريد تاني.",
-    "There’s no trial on this email. Go back to start one, or try another address.",
+  const none = courses
+    ? t(
+        "مفيش منصة كورسات مفتوحة بالبريد ده. ارجع وافتح حساب جديد، أو جرّب بريد تاني.",
+        "There’s no course platform on this email. Go back to open one, or try another address.",
+      )
+    : t(
+        "مفيش تجربة مفتوحة بالبريد ده. ارجع وابدأ تجربة جديدة، أو جرّب بريد تاني.",
+        "There’s no trial on this email. Go back to start one, or try another address.",
+      );
+  const over = courses
+    ? t(
+        "تجربة منصتك خلصت، وكل اللي عليها محفوظ. كلّمنا نفعّل اشتراكك وتكمّل على نفس الحساب.",
+        "Your platform’s trial has ended and everything on it is kept. Message us to activate your subscription and carry on with the same account.",
+      )
+    : t(
+        "تجربتك بالبريد ده خلصت. كلّمنا ونكمّل معاك على نفس الأكاديمية.",
+        "The trial on this email has ended. Message us to carry on with the same academy.",
+      );
+  const hasAccount = t(
+    "البريد ده عليه حساب في Acadmyq بالفعل. ادخل بيه من صفحة الدخول، أو ارجع واستخدم بريد تاني.",
+    "This email already has an Acadmyq account. Sign in with it, or go back and use another email.",
   );
-  const over = t(
-    "تجربتك بالبريد ده خلصت. كلّمنا ونكمّل معاك على نفس الأكاديمية.",
-    "The trial on this email has ended. Message us to carry on with the same academy.",
+  const addressTaken = t(
+    "العنوان اللي اخترته اتحجز من شوية. ارجع واختار عنوان تاني.",
+    "The address you chose has just been taken. Go back and choose another.",
   );
+  /** Answers that end this code: there is nothing more to type. */
+  const final = [none, over, hasAccount, addressTaken];
   const offline = t(
     "إنت مش متصل بالإنترنت. اتأكد من الاتصال وجرّب تاني.",
     "You’re offline. Check your connection and try again.",
@@ -201,8 +224,22 @@ export function TrialAccess({
           clearTrial();
           setDeadNonce(nonce);
           setError(reply.status === "NONE" ? none : over);
+        } else if (
+          reply?.status === "ACCOUNT_EXISTS" ||
+          reply?.status === "ADDRESS_TAKEN"
+        ) {
+          clearTrial();
+          setDeadNonce(nonce);
+          setError(
+            reply.status === "ACCOUNT_EXISTS" ? hasAccount : addressTaken,
+          );
         } else if (typeof tk === "string" && tk) {
-          saveTrial({ email, ticket: tk, until: Date.now() + TICKET_MS });
+          saveTrial({
+            email,
+            ticket: tk,
+            until: Date.now() + TICKET_MS,
+            ...(courses ? { product: "courses" as const } : {}),
+          });
           setExisting(reply?.existing === true);
           setPoll("wait");
           setTicket(tk);
@@ -265,43 +302,66 @@ export function TrialAccess({
       {result && !result.expires && result.password === null ? (
         <div className="space-y-4">
           <h2 className="text-2xl font-bold">
-            {t("الدخول لأكاديميتك", "Sign in to your academy")}
+            {courses
+              ? t("الدخول لمنصتك", "Sign in to your course platform")
+              : t("الدخول لأكاديميتك", "Sign in to your academy")}
           </h2>
           <p>
-            {t(
-              "التجربة انتهت. افتح صفحة الدخول واستخدم بيانات حسابك الحالية.",
-              "The trial has ended. Sign in using your current account details.",
-            )}
+            {courses
+              ? t(
+                  "اشتراكك مفعّل. افتح صفحة الدخول وادخل ببريدك وكلمة المرور.",
+                  "Your subscription is active. Sign in with your email and password.",
+                )
+              : t(
+                  "التجربة انتهت. افتح صفحة الدخول واستخدم بيانات حسابك الحالية.",
+                  "The trial has ended. Sign in using your current account details.",
+                )}
           </p>
           <a className="aq-btn primary inline-block" href={result.url}>
-            {t("ادخل على أكاديميتك", "Log in to your academy")}
+            {courses
+              ? t("ادخل على منصتك", "Log in to your platform")
+              : t("ادخل على أكاديميتك", "Log in to your academy")}
           </a>
         </div>
       ) : result ? (
         <div className="space-y-4">
           <h2 className="text-2xl font-bold">
-            {t("أكاديميتك جاهزة", "Your academy is ready")}
+            {courses
+              ? t("منصة كورساتك جاهزة", "Your course platform is ready")
+              : t("أكاديميتك جاهزة", "Your academy is ready")}
           </h2>
           {existing && (
             <p>
-              {t(
-                "عندك أكاديمية مفتوحة بالبريد ده، ففتحناهالك زي ما سيبتها.",
-                "You already have an academy on this email, so here it is as you left it.",
-              )}
+              {courses
+                ? t(
+                    "عندك منصة مفتوحة بالبريد ده، وده رابط الدخول ليها زي ما سيبتها.",
+                    "You already have a course platform on this email. Here is the way in, as you left it.",
+                  )
+                : t(
+                    "عندك أكاديمية مفتوحة بالبريد ده، ففتحناهالك زي ما سيبتها.",
+                    "You already have an academy on this email, so here it is as you left it.",
+                  )}
             </p>
           )}
           <p>
-            {t(
-              "احفظ بيانات الدخول. لو ضاعت منك، افتح صفحة التجربة واختار «ارجع لتجربتك» وهنبعتلك كود على بريدك.",
-              "Save your sign-in details. If you lose them, open the trial page, choose “Return to your trial” and we’ll email you a code.",
-            )}
+            {courses
+              ? t(
+                  "ادخل ببريدك وكلمة المرور اللي اخترتها. لو ضاع منك الرابط، افتح الصفحة دي واختار «ارجع لمنصتك» وهنبعتلك كود على بريدك.",
+                  "Sign in with your email and the password you chose. If you lose the link, open this page, choose “Return to it” and we’ll email you a code.",
+                )
+              : t(
+                  "احفظ بيانات الدخول. لو ضاعت منك، افتح صفحة التجربة واختار «ارجع لتجربتك» وهنبعتلك كود على بريدك.",
+                  "Save your sign-in details. If you lose them, open the trial page, choose “Return to your trial” and we’ll email you a code.",
+                )}
           </p>
           {result.expires && (
             <p>
-              {t(
-                "تجربتك المجانية (٥ أيام) بتنتهي: ",
-                "Your 5-day free trial ends: ",
-              )}
+              {courses
+                ? t("تجربتك بتنتهي: ", "Your trial ends: ")
+                : t(
+                    "تجربتك المجانية (٥ أيام) بتنتهي: ",
+                    "Your 5-day free trial ends: ",
+                  )}
               <time dateTime={result.expires} className="font-semibold">
                 {new Intl.DateTimeFormat(ar ? "ar-EG" : "en-GB", {
                   weekday: "long",
@@ -392,7 +452,9 @@ export function TrialAccess({
             target="_blank"
             rel="noopener noreferrer"
           >
-            {t("ادخل على أكاديميتك", "Log in to your academy")}
+            {courses
+              ? t("ادخل على منصتك", "Log in to your platform")
+              : t("ادخل على أكاديميتك", "Log in to your academy")}
           </a>
         </div>
       ) : ticket ? (
@@ -400,10 +462,12 @@ export function TrialAccess({
           <p role={poll === "wait" ? "status" : "alert"}>
             {
               {
-                wait: t(
-                  "بنجهز أكاديميتك… ده عادةً بياخد كام دقيقة. تقدر تقفل الصفحة، هنبعتلك على بريدك أول ما تجهز.",
-                  "Preparing your academy… this usually takes a few minutes. You can close this page, we’ll email you when it’s ready.",
-                ),
+                wait: courses
+                  ? t("بنفتح منصتك…", "Opening your course platform…")
+                  : t(
+                      "بنجهز أكاديميتك… ده عادةً بياخد كام دقيقة. تقدر تقفل الصفحة، هنبعتلك على بريدك أول ما تجهز.",
+                      "Preparing your academy… this usually takes a few minutes. You can close this page, we’ll email you when it’s ready.",
+                    ),
                 offline: t(
                   "النت فصل. هنكمل لوحدنا أول ما يرجع، أو دوس «حاول تاني».",
                   "You’re offline. We’ll continue when you’re back online, or press Retry.",
@@ -412,14 +476,24 @@ export function TrialAccess({
                   "التجهيز أخد وقت أكتر من المتوقع. طلبك لسه محفوظ، دوس «حاول تاني» أو استنى رسالتنا على بريدك.",
                   "This is taking longer than expected. Your request is saved. Press Retry, or wait for our email.",
                 ),
-                failed: t(
-                  "معرفناش نجهز أكاديميتك. كلّمنا على واتساب وهنساعدك على طول.",
-                  "We couldn’t set up your academy. Message us on WhatsApp and we’ll help right away.",
-                ),
-                gone: t(
-                  "الرابط ده انتهت صلاحيته، بس تجربتك محفوظة. هنبعتلك كود على بريدك وترجع لها.",
-                  "This link has expired, but your trial is safe. We’ll email you a code to get back to it.",
-                ),
+                failed: courses
+                  ? t(
+                      "معرفناش نفتح منصتك. كلّمنا على واتساب وهنساعدك على طول.",
+                      "We couldn’t open your course platform. Message us on WhatsApp and we’ll help right away.",
+                    )
+                  : t(
+                      "معرفناش نجهز أكاديميتك. كلّمنا على واتساب وهنساعدك على طول.",
+                      "We couldn’t set up your academy. Message us on WhatsApp and we’ll help right away.",
+                    ),
+                gone: courses
+                  ? t(
+                      "الرابط ده انتهت صلاحيته، بس حسابك محفوظ. هنبعتلك كود على بريدك وترجع له.",
+                      "This link has expired, but your account is safe. We’ll email you a code to get back to it.",
+                    )
+                  : t(
+                      "الرابط ده انتهت صلاحيته، بس تجربتك محفوظة. هنبعتلك كود على بريدك وترجع لها.",
+                      "This link has expired, but your trial is safe. We’ll email you a code to get back to it.",
+                    ),
                 over,
               }[poll]
             }{" "}
@@ -440,7 +514,9 @@ export function TrialAccess({
             )}
             {poll === "gone" && (
               <button type="button" className="aq-btn primary" onClick={back}>
-                {t("ارجع لتجربتك", "Return to your trial")}
+                {courses
+                  ? t("ارجع لمنصتك", "Return to your course platform")
+                  : t("ارجع لتجربتك", "Return to your trial")}
               </button>
             )}
             {(poll === "failed" || poll === "gone") && (
@@ -462,7 +538,7 @@ export function TrialAccess({
             </bdi>
             {t(". الكود صالح لمدة ١٠ دقايق.", ". It’s valid for 10 minutes.")}
           </p>
-          {error === none || error === over ? null : expired ? (
+          {final.includes(error) ? null : expired ? (
             <p role="alert" className="font-semibold">
               {t(
                 "الكود انتهت صلاحيته. ارجع واطلب كود جديد.",
@@ -528,6 +604,11 @@ export function TrialAccess({
               {error}{" "}
               {(error === fail || error === duplicate || error === over) &&
                 whatsapp}
+              {error === hasAccount && (
+                <a href="/login" className="underline">
+                  {t("صفحة الدخول", "Sign in")}
+                </a>
+              )}
             </p>
           )}
         </form>

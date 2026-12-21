@@ -42,6 +42,8 @@ export default async function ContactPage({
   const custom = q.product === "custom";
   const ready = !courses && !custom;
   const trial = ready && q.intent === "trial";
+  // The course platform's own start: the trial form, asking the server for that product by name.
+  const start = courses && q.intent === "trial";
   const subscribe = ready && q.intent === "subscribe";
   const choice = trial || subscribe ? selectionFrom(q) : undefined;
   if (subscribe && !choice) redirect("/#pricing");
@@ -60,13 +62,17 @@ export default async function ContactPage({
                 ? ar
                   ? "جرّب النظام باسم أكاديميتك لمدة ٥ أيام"
                   : "Try your own academy for 5 days"
-                : custom
+                : start
                   ? ar
-                    ? "احجز مكالمة أو ميتنج واحكيلنا فكرتك"
-                    : "Book a call or meeting and tell us your idea"
-                  : ar
-                    ? "احجز مكالمة أو ميتنج"
-                    : "Book a call or meeting"}
+                    ? "افتح منصة كورساتك"
+                    : "Open your course platform"
+                  : custom
+                    ? ar
+                      ? "احجز مكالمة أو ميتنج واحكيلنا فكرتك"
+                      : "Book a call or meeting and tell us your idea"
+                    : ar
+                      ? "احجز مكالمة أو ميتنج"
+                      : "Book a call or meeting"}
           </h1>
           <p>
             {subscribe
@@ -77,13 +83,17 @@ export default async function ContactPage({
                 ? ar
                   ? "الخمسة أيام بيبدأوا من وقت ما حسابك يجهز. التجربة مجانية ومش محتاج بطاقة دفع."
                   : "Your five free days start when your account is ready. No card required."
-                : custom
+                : start
                   ? ar
-                    ? "مش لازم تكون مرتّب كل حاجة. اكتب اللي في بالك وسيب رقمك، وهنكلمك نفهم منك ونقولك نقدر نعمله إزاي وهيتكلف كام."
-                    : "You don’t need it all figured out. Write what you have in mind and leave your number. We’ll call to understand it, then tell you how we’d build it and what it would cost."
-                  : ar
-                    ? "نظام لأكاديميتك، منصة لكورساتك، أو موقع معمول ليك مخصوص. سيب رقمك وهنكلمك نفهم منك ونوريك اللي يناسبك."
-                    : "A system for your academy, a platform for your courses, or a website made just for you. Leave your number and we’ll call to understand what you need and show you what fits."}
+                    ? "حساب باسمك تبدأ عليه كورساتك، من غير بيانات تجريبية ومن غير بطاقة دفع."
+                    : "An account of your own to start your courses on, with no sample data and no card."
+                  : custom
+                    ? ar
+                      ? "مش لازم تكون مرتّب كل حاجة. اكتب اللي في بالك وسيب رقمك، وهنكلمك نفهم منك ونقولك نقدر نعمله إزاي وهيتكلف كام."
+                      : "You don’t need it all figured out. Write what you have in mind and leave your number. We’ll call to understand it, then tell you how we’d build it and what it would cost."
+                    : ar
+                      ? "نظام لأكاديميتك، منصة لكورساتك، أو موقع معمول ليك مخصوص. سيب رقمك وهنكلمك نفهم منك ونوريك اللي يناسبك."
+                      : "A system for your academy, a platform for your courses, or a website made just for you. Leave your number and we’ll call to understand what you need and show you what fits."}
           </p>
           {plan && choice && (
             <div className="my-5 rounded-2xl border border-blue-100 bg-white p-5">
@@ -146,7 +156,11 @@ export default async function ContactPage({
                     plan.query
                   : trial
                     ? "/contact?product=management"
-                    : "/contact?intent=trial"
+                    : start
+                      ? "/contact?product=courses"
+                      : courses
+                        ? "/contact?intent=trial&product=courses"
+                        : "/contact?intent=trial"
               }
               className="aq-text"
             >
@@ -158,13 +172,17 @@ export default async function ContactPage({
                   : ar
                     ? "اطلب الاشتراك"
                     : "Request subscription"
-                : trial
+                : trial || start
                   ? ar
                     ? "عايز حد يشرحلي الأول"
                     : "Show me how it works first"
-                  : ar
-                    ? "عندك أكاديمية؟ جرّب النظام مجانًا"
-                    : "Run an academy? Try it free"}
+                  : courses
+                    ? ar
+                      ? "جاهز تبدأ؟ افتح منصتك دلوقتي"
+                      : "Ready to start? Open your platform now"
+                    : ar
+                      ? "عندك أكاديمية؟ جرّب النظام مجانًا"
+                      : "Run an academy? Try it free"}
             </Link>
             {plan && (
               <Link href="/contact?product=management" className="aq-text">
@@ -208,11 +226,12 @@ export default async function ContactPage({
           )}
         </div>
         <DemoForm
-          key={String(trial) + offer + String(q.product)}
+          key={String(trial) + String(start) + offer + String(q.product)}
           t={t}
           locale={locale}
           subscribe={subscribe}
-          trial={trial}
+          trial={trial || start}
+          courses={start}
           offer={offer}
           defaultProduct={
             custom

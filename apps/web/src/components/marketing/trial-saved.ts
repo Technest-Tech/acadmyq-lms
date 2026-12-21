@@ -8,6 +8,8 @@ export type SavedTrial = {
   until: number;
   nonce?: string;
   ticket?: string;
+  /** Set for a course platform sign-up, so the academy trial page does not pick it up, nor the reverse. */
+  product?: "courses";
 };
 
 const KEY = "aq-trial";

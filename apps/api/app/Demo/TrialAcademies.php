@@ -174,7 +174,7 @@ final class TrialAcademies
         }
 
         $academyId = (string) $lead->trial_academy_id;
-        $academy = self::asPlatform(fn () => DB::table('academies')->where('id', $academyId)->first(['id', 'subdomain']));
+        $academy = self::asPlatform(fn () => DB::table('academies')->where('id', $academyId)->first(['id', 'subdomain', 'client_type']));
 
         $removed = [];
         if ($academy !== null) {
@@ -185,7 +185,11 @@ final class TrialAcademies
                 fn () => $this->modules->current($academyId, 'MANAGEMENT'),
             );
             $paying = $sub !== null && $sub->status === 'ACTIVE' && ! $sub->is_trial;
-            if ((string) $academy->subdomain !== (string) $lead->trial_subdomain || $paying) {
+            // A trial is only ever a sample of the management system. Any other kind of client at
+            // this id is somebody's own account (a trainer's course platform, say), whatever its
+            // subscription says.
+            $ours = (string) $academy->client_type === 'MANAGEMENT';
+            if ((string) $academy->subdomain !== (string) $lead->trial_subdomain || $paying || ! $ours) {
                 throw ValidationException::withMessages([
                     'trial' => 'This account is no longer a trial (it was activated or renamed). Delete it from the client page if you really mean to.',
                 ]);

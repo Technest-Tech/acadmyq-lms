@@ -5,10 +5,13 @@ import { trialPost } from "./trial-post";
 /** Back to a trial opened earlier: the email it was opened with, then the code sent to it. */
 export function TrialReturn({
   ar,
+  courses = false,
   sent,
   cancel,
 }: {
   ar: boolean;
+  /** Back to a course platform, not to an academy trial. */
+  courses?: boolean;
   sent: (nonce: string, email: string) => void;
   cancel: () => void;
 }) {
@@ -27,7 +30,10 @@ export function TrialReturn({
     setPending(true);
     setError("");
     try {
-      const res = await trialPost("back", { email });
+      const res = await trialPost(
+        "back",
+        courses ? { email, intent: "courses" } : { email },
+      );
       if (res.ok) return sent((await res.json()).nonce, email);
       setError(
         res.status === 429
@@ -59,13 +65,20 @@ export function TrialReturn({
       noValidate
     >
       <h2 className="text-2xl font-bold">
-        {t("ارجع لتجربتك", "Return to your trial")}
+        {courses
+          ? t("ارجع لمنصتك", "Return to your course platform")
+          : t("ارجع لتجربتك", "Return to your trial")}
       </h2>
       <p>
-        {t(
-          "اكتب البريد اللي فتحت بيه التجربة وهنبعتلك كود، وبعده تظهرلك بيانات الدخول.",
-          "Enter the email you opened the trial with. We’ll send a code, then show your sign-in details.",
-        )}
+        {courses
+          ? t(
+              "اكتب البريد اللي فتحت بيه حسابك وهنبعتلك كود، وبعده يظهرلك رابط الدخول.",
+              "Enter the email you opened your account with. We’ll send a code, then show your sign-in link.",
+            )
+          : t(
+              "اكتب البريد اللي فتحت بيه التجربة وهنبعتلك كود، وبعده تظهرلك بيانات الدخول.",
+              "Enter the email you opened the trial with. We’ll send a code, then show your sign-in details.",
+            )}
       </p>
       <div>
         <label htmlFor="trial-back-email" className="font-semibold">
@@ -98,7 +111,9 @@ export function TrialReturn({
           disabled={pending}
           onClick={cancel}
         >
-          {t("تجربة جديدة", "New trial")}
+          {courses
+            ? t("حساب جديد", "New account")
+            : t("تجربة جديدة", "New trial")}
         </button>
       </div>
     </form>

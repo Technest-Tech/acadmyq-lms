@@ -37,6 +37,8 @@ export function Showcase({
       : "#tour"
     : process.env.NEXT_PUBLIC_SHOWCASE_URL;
   const page = courses ? t.coursePlatform : t.academyManagement;
+  // The trial form, told which product the visitor came for: the server opens a course platform.
+  const startCourses = "/contact?intent=trial&product=courses";
   const Arrow = ar ? ArrowLeft : ArrowRight;
   const display = (n: number) => money(n, locale);
   const heading = courses
@@ -130,7 +132,7 @@ export function Showcase({
             <a
               href={
                 courses
-                  ? "#tour"
+                  ? startCourses
                   : home
                     ? "/contact?intent=trial"
                     : demo || "/contact?intent=trial"
@@ -139,8 +141,8 @@ export function Showcase({
             >
               {courses
                 ? ar
-                  ? "استكشف الشاشات"
-                  : "View screens"
+                  ? "ابدأ منصتك دلوقتي"
+                  : "Start your platform"
                 : home
                   ? ar
                     ? "جرّب مجانًا ٥ أيام"
@@ -155,8 +157,8 @@ export function Showcase({
               <Arrow size={20} />
             </a>
             {courses ? (
-              <a className="aq-btn light" href="#pricing">
-                {t.nav.pricing}
+              <a className="aq-btn light" href="#tour">
+                {ar ? "استكشف الشاشات" : "View screens"}
               </a>
             ) : home ? (
               <a
@@ -332,6 +334,16 @@ export function Showcase({
               <Arrow size={18} />
             </a>
             <a className="aq-btn light" href="/contact">
+              {ar ? "احجز مكالمة أو ميتنج" : "Book a call or meeting"}
+            </a>
+          </div>
+        ) : courses ? (
+          <div className="aq-actions">
+            <a className="aq-btn primary" href={startCourses}>
+              {ar ? "ابدأ منصتك دلوقتي" : "Start your platform"}
+              <Arrow size={18} />
+            </a>
+            <a className="aq-btn light" href="/contact?product=courses">
               {ar ? "احجز مكالمة أو ميتنج" : "Book a call or meeting"}
             </a>
           </div>
