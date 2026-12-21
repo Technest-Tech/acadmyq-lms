@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Crm;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Scheduling\Concerns\InteractsWithScheduling;
+use App\Services\Crm\LeadCommissions;
 use App\Services\Crm\LeadReminders;
 use App\Services\Whatsapp\WasenderClient;
 use App\Services\Whatsapp\WhatsAppSender;
@@ -49,6 +50,8 @@ final class WorkController extends Controller
             'departments' => array_map(fn (array $d): array => $manager ? $d : ['code' => $d['code'], 'name' => $d['name']], $departments),
             'my_departments' => $mine,
             'reminders' => $manager ? LeadReminders::settings($academy) : null,
+            // The commission for a lead in no section; each section carries its own.
+            'commission_minor' => $manager ? (int) (DB::table('crm_settings')->where('academy_id', $academy)->value('commission_minor') ?? 0) : null,
         ]);
     }
 
@@ -66,6 +69,8 @@ final class WorkController extends Controller
             'departments.*.members.*' => ['uuid'],
             'departments.*.group_jid' => ['nullable', 'string', 'regex:/^[0-9-]+@g\.us$/'],
             'departments.*.group_name' => ['nullable', 'string', 'max:120'],
+            'departments.*.commission_minor' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:99999999'],
+            'commission_minor' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:99999999'],
             'reminders' => ['present', 'array'],
             'reminders.enabled' => ['required', 'boolean'],
             'reminders.times' => ['present', 'array', 'max:6'],
@@ -82,6 +87,7 @@ final class WorkController extends Controller
                 'members' => array_values(array_unique(array_filter($d['members'], fn (string $id): bool => isset($team[$id])))),
                 'group_jid' => $d['group_jid'] ?? null,
                 'group_name' => ($d['group_jid'] ?? null) ? ($d['group_name'] ?? null) : null,
+                'commission_minor' => isset($d['commission_minor']) ? (int) $d['commission_minor'] : null,
             ];
         }
         $times = $data['reminders']['times'];
@@ -96,6 +102,9 @@ final class WorkController extends Controller
             [['academy_id' => $academy, 'departments' => json_encode($departments), 'reminders' => json_encode($reminders)]],
             ['academy_id'], ['departments', 'reminders'],
         );
+        if (array_key_exists('commission_minor', $data)) {
+            DB::table('crm_settings')->where('academy_id', $academy)->update(['commission_minor' => $data['commission_minor'] ?: null]);
+        }
         // A lead filed under a section that no longer exists would be in nobody's list.
         $codes = array_column($departments, 'code');
         DB::table('crm_leads')->whereNotNull('department')->when($codes !== [], fn ($q) => $q->whereNotIn('department', $codes))
@@ -103,6 +112,34 @@ final class WorkController extends Controller
         Audit::log('crm.team', 'academy', $academy, $academy, $this->ctx()->userId, $this->ctx()->role, after: ['departments' => $departments, 'reminders' => $reminders]);
 
         return response()->json(['departments' => $departments, 'reminders' => $reminders]);
+    }
+
+    /**
+     * GET /api/crm/workspace/commissions?year&month — the month's commissions. A manager sees
+     * every rep's; anybody else sees their own.
+     */
+    public function commissions(Request $request): JsonResponse
+    {
+        Gate::authorize('crm.read');
+        $data = $request->validate([
+            'year' => ['required', 'integer', 'min:2000', 'max:2100'],
+            'month' => ['required', 'integer', 'min:1', 'max:12'],
+        ]);
+        $manager = in_array($this->ctx()->role, LeadWork::MANAGERS, true);
+
+        return response()->json(LeadCommissions::report((int) $data['year'], (int) $data['month'], $manager ? null : (string) $this->ctx()->userId)
+            + ['can_void' => $manager]);
+    }
+
+    /** DELETE /api/crm/workspace/commissions/{id} — a manager takes a commission back. */
+    public function voidCommission(string $id): JsonResponse
+    {
+        Gate::authorize('crm.manage');
+        abort_unless(in_array($this->ctx()->role, LeadWork::MANAGERS, true), 403);
+        $done = DB::transaction(fn (): bool => LeadCommissions::void($id, $this->currentAcademyId(), (string) $this->ctx()->userId, $this->ctx()->role));
+        abort_unless($done, 404);
+
+        return response()->json(['ok' => true]);
     }
 
     /** GET /api/crm/workspace/groups — the WhatsApp groups the academy's number is in. */
@@ -256,6 +293,9 @@ final class WorkController extends Controller
         }
 
         LeadWork::write($lead, $changes, $actor, ['event' => 'CONTACT', 'result' => $result], $data['note'] ?? null);
+        if ($result === 'CONFIRMED') {
+            LeadCommissions::earn($lead, (string) $actor, $this->ctx()->role, $now);
+        }
         Audit::log('crm_lead.follow_up', 'crm_lead', $id, $lead->academy_id, $actor, $this->ctx()->role, after: $changes);
 
         return response()->json(['ok' => true]);

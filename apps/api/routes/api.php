@@ -1344,6 +1344,8 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::patch('/crm/workspace', [WorkController::class, 'configure']);
         Route::put('/crm/workspace/team', [WorkController::class, 'organise']);
         Route::get('/crm/workspace/groups', [WorkController::class, 'groups']);
+        Route::get('/crm/workspace/commissions', [WorkController::class, 'commissions']);
+        Route::delete('/crm/workspace/commissions/{id}', [WorkController::class, 'voidCommission'])->whereUuid('id');
         Route::post('/crm/workspace/reminders/send', [WorkController::class, 'remindNow'])->middleware('throttle:6,1');
         Route::post('/crm/leads/{id}/assign', [WorkController::class, 'assign'])->whereUuid('id');
         Route::post('/crm/leads/{id}/follow-up', [WorkController::class, 'followUp'])->whereUuid('id');

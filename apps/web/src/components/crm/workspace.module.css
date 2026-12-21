@@ -991,3 +991,70 @@
     gap: 4px;
   }
 }
+
+/* The commissions window: a month switcher, each rep's total, then the leads behind it. */
+.monthBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.monthBar button {
+  min-width: 40px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--crm-line);
+  border-radius: 12px;
+}
+.commissionTotals,
+.commissionRows {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.commissionTotals li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 14px;
+  background: #e6f4ef;
+  color: #084e49;
+  font-weight: 700;
+}
+.commissionTotals strong {
+  font-size: 1.05rem;
+  font-variant-numeric: tabular-nums;
+}
+.commissionRows li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 2px;
+  border-bottom: 1px solid var(--crm-line);
+}
+.commissionRows li > div {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+.commissionRows small {
+  color: var(--muted-foreground);
+}
+.commissionRows bdi {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.commissionRows button {
+  min-width: 40px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--destructive);
+}

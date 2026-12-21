@@ -21,6 +21,7 @@ import {
   Plus,
   Search,
   Settings2,
+  HandCoins,
   UserRound,
   UserRoundCheck,
   UsersRound,
@@ -116,6 +117,7 @@ type Props = {
   onOpen: (action: LeadEvent, lead: LeadRow) => void;
   onNew: () => void;
   onSettings: () => void;
+  onCommissions: () => void;
   onClaim: (conflict: boolean) => void;
   board: ReactNode;
   error: boolean;
@@ -172,6 +174,7 @@ export function Workspace({
   onOpen,
   onNew,
   onSettings,
+  onCommissions,
   onClaim,
   board,
   error,
@@ -505,6 +508,13 @@ export function Workspace({
             </p>
           </div>
           <div className={styles.tools}>
+            <button
+              aria-label={t("work.commission.title")}
+              title={t("work.commission.title")}
+              onClick={onCommissions}
+            >
+              <HandCoins size={20} />
+            </button>
             {admin && manage && (
               <button
                 disabled={!workspace}

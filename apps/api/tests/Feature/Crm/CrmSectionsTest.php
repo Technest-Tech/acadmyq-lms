@@ -261,3 +261,59 @@ it('counts the four kinds of waiting, and keeps hand-set stages to the manager',
     Sanctum::actingAs($this->owner);
     $this->patchJson("/api/crm/leads/{$this->loose}", ['status' => 'INTERESTED'])->assertOk();
 });
+
+it('pays the rep the section commission when they confirm a payment, on their salary, once', function () {
+    $this->putJson('/api/crm/workspace/team', [
+        'departments' => [
+            ['code' => 'fr', 'name' => 'القسم الفرنسي', 'members' => [$this->french->id], 'group_jid' => null, 'group_name' => null, 'commission_minor' => 15000],
+            ['code' => 'en', 'name' => 'القسم الإنجليزي', 'members' => [$this->english->id], 'group_jid' => null, 'group_name' => null, 'commission_minor' => 10000],
+        ],
+        'reminders' => ['enabled' => false, 'times' => [], 'group_jid' => null, 'group_name' => null],
+        'commission_minor' => 5000,
+    ])->assertOk();
+    $this->getJson('/api/crm/workspace')->assertJsonPath('departments.0.commission_minor', 15000)->assertJsonPath('commission_minor', 5000);
+
+    // Mona is on the staff list, so her commission lands on her salary; Sara is not.
+    $this->asAcademy($this->academy);
+    $staffId = (string) Str::uuid();
+    DB::table('staff')->insert(['id' => $staffId, 'academy_id' => $this->academy, 'user_id' => $this->french->id, 'full_name' => 'Mona French',
+        'department' => 'OTHER', 'salary_minor' => 500000, 'currency' => 'EGP', 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+    $this->clearTenantContext();
+
+    $pay = function (object $rep, string $lead): void {
+        Sanctum::actingAs($rep);
+        $this->postJson("/api/crm/leads/{$lead}/assign", ['version' => 0, 'assignee_id' => $rep->id])->assertOk();
+        $this->postJson("/api/crm/leads/{$lead}/follow-up", ['version' => 1, 'result' => 'PENDING', 'quote_minor' => 120000, 'quote_currency' => 'EGP'])->assertOk();
+        $this->postJson("/api/crm/leads/{$lead}/follow-up", ['version' => 2, 'result' => 'CONFIRMED'])->assertOk();
+    };
+    $pay($this->french, $this->fr);
+    $pay($this->french, $this->loose);
+    $pay($this->english, $this->en);
+
+    // A rep sees her own month; the reward is on her salary.
+    Sanctum::actingAs($this->french);
+    $mine = $this->getJson('/api/crm/workspace/commissions?year=2026&month=5')->assertOk()->json();
+    expect($mine['can_void'])->toBeFalse();
+    expect($mine['totals'])->toHaveCount(1);
+    expect($mine['totals'][0])->toMatchArray(['rep_name' => 'Mona French', 'leads' => 2, 'amount_minor' => 20000, 'currency' => 'EGP']);
+    expect(collect($mine['rows'])->pluck('on_salary')->unique()->all())->toBe([true]);
+
+    Sanctum::actingAs($this->owner);
+    $salary = collect($this->getJson('/api/staff-salaries?year=2026&month=5')->assertOk()->json('rows'))->firstWhere('id', $staffId);
+    expect($salary['net_minor'])->toBe(520000);
+
+    $all = $this->getJson('/api/crm/workspace/commissions?year=2026&month=5')->assertOk()->json();
+    expect($all['can_void'])->toBeTrue();
+    expect(collect($all['totals'])->pluck('amount_minor', 'rep_name')->all())->toBe(['Mona French' => 20000, 'Sara English' => 10000]);
+    expect(collect($all['rows'])->firstWhere('lead_name', 'Emily')['on_salary'])->toBeFalse();
+
+    // The owner takes one back: it leaves the report and the salary.
+    $id = collect($all['rows'])->firstWhere('lead_name', 'No Section')['id'];
+    Sanctum::actingAs($this->french);
+    $this->deleteJson("/api/crm/workspace/commissions/{$id}")->assertForbidden();
+    Sanctum::actingAs($this->owner);
+    $this->deleteJson("/api/crm/workspace/commissions/{$id}")->assertOk();
+    $salary = collect($this->getJson('/api/staff-salaries?year=2026&month=5')->assertOk()->json('rows'))->firstWhere('id', $staffId);
+    expect($salary['net_minor'])->toBe(515000);
+    expect($this->getJson('/api/crm/workspace/commissions?year=2026&month=5')->json('rows'))->toHaveCount(2);
+});

@@ -38,7 +38,12 @@ export function TeamSettings({
       members: d.members ?? [],
       group_jid: d.group_jid ?? null,
       group_name: d.group_name ?? null,
+      commission_minor: d.commission_minor ?? null,
     })),
+  );
+  // Leads in no section pay this; each section carries its own figure.
+  const [commission, setCommission] = useState<number | null>(
+    workspace.commission_minor || null,
   );
   const [reminders, setReminders] = useState<SalesReminders>(
     () =>
@@ -126,6 +131,33 @@ export function TeamSettings({
     );
   }
 
+  /** A money field typed in whole units and kept in minor units; empty = no commission. */
+  function amount(
+    label: string,
+    minor: number | null,
+    onChange: (minor: number | null) => void,
+  ) {
+    return (
+      <label>
+        {label}
+        <input
+          dir="ltr"
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="0.01"
+          aria-label={label}
+          value={minor ? String(minor / 100) : ""}
+          placeholder="0"
+          onChange={(e) => {
+            const value = Math.round(Number(e.target.value) * 100);
+            onChange(value > 0 ? value : null);
+          }}
+        />
+      </label>
+    );
+  }
+
   async function save() {
     const codes = sections.map((s) => s.code.trim().toLowerCase());
     if (
@@ -146,6 +178,7 @@ export function TeamSettings({
           code: codes[i] ?? s.code,
         })),
         reminders: { ...reminders, times: reminders.times.filter(Boolean) },
+        commission_minor: commission,
       });
       setDirty(false);
       onSaved();
@@ -302,6 +335,11 @@ export function TeamSettings({
               ))}
             </div>
           </div>
+          {amount(
+            t("commission.perSection"),
+            section.commission_minor,
+            (commission_minor) => edit(index, { commission_minor }),
+          )}
           {groupSelect(
             t("sections.group"),
             section.group_jid,
@@ -321,6 +359,15 @@ export function TeamSettings({
           </button>
         </fieldset>
       ))}
+      {amount(
+        t(sections.length ? "commission.general" : "commission.all"),
+        commission,
+        (value) => {
+          setDirty(true);
+          setCommission(value);
+        },
+      )}
+      <small>{t("commission.settingHint")}</small>
       <datalist id="crm-section-codes">
         <option value="fr" />
         <option value="en" />
@@ -340,6 +387,7 @@ export function TeamSettings({
                 members: [],
                 group_jid: null,
                 group_name: null,
+                commission_minor: null,
               },
             ]);
           }}

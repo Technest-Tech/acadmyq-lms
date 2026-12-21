@@ -8438,6 +8438,22 @@
         "trial": "Finished the trial, not enrolled",
         "payment": "Asked to pay, not paid yet"
       },
+      "commission": {
+        "title": "Commissions",
+        "prev": "Previous month",
+        "next": "Next month",
+        "loading": "Loading…",
+        "error": "Could not load commissions. Try again.",
+        "empty": "No commissions this month.",
+        "leads": "{count, plural, one {# lead} other {# leads}}",
+        "offSalary": "not on salary",
+        "void": "Take back the commission for {name}",
+        "hint": "A commission is earned the moment the rep confirms the payment, and is added as a reward to their salary for that month.",
+        "perSection": "Commission per paying lead",
+        "general": "Commission for a lead in no section",
+        "all": "Commission per paying lead",
+        "settingHint": "Leave empty for no commission. It is added to the salary of a rep who is on the team list."
+      },
       "step": {
         "trial": "Book a trial",
         "pay": "Request payment",

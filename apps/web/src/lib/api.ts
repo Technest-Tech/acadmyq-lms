@@ -7276,7 +7276,7 @@ export type LeadAction = "REPLY" | "CONTACT" | "CONFIRM_TRIAL" | "TRIAL_FEEDBACK
 export type ContactResult = "CONTACTED" | "NO_REPLY" | "LATER" | "INTERESTED" | "PENDING" | "CONFIRMED" | "CANCEL_PAYMENT" | "LOST";
 export type LeadDelays = Record<"before" | "after" | "payment" | "retry", number>;
 /** A sales section. `members` and the group come only to a manager. */
-export type SalesDepartment = {code: string; name: string; members?: string[]; group_jid?: string | null; group_name?: string | null};
+export type SalesDepartment = {code: string; name: string; members?: string[]; group_jid?: string | null; group_name?: string | null; commission_minor?: number | null};
 export type SalesReminders = {enabled: boolean; times: string[]; group_jid: string | null; group_name: string | null};
 export type SalesWorkspace = {
   team: Record<string, string>;
@@ -7285,10 +7285,23 @@ export type SalesWorkspace = {
   /** The sections the caller works in; null = all of them. */
   my_departments?: string[] | null;
   reminders?: SalesReminders | null;
+  /** The commission for a lead in no section (managers only). */
+  commission_minor?: number | null;
 };
 export type SalesGroup = {id: string; subject: string; size: number};
-export function organiseSales(input: {departments: Required<SalesDepartment>[]; reminders: SalesReminders}): Promise<{departments: SalesDepartment[]; reminders: SalesReminders}> {
+export function organiseSales(input: {departments: Required<SalesDepartment>[]; reminders: SalesReminders; commission_minor?: number | null}): Promise<{departments: SalesDepartment[]; reminders: SalesReminders}> {
   return apiFetch("/api/crm/workspace/team", {method:"PUT",body:JSON.stringify(input)});
+}
+export type SalesCommissions = {
+  totals: {user_id: string; rep_name: string; currency: string; leads: number; amount_minor: number}[];
+  rows: {id: string; lead_id: string; lead_name: string; user_id: string; rep_name: string; department: string | null; amount_minor: number; currency: string; earned_at: string; on_salary: boolean}[];
+  can_void: boolean;
+};
+export function listSalesCommissions(year: number, month: number): Promise<SalesCommissions> {
+  return apiFetch(`/api/crm/workspace/commissions?year=${year}&month=${month}`);
+}
+export function voidSalesCommission(id: string): Promise<{ok: boolean}> {
+  return apiFetch(`/api/crm/workspace/commissions/${id}`, {method:"DELETE"});
 }
 export function listSalesGroups(): Promise<{groups: SalesGroup[]}> {
   return apiFetch("/api/crm/workspace/groups");

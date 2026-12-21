@@ -11,6 +11,7 @@ import {
   FollowUpForm,
 } from "./work-forms";
 import { isOffice } from "./lead-badges";
+import { Commissions } from "./commissions";
 import styles from "./workspace.module.css";
 import { TeamSettings } from "./team-settings";
 import { useAuth } from "@/components/auth-provider";
@@ -39,6 +40,7 @@ import {
 type ModalState =
   | { kind: "closed" }
   | { kind: "settings"; team?: boolean }
+  | { kind: "commissions" }
   | { kind: "log" | "wa" | "assign"; lead: LeadRow; preset?: ContactResult }
   | { kind: "create" }
   | { kind: "detail"; leadId: string; edit?: boolean }
@@ -214,6 +216,7 @@ export function CrmManager() {
         onRetry={refresh}
         onNew={() => setModal({ kind: "create" })}
         onSettings={() => setModal({ kind: "settings" })}
+        onCommissions={() => setModal({ kind: "commissions" })}
         onClaim={(conflict) => (conflict ? stale() : done(t("work.changed")))}
         onOpen={(kind, lead) =>
           setModal(
@@ -293,6 +296,17 @@ export function CrmManager() {
             lead={modal.lead}
             onLog={() => setModal({ kind: "log", lead: modal.lead })}
           />
+        </Modal>
+      )}
+      {modal.kind === "commissions" && (
+        <Modal
+          themeClassName={styles.dialog}
+          closeLabel={t("work.close")}
+          open
+          onClose={() => setModal({ kind: "closed" })}
+          title={t("work.commission.title")}
+        >
+          <Commissions />
         </Modal>
       )}
       {workspace && modal.kind === "settings" && (

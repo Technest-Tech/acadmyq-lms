@@ -33,7 +33,7 @@ final class LeadWork
     /**
      * The sales sections: code, name, who is in it and the WhatsApp group that is reminded.
      *
-     * @return list<array{code: string, name: string, members: list<string>, group_jid: ?string, group_name: ?string}>
+     * @return list<array{code: string, name: string, members: list<string>, group_jid: ?string, group_name: ?string, commission_minor: ?int}>
      */
     public static function departments(string $academyId): array
     {
@@ -47,6 +47,8 @@ final class LeadWork
                     'members' => array_values(array_map('strval', (array) ($d['members'] ?? []))),
                     'group_jid' => isset($d['group_jid']) && $d['group_jid'] !== '' ? (string) $d['group_jid'] : null,
                     'group_name' => isset($d['group_name']) && $d['group_name'] !== '' ? (string) $d['group_name'] : null,
+                    // What a confirmed lead of this section pays its rep (App\Services\Crm\LeadCommissions).
+                    'commission_minor' => isset($d['commission_minor']) ? max(0, (int) $d['commission_minor']) : null,
                 ];
             }
         }

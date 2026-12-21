@@ -84,10 +84,14 @@ describe("Sales sections and the WhatsApp reminder", () => {
     expect(
       screen.getByRole("button", { name: "إرسال التذكير الآن" }),
     ).toBeDisabled();
+    // The last section's commission, typed in whole units and saved in minor units.
+    const fields = screen.getAllByLabelText("عمولة الموظف عن كل عميل يدفع");
+    await user.type(fields[fields.length - 1]!, "150");
     await user.click(screen.getByRole("button", { name: "حفظ التعديلات" }));
 
     await waitFor(() => expect(saved).toHaveBeenCalled());
     expect(organiseSales).toHaveBeenCalledWith({
+      commission_minor: null,
       departments: [
         {
           code: "fr",
@@ -95,6 +99,7 @@ describe("Sales sections and the WhatsApp reminder", () => {
           members: ["u1"],
           group_jid: "111-1@g.us",
           group_name: "Sales FR",
+          commission_minor: null,
         },
         {
           code: "en",
@@ -102,6 +107,7 @@ describe("Sales sections and the WhatsApp reminder", () => {
           members: ["u2"],
           group_jid: "222-2@g.us",
           group_name: "Sales EN",
+          commission_minor: 15000,
         },
       ],
       reminders: {
