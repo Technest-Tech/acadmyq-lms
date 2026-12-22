@@ -220,6 +220,20 @@ it('reports attempts and a per-question correct-rate that matches grading', func
     expect($byPrompt['Pick the primes']['correct_rate'])->toBe(50);
 });
 
+it('says which kind of lesson a quiz belongs to, in the list and beside its results', function () {
+    Sanctum::actingAs($this->owner);
+    $ownQuestions = $this->postJson("/api/courses/{$this->courseId}/lessons/{$this->textLessonId}/questions")
+        ->assertSuccessful()->json('quizId');
+
+    $quizzes = collect($this->getJson('/api/courses/quizzes')->assertOk()->json('quizzes'))->keyBy('id');
+    expect($quizzes[$this->quizId]['lesson_type'])->toBe('QUIZ')
+        ->and($quizzes[$ownQuestions]['lesson_type'])->toBe('TEXT');
+
+    $this->getJson("/api/courses/quizzes/{$ownQuestions}/results")->assertOk()
+        ->assertJsonPath('quiz.lesson_title', 'Reading')
+        ->assertJsonPath('quiz.lesson_type', 'TEXT');
+});
+
 it('does not list the quiz of a course that was deleted', function () {
     Sanctum::actingAs($this->owner);
     expect(collect($this->getJson('/api/courses/quizzes')->assertOk()->json('quizzes'))->pluck('id'))->toContain($this->quizId);

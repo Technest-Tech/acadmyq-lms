@@ -8227,6 +8227,8 @@ export interface QuizRow {
   /** null when no lesson references this quiz — it exists but no learner can reach it. */
   lesson_id: string | null;
   lesson_title: string | null;
+  /** QUIZ when the lesson is the quiz itself; any other kind carries it as optional questions. */
+  lesson_type: string | null;
   question_count: number;
   total_points: number;
   attempt_count: number;
@@ -8266,6 +8268,8 @@ export interface QuizResults {
     max_attempts: number | null;
     course_id: string;
     course_title: string;
+    lesson_title: string | null;
+    lesson_type: string | null;
   };
   summary: {
     attempts: number;

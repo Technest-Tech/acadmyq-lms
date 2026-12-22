@@ -59,6 +59,7 @@ final class QuizController extends Controller
                 DB::raw('(select coalesce(sum(qq.points), 0) from quiz_questions qq where qq.quiz_id = q.id) as total_points'),
                 DB::raw('(select l.id from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_id'),
                 DB::raw('(select l.title from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_title'),
+                DB::raw('(select l.type from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_type'),
                 DB::raw('(select count(*) from quiz_attempts qa where qa.quiz_id = q.id and qa.submitted_at is not null) as attempt_count'),
                 DB::raw('(select count(distinct qa.learner_id) from quiz_attempts qa where qa.quiz_id = q.id and qa.submitted_at is not null) as learner_count'),
                 DB::raw('(select count(*) from quiz_attempts qa where qa.quiz_id = q.id and qa.passed is true) as passed_count'),
@@ -76,6 +77,8 @@ final class QuizController extends Controller
                 // Null when the quiz is not attached to any lesson — it exists but no learner can reach it.
                 'lesson_id' => $q->lesson_id !== null ? (string) $q->lesson_id : null,
                 'lesson_title' => $q->lesson_title,
+                // QUIZ for a lesson that IS the quiz; anything else carries it as optional questions.
+                'lesson_type' => $q->lesson_type,
                 'question_count' => (int) $q->question_count,
                 'total_points' => (int) $q->total_points,
                 'attempt_count' => (int) $q->attempt_count,
@@ -102,7 +105,11 @@ final class QuizController extends Controller
             ->join('courses as c', 'c.id', '=', 'q.course_id')
             ->where('q.academy_id', $academyId)
             ->where('q.id', $id)
-            ->first(['q.id', 'q.title', 'q.pass_mark', 'q.max_attempts', 'q.course_id', 'c.title as course_title']);
+            ->first([
+                'q.id', 'q.title', 'q.pass_mark', 'q.max_attempts', 'q.course_id', 'c.title as course_title',
+                DB::raw('(select l.title from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_title'),
+                DB::raw('(select l.type from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_type'),
+            ]);
         if ($quiz === null) {
             abort(404, 'Quiz not found.');
         }
@@ -154,6 +161,8 @@ final class QuizController extends Controller
                 'max_attempts' => $quiz->max_attempts !== null ? (int) $quiz->max_attempts : null,
                 'course_id' => (string) $quiz->course_id,
                 'course_title' => (string) $quiz->course_title,
+                'lesson_title' => $quiz->lesson_title,
+                'lesson_type' => $quiz->lesson_type,
             ],
             'summary' => [
                 'attempts' => $attemptCount,
