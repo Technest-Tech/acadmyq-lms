@@ -1,0 +1,24 @@
+/**
+ * The studio's kit: what a studio page is built from. See ./README.md.
+ * The frame itself (studio-shell, studio-gate) is not exported here: only the (app) layout mounts it.
+ */
+export { isStudioAccount } from "./account";
+export { StudioButton, StudioIconButton, studioButtonClass, type StudioButtonKind } from "./button";
+export { StudioDialog } from "./dialog";
+export {
+  StudioChip,
+  StudioCount,
+  StudioEmpty,
+  StudioMeter,
+  StudioNote,
+  StudioSkeleton,
+  type StudioTone,
+} from "./feedback";
+export { firstName, formatBytes } from "./format";
+export { StudioInitial, StudioList, StudioListRow } from "./list";
+export { STUDIO_NAV, STUDIO_PLAN_HREF, type StudioNavItem, type StudioNavKey } from "./nav";
+export { StudioHeading, StudioPageHeader, StudioPanel } from "./panel";
+export { StudioPlanNotices } from "./plan-notices";
+export { StudioSegmented } from "./segmented";
+export { STUDIO_REFRESH_EVENT, useStudioData, type StudioData } from "./studio-data";
+export { StudioTable, StudioTd, StudioTh, StudioTr } from "./table";

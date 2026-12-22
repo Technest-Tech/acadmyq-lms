@@ -19,6 +19,7 @@ import {
   type Session,
 } from "@/lib/api";
 import { rememberWorkspace } from "@/lib/branding";
+import { isStudioAccount } from "@/components/studio/account";
 import { setLatinDigits } from "@/lib/numerals";
 
 interface AuthValue {
@@ -76,7 +77,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const me = await readSession();
       // Before the session lands, so the first number the shell renders is already in its digits.
-      setLatinDigits(me.academy?.profile === "CENTRE");
+      // The course studio writes 0-9 too, as its design does (components/studio).
+      setLatinDigits(me.academy?.profile === "CENTRE" || isStudioAccount(me));
       // And the clock every lesson time is read on, before any screen formats one.
       setAcademyClock(me.academy?.timezone, me.serverTime);
       setSession(me);

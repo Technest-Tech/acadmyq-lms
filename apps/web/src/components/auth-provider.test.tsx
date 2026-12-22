@@ -7,6 +7,7 @@ import { AppShell } from "@/components/app-shell";
 import { AuthProvider } from "@/components/auth-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { ApiError } from "@/lib/api";
+import { numeralLocale, setLatinDigits } from "@/lib/numerals";
 
 const replace = vi.fn();
 vi.mock("next/navigation", () => ({
@@ -133,5 +134,30 @@ describe("AuthProvider — leaving an entered academy", () => {
     } finally {
       Object.defineProperty(window, "location", { configurable: true, value: original });
     }
+  });
+});
+
+describe("AuthProvider: which digits the workspace writes", () => {
+  const me = (capabilities: string[]) => ({
+    user: { id: "u1", fullName: "Owner Noor", email: "o@x.test" },
+    role: "ACADEMY_OWNER",
+    academyId: "a1",
+    permissions: ["course.read"],
+    capabilities,
+    locale: "ar",
+  });
+
+  it("writes 0-9 for a course platform and keeps Arabic digits for a school", async () => {
+    getMe.mockResolvedValue(me(["lms", "lms.only"]));
+    const studio = renderApp();
+    await screen.findByTestId("sidebar");
+    expect(new Intl.NumberFormat(numeralLocale("ar")).format(27)).toBe("27");
+    studio.unmount();
+
+    getMe.mockResolvedValue(me(["lms"]));
+    renderApp();
+    await screen.findByTestId("sidebar");
+    expect(new Intl.NumberFormat(numeralLocale("ar")).format(27)).toBe("٢٧");
+    setLatinDigits(false);
   });
 });

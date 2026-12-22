@@ -607,8 +607,9 @@ export function LmsSiteScreen() {
         <div
           className={cn(
             // Sticky only beside the editor: on a phone the header above wraps to two rows, so a
-            // fixed 5.5rem offset would slide the pane under it.
-            "bg-card flex h-[calc(100dvh-12rem)] min-h-[30rem] min-w-0 flex-col overflow-hidden rounded-2xl shadow-sm ring-1 ring-foreground/[0.06] lg:sticky lg:top-[5.5rem] lg:h-[calc(100vh-9rem)]",
+            // fixed 5.5rem offset would slide the pane under it. `--lms-preview-room` is what the
+            // frame around it takes; the studio's taller top bar sets its own (studio-look.css).
+            "bg-card flex h-[calc(100dvh-12rem)] min-h-[30rem] min-w-0 flex-col overflow-hidden rounded-2xl shadow-sm ring-1 ring-foreground/[0.06] lg:sticky lg:top-[5.5rem] lg:h-[calc(100vh-var(--lms-preview-room,9rem))]",
             view === "edit" && "hidden lg:flex",
           )}
         >

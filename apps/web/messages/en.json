@@ -14921,5 +14921,129 @@
       "done": "Logged on {name}'s page",
       "clientRequired": "Choose the client."
     }
+  },
+  "studio": {
+    "common": {
+      "close": "Close"
+    },
+    "shell": {
+      "name": "Trainer studio",
+      "home": "Studio home",
+      "sidebar": "Sidebar",
+      "nav": "Studio sections",
+      "closeMenu": "Close menu",
+      "preview": "Preview my site",
+      "notifications": "Notifications",
+      "nothingWaiting": "Nothing is waiting for you now."
+    },
+    "nav": {
+      "lmsHome": "Overview",
+      "courses": "Courses",
+      "lmsLearners": "Learners",
+      "lmsSales": "Orders",
+      "lmsSite": "Customise my site",
+      "lmsPayments": "Payment methods",
+      "lmsCodes": "Access codes",
+      "lmsBooks": "Books & PDFs",
+      "lmsQuizzes": "Quizzes",
+      "lmsBlog": "Blog",
+      "lmsBookings": "Bookings",
+      "group": {
+        "workspace": "Workspace",
+        "platform": "Platform settings",
+        "tools": "More tools"
+      },
+      "receiptsWaiting": "{count, plural, one {# receipt awaiting review} other {# receipts awaiting review}}",
+      "bookingsWaiting": "{count, plural, one {# new booking request} other {# new booking requests}}",
+      "toolsWaiting": "{count, plural, one {# item waiting for you} other {# items waiting for you}}"
+    },
+    "storage": {
+      "title": "Storage",
+      "usedOf": "{used} of {limit} used",
+      "usedNoLimit": "{used} used · no limit set"
+    },
+    "account": {
+      "owner": "Trainer account",
+      "menu": "Account menu: {name}"
+    },
+    "plan": {
+      "title": "Plan and usage",
+      "subtitle": "Where your plan stands, and what you have used of its limits.",
+      "open": "View plan",
+      "standing": "Plan status",
+      "usage": "Usage",
+      "none": "No plan is recorded on this account yet. Contact us with any question.",
+      "noAccess": "You do not have access to this page.",
+      "failed": "Could not load the plan. Refresh the page and try again."
+    },
+    "review": {
+      "allOrders": "Open the orders page",
+      "readOnly": "You can view this order. Accepting or refusing it needs the manage-orders permission.",
+      "checkMoney": "Check that the money reached your account before you accept the order.",
+      "failed": "The decision could not be saved. Try again.",
+      "loadFailed": "Could not load the order. Close this window and try again."
+    },
+    "overview": {
+      "greeting": "Welcome, {name}",
+      "greetingPlain": "Welcome",
+      "createCourse": "Create course",
+      "noAccess": "You do not have access to this page.",
+      "sales": {
+        "title": "Sales",
+        "period": "Period",
+        "days7": "7 days",
+        "days30": "30 days",
+        "paidOrders": "{count, plural, =0 {No paid orders} one {# paid order} other {# paid orders}}",
+        "orders": "{count, plural, =0 {no orders} one {# order} other {# orders}}",
+        "emptyTitle": "{days, plural, =7 {No sales in the last 7 days} other {No sales in the last 30 days}}",
+        "emptyHint": "When the first paid order is confirmed, the daily sales chart appears here.",
+        "otherCurrencies": "Sales in other currencies, not added to the total:",
+        "today": "Today",
+        "chartLabel": "Daily sales chart",
+        "chartHint": "Use the left and right arrow keys to move between days.",
+        "tableCaption": "Sales by day",
+        "colDay": "Day",
+        "colSales": "Sales",
+        "colOrders": "Paid orders",
+        "failed": "Could not load sales.",
+        "retry": "Try again"
+      },
+      "review": {
+        "title": "Awaiting review",
+        "count": "{count, plural, one {# receipt awaiting review} other {# receipts awaiting review}}",
+        "emptyTitle": "No receipts awaiting review",
+        "emptyHint": "When a buyer uploads a transfer receipt, it appears here for your review.",
+        "unknownBuyer": "Unnamed buyer",
+        "open": "Review order {number} from {name}",
+        "all": "All orders",
+        "failed": "Could not load receipts."
+      },
+      "courses": {
+        "title": "Course performance",
+        "period": "{days, plural, =7 {Last 7 days} other {Last 30 days}}",
+        "manage": "Manage courses",
+        "sold": "{count, plural, one {# sale} other {# sales}}",
+        "emptyTitle": "No sales in this period",
+        "emptyHint": "After the first sale, each course's sales appear here.",
+        "failed": "Could not load course performance."
+      },
+      "catalogue": {
+        "title": "Your courses",
+        "manage": "Manage courses",
+        "learners": "{count, plural, =0 {No learners yet} one {# learner} other {# learners}}",
+        "emptyTitle": "No courses yet",
+        "emptyHint": "Create your first course from the courses page.",
+        "failed": "Could not load your courses. Refresh the page and try again."
+      },
+      "site": {
+        "title": "Your site link",
+        "live": "{count, plural, one {# course is published on your site} other {# courses are published on your site}}. Share the link with your learners.",
+        "noCourses": "Your site is ready, with no published courses on it yet.",
+        "none": "Your site address is not set up yet.",
+        "copy": "Copy link",
+        "copied": "Copied",
+        "open": "Open site"
+      }
+    }
   }
 }
