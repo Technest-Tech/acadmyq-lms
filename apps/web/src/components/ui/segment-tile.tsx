@@ -66,6 +66,7 @@ export function SegmentTile({
   tone = "emerald",
   selected,
   onSelect,
+  format,
 }: {
   /** Stable handle for tests — never the translated label. */
   testKey: string;
@@ -78,6 +79,8 @@ export function SegmentTile({
   tone?: TileTone;
   selected: boolean;
   onSelect: () => void;
+  /** Writes the number in the workspace's own digits; without it, the browser's language decides. */
+  format?: (value: number) => string;
 }) {
   const c = TILE_TONES[tone];
 
@@ -126,7 +129,7 @@ export function SegmentTile({
           <div className="segment-tile__value bg-muted h-7 w-14 animate-pulse rounded" />
         ) : (
           <div className="segment-tile__value text-2xl font-bold leading-none tracking-tight tabular-nums">
-            {value.toLocaleString()}
+            {format ? format(value) : value.toLocaleString()}
           </div>
         )}
         <div className="segment-tile__label text-foreground/90 mt-1.5 text-xs font-semibold">{label}</div>

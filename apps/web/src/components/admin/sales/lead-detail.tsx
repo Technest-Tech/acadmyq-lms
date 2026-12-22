@@ -8,6 +8,7 @@ import { StatusChip, type ChipTone } from "@/components/admin/status-chip";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { ApiError } from "@/lib/api";
+import { numeralLocale } from "@/lib/numerals";
 import {
   SALES_STAGES,
   addSalesLeadEvent,
@@ -135,7 +136,7 @@ export function LeadDetail({
   }, [building, leadId, load]);
 
   const dateTime = useMemo(
-    () => new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", { dateStyle: "medium", timeStyle: "short" }),
+    () => new Intl.DateTimeFormat(numeralLocale(locale === "ar" ? "ar-EG" : "en-GB"), { dateStyle: "medium", timeStyle: "short" }),
     [locale],
   );
 

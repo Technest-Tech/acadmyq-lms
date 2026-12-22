@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Field, fieldClass } from "@/components/admin/field";
 import { Button } from "@/components/ui/button";
 import { ApiError } from "@/lib/api";
+import { numeralLocale } from "@/lib/numerals";
 import {
   SALES_TRIAL_KINDS,
   deleteSalesTrial,
@@ -53,7 +54,7 @@ export function TrialBlock({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lead.id]);
 
-  const dateTime = new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", {
+  const dateTime = new Intl.DateTimeFormat(numeralLocale(locale === "ar" ? "ar-EG" : "en-GB"), {
     dateStyle: "medium",
     timeStyle: "short",
   });

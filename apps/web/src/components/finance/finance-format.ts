@@ -1,6 +1,7 @@
 import type { ChipTone } from "@/components/admin/status-chip";
 import type { FinanceDealStatus, FinanceInstallmentStatus } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
+import { numeralLocale } from "@/lib/numerals";
 
 /**
  * Display helpers shared by the finance screens (Super Admin → Finance). All money arrives as
@@ -39,12 +40,6 @@ export function moneyMap(
   return parts.length > 0 ? parts.join(" · ") : "—";
 }
 
-function bcp47(locale: string): string {
-  return locale.startsWith("ar") && !locale.includes("-nu-")
-    ? `${locale}-u-nu-arab`
-    : locale;
-}
-
 /** Parse a plain "YYYY-MM-DD" as a LOCAL calendar day, so a due date never shifts by a timezone. */
 export function parseDay(iso: string): Date {
   const [y, m, d] = iso.split("-").map(Number);
@@ -65,14 +60,14 @@ export function formatDay(
 ): string {
   if (!iso) return "—";
 
-  return new Intl.DateTimeFormat(bcp47(locale), { dateStyle: "medium" }).format(
+  return new Intl.DateTimeFormat(numeralLocale(locale), { dateStyle: "medium" }).format(
     parseDay(iso),
   );
 }
 
 /** "2026-09" → "Sep 2026". */
 export function formatMonth(ym: string, locale: string): string {
-  return new Intl.DateTimeFormat(bcp47(locale), {
+  return new Intl.DateTimeFormat(numeralLocale(locale), {
     month: "short",
     year: "numeric",
   }).format(parseDay(`${ym}-01`));

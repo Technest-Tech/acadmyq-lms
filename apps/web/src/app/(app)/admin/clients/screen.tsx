@@ -343,6 +343,7 @@ export function ClientsScreen() {
             share={key === "ALL" || total === 0 ? null : Math.round((counts[key] / total) * 100)}
             selected={segment === key}
             onSelect={() => setSegment(key)}
+            format={(value) => formatNumber(value, locale)}
           />
         ))}
       </div>

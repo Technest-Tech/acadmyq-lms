@@ -23,6 +23,7 @@ import {
   type DemoRequestStatus,
 } from "@/lib/api";
 import { COUNTRIES } from "@/lib/countries";
+import { numeralLocale } from "@/lib/numerals";
 
 /**
  * The Super Admin inbox for marketing demo requests.
@@ -59,7 +60,7 @@ export function DemoRequestsScreen() {
 
   const dateFmt = useMemo(
     () =>
-      new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", {
+      new Intl.DateTimeFormat(numeralLocale(locale === "ar" ? "ar-EG" : "en-GB"), {
         dateStyle: "medium",
         timeStyle: "short",
       }),
@@ -309,7 +310,7 @@ function DetailModal({
   }
 
   const received = new Intl.DateTimeFormat(
-    locale === "ar" ? "ar-EG" : "en-GB",
+    numeralLocale(locale === "ar" ? "ar-EG" : "en-GB"),
     {
       dateStyle: "full",
       timeStyle: "short",
