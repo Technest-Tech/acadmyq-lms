@@ -25,8 +25,8 @@ final class FfmpegHlsTranscoder implements HlsTranscoder
     public function transcode(string $sourcePath, string $outDir): TranscodeResult
     {
         $duration = $this->probeDuration($sourcePath);
-        $height = $this->probeHeight($sourcePath);
-        if ($height <= 0) {
+        $side = $this->probeShortSide($sourcePath);
+        if ($side <= 0) {
             throw new RuntimeException('This file has no video track.');
         }
         $hasAudio = $this->probeHasAudio($sourcePath);
@@ -34,7 +34,7 @@ final class FfmpegHlsTranscoder implements HlsTranscoder
         // The one long step. Its limit is the FIRST of the three transcode clocks (TranscodeClock):
         // ffmpeg is stopped here, with a reason, before the worker would kill the whole job.
         $this->run(
-            $this->ffmpegArgs($sourcePath, $outDir, $height, $hasAudio),
+            $this->ffmpegArgs($sourcePath, $outDir, $side, $hasAudio),
             (int) config('lms.media.transcode_timeout_seconds', 7200),
         );
 
@@ -45,20 +45,26 @@ final class FfmpegHlsTranscoder implements HlsTranscoder
         return new TranscodeResult(self::MASTER, $duration);
     }
 
-    /** The HLS ladder for a source of the given height: 360p, and 720p when the source reaches it. */
-    private function ffmpegArgs(string $src, string $out, int $height, bool $hasAudio): array
+    /**
+     * The HLS ladder for a source whose SHORT side is `$side`: 360p, and 720p when the source reaches
+     * it. The rung is measured on the short side because a phone held upright films 1080 wide and
+     * 1920 high: measured on its height, "360p" would be a strip 202 pixels wide.
+     */
+    private function ffmpegArgs(string $src, string $out, int $side, bool $hasAudio): array
     {
-        $rungs = $height >= 720 ? [['h' => 360, 'v' => '800k', 'max' => '856k', 'buf' => '1200k'],
+        $rungs = $side >= 720 ? [['h' => 360, 'v' => '800k', 'max' => '856k', 'buf' => '1200k'],
             ['h' => 720, 'v' => '2800k', 'max' => '2996k', 'buf' => '4200k']]
             : [['h' => 360, 'v' => '800k', 'max' => '856k', 'buf' => '1200k']];
 
-        $args = [config('lms.media.ffmpeg_bin'), '-nostdin', '-y', '-i', $src];
+        $args = [config('lms.media.ffmpeg_bin'), '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', $src];
 
         // One scaled video output per rung (H.264, fixed GOP so segments cut cleanly).
         $splits = implode('', array_map(fn (int $i): string => "[v{$i}]", array_keys($rungs)));
         $chains = [];
         foreach ($rungs as $i => $r) {
-            $chains[] = "[v{$i}]scale=w=-2:h={$r['h']}[v{$i}out]";
+            // ffmpeg turns a phone's sideways file upright before this, so iw/ih are as it is watched.
+            // yuv420p: an iPhone records HDR in 10 bits by default, which H.264 main cannot carry.
+            $chains[] = "[v{$i}]scale=w='if(gt(iw,ih),-2,{$r['h']})':h='if(gt(iw,ih),{$r['h']},-2)',format=yuv420p[v{$i}out]";
         }
         $args[] = '-filter_complex';
         $args[] = '[0:v]split='.count($rungs).$splits.';'.implode(';', $chains);
@@ -109,14 +115,16 @@ final class FfmpegHlsTranscoder implements HlsTranscoder
         return (int) round((float) trim($out));
     }
 
-    private function probeHeight(string $src): int
+    /** The shorter side of the picture, the same whichever way the phone was held. 0 = no picture. */
+    private function probeShortSide(string $src): int
     {
         $out = $this->run([
             config('lms.media.ffprobe_bin'), '-v', 'error', '-select_streams', 'v:0',
-            '-show_entries', 'stream=height', '-of', 'default=nw=1:nk=1', $src,
+            '-show_entries', 'stream=width,height', '-of', 'default=nw=1:nk=1', $src,
         ]);
+        $sides = array_filter(array_map('intval', preg_split('/\s+/', trim($out)) ?: []));
 
-        return (int) trim($out);
+        return count($sides) < 2 ? 0 : min(array_slice($sides, 0, 2));
     }
 
     private function probeHasAudio(string $src): bool
@@ -142,7 +150,8 @@ final class FfmpegHlsTranscoder implements HlsTranscoder
 
         if (! $process->isSuccessful()) {
             $err = trim($process->getErrorOutput()) ?: trim($process->getOutput());
-            throw new RuntimeException('ffmpeg/ffprobe failed: '.mb_substr($err, 0, 400));
+            // The end of it: ffmpeg says what went wrong last.
+            throw new RuntimeException('ffmpeg/ffprobe failed: '.mb_substr($err, -400));
         }
 
         return $process->getOutput();

@@ -663,6 +663,43 @@ it('builds a playable ladder from a real video that has no audio track', functio
     }
 })->skip(fn () => ! r5HasFfmpeg(), 'ffmpeg / ffprobe are not installed on this machine');
 
+it('takes what a phone records: ten-bit HDR, held upright, and a small upright clip', function () {
+    $work = sys_get_temp_dir().'/lms-r5-phone-'.uniqid();
+    mkdir($work.'/out', 0775, true);
+    mkdir($work.'/small', 0775, true);
+
+    try {
+        // An iPhone's default: HEVC, ten bits, filmed 1920x1080 with a flag that says "turn me".
+        (new Process([
+            'ffmpeg', '-nostdin', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=30',
+            '-f', 'lavfi', '-i', 'sine=frequency=440', '-t', '2', '-c:v', 'libx265', '-preset', 'ultrafast',
+            '-x265-params', 'log-level=error', '-pix_fmt', 'yuv420p10le', '-tag:v', 'hvc1', '-c:a', 'aac', "{$work}/flat.mov",
+        ]))->mustRun();
+        (new Process([
+            'ffmpeg', '-nostdin', '-y', '-loglevel', 'error', '-display_rotation', '90', '-i', "{$work}/flat.mov",
+            '-c', 'copy', "{$work}/phone.mov",
+        ]))->mustRun();
+        // What WhatsApp makes of one: small, upright, no flag.
+        (new Process([
+            'ffmpeg', '-nostdin', '-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=478x850:rate=30',
+            '-t', '1', '-pix_fmt', 'yuv420p', '-c:v', 'libx264', "{$work}/small.mov",
+        ]))->mustRun();
+
+        (new FfmpegHlsTranscoder)->transcode("{$work}/phone.mov", "{$work}/out");
+        $master = (string) file_get_contents("{$work}/out/master.m3u8");
+        expect($master)->toContain('RESOLUTION=360x640')->toContain('RESOLUTION=720x1280')->toContain('mp4a');
+        $probe = new Process(['ffprobe', '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,pix_fmt', '-of', 'csv=p=0', "{$work}/out/v1_000.ts"]);
+        $probe->mustRun();
+        expect($probe->getOutput())->toContain('h264')->toContain('yuv420p')->not->toContain('10le');
+
+        (new FfmpegHlsTranscoder)->transcode("{$work}/small.mov", "{$work}/small");
+        expect((string) file_get_contents("{$work}/small/master.m3u8"))->toContain('RESOLUTION=360x640')->not->toContain('v1.m3u8');
+    } finally {
+        array_map('unlink', array_merge(glob("{$work}/out/*") ?: [], glob("{$work}/small/*") ?: [], glob("{$work}/*.mov") ?: []));
+        array_map(fn (string $d) => @rmdir($d), ["{$work}/out", "{$work}/small", $work]);
+    }
+})->skip(fn () => ! r5HasFfmpeg(), 'ffmpeg / ffprobe are not installed on this machine');
+
 it('gives a plain reason for a file that has no video in it, and for ffmpeg running out of time', function () {
     $work = sys_get_temp_dir().'/lms-r5-edge-'.uniqid();
     mkdir($work.'/out', 0775, true);
