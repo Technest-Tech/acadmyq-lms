@@ -7782,7 +7782,8 @@
       "receiptTooLarge": "The file is larger than {max} MB. Take a screenshot of the receipt or shrink the photo, then upload it.",
       "receiptWrongType": "That file type is not accepted. Upload a photo (JPG, PNG, WEBP or HEIC) or a PDF.",
       "receiptMissing": "Choose the receipt photo or PDF first, then press \"Send the receipt\".",
-      "quizAttemptsUsed": "You have used every attempt at this quiz. Contact the academy if you need another."
+      "quizAttemptsUsed": "You have used every attempt at this quiz. Contact the academy if you need another.",
+      "quizChanged": "The trainer updated this quiz while you were answering, and this try was not counted. It is opening again with the new questions."
     },
     "new": {
       "heroLine": "{lessons, plural, one {# lesson} other {# lessons}} in {courses, plural, one {# course} other {# courses}}, to watch whenever you like.",

@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { learnError } from "@/components/learn/learn-errors";
 import {
+  learnErrorCode,
   learnQuiz,
   learnSubmitQuiz,
   type LearnQuizPayload,
@@ -35,8 +36,11 @@ export function QuizRunner({
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<LearnQuizResult | null>(null);
+  /** Said above the questions when the quiz opened again by itself. */
+  const [notice, setNotice] = useState<string | null>(null);
 
   function load() {
+    setNotice(null);
     setResult(null);
     setSelected({});
     setError(null);
@@ -76,7 +80,15 @@ export function QuizRunner({
       setResult(res);
       if (res.passed) onPassed?.(res);
     } catch (e) {
-      setError(learnError(e, tLearn, t("error")));
+      const line = learnError(e, tLearn, t("error"));
+      if (learnErrorCode(e) === "quiz_changed") {
+        // The trainer saved the quiz meanwhile: the questions on screen are gone, and sending them
+        // again can only be refused again. Open the new ones, and say why they are different.
+        load();
+        setNotice(line);
+      } else {
+        setError(line);
+      }
     } finally {
       setBusy(false);
     }
@@ -142,6 +154,16 @@ export function QuizRunner({
 
   return (
     <div className="space-y-5">
+      {notice && (
+        <p
+          role="status"
+          // They were at the button under the last question; the new ones start up here.
+          ref={(node) => node?.scrollIntoView?.({ block: "center" })}
+          className="bg-muted rounded-xl p-4 text-sm leading-relaxed"
+        >
+          {notice}
+        </p>
+      )}
       <div className="text-muted-foreground flex items-center justify-between text-xs">
         <span>{t("passMark", { mark: data.quiz.pass_mark })}</span>
         {attemptsLeft !== null && <span>{t("attemptsLeft", { n: attemptsLeft })}</span>}

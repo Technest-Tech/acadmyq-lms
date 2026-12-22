@@ -66,6 +66,7 @@ const BY_CODE = {
   media_processing: "player.processing",
   media_failed: "player.failed",
   quiz_attempts_used: "errors.quizAttemptsUsed",
+  quiz_changed: "errors.quizChanged",
 } as const;
 
 export type LearnErrorCode = keyof typeof BY_CODE;

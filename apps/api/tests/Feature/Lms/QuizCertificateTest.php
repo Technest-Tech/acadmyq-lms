@@ -166,6 +166,38 @@ it('enforces max_attempts', function () {
         ->assertStatus(422);                                                            // attempt 2 refused
 });
 
+// ── the trainer saves the quiz while a learner has it open ───────────────────
+it('refuses answers to questions the trainer has replaced, and uses up no attempt', function () {
+    $auth = enrolledLearner('midway@example.com');
+    $opened = $this->withHeaders($auth)->getJson("/api/learn/lessons/{$this->quizLessonId}/quiz")->assertOk();
+    $answers = collect($opened->json('questions'))
+        ->map(fn (array $q): array => ['question_id' => $q['id'], 'selected_option_ids' => [$q['options'][0]['id']]])
+        ->all();
+
+    app()['auth']->forgetGuards();
+    $this->flushHeaders();
+    Sanctum::actingAs($this->owner);
+    $this->putJson("/api/courses/{$this->courseId}/quizzes/{$this->quizId}", [
+        'max_attempts' => 1,
+        'questions' => [
+            ['prompt' => '3+3?', 'type' => 'SINGLE', 'points' => 1, 'options' => [
+                ['text' => '6', 'is_correct' => true], ['text' => '7'],
+            ]],
+        ],
+    ])->assertOk();
+    app()['auth']->forgetGuards();
+
+    $this->withHeaders($auth)
+        ->postJson("/api/learn/lessons/{$this->quizLessonId}/quiz/submit", ['answers' => $answers])
+        ->assertStatus(422)
+        ->assertJsonPath('code', 'quiz_changed');
+
+    // Their one attempt is still theirs, on the new questions.
+    $this->withHeaders($auth)->getJson("/api/learn/lessons/{$this->quizLessonId}/quiz")
+        ->assertOk()->assertJsonPath('quiz.attempts_used', 0);
+    takeQuiz($auth, $this->quizLessonId, ['3+3?' => ['6']])->assertOk()->assertJsonPath('passed', true);
+});
+
 // ── staff: the cross-course listing ──────────────────────────────────────────
 it('lists every quiz across courses with its counts', function () {
     $auth = enrolledLearner('list@example.com');

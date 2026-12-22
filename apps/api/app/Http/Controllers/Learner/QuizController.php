@@ -78,6 +78,7 @@ final class QuizController extends Controller
         [$lesson, $quiz] = $this->resolveQuiz($lessonId);
 
         $used = DB::table('quiz_attempts')
+            ->where('academy_id', $academyId)
             ->where('learner_id', $learner->getKey())->where('quiz_id', $quiz->id)
             ->whereNotNull('submitted_at')->count();
         if ($quiz->max_attempts !== null && $used >= (int) $quiz->max_attempts) {
@@ -91,7 +92,21 @@ final class QuizController extends Controller
             'answers.*.selected_option_ids.*' => ['uuid'],
         ]);
 
-        $score = $this->grade($quiz->id, $data['answers']);
+        // Saving a quiz replaces its questions, so someone who opened it before the save is answering
+        // questions that are gone. Refused before anything is written: the attempt is not used up.
+        // The lock holds a save that is running now until this attempt is in.
+        $current = DB::table('quiz_questions')
+            ->where('academy_id', $academyId)
+            ->where('quiz_id', $quiz->id)
+            ->sharedLock()
+            ->pluck('id')
+            ->map(fn ($id): string => (string) $id);
+        $answered = collect($data['answers'])->pluck('question_id')->map(fn ($id): string => strtolower((string) $id));
+        if ($answered->diff($current)->isNotEmpty()) {
+            Refusal::because('quiz_changed', 'This quiz was updated while you were answering it. Open it again to see the new questions.');
+        }
+
+        $score = $this->grade($academyId, (string) $quiz->id, $data['answers']);
         $passed = $score >= (int) $quiz->pass_mark;
 
         $attemptId = (string) Str::uuid();
@@ -151,12 +166,12 @@ final class QuizController extends Controller
      * ids (not of this question) are ignored, so a client can't smuggle points in.
      *
      * @param  list<array{question_id:string, selected_option_ids?:list<string>}>  $answers
-     * @return int  score as a percent (0–100)
+     * @return int score as a percent (0–100)
      */
-    private function grade(string $quizId, array $answers): int
+    private function grade(string $academyId, string $quizId, array $answers): int
     {
-        $questions = DB::table('quiz_questions')->where('quiz_id', $quizId)->get(['id', 'points']);
-        $options = DB::table('quiz_options')->whereIn('question_id', $questions->pluck('id'))
+        $questions = DB::table('quiz_questions')->where('academy_id', $academyId)->where('quiz_id', $quizId)->get(['id', 'points']);
+        $options = DB::table('quiz_options')->where('academy_id', $academyId)->whereIn('question_id', $questions->pluck('id'))
             ->get(['id', 'question_id', 'is_correct']);
 
         $correctByQ = [];
@@ -200,14 +215,16 @@ final class QuizController extends Controller
      */
     private function resolveQuiz(string $lessonId): array
     {
-        $lesson = DB::table('lessons')->where('id', $lessonId)
+        $academyId = $this->currentAcademyId();
+        $lesson = DB::table('lessons')->where('academy_id', $academyId)->where('id', $lessonId)
             ->first(['id', 'course_id', 'quiz_id']);
         if ($lesson === null || $lesson->quiz_id === null) {
             abort(404, 'Quiz not found.');
         }
         $this->assertEnrolled((string) $lesson->course_id);
 
-        $quiz = DB::table('quizzes')->where('id', $lesson->quiz_id)->first(['id', 'title', 'pass_mark', 'max_attempts']);
+        $quiz = DB::table('quizzes')->where('academy_id', $academyId)->where('id', $lesson->quiz_id)
+            ->first(['id', 'title', 'pass_mark', 'max_attempts']);
         if ($quiz === null) {
             abort(404, 'Quiz not found.');
         }
