@@ -30,7 +30,7 @@ export interface StudioData {
   dashboardSettled: boolean;
   /**
    * Orders whose transfer waits for a decision (`under_review`): the Orders row's badge and the
-   * bell. Not `pending_receipts`: a cancelled order keeps its receipt undecided for good.
+   * bell.
    */
   pendingReceipts: number;
   /** Booking requests nobody has picked up. */

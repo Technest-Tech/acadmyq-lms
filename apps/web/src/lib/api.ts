@@ -10612,6 +10612,8 @@ export interface CourseOrderDetail extends CourseOrderRow {
   terms_accepted_at: string | null;
   refunded_at: string | null;
   refund_reason: string | null;
+  /** Set only on a cancelled order. */
+  cancelled_at?: string | null;
   staff_note: string | null;
   learner: {
     id: string;
@@ -10651,6 +10653,16 @@ export interface CourseOrderReceipt {
 
 export interface CourseSalesSummary {
   currency: string;
+  /**
+   * Money collected (PAID), one line per currency, the site's own first. Never add two of them.
+   * `stats.revenue_minor` below adds every order up whatever its currency.
+   */
+  revenue_by_currency?: {
+    currency: string;
+    paid: number;
+    revenue_minor: number;
+    this_month_minor: number;
+  }[];
   stats: {
     orders: number;
     paid: number;
@@ -10659,7 +10671,7 @@ export interface CourseSalesSummary {
     rejected: number;
     cancelled: number;
     refunded: number;
-    /** Receipts, not orders — the number that actually demands a human. */
+    /** Orders whose receipt waits for a decision: the same number as `under_review`. */
     pending_receipts: number;
     /** PAID only. A refund is reported on its own line, never netted out of this. */
     revenue_minor: number;

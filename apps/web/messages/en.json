@@ -7649,7 +7649,8 @@
       "receiptStatus": {
         "PENDING": "Pending",
         "APPROVED": "Approved",
-        "REJECTED": "Rejected"
+        "REJECTED": "Rejected",
+        "CLOSED": "Closed with the order"
       },
       "method": {
         "INSTAPAY": "InstaPay",

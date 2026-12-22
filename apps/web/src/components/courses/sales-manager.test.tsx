@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, type CourseOrderDetail, type CourseOrderStatus } from "@/lib/api";
+import { ApiError, type CourseOrderDetail, type CourseOrderReceipt, type CourseOrderStatus } from "@/lib/api";
 import arMessages from "../../../messages/ar.json";
 import enMessages from "../../../messages/en.json";
 import { OrderDrawer } from "./sales-manager";
@@ -201,11 +201,79 @@ describe("a decision the API refuses", () => {
     expect(button(S.approve)).not.toBeInTheDocument();
   });
 
+  it("says which order is already paid when a rejected order cannot be approved, back on the step that shows it", async () => {
+    await open("REJECTED");
+    vi.mocked(api.approveCourseOrder).mockRejectedValue(
+      new ApiError(409, "This learner has already paid for this item.", {
+        code: "duplicate_paid_order",
+        order_number: "ORD-2026-000003",
+      }),
+    );
+
+    fireEvent.click(button(S.approve)!);
+    fireEvent.click(button(S.confirmApprove)!);
+
+    expect(await screen.findByText(S.duplicatePaid.replace("{number}", "ORD-2026-000003"))).toBeInTheDocument();
+    // The way out the message names is on screen with it.
+    expect(button(S.cancel)).toBeInTheDocument();
+    expect(button(S.confirmApprove)).not.toBeInTheDocument();
+    expect(handlers.onError).not.toHaveBeenCalled();
+    expect(handlers.onChanged).not.toHaveBeenCalled();
+  });
+
+  it("stays on the step, with the typed reason, when the decision simply did not go through", async () => {
+    await open("UNDER_REVIEW");
+    vi.mocked(api.rejectCourseOrder).mockRejectedValue(new Error("offline"));
+
+    fireEvent.click(button(S.reject)!);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "المبلغ ناقص" } });
+    fireEvent.click(button(S.confirmReject)!);
+
+    await waitFor(() => expect(handlers.onError).toHaveBeenCalled());
+    expect(screen.getByRole("textbox")).toHaveValue("المبلغ ناقص");
+    expect(handlers.onChanged).not.toHaveBeenCalled();
+  });
+
   it("has its lines in both languages", () => {
     for (const messages of [arMessages, enMessages]) {
       expect(messages.courses.sales.approveRejectedWarning).toBeTruthy();
       expect(messages.courses.sales.confirmApprove).toBeTruthy();
       expect(messages.courses.sales.stateChanged).toBeTruthy();
     }
+  });
+});
+
+describe("the receipt of a cancelled order", () => {
+  const receipt = (patch: Partial<CourseOrderReceipt>): CourseOrderReceipt => ({
+    id: "r1",
+    method_type: "INSTAPAY",
+    sender_name: null,
+    sender_reference: null,
+    amount_minor: null,
+    paid_at: null,
+    note: null,
+    review_status: "REJECTED",
+    rejection_reason: null,
+    reviewed_at: "2026-12-20T12:00:00Z",
+    created_at: "2026-12-20T11:00:00Z",
+    is_pdf: true,
+    ...patch,
+  });
+
+  it.each([
+    ["closed with the order", receipt({})],
+    ["left undecided by an older build", receipt({ review_status: "PENDING", reviewed_at: null })],
+  ])("reads as closed, neither refused nor waiting (%s)", async (_, row) => {
+    vi.mocked(api.fetchCourseOrderReceipt).mockResolvedValue("blob:receipt");
+    vi.mocked(api.getCourseOrder).mockResolvedValue({ order: order("CANCELLED"), receipts: [row] });
+    render(
+      <NextIntlClientProvider locale="ar" messages={arMessages}>
+        <OrderDrawer orderId="o1" canManage {...handlers} />
+      </NextIntlClientProvider>,
+    );
+
+    expect(await screen.findByText(S.receiptStatus.CLOSED)).toBeInTheDocument();
+    expect(screen.queryByText(S.receiptStatus.REJECTED)).not.toBeInTheDocument();
+    expect(screen.queryByText(S.receiptStatus.PENDING)).not.toBeInTheDocument();
   });
 });

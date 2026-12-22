@@ -620,6 +620,20 @@ final class CourseOrders
                 'updated_at' => now(),
             ]);
 
+            // Its undecided receipts close with it: nobody is going to review them. REJECTED is the
+            // one of the three states that says "not accepted"; with no reason, because no one gave
+            // one, which is how a screen tells it from a refusal (a refusal always has a reason).
+            DB::table('course_order_receipts')
+                ->where('academy_id', $academyId)
+                ->where('order_id', $orderId)
+                ->where('review_status', 'PENDING')
+                ->update([
+                    'review_status' => 'REJECTED',
+                    'reviewed_by' => $byLearner ? null : $userId,
+                    'reviewed_at' => now(),
+                    'updated_at' => now(),
+                ]);
+
             Audit::log('course_order.cancel', 'course_order', $orderId, $academyId, $userId, $role,
                 after: ['status' => 'CANCELLED', 'by' => $byLearner ? 'learner' : 'staff'],
                 before: ['status' => $order->status]);

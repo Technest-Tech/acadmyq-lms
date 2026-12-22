@@ -24,8 +24,7 @@ import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { duplicatePaidOrder, refundKeptReason } from "@/components/courses/course-errors";
-import { deskActions, orderMoved } from "@/components/courses/order-actions";
+import { receiptState, type ReceiptState } from "@/components/courses/order-actions";
 import { Field, inputClass, selectClass, textareaClass } from "@/components/courses/form-bits";
 import {
   EmptyState,
@@ -43,21 +42,15 @@ import {
   trClass,
   type PillTone,
 } from "@/components/courses/lms-ui";
+import { useOrderReview } from "@/components/courses/use-order-review";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import {
-  ApiError,
-  approveCourseOrder,
-  cancelCourseOrder,
   fetchCourseOrderReceipt,
-  getCourseOrder,
   getCourseSalesSummary,
   listCourseOrders,
   listCourses,
-  refundCourseOrder,
-  rejectCourseOrder,
-  type CourseOrderDetail,
   type CourseOrderReceipt,
   type CourseOrderRow,
   type CourseOrderStatus,
@@ -541,6 +534,7 @@ export function SalesManager() {
             refresh();
             setOpenId(null);
           }}
+          onMoved={refresh}
           onError={() => showAlert("error", t("alerts.failed"))}
           // Stays until dismissed: it tells the desk the refund did not take the access away.
           onNotice={(message) => setAlert({ variant: "success", message })}
@@ -565,6 +559,7 @@ export function OrderDrawer({
   canManage,
   onClose,
   onChanged,
+  onMoved,
   onError,
   onNotice,
 }: {
@@ -572,55 +567,33 @@ export function OrderDrawer({
   canManage: boolean;
   onClose: () => void;
   onChanged: () => void;
+  /** The order changed while the drawer was open: the list behind it is out of date. */
+  onMoved?: () => void;
   onError: () => void;
   onNotice: (message: string) => void;
 }) {
   const t = useTranslations("courses");
   const locale = useLocale();
 
-  const [order, setOrder] = useState<CourseOrderDetail | null>(null);
-  const [receipts, setReceipts] = useState<CourseOrderReceipt[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<"view" | "reject" | "refund" | "approve">("view");
-  const [reloadToken, setReloadToken] = useState(0);
-  const [reason, setReason] = useState("");
-  const [keepAccess, setKeepAccess] = useState(false);
-  /** Why the last decision was refused, when the API said so in a way this screen has words for. */
-  const [refusal, setRefusal] = useState<string | null>(null);
-
-  useEffect(() => {
-    getCourseOrder(orderId)
-      .then((r) => {
-        setOrder(r.order);
-        setReceipts(r.receipts);
-      })
-      .catch(onError);
-  }, [orderId, onError, reloadToken]);
-
-  async function run(fn: () => Promise<unknown>) {
-    setBusy(true);
-    setRefusal(null);
-    try {
-      await fn();
+  const review = useOrderReview(orderId, {
+    canManage,
+    onDecided: (kept) => {
+      if (kept) onNotice(t(`sales.refundKept.${kept}`));
       onChanged();
-    } catch (e) {
-      // A second order for something this buyer already paid for: say which order, in the drawer.
-      const paid = duplicatePaidOrder(e);
-      if (paid) setRefusal(t("sales.duplicatePaid", { number: paid }));
-      else if (orderMoved(e instanceof ApiError ? (e.body as { code?: string } | null)?.code : undefined)) {
-        // Somebody else decided this order, or the buyer cancelled it, while the drawer was open:
-        // say so and show the order as it now is, with the decisions that still apply.
-        setRefusal(t("sales.stateChanged"));
-        setMode("view");
-        setReloadToken((n) => n + 1);
-      } else onError();
-    } finally {
-      setBusy(false);
-    }
-  }
+    },
+    onMoved,
+    onFailed: onError,
+  });
+  const { order, receipts, step: mode, setStep: setMode, reason, setReason, keepAccess, setKeepAccess, busy, actions } = review;
+  // A plain failure is the page's own banner (`onError`); a refused decision is said in here.
+  const refusal =
+    review.refusal?.kind === "duplicate"
+      ? t("sales.duplicatePaid", { number: review.refusal.number })
+      : review.refusal?.kind === "moved"
+        ? t("sales.stateChanged")
+        : null;
 
   const latest = receipts[0];
-  const actions = order ? deskActions(order.status, canManage) : null;
 
   return (
     <Modal
@@ -635,7 +608,7 @@ export function OrderDrawer({
             {mode === "view" && (
               <>
                 {actions.cancel && (
-                  <Button variant="outline" onClick={() => run(() => cancelCourseOrder(order.id))} disabled={busy}>
+                  <Button variant="outline" onClick={() => void review.cancel()} disabled={busy}>
                     <Ban className="size-4" />
                     {t("sales.cancel")}
                   </Button>
@@ -654,11 +627,7 @@ export function OrderDrawer({
                 )}
                 {actions.approve && (
                   <Button
-                    onClick={() =>
-                      actions.confirmApprove
-                        ? setMode("approve")
-                        : run(() => approveCourseOrder(order.id))
-                    }
+                    onClick={() => (actions.confirmApprove ? setMode("approve") : void review.approve())}
                     disabled={busy}
                   >
                     <BadgeCheck className="size-4" />
@@ -672,7 +641,7 @@ export function OrderDrawer({
                 <Button variant="outline" onClick={() => setMode("view")} disabled={busy}>
                   {t("sales.back")}
                 </Button>
-                <Button onClick={() => run(() => approveCourseOrder(order.id))} disabled={busy}>
+                <Button onClick={() => void review.approve()} disabled={busy}>
                   <BadgeCheck className="size-4" />
                   {t("sales.confirmApprove")}
                 </Button>
@@ -685,8 +654,8 @@ export function OrderDrawer({
                 </Button>
                 <Button
                   variant="destructive"
-                  disabled={busy || reason.trim().length < 3}
-                  onClick={() => run(() => rejectCourseOrder(order.id, reason.trim()))}
+                  disabled={busy || !review.canReject}
+                  onClick={() => void review.reject()}
                 >
                   {t("sales.confirmReject")}
                 </Button>
@@ -700,16 +669,7 @@ export function OrderDrawer({
                 <Button
                   variant="destructive"
                   disabled={busy}
-                  onClick={() =>
-                    run(async () => {
-                      const r = await refundCourseOrder(order.id, {
-                        reason: reason.trim() || null,
-                        keep_access: keepAccess,
-                      });
-                      const kept = refundKeptReason(r.access);
-                      if (kept) onNotice(t(`sales.refundKept.${kept}`));
-                    })
-                  }
+                  onClick={() => void review.refund()}
                 >
                   <RotateCcw className="size-4" />
                   {t("sales.confirmRefund")}
@@ -853,6 +813,7 @@ export function OrderDrawer({
                   key={r.id}
                   orderId={order.id}
                   receipt={r}
+                  state={receiptState(order.status, r)}
                   currency={order.currency}
                   highlight={r.id === latest?.id}
                   locale={locale}
@@ -879,12 +840,14 @@ function Row({ label, value }: { label: string; value: string }) {
 function ReceiptCard({
   orderId,
   receipt,
+  state,
   currency,
   highlight,
   locale,
 }: {
   orderId: string;
   receipt: CourseOrderReceipt;
+  state: ReceiptState;
   currency: string;
   highlight: boolean;
   locale: string;
@@ -916,14 +879,10 @@ function ReceiptCard({
       <div className="flex items-center justify-between gap-2">
         <StatusPill
           tone={
-            receipt.review_status === "APPROVED"
-              ? "emerald"
-              : receipt.review_status === "REJECTED"
-                ? "rose"
-                : "amber"
+            state === "APPROVED" ? "emerald" : state === "REJECTED" ? "rose" : state === "CLOSED" ? "slate" : "amber"
           }
         >
-          {t(`sales.receiptStatus.${receipt.review_status}`)}
+          {t(`sales.receiptStatus.${state}`)}
         </StatusPill>
         <span className="text-muted-foreground text-xs">{fmtDateTime(receipt.created_at, locale)}</span>
       </div>

@@ -136,7 +136,9 @@ AWAITING_PAYMENT ──receipt uploaded──▶ UNDER_REVIEW ──approve─�
   the order was approved: a free join, staff, an earlier order). `code` includes a multi-course code
   the learner has used that also covers a course they bought. A course the office took away is the
   exception: no code used before that brings it back, whether or not it was bought and refunded since.
-- **CANCELLED** is the learner's own out, or a staff cleanup of a stale unpaid order.
+- **CANCELLED** is the learner's own out, or a staff cleanup of a stale unpaid order. Its undecided
+  receipts close with it: `review_status` REJECTED with no reason (a refusal always carries one).
+  "Receipts to review" counts the orders UNDER_REVIEW, never receipt rows.
 
 **Order numbers** come from `app.next_course_order_number(academy)`, backed by a per-academy counter
 row updated with `insert … on conflict do update … returning` — atomic under concurrency, and

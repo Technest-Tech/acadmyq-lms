@@ -99,12 +99,24 @@ final class OrderController extends Controller
      *
      * "Revenue" counts PAID only. A refunded order is money that came back, so it is excluded from
      * the total and reported on its own line rather than quietly netted out of it.
+     *
+     * `pending_receipts` is the orders that wait for a decision (UNDER_REVIEW), the same number the
+     * overview and the sidebar show. Never a count of receipt rows: an order can hold several, and
+     * a cancelled order's receipt may still say PENDING where an older build closed it.
+     *
+     * `revenue_by_currency` is what a screen shows as money collected: two currencies are never one
+     * number. `revenue_minor` adds every PAID order up and is right only for a client that has sold
+     * in one currency, which is every client whose currency we never changed for them.
      */
     public function summary(): JsonResponse
     {
         Gate::authorize('course_order.read');
 
+        $academyId = $this->currentAcademyId();
+        $currency = strtoupper(trim($this->academyCurrency()));
+
         $totals = DB::table('course_orders')
+            ->where('academy_id', $academyId)
             ->selectRaw('count(*) as orders')
             ->selectRaw("count(*) filter (where status = 'PAID') as paid")
             ->selectRaw("count(*) filter (where status = 'UNDER_REVIEW') as under_review")
@@ -122,12 +134,37 @@ final class OrderController extends Controller
             ->selectRaw("coalesce(sum(price_minor) filter (where status = 'PAID' and item_type = 'PRODUCT'), 0) as product_revenue_minor")
             ->first();
 
+        $byCurrency = DB::table('course_orders')
+            ->where('academy_id', $academyId)
+            ->where('status', 'PAID')
+            ->groupByRaw('upper(trim(currency))')
+            // The site's own currency first, then the rest by name.
+            ->orderByRaw('case when upper(trim(currency)) = ? then 0 else 1 end', [$currency])
+            ->orderByRaw('upper(trim(currency))')
+            ->get([
+                DB::raw('upper(trim(currency)) as currency'),
+                DB::raw('count(*) as paid'),
+                DB::raw('coalesce(sum(price_minor), 0) as revenue_minor'),
+                DB::raw("coalesce(sum(price_minor) filter (where confirmed_at >= date_trunc('month', now())), 0) as this_month_minor"),
+            ])
+            ->map(fn (object $r): array => [
+                'currency' => (string) $r->currency,
+                'paid' => (int) $r->paid,
+                'revenue_minor' => (int) $r->revenue_minor,
+                'this_month_minor' => (int) $r->this_month_minor,
+            ]);
+
         // "What sold" across BOTH catalogues, one leaderboard. Grouping on the item_type/id pair
         // rather than on the course keeps a book and a course that happen to share a title apart,
         // and the coalesced title is what the row prints either way.
         $byCourse = DB::table('course_orders as o')
-            ->leftJoin('courses as c', 'c.id', '=', 'o.course_id')
-            ->leftJoin('digital_products as p', 'p.id', '=', 'o.product_id')
+            ->leftJoin('courses as c', function ($join) use ($academyId): void {
+                $join->on('c.id', '=', 'o.course_id')->where('c.academy_id', '=', $academyId);
+            })
+            ->leftJoin('digital_products as p', function ($join) use ($academyId): void {
+                $join->on('p.id', '=', 'o.product_id')->where('p.academy_id', '=', $academyId);
+            })
+            ->where('o.academy_id', $academyId)
             ->groupBy('o.item_type', DB::raw('coalesce(o.course_id, o.product_id)'),
                 DB::raw('coalesce(c.title, p.title)'), DB::raw('coalesce(c.slug, p.slug)'))
             ->orderByDesc(DB::raw("coalesce(sum(o.price_minor) filter (where o.status = 'PAID'), 0)"))
@@ -153,12 +190,9 @@ final class OrderController extends Controller
                 'revenue_minor' => (int) $r->revenue_minor,
             ]);
 
-        // Receipts, not orders: a rejected order that has been re-uploaded is one PENDING receipt.
-        $pendingReceipts = (int) DB::table('course_order_receipts')
-            ->where('review_status', 'PENDING')->count();
-
         return response()->json([
             'currency' => $this->academyCurrency(),
+            'revenue_by_currency' => $byCurrency,
             'stats' => [
                 'orders' => (int) $totals->orders,
                 'paid' => (int) $totals->paid,
@@ -167,7 +201,7 @@ final class OrderController extends Controller
                 'rejected' => (int) $totals->rejected,
                 'cancelled' => (int) $totals->cancelled,
                 'refunded' => (int) $totals->refunded,
-                'pending_receipts' => $pendingReceipts,
+                'pending_receipts' => (int) $totals->under_review,
                 'revenue_minor' => (int) $totals->revenue_minor,
                 'refunded_minor' => (int) $totals->refunded_minor,
                 'orders_this_month' => (int) $totals->orders_this_month,
@@ -184,10 +218,12 @@ final class OrderController extends Controller
     {
         Gate::authorize('course_order.read');
 
+        $academyId = $this->currentAcademyId();
         $order = DB::table('course_orders as o')
             ->leftJoin('courses as c', 'c.id', '=', 'o.course_id')
             ->leftJoin('digital_products as p', 'p.id', '=', 'o.product_id')
             ->leftJoin('learners as l', 'l.id', '=', 'o.learner_id')
+            ->where('o.academy_id', $academyId)
             ->where('o.id', $id)
             ->first([
                 'o.*',
@@ -202,6 +238,7 @@ final class OrderController extends Controller
         }
 
         $receipts = DB::table('course_order_receipts')
+            ->where('academy_id', $academyId)
             ->where('order_id', $id)
             ->orderByDesc('created_at')
             ->get()
@@ -225,11 +262,13 @@ final class OrderController extends Controller
         // table holds the answer for this kind of order.
         $access = (string) ($order->item_type ?? 'COURSE') === 'PRODUCT'
             ? DB::table('product_entitlements')
+                ->where('academy_id', $academyId)
                 ->where('learner_id', $order->learner_id)
                 ->where('product_id', $order->product_id)
                 ->first(['status', DB::raw('granted_at as enrolled_at'), 'source_order_id',
                     DB::raw('null::uuid as source_code_id')])
             : DB::table('enrollments')
+                ->where('academy_id', $academyId)
                 ->where('learner_id', $order->learner_id)
                 ->where('course_id', $order->course_id)
                 ->first(['status', 'enrolled_at', 'source_order_id', 'source_code_id']);
@@ -239,6 +278,8 @@ final class OrderController extends Controller
                 'terms_accepted_at' => $this->iso($order->terms_accepted_at),
                 'refunded_at' => $this->iso($order->refunded_at),
                 'refund_reason' => $order->refund_reason,
+                // Cancelled is where an order ends: nothing writes the row after it.
+                'cancelled_at' => (string) $order->status === 'CANCELLED' ? $this->iso($order->updated_at) : null,
                 'staff_note' => $order->staff_note,
                 'learner' => [
                     'id' => (string) $order->learner_id,

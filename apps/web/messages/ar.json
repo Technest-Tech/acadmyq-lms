@@ -7649,7 +7649,8 @@
       "receiptStatus": {
         "PENDING": "قيد المراجعة",
         "APPROVED": "مقبول",
-        "REJECTED": "مرفوض"
+        "REJECTED": "مرفوض",
+        "CLOSED": "أُغلق مع الطلب"
       },
       "method": {
         "INSTAPAY": "إنستا باي",
