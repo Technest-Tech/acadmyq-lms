@@ -249,7 +249,7 @@ function LearnerRows({ rows, onOpen }: { rows: CourseLearnerRow[]; onOpen: (id: 
             title={<bdi>{row.full_name}</bdi>}
             meta={
               <span className="grid grid-cols-1 gap-1.5">
-                <bdi>{row.email}</bdi>
+                <bdi className="justify-self-start [overflow-wrap:anywhere]">{row.email}</bdi>
                 {row.phone && <bdi dir="ltr" className="justify-self-start">{row.phone}</bdi>}
                 <span>{holds}</span>
                 {!!row.lessons_total && <Progress done={row.lessons_done} total={row.lessons_total} />}
