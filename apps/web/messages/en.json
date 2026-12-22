@@ -7308,7 +7308,7 @@
     },
     "media": {
       "choose": "Choose a video to upload",
-      "hint": "MP4 or WebM. Large files upload directly and may take a while.",
+      "hint": "MP4, MOV or WebM. Large files upload directly and may take a while.",
       "uploading": "Uploading…",
       "chooseImage": "Choose an image to upload",
       "hintImage": "JPG, PNG or WebP. A wide (16:9) picture looks best.",

@@ -24,7 +24,8 @@ final class MediaDeliveryController extends Controller
     public function raw(Request $request): JsonResponse
     {
         $key = $this->signedKey($request);
-        Storage::disk(LmsMedia::disk())->put($key, $request->getContent());
+        // As a stream: a lesson is hundreds of megabytes, and must not be held in memory to be written.
+        Storage::disk(LmsMedia::disk())->put($key, $request->getContent(true));
 
         return response()->json(['ok' => true]);
     }

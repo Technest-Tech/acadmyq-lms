@@ -280,6 +280,27 @@ function UploadedMedia({
   const [attempt, setAttempt] = useState(0);
   const isNew = useLearnLook() === "new";
 
+  // Where a broken stream stopped, so the fresh link picks the lesson up there.
+  const [resume, setResume] = useState<{ at: number; play: boolean } | null>(null);
+  const lastBreak = useRef<number | null>(null);
+  useEffect(() => {
+    setResume(null);
+    lastBreak.current = null;
+  }, [lesson.id]);
+
+  // A link lives a few hours: a tab left paused overnight, or a connection that dropped, comes back
+  // to one that no longer answers. Ask for a new one and carry on. If the new one breaks at the same
+  // place, the file is the trouble and not the link: say so, and leave the next try to the learner.
+  const onBroken = useCallback((at: number, playing: boolean) => {
+    const same = lastBreak.current !== null && Math.abs(at - lastBreak.current) < 1;
+    lastBreak.current = at;
+    setResume({ at, play: playing });
+    if (same) {
+      lastBreak.current = null;
+      setError("errors.generic");
+    } else setAttempt((n) => n + 1);
+  }, []);
+
   useEffect(() => {
     let active = true;
     setPlayback(null);
@@ -330,15 +351,22 @@ function UploadedMedia({
     );
   }
 
+  const props = {
+    ...playbackProps,
+    ...(resume ? { startAt: resume.at, autoPlay: resume.play } : {}),
+    onBroken,
+  };
+
   // A transcoded video streams via hls.js; a progressive-MP4 v0 is a plain <video> source.
   if (playback.protocol === "hls") {
-    return <HlsVideo src={playback.url} {...playbackProps} />;
+    return <HlsVideo src={playback.url} {...props} />;
   }
 
-  return (
-    <PlainMedia kind={playback.kind} src={playback.url} {...playbackProps} />
-  );
+  return <PlainMedia kind={playback.kind} src={playback.url} {...props} />;
 }
+
+/** The stream stopped answering: where it was, and whether it was playing. */
+type OnBroken = (at: number, playing: boolean) => void;
 
 /**
  * The shared media behaviour: resume where the learner stopped, report the position on a ~10s
@@ -390,9 +418,14 @@ function PlainMedia({
   kind,
   src,
   autoPlay,
+  onBroken,
   ...rest
-}: { kind: "VIDEO" | "AUDIO"; src: string } & LessonPlaybackProps) {
-  const handlers = useMediaBehaviour(rest);
+}: { kind: "VIDEO" | "AUDIO"; src: string; onBroken?: OnBroken } & LessonPlaybackProps) {
+  const handlers = {
+    ...useMediaBehaviour(rest),
+    onError: (e: { currentTarget: HTMLMediaElement }) =>
+      onBroken?.(e.currentTarget.currentTime, !e.currentTarget.paused),
+  };
 
   if (kind === "AUDIO") {
     return (
@@ -425,8 +458,9 @@ function PlainMedia({
 function HlsVideo({
   src,
   autoPlay,
+  onBroken,
   ...rest
-}: { src: string } & LessonPlaybackProps) {
+}: { src: string; onBroken: OnBroken } & LessonPlaybackProps) {
   const ref = useRef<HTMLVideoElement>(null);
   const handlers = useMediaBehaviour(rest);
 
@@ -434,21 +468,37 @@ function HlsVideo({
     const video = ref.current;
     if (!video) return;
 
+    const broken = () => onBroken(video.currentTime, !video.paused);
+
     // Native HLS (Safari/iOS): let the browser handle it, no library needed.
     if (video.canPlayType("application/vnd.apple.mpegurl")) {
+      video.addEventListener("error", broken);
       video.src = src;
-      return;
+      return () => video.removeEventListener("error", broken);
     }
 
     let hls: Hls | null = null;
     let cancelled = false;
+    let recovered = false;
     void import("hls.js").then(({ default: HlsCtor }) => {
       if (cancelled || !ref.current) return;
       if (!HlsCtor.isSupported()) {
         ref.current.src = src; // last resort — let the browser try directly
         return;
       }
-      hls = new HlsCtor({ enableWorker: true });
+      const player = new HlsCtor({ enableWorker: true });
+      hls = player;
+      // hls.js has already retried by the time it calls an error fatal. A decoding hiccup it can
+      // clear itself, once; anything else needs a new link.
+      player.on(HlsCtor.Events.ERROR, (_event, data) => {
+        if (!data.fatal || cancelled) return;
+        if (data.type === HlsCtor.ErrorTypes.MEDIA_ERROR && !recovered) {
+          recovered = true;
+          player.recoverMediaError();
+          return;
+        }
+        broken();
+      });
       hls.loadSource(src);
       hls.attachMedia(ref.current);
     });
@@ -457,7 +507,7 @@ function HlsVideo({
       cancelled = true;
       hls?.destroy();
     };
-  }, [src]);
+  }, [src, onBroken]);
 
   return (
     <video

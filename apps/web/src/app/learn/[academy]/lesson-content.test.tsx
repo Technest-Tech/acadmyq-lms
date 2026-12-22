@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LearnApiError, type LearnLesson } from "@/lib/learn-api";
 import { renderInSite } from "@/test/learn-site";
@@ -149,6 +149,47 @@ describe("the enrolled player", () => {
 
     expect(await screen.findByText(AR.player.signInNeeded)).toBeInTheDocument();
     expect(screen.queryByText("Sign in to continue.")).not.toBeInTheDocument();
+  });
+});
+
+describe("a stream that stops answering", () => {
+  const link = (n: number) => ({ ...progressive, url: `https://media.test/link-${n}.mp4` });
+
+  function breakAt(video: HTMLVideoElement, at: number) {
+    Object.defineProperty(video, "currentTime", { value: at, writable: true, configurable: true });
+    fireEvent.error(video);
+  }
+
+  it("gets a new link and carries on from the same second", async () => {
+    api.learnPlayback.mockResolvedValueOnce(link(1)).mockResolvedValueOnce(link(2));
+    const { container } = renderIn(<LessonContent academy="mora" lesson={lesson()} startAt={20} />, "ar");
+    const first = await waitFor(() => {
+      const v = container.querySelector("video");
+      expect(v).toHaveAttribute("src", link(1).url);
+      return v!;
+    });
+
+    breakAt(first, 900);
+    const second = await waitFor(() => {
+      const v = container.querySelector("video");
+      expect(v).toHaveAttribute("src", link(2).url);
+      return v!;
+    });
+    Object.defineProperty(second, "duration", { value: 3900, configurable: true });
+    fireEvent.loadedMetadata(second);
+    expect(second.currentTime).toBe(900);
+    expect(api.learnPlayback).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops asking when the new link breaks at the same place, and leaves the next try to the learner", async () => {
+    api.learnPlayback.mockResolvedValue(link(1));
+    const { container } = renderIn(<LessonContent academy="mora" lesson={lesson()} />, "ar");
+    breakAt(await waitFor(() => container.querySelector("video") ?? Promise.reject(new Error("no video"))), 900);
+    await waitFor(() => expect(api.learnPlayback).toHaveBeenCalledTimes(2));
+    breakAt(await waitFor(() => container.querySelector("video") ?? Promise.reject(new Error("no video"))), 900);
+
+    expect(await screen.findByText(AR.errors.generic)).toBeInTheDocument();
+    expect(api.learnPlayback).toHaveBeenCalledTimes(2);
   });
 });
 
