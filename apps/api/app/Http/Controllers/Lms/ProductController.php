@@ -313,8 +313,21 @@ final class ProductController extends Controller
         Gate::authorize('course.manage');
 
         $academyId = $this->currentAcademyId();
-        $this->findProduct($productId);
+        $product = $this->findProduct($productId);
         $file = $this->findFile($productId, $id);
+
+        // The other half of the publishing rule: a book on the site keeps something to deliver, or a
+        // buyer pays for an empty one.
+        if ($product->status === 'PUBLISHED' && DB::table('digital_product_files')->where('academy_id', $academyId)
+            ->where('product_id', $productId)->where('id', '!=', $id)->doesntExist()) {
+            $message = 'A published book needs at least one file. Add another file first, or move the book to draft.';
+
+            return response()->json([
+                'code' => 'last_file_published',
+                'message' => $message,
+                'errors' => ['file' => [$message]],
+            ], 422);
+        }
 
         DB::table('digital_product_files')->where('id', $id)->delete();
 

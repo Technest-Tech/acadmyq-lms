@@ -153,6 +153,22 @@ it('will not publish a product that has nothing to deliver', function () {
         ->assertOk()->assertJsonPath('status', 'PUBLISHED');
 });
 
+it('keeps the last file of a published book: a buyer would pay for nothing to download', function () {
+    Sanctum::actingAs($this->owner);
+    [$productId] = publishBook($this);
+    $files = $this->getJson("/api/courses/products/{$productId}")->assertOk()->json('files');
+    expect($files)->toHaveCount(2);
+
+    $this->deleteJson("/api/courses/products/{$productId}/files/{$files[0]['id']}")->assertOk();
+    $this->deleteJson("/api/courses/products/{$productId}/files/{$files[1]['id']}")
+        ->assertStatus(422)->assertJsonPath('code', 'last_file_published');
+    expect($this->getJson("/api/courses/products/{$productId}")->json('files'))->toHaveCount(1);
+
+    // Off the site first, and it goes.
+    $this->postJson("/api/courses/products/{$productId}/publish", ['status' => 'DRAFT'])->assertOk();
+    $this->deleteJson("/api/courses/products/{$productId}/files/{$files[1]['id']}")->assertOk()->assertJsonCount(0, 'files');
+});
+
 it('advertises a book as sellable only when checkout is on AND a method is live', function () {
     Sanctum::actingAs($this->owner);
     [$productId, $slug] = publishBook($this);
