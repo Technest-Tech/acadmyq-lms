@@ -299,8 +299,8 @@
     }
   },
   "whatsappDown": {
-      "message": "The academy's WhatsApp number is disconnected — reminders and alerts are not being sent until it is linked again.",
-      "action": "Link the number"
+    "message": "The academy's WhatsApp number is disconnected — reminders and alerts are not being sent until it is linked again.",
+    "action": "Link the number"
   },
   "nav": {
     "dashboard": "Dashboard",
@@ -629,22 +629,22 @@
         "dues_let_go": "{n} charges were let go with the delete and won't come back; add them by hand if needed"
       },
       "action": {
-        "teacher.delete": "Teacher deleted for good",
-        "invoice.deleted": "Hand-made bill",
-        "class_group.deleted": "Group",
-        "session.deleted": "Lesson",
-        "payout.deleted": "Payroll statement",
-        "lesson.delete": "Course lesson",
-        "course_section.delete": "Course section",
-        "quiz.delete": "Quiz",
-        "access_code.delete": "Access code",
-        "level.deleted": "Level",
-        "room.deleted": "Room",
-        "role.delete": "Role",
-        "academy_holiday.deleted": "Holiday",
-        "lms_booking.delete": "Booking",
-        "lms_booking_form.delete": "Booking form",
-        "group_assessment.deleted": "Group assessment"
+        "teacher_delete": "Teacher deleted for good",
+        "invoice_deleted": "Hand-made bill",
+        "class_group_deleted": "Group",
+        "session_deleted": "Lesson",
+        "payout_deleted": "Payroll statement",
+        "lesson_delete": "Course lesson",
+        "course_section_delete": "Course section",
+        "quiz_delete": "Quiz",
+        "access_code_delete": "Access code",
+        "level_deleted": "Level",
+        "room_deleted": "Room",
+        "role_delete": "Role",
+        "academy_holiday_deleted": "Holiday",
+        "lms_booking_delete": "Booking",
+        "lms_booking_form_delete": "Booking form",
+        "group_assessment_deleted": "Group assessment"
       }
     },
     "detail": {

@@ -39,6 +39,21 @@ describe("message catalogues", () => {
     expect(missing(arMessages, enMessages)).toEqual([]);
   });
 
+  it("never puts a dot in a key", () => {
+    // A dot means nesting to next-intl: such a key cannot be read, and it reports an error on every
+    // page of the app, since the whole catalogue is checked wherever it is loaded.
+    const dotted = (node: unknown, prefix = ""): string[] =>
+      node === null || typeof node !== "object"
+        ? []
+        : Object.entries(node as Tree).flatMap(([key, value]) => [
+            ...(key.includes(".") ? [`${prefix}${key}`] : []),
+            ...dotted(value, `${prefix}${key} > `),
+          ]);
+
+    expect(dotted(enMessages)).toEqual([]);
+    expect(dotted(arMessages)).toEqual([]);
+  });
+
   it("never leaves one language blank where the other has words", () => {
     // A key blank in BOTH languages is a deliberate empty value (a column with no header, a
     // placeholder that should stay empty). A key blank in ONE is a translation someone dropped,

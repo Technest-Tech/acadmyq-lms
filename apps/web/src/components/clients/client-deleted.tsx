@@ -71,6 +71,11 @@ export function ClientDeletedTab({ clientId }: { clientId: string }) {
   const { can } = useAuth();
   const toast = useToast();
   const allowed = can("platform.manage");
+  // A dot in a message key means nesting, so `teacher.delete` is worded under `teacher_delete`.
+  const actionName = (action: string) => {
+    const key = `action.${action.replaceAll(".", "_")}`;
+    return t.has(key) ? t(key) : action;
+  };
 
   const [items, setItems] = useState<DeletedItem[] | null>(null);
   const [log, setLog] = useState<DeletedLogEntry[]>([]);
@@ -310,7 +315,7 @@ export function ClientDeletedTab({ clientId }: { clientId: string }) {
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold break-words">
-                    {t.has(`action.${e.action}`) ? t(`action.${e.action}`) : e.action}
+                    {actionName(e.action)}
                     {e.label && <span className="ms-1.5 font-normal">— {e.label}</span>}
                   </p>
                   <p className="text-muted-foreground mt-0.5 text-xs">

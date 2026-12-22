@@ -299,8 +299,8 @@
     }
   },
   "whatsappDown": {
-      "message": "واتساب الأكاديمية مفصول الآن — التذكيرات والإشعارات لا تُرسل حتى يُعاد ربط الرقم.",
-      "action": "اربط الرقم"
+    "message": "واتساب الأكاديمية مفصول الآن — التذكيرات والإشعارات لا تُرسل حتى يُعاد ربط الرقم.",
+    "action": "اربط الرقم"
   },
   "nav": {
     "dashboard": "لوحة التحكم",
@@ -629,22 +629,22 @@
         "dues_let_go": "{n} مستحقات أُلغيت مع الحذف ولن تعود؛ أضفها يدويًا إن لزم"
       },
       "action": {
-        "teacher.delete": "معلم حُذف نهائيًا",
-        "invoice.deleted": "فاتورة يدوية",
-        "class_group.deleted": "مجموعة",
-        "session.deleted": "حصة",
-        "payout.deleted": "كشف راتب",
-        "lesson.delete": "درس في دورة",
-        "course_section.delete": "قسم في دورة",
-        "quiz.delete": "اختبار",
-        "access_code.delete": "كود دخول",
-        "level.deleted": "مستوى",
-        "room.deleted": "قاعة",
-        "role.delete": "دور",
-        "academy_holiday.deleted": "إجازة",
-        "lms_booking.delete": "حجز",
-        "lms_booking_form.delete": "نموذج حجز",
-        "group_assessment.deleted": "تقييم مجموعة"
+        "teacher_delete": "معلم حُذف نهائيًا",
+        "invoice_deleted": "فاتورة يدوية",
+        "class_group_deleted": "مجموعة",
+        "session_deleted": "حصة",
+        "payout_deleted": "كشف راتب",
+        "lesson_delete": "درس في دورة",
+        "course_section_delete": "قسم في دورة",
+        "quiz_delete": "اختبار",
+        "access_code_delete": "كود دخول",
+        "level_deleted": "مستوى",
+        "room_deleted": "قاعة",
+        "role_delete": "دور",
+        "academy_holiday_deleted": "إجازة",
+        "lms_booking_delete": "حجز",
+        "lms_booking_form_delete": "نموذج حجز",
+        "group_assessment_deleted": "تقييم مجموعة"
       }
     },
     "detail": {
