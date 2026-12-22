@@ -1,5 +1,5 @@
-import { CodesManager } from "@/components/courses/codes-manager";
+import { LmsCodesScreen } from "./screen";
 
 export default function LmsCodesPage() {
-  return <CodesManager />;
+  return <LmsCodesScreen />;
 }

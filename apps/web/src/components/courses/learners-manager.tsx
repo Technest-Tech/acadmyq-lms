@@ -52,6 +52,7 @@ export function LearnersManager() {
   };
 
   const { rows, visible, stats, loading, search, setSearch, refresh, toggleBlock: flip } = useCourseLearners({
+    enabled: can("learner.read"),
     onFailed: () => showAlert("error", t("alerts.failed")),
   });
 

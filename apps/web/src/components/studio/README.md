@@ -29,12 +29,17 @@ does not.
 | `button.tsx` | `StudioButton` (`primary`, `outline`, `soft`, `quiet`, `danger`), `StudioIconButton`. |
 | `feedback.tsx` | `StudioChip`, `StudioCount`, `StudioEmpty`, `StudioNote`, `StudioMeter`, `StudioSkeleton`. |
 | `segmented.tsx` | `StudioSegmented`: two to four choices of one thing. |
+| `toolbar.tsx` | What sits above a list, and fields: `StudioTabs`, `StudioSearch`, `StudioField`, `StudioCheck`, `studioFieldClass`. |
+| `next-step.tsx` | `useNextStep()`: what a new trainer does next (publish, payment method, share), for an empty list. |
 | `list.tsx` | `StudioList`, `StudioListRow`, `StudioInitial`. |
-| `table.tsx` | `StudioTable`, `StudioTh`, `StudioTr`, `StudioTd`. |
+| `table.tsx` | `StudioTable`, `StudioTh`, `StudioTr` (`onClick` for a whole-row target), `StudioTd`. |
 | `dialog.tsx` | `StudioDialog`: the project's `Modal` (a bottom sheet on a phone) in the studio's look. |
 | `plan-notices.tsx`, `plan-screen.tsx` | The plan and storage warnings; the `/lms/plan` page. |
-| `overview/` | The home: `overview-screen.tsx`, `sales-chart.tsx`, `order-review-dialog.tsx`. |
+| `overview/` | The home: `overview-screen.tsx`, `sales-chart.tsx`. |
 | `courses/` | The library (`courses-screen.tsx`), the editor (`course-editor-screen.tsx`) and the lesson dialog. `fields.tsx` there holds the form controls: `StudioField`, `StudioSwitch`, `StudioLines`, `StudioDisclosure`. |
+| `orders/` | `/lms/sales`: `orders-screen.tsx`, and `order-dialog.tsx`, the studio's one order window (the overview opens it too). |
+| `learners/` | `/lms/learners`: `learners-screen.tsx`, `learner-dialog.tsx`. |
+| `codes/` | `/lms/codes`: `codes-screen.tsx`, `create-codes-dialog.tsx`. |
 | `format.ts` | `formatBytes`, `firstName`. |
 | `testing.ts` | Fixtures for tests only. |
 
@@ -88,6 +93,9 @@ export function LearnersScreen() {
   added with small edits. Plain standard Arabic, no emoji, no exclamation marks.
 - A new sidebar entry is ONE object in `STUDIO_NAV` (`nav.ts`) and its `studio.nav.<key>` label.
   Give it the same `permission` and `capability` the server enforces for the page.
+- The rules and the calls of a page a school also has live in a hook in `components/courses/`
+  (`use-course-orders.ts`, `use-order-review.ts`, `use-course-learners.ts`, `use-access-codes.ts`)
+  that both pages use. A studio screen draws; it does not call the API itself.
 - Need the plan, storage, site address or a waiting count? `useStudioData()`. After changing one of
   them (a receipt decided, an upload finished) call its `refresh()`, or from outside React
   `window.dispatchEvent(new Event(STUDIO_REFRESH_EVENT))`.
@@ -113,8 +121,8 @@ export function LearnersScreen() {
 
 ## Pages not redrawn yet
 
-Learners, orders, payment methods, the site builder, access codes, books, the quiz builder (also
-opened from the course editor), blog and bookings still render their old screens inside the new frame. They pick
+Payment methods, the site builder, books, the quiz builder (also opened from the course editor),
+quizzes, blog and bookings still render their old screens inside the new frame. They pick
 up the studio's colours through the shared kit tokens (`--primary`, `--border`, the violet scale)
 remapped in `studio-look.css`, and their page banner (`data-slot="lms-page-header"`) is drawn plain
 there. Redraw them one at a time with the kit above; when the last one is

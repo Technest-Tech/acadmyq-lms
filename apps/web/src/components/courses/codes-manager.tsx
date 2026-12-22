@@ -13,7 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { CheckOption, Field, inputClass } from "@/components/courses/form-bits";
 import {
@@ -31,17 +31,10 @@ import {
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import {
-  deleteCode,
-  generateCodes,
-  listCodes,
-  listCourses,
-  updateCode,
-  type AccessCode,
-  type CourseRow,
-} from "@/lib/api";
+import type { AccessCode, CourseRow } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { MAX_CODES, useAccessCodes, useIssueCodes } from "./use-access-codes";
 
 /** The access-codes dashboard: generate batches, toggle/expire, copy, export CSV. */
 export function CodesManager() {
@@ -49,107 +42,42 @@ export function CodesManager() {
   const locale = useLocale();
   const { can } = useAuth();
 
-  const [codes, setCodes] = useState<AccessCode[]>([]);
-  const [courses, setCourses] = useState<CourseRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [refreshToken, setRefreshToken] = useState(0);
   const [generating, setGenerating] = useState(false);
   const [deleting, setDeleting] = useState<AccessCode | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
   const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(
     null,
   );
 
-  const refresh = () => setRefreshToken((n) => n + 1);
   const showAlert = (variant: "success" | "error", message: string) => {
     setAlert({ variant, message });
     if (variant === "success") setTimeout(() => setAlert(null), 3500);
   };
 
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([listCodes(), listCourses({ pageSize: 100 })])
-      .then(([c, cs]) => {
-        setCodes(c.codes);
-        setCourses(cs.rows);
-      })
-      .catch(() => showAlert("error", t("alerts.failed")))
-      .finally(() => setLoading(false));
-  }, [refreshToken, t]);
-
-  async function toggle(code: AccessCode) {
-    try {
-      await updateCode(code.id, { is_active: !code.is_active });
-      refresh();
-    } catch {
-      showAlert("error", t("alerts.failed"));
-    }
-  }
+  const {
+    codes,
+    courses,
+    visible,
+    stats,
+    loading,
+    search,
+    setSearch,
+    refresh,
+    busy: busyId,
+    copied,
+    copy,
+    toggle,
+    remove,
+    exportCsv,
+  } = useAccessCodes({ enabled: can("access_code.manage"), onFailed: () => showAlert("error", t("alerts.failed")) });
+  const busy = busyId !== null;
 
   async function confirmDelete() {
     if (!deleting) return;
-    setBusy(true);
-    try {
-      await deleteCode(deleting.id);
+    if (await remove(deleting)) {
       setDeleting(null);
-      refresh();
       showAlert("success", t("codes.deleted"));
-    } catch {
-      showAlert("error", t("alerts.failed"));
-    } finally {
-      setBusy(false);
     }
   }
-
-  function copy(code: string) {
-    void navigator.clipboard?.writeText(code);
-    setCopied(code);
-    setTimeout(() => setCopied((c) => (c === code ? null : c)), 1500);
-  }
-
-  function exportCsv() {
-    const header = "code,courses,uses,max,expires,active";
-    const lines = codes.map((c) =>
-      [
-        c.code,
-        `"${c.course_titles.join("; ")}"`,
-        c.redemptions_count,
-        c.max_redemptions ?? "",
-        c.expires_at ?? "",
-        c.is_active ? "yes" : "no",
-      ].join(","),
-    );
-    const blob = new Blob([[header, ...lines].join("\n")], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "access-codes.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-  }
-
-  // Search runs client-side: the codes endpoint returns the whole batch in one call.
-  const visible = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (q === "") return codes;
-    return codes.filter(
-      (c) =>
-        c.code.toLowerCase().includes(q) ||
-        (c.label?.toLowerCase().includes(q) ?? false) ||
-        c.course_titles.some((title) => title.toLowerCase().includes(q)),
-    );
-  }, [codes, search]);
-
-  const stats = useMemo(
-    () => ({
-      total: codes.length,
-      active: codes.filter((c) => c.is_active).length,
-      redeemed: codes.reduce((n, c) => n + c.redemptions_count, 0),
-    }),
-    [codes],
-  );
 
   if (!can("access_code.manage")) {
     return (
@@ -296,7 +224,7 @@ export function CodesManager() {
                     <td className={tdClass}>
                       <button
                         type="button"
-                        onClick={() => toggle(c)}
+                        onClick={() => void toggle(c)}
                         title={c.is_active ? t("codes.deactivate") : t("codes.activate")}
                         className="transition-opacity hover:opacity-75"
                       >
@@ -325,7 +253,7 @@ export function CodesManager() {
 
       {generating && (
         <GenerateModal
-          courses={courses}
+          courses={courses ?? []}
           onCancel={() => setGenerating(false)}
           onDone={(n) => {
             setGenerating(false);
@@ -412,40 +340,21 @@ function GenerateModal({
   onDone: (count: number) => void;
 }) {
   const t = useTranslations("courses");
-  const [picked, setPicked] = useState<string[]>([]);
-  const [count, setCount] = useState(30);
-  const [singleUse, setSingleUse] = useState(true);
-  const [expires, setExpires] = useState("");
-  const [label, setLabel] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  function togglePick(id: string) {
-    setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
-  }
-
-  async function submit() {
-    if (picked.length === 0) {
-      setError(t("codes.form.pickCourse"));
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const res = await generateCodes({
-        course_ids: picked,
-        count,
-        max_redemptions: singleUse ? 1 : null,
-        expires_at: expires || null,
-        label: label.trim() || null,
-      });
-      onDone(res.codes.length);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("alerts.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const {
+    picked,
+    togglePick,
+    count,
+    setCount,
+    uses,
+    setUses,
+    expires,
+    setExpires,
+    label,
+    setLabel,
+    busy,
+    error,
+    submit,
+  } = useIssueCodes({ initialCount: 30, onIssued: (codes) => onDone(codes.length) });
 
   return (
     <Modal
@@ -509,9 +418,9 @@ function GenerateModal({
             <input
               type="number"
               min={1}
-              max={500}
+              max={MAX_CODES}
               value={count}
-              onChange={(e) => setCount(Math.max(1, Math.min(500, Number(e.target.value) || 1)))}
+              onChange={(e) => setCount(String(Math.max(1, Math.min(MAX_CODES, Math.trunc(Number(e.target.value)) || 1))))}
               className={inputClass}
             />
           </Field>
@@ -526,8 +435,8 @@ function GenerateModal({
         </div>
 
         <CheckOption
-          checked={singleUse}
-          onChange={setSingleUse}
+          checked={uses === "once"}
+          onChange={(once) => setUses(once ? "once" : "unlimited")}
           label={t("codes.form.singleUse")}
           hint={t("codes.form.singleUseHint")}
         />
