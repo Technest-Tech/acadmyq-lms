@@ -66,6 +66,7 @@ import {
   type Lesson,
 } from "@/lib/api";
 import { courseError } from "./course-errors";
+import { CourseLink } from "./course-link";
 import { courseSaleNotice } from "./sale-notice";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -473,6 +474,15 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                 <p className="text-muted-foreground text-xs leading-relaxed">
                   {t(`editor.statusHint.${course.status}`)}
                 </p>
+
+                {/* The address to send out, the moment the course is published. The server builds
+                    it; a draft has none. */}
+                {course.status === "PUBLISHED" && course.public_url && (
+                  <div className="space-y-1.5" data-testid="course-public-link">
+                    <p className="text-xs font-semibold">{t("link.label")}</p>
+                    <CourseLink url={course.public_url} />
+                  </div>
+                )}
 
                 {course.status === "DRAFT" && !canPublish && (
                   <p className="text-amber-600 dark:text-amber-400 text-xs font-medium">

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use Illuminate\Support\Facades\DB;
+
 /**
  * The one place that turns an academy's `subdomain` handle into the URL of its public course site
  * (docs/lms/02). Both the client's own LMS dashboard and the Super Admin oversight page render this
@@ -157,6 +159,36 @@ final class LmsSite
         $origin = self::scheme().'://'.$subdomain.'.'.self::rootDomain();
 
         return $ownsRoot ? $origin : $origin.'/learn/'.$subdomain;
+    }
+
+    /**
+     * The public address of ONE course on the site at `$siteUrl` (what {@see url()} returned): the
+     * course page is `/c/{slug}` under the site, whichever of its shapes the site has (a real origin,
+     * the client's own domain, or the in-app path). Null when the academy has no site address.
+     *
+     * The one place a course link is built for the trainer: the course list, the editor and the
+     * dashboard's "share your course" all carry this value, so the link somebody copies is the one
+     * the learner site answers on.
+     */
+    public static function courseUrl(?string $siteUrl, string $slug): ?string
+    {
+        if ($siteUrl === null || $siteUrl === '' || $slug === '') {
+            return null;
+        }
+
+        return rtrim($siteUrl, '/').'/c/'.$slug;
+    }
+
+    /** The site URL of an academy, read from its own row: handle, root ownership, own domain. */
+    public static function urlFor(string $academyId): ?string
+    {
+        $subdomain = DB::table('academies')->where('id', $academyId)->value('subdomain');
+
+        return self::url(
+            $subdomain !== null ? (string) $subdomain : null,
+            self::ownsRoot($academyId),
+            CustomDomain::primaryOrigin($academyId, 'LMS'),
+        );
     }
 
     /**

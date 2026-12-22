@@ -37,6 +37,8 @@ import {
   Sk,
   StatCard,
 } from "@/components/courses/lms-ui";
+import { LmsNeedsYou } from "@/components/courses/needs-you";
+import { LmsSetupCard } from "@/components/courses/setup-card";
 import { AlertBanner } from "@/components/ui/alert";
 import { academyTimeZone } from "@/lib/academy-clock";
 import { getLmsDashboard, type LmsDashboard } from "@/lib/api";
@@ -126,6 +128,12 @@ export function LmsDashboardScreen() {
       >
         <SiteActions site={data?.site} loading={loading} onRefresh={refresh} refreshing={refreshing} />
       </LmsHero>
+
+      {/* A new account meets its first steps before any number, and what waits on the trainer sits
+          right under them. Both are self-contained (components/courses) and show nothing when
+          there is nothing to say. */}
+      {data?.setup && <LmsSetupCard setup={data.setup} hasAddress={data.site.url !== null} />}
+      {data?.attention && <LmsNeedsYou attention={data.attention} />}
 
       {!loading && data.site.subdomain === null && (
         <AlertBanner variant="info" message={t("noSubdomain")} />

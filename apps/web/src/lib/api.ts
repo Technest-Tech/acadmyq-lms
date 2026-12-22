@@ -7626,6 +7626,13 @@ export interface CourseRow {
    */
   available?: boolean;
   sale_blocker?: CourseSaleBlocker | null;
+  /**
+   * The address a visitor opens this course at, for a PUBLISHED course on a site that has an
+   * address; null otherwise. Built by the server (LmsSite) and nowhere else. An absolute URL once
+   * the site has a real origin, else an in-app path (`/learn/<handle>/c/<slug>`). Optional: an
+   * older API omits it.
+   */
+  public_url?: string | null;
 }
 
 /**
@@ -7738,6 +7745,46 @@ export function getCourseSummary(): Promise<CourseSummary> {
   return apiFetch("/api/courses/summary");
 }
 
+/** The first steps of a new course-platform account, in the order a trainer takes them. */
+export type LmsSetupStep = "site" | "payment" | "lesson" | "publish" | "learner";
+
+/**
+ * How far a new trainer got towards a first link they can sell from (docs/lms/v1 V1-08;
+ * App\Services\Lms\TrainerSetup). Every step is read by the server from what the account really
+ * holds; nothing here is ticked by hand. `site` means the trainer put something of their own on the
+ * site (a logo, a tagline, a headline, a few words about them), never just "a profile was saved".
+ */
+export interface LmsSetup {
+  /** False once every step is done, and for a client that has been selling for months. */
+  show: boolean;
+  done: Record<LmsSetupStep, boolean>;
+  /**
+   * True when `done.payment` holds with NO live receiving account: a course is already on offer
+   * without one (it is free, or unlocked by access codes).
+   */
+  payment_not_needed: boolean;
+  /** The course to carry on with for the lesson and publish steps; null when there is none. */
+  course_id: string | null;
+  /** The newest course on offer and its public address: the link to hand out. */
+  share: { course_id: string; title: string; url: string } | null;
+}
+
+/** What waits on the trainer right now (App\Services\Lms\TrainerSetup). Counts are whole numbers. */
+export interface LmsAttention {
+  /** Orders whose transfer receipt waits for a decision. Null = this person may not see orders. */
+  receipts: number | null;
+  /** Published courses that are not on offer, newest first (at most five named), with the reason. */
+  off_sale: {
+    count: number;
+    courses: { id: string; title: string; sale_blocker: CourseSaleBlocker | null }[];
+  };
+  /** Lessons whose uploaded video failed processing (at most five named). */
+  failed_videos: {
+    count: number;
+    lessons: { lesson_id: string; lesson_title: string; course_id: string; course_title: string }[];
+  };
+}
+
 /** The LMS client's own dashboard — the course platform's home screen (docs/lms). */
 export interface LmsDashboard {
   stats: {
@@ -7797,6 +7844,10 @@ export interface LmsDashboard {
     status: CourseStatus;
     learners: number;
   }[];
+  /** The first steps of a new account. Optional: an older API omits it. */
+  setup?: LmsSetup;
+  /** What needs the trainer now. Optional: an older API omits it. */
+  attention?: LmsAttention;
 }
 
 export function getLmsDashboard(): Promise<LmsDashboard> {

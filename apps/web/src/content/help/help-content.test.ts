@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import arMessages from "../../../messages/ar.json";
 import enMessages from "../../../messages/en.json";
+import { LMS_SETUP_STEPS } from "@/components/courses/setup-card";
 import { ACADEMY_STEPS, CENTRE_STEPS } from "@/components/help/getting-started";
 import { videoPlayer } from "@/lib/help-api";
 import ar from "./ar";
@@ -47,7 +48,7 @@ describe("help registry", () => {
   });
 
   it("points the dashboard's first steps at help that exists", () => {
-    for (const step of [...ACADEMY_STEPS, ...CENTRE_STEPS]) {
+    for (const step of [...ACADEMY_STEPS, ...CENTRE_STEPS, ...LMS_SETUP_STEPS]) {
       const topic = HELP_TOPICS.find((item) => item.id === step.help[0]);
       expect(topic, step.help.join(".")).toBeDefined();
       expect(topic!.tasks.some((task) => task.id === step.help[1]), step.help.join(".")).toBe(true);
@@ -163,6 +164,32 @@ describe("who sees which help", () => {
     expect(topicFor(HELP_TOPICS, "/packages", centre)).toBeNull();
     // Closing the period is not a thing where bills never close.
     expect(ids("invoices", { ...quran, capabilities: ["invoicing", "centre"] })).not.toContain("close");
+  });
+
+  it("explains the course platform's pages to whoever runs one, and to nobody else", () => {
+    const trainer = viewer(
+      ["course.read", "course.manage", "course_order.read", "course_order.manage", "payment_method.manage"],
+      { capabilities: ["lms", "lms.only"] },
+    );
+    const platform = (who: HelpViewer) =>
+      topicsFor(HELP_TOPICS, who).map((topic) => topic.id).filter((id) => id.startsWith("lms-"));
+    expect(platform(trainer)).toEqual(["lms-site", "lms-payments", "lms-courses", "lms-sales"]);
+    expect(topicFor(HELP_TOPICS, "/lms/courses/8f1c", trainer)?.id).toBe("lms-courses");
+    expect(topicFor(HELP_TOPICS, "/lms/site", trainer)?.id).toBe("lms-site");
+    expect(topicFor(HELP_TOPICS, "/lms/payments", trainer)?.id).toBe("lms-payments");
+    expect(topicFor(HELP_TOPICS, "/lms/sales", trainer)?.id).toBe("lms-sales");
+    // A page of the platform with no help written yet has none, never a neighbour's.
+    expect(topicFor(HELP_TOPICS, "/lms/codes", trainer)).toBeNull();
+    expect(topicFor(HELP_TOPICS, "/lms", trainer)).toBeNull();
+
+    // Someone who builds courses and never touches the money reads the building tasks only.
+    const builder = viewer(["course.read", "course.manage"], { capabilities: ["lms"] });
+    expect(platform(builder)).toEqual(["lms-site", "lms-courses"]);
+    expect(ids("lms-courses", builder)).toEqual(["create", "lesson", "publish", "share"]);
+    expect(ids("lms-courses", viewer(["course.read"], { capabilities: ["lms"] }))).toEqual(["share"]);
+
+    // A school without the course platform never sees any of it.
+    expect(platform(owner)).toEqual([]);
   });
 
   it("finds a page's topic from any path under it, and none for a page with no help", () => {

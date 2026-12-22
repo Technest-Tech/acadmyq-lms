@@ -13,7 +13,7 @@ import type { HelpGroup, HelpTopicDef } from "@/content/help/types";
 import { foldForSearch } from "@/lib/search-fold";
 import { cn } from "@/lib/utils";
 
-const GROUPS: readonly HelpGroup[] = ["start", "people", "teaching", "money", "setup"];
+const GROUPS: readonly HelpGroup[] = ["start", "people", "teaching", "money", "setup", "courses"];
 
 /**
  * /help — every guide this person can use, on one page.

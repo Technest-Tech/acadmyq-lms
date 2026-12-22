@@ -11,6 +11,7 @@ use App\Services\Lms\CourseSale;
 use App\Support\Audit;
 use App\Support\DataTable;
 use App\Support\LmsMedia;
+use App\Support\LmsSite;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -76,8 +77,9 @@ final class CourseController extends Controller
 
         // One query for the whole page, not one per row.
         $acceptsPayments = $this->hasActivePaymentMethod();
+        $siteUrl = LmsSite::urlFor($this->currentAcademyId());
         $result['rows'] = $result['rows']
-            ->map(fn (object $r): object => $this->presentCourse($r, $acceptsPayments));
+            ->map(fn (object $r): object => $this->withPublicUrl($this->presentCourse($r, $acceptsPayments), $siteUrl));
 
         return response()->json($result);
     }
@@ -205,11 +207,11 @@ final class CourseController extends Controller
         }
 
         return response()->json([
-            'course' => $this->presentCourse(
+            'course' => $this->withPublicUrl($this->presentCourse(
                 $course,
                 hasLessons: $lessons->isNotEmpty(),
                 hasReadyLesson: $lessons->isNotEmpty() && CourseSale::hasReadyLesson($id),
-            ),
+            ), LmsSite::urlFor($this->currentAcademyId())),
             'sections' => $sections->map(fn (object $s): array => [
                 'id' => (string) $s->id,
                 'title' => (string) $s->title,
@@ -455,6 +457,21 @@ final class CourseController extends Controller
         $decoded = is_string($value) ? json_decode($value, true) : null;
 
         return is_array($decoded) ? array_values(array_filter($decoded, 'is_string')) : [];
+    }
+
+    /**
+     * The address a visitor opens this course at, for a PUBLISHED course only: a draft's page does
+     * not exist, and a link somebody copied to a 404 is worse than no link. Built by LmsSite, the
+     * one place that knows the site's URL, so the list, the editor and the dashboard hand out the
+     * same link.
+     */
+    private function withPublicUrl(object $c, ?string $siteUrl): object
+    {
+        $c->public_url = (string) $c->status === 'PUBLISHED'
+            ? LmsSite::courseUrl($siteUrl, (string) $c->slug)
+            : null;
+
+        return $c;
     }
 
     private function presentCourse(

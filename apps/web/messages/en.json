@@ -7723,6 +7723,12 @@
         "OTHER": ""
       }
     },
+    "link": {
+      "label": "Course link",
+      "copy": "Copy the course link",
+      "copied": "Copied",
+      "open": "Open the course page"
+    },
     "channels": {
       "label": "How students unlock it",
       "checkout": "Sell it online",
@@ -10958,6 +10964,65 @@
         "bannerEnded": "Your paid period ended on {date} and has not been renewed.",
         "bannerPaused": "Your plan is paused."
       }
+    },
+    "setup": {
+      "title": "Start here",
+      "subtitle": "A few steps and you have a course link to send to your students.",
+      "progress": "{done} of {total}",
+      "dismiss": "Hide",
+      "howShort": "How?",
+      "how": "Guide: {step}",
+      "copied": "Link copied",
+      "openCoursePage": "Open the course page",
+      "steps": {
+        "site": {
+          "title": "Put your brand on your site",
+          "body": "Upload your logo, or write a tagline, a headline or a few words about you, then save.",
+          "bodyNoAddress": "Your site address has not been set yet. Contact us to set it.",
+          "action": "Edit my site"
+        },
+        "payment": {
+          "title": "Add a payment method",
+          "body": "The account your students transfer the course price to. Free courses and selling by access codes do not need this step.",
+          "notNeeded": "Not needed now: your course is on offer for free or by access codes.",
+          "action": "Add a payment method"
+        },
+        "lesson": {
+          "title": "Create a course with a lesson that is ready",
+          "body": "Add at least one lesson a student can open.",
+          "action": "Create a course",
+          "actionContinue": "Continue your course"
+        },
+        "publish": {
+          "title": "Publish the course",
+          "body": "Once published, the course appears on your site and gets its link.",
+          "action": "Publish the course"
+        },
+        "learner": {
+          "title": "Send the link to your first student",
+          "body": "Copy the course link and send it to your students. The step is done when the first student signs up on your site.",
+          "bodyNoLink": "Publish a course first, so it has a link to send.",
+          "action": "Copy the course link"
+        }
+      }
+    },
+    "attention": {
+      "title": "Needs you now",
+      "receipts": "{count, plural, one {One transfer receipt is waiting for your review} other {{shown} transfer receipts are waiting for your review}}",
+      "receiptsAction": "Review receipts",
+      "offSale": "The course \"{title}\" is published and not on offer: {reason}.",
+      "reason": {
+        "NO_LESSONS": "it has no lessons",
+        "NO_READY_LESSON": "no lesson can be opened right now",
+        "NO_PAYMENT_ROUTE": "there is no way to buy it",
+        "other": "open it to see why"
+      },
+      "offSaleMore": "{count, plural, one {And one more published course is not on offer.} other {And {shown} more published courses are not on offer.}}",
+      "failedVideo": "The video of the lesson \"{lesson}\" in the course \"{course}\" could not be processed.",
+      "failedMore": "{count, plural, one {And one more video could not be processed.} other {And {shown} more videos could not be processed.}}",
+      "openCourse": "Open the course",
+      "openPayments": "Payment methods",
+      "allCourses": "All courses"
     },
     "site": {
       "eyebrow": "Course platform",
@@ -14495,7 +14560,8 @@
       "people": "People",
       "teaching": "Lessons & teaching",
       "money": "Money",
-      "setup": "Setup"
+      "setup": "Setup",
+      "courses": "Course platform"
     },
     "center": {
       "title": "Help centre",

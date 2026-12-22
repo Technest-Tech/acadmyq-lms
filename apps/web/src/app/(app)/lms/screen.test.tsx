@@ -263,3 +263,74 @@ describe("LmsDashboardScreen — the trainer's plan", () => {
     expect(screen.queryByTestId("plan-notice")).toBeNull();
   });
 });
+
+// The first steps and "needs you now" (docs/lms/v1 V1-08): a new account meets its steps before any
+// number, and what waits on the trainer is on the same screen. Each is its own component with its
+// own test (components/courses/setup-card, needs-you); here, only that the screen mounts them.
+
+describe("LmsDashboardScreen — first steps and what needs the trainer", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  const asBuilder = () => (
+    <NextIntlClientProvider locale="en" messages={enMessages}>
+      <AuthContext.Provider
+        value={authValue(
+          makeSession("ACADEMY_OWNER", {
+            permissions: ["course.read", "course.manage", "course_order.read", "payment_method.manage"],
+          }),
+        )}
+      >
+        <LmsDashboardScreen />
+      </AuthContext.Provider>
+    </NextIntlClientProvider>
+  );
+
+  const fresh: Pick<LmsDashboard, "setup" | "attention"> = {
+    setup: {
+      show: true,
+      done: { site: false, payment: false, lesson: false, publish: false, learner: false },
+      payment_not_needed: false,
+      course_id: null,
+      share: null,
+    },
+    attention: { receipts: 0, off_sale: { count: 0, courses: [] }, failed_videos: { count: 0, lessons: [] } },
+  };
+
+  it("puts a new account's first steps above the numbers", async () => {
+    vi.mocked(api.getLmsDashboard).mockResolvedValue({ ...dashboard(okStorage), ...fresh });
+    render(asBuilder());
+
+    const card = await screen.findByTestId("lms-setup");
+    const overview = screen.getByText(D.sections.overview);
+    expect(card.compareDocumentPosition(overview) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(card).toHaveTextContent(enMessages.lms.setup.steps.site.title);
+    // Nothing waits on a new account, so there is no "needs you" box at all.
+    expect(screen.queryByTestId("lms-needs-you")).toBeNull();
+  });
+
+  it("says what is waiting, with the way to it", async () => {
+    vi.mocked(api.getLmsDashboard).mockResolvedValue({
+      ...dashboard(okStorage),
+      setup: { ...fresh.setup!, show: false },
+      attention: { ...fresh.attention!, receipts: 2 },
+    });
+    render(asBuilder());
+
+    const panel = await screen.findByTestId("lms-needs-you");
+    expect(panel).toHaveTextContent("2 transfer receipts are waiting for your review");
+    expect(panel.querySelector('a[href="/lms/sales"]')).not.toBeNull();
+    expect(screen.queryByTestId("lms-setup")).toBeNull();
+  });
+
+  it("shows neither for an answer that carries neither", async () => {
+    vi.mocked(api.getLmsDashboard).mockResolvedValue(dashboard(okStorage));
+    render(asBuilder());
+
+    expect(await screen.findByText(D.sections.overview)).toBeInTheDocument();
+    expect(screen.queryByTestId("lms-setup")).toBeNull();
+    expect(screen.queryByTestId("lms-needs-you")).toBeNull();
+  });
+});

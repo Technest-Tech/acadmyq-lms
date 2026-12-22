@@ -1011,6 +1011,93 @@ const en: HelpContent = {
       },
     },
   },
+
+  // ── Course platform ──────────────────────────────────────────────────────
+  "lms-site": {
+    title: "My website",
+    summary: "The public site your students open and buy your courses from. The layout is ready; you add your name, logo, colour and words.",
+    tasks: {
+      identity: {
+        title: "How do I put my name, logo and colour on the site?",
+        steps: [
+          "Open the [[Brand]] section in the list of sections.",
+          "Type the [[Site name]] and a [[Tagline]], upload your [[Logo]] and pick your [[Brand colour]].",
+          "Press [[Save changes]]. The preview beside the form shows your site before you save.",
+        ],
+        note: "A field you leave empty gets ready-made text, so your site never looks unfinished.",
+      },
+    },
+  },
+  "lms-payments": {
+    title: "Payment methods",
+    summary: "The accounts your students transfer course prices to. A student transfers, uploads the receipt, and you review it under Sales.",
+    tasks: {
+      add: {
+        title: "How do I add the account my students pay into?",
+        steps: [
+          "Pick the method you receive on: InstaPay, a wallet or a bank account.",
+          "Type the account number and the [[Account holder name]] as the student will see it when transferring.",
+          "Tick [[Active]] on the method, then press [[Save]].",
+        ],
+        note: "Free courses, and courses unlocked by access codes, need no payment method.",
+      },
+    },
+  },
+  "lms-courses": {
+    title: "Courses",
+    summary: "Where you create your courses, add their lessons, publish them and copy their link to send to your students.",
+    tasks: {
+      create: {
+        title: "How do I create a new course?",
+        steps: [
+          "Press [[New course]].",
+          "Type the course title and its price. Leave the price at zero if it is free.",
+          "Press [[Create course]], then open the course from the list to add its lessons.",
+        ],
+      },
+      lesson: {
+        title: "How do I add a lesson to the course?",
+        steps: [
+          "Open the course from the list.",
+          "Type the section's title and press [[Add section]].",
+          "Inside the section press [[Add lesson]] and choose its type: video, text, file or quiz.",
+          "Fill in the lesson, then press [[Add lesson]] in the form to save it.",
+        ],
+        note: "An uploaded video takes time to process, and a student cannot open it before that is finished.",
+      },
+      publish: {
+        title: "How do I publish the course?",
+        steps: [
+          "Open the course and make sure it has at least one lesson that can be opened.",
+          "In the [[Publishing]] panel press [[Publish]].",
+        ],
+        note: "A paid course needs an active payment method or access codes switched on, or publishing is refused.",
+      },
+      share: {
+        title: "How do I copy the course link and send it?",
+        steps: [
+          "Once published, the [[Course link]] appears on the course's page and on its card in the list of courses.",
+          "Press the copy button beside the link, then send it to your students.",
+        ],
+        note: "A course that is not published has no link.",
+      },
+    },
+  },
+  "lms-sales": {
+    title: "Sales",
+    summary: "The orders for your courses, and the transfer receipts waiting for your decision.",
+    tasks: {
+      review: {
+        title: "How do I review a transfer receipt?",
+        steps: [
+          "Open the order waiting for review to see the receipt the student uploaded.",
+          "Compare the receipt with what really reached your account.",
+          "Accept the order if the money arrived, and the course opens for the student at once.",
+          "If the money did not arrive, reject the order and write the reason, so the student sees it and uploads a correct receipt.",
+        ],
+      },
+    },
+  },
 };
 
 export default en;

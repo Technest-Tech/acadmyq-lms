@@ -36,7 +36,7 @@ export interface HelpTaskDef extends HelpGate {
 }
 
 /** The shelves of the help centre. */
-export type HelpGroup = "start" | "people" | "teaching" | "money" | "setup";
+export type HelpGroup = "start" | "people" | "teaching" | "money" | "setup" | "courses";
 
 export interface HelpTopicDef extends HelpGate {
   /** Also the video slot of the page's own tour. Lowercase words and dashes. */

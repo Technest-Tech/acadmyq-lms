@@ -20,6 +20,7 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { CourseLink } from "@/components/courses/course-link";
 import { CourseStatusBadge } from "@/components/courses/course-status-badge";
 import { Field, inputClass, PriceField, textareaClass } from "@/components/courses/form-bits";
 import { MediaUpload } from "@/components/courses/media-upload";
@@ -474,6 +475,11 @@ function CourseCard({
           </dl>
         </div>
 
+        {/* A published course's own address: copy it or open it without entering the editor. */}
+        {course.status === "PUBLISHED" && course.public_url && (
+          <CourseLink url={course.public_url} className="mt-3" />
+        )}
+
         {/* Footer actions */}
         <div className="mt-3.5 flex items-center gap-2 border-t pt-3">
           <Link
@@ -619,6 +625,9 @@ function CourseRowItem({
         className="hidden sm:inline-flex"
       />
       <CourseStatusBadge status={course.status} offSale={Boolean(course.sale_blocker)} />
+      {course.status === "PUBLISHED" && course.public_url && (
+        <CourseLink url={course.public_url} compact />
+      )}
       {canManage && (
         <CourseActionsMenu course={course} onDelete={onDelete} onStatus={onStatus} />
       )}

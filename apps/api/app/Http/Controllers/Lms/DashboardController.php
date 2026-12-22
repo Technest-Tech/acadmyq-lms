@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Lms;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
+use App\Services\Lms\TrainerSetup;
 use App\Services\ModuleBilling;
 use App\Services\PlatformAccounts;
 use App\Support\AuthContext;
@@ -31,7 +32,10 @@ final class DashboardController extends Controller
 {
     use InteractsWithLms;
 
-    /** GET /api/courses/dashboard — headline stats + the client's public site + recent activity. */
+    /**
+     * GET /api/courses/dashboard — headline stats + the client's public site + recent activity, and
+     * above them the first steps of a new account and what needs the trainer now ({@see TrainerSetup}).
+     */
     public function show(): JsonResponse
     {
         Gate::authorize('course.read');
@@ -70,6 +74,8 @@ final class DashboardController extends Controller
             ->selectRaw("count(*) filter (where status = 'DRAFT') as draft")
             ->first();
 
+        $site = $this->site($academyId);
+
         return response()->json([
             'stats' => [
                 'courses' => (int) ($courses->total ?? 0),
@@ -100,10 +106,13 @@ final class DashboardController extends Controller
                 (int) ($courses->published ?? 0),
                 (int) ($learners->active ?? 0),
             ),
-            'site' => $this->site($academyId),
+            'site' => $site,
             'recent_enrollments' => $this->recentEnrollments(),
             'top_courses' => $this->topCourses(),
-        ]);
+            // `setup`: the first steps towards a link the trainer can sell from, each read from
+            // what the account really holds. `attention`: what waits on the trainer right now.
+            // Both name the academy in every query (docs/lms/v1 V1-08).
+        ] + TrainerSetup::of($academyId, $site['url'], Gate::allows('course_order.read')));
     }
 
     /**
