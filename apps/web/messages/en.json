@@ -7766,6 +7766,7 @@
       "courseIsFree": "This course is free and needs no payment. Open its page and join directly.",
       "courseNotFree": "This course is not free. Buy it or use an access code.",
       "accessRevoked": "Your access to this course was stopped. Contact the academy to have it restored.",
+      "bookAccessRevoked": "Your access to this book was stopped. Contact the academy to have it restored.",
       "notEnrolled": "This course is not one of yours. Open its page to get it.",
       "alreadyEnrolled": "You already have this course. Open it from \"My learning\".",
       "alreadyOwned": "You already have this book. You'll find it in \"My library\".",

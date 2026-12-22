@@ -45,6 +45,7 @@ const BY_CODE = {
   item_not_ready: "errors.itemNotReady",
   item_not_on_sale: "errors.itemNotOnSale",
   item_is_free: "errors.itemIsFree",
+  book_access_revoked: "errors.bookAccessRevoked",
   already_owned: "errors.alreadyOwned",
   // an order
   no_payment_method: "errors.noPaymentMethod",

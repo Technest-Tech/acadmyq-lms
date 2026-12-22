@@ -357,6 +357,19 @@ it('puts a free book on the shelf with one click and no order', function () {
         ->getJson("/api/learn/products/{$slug}/access")->assertJsonPath('owned', true);
 });
 
+it('does not hand back a free book the office took away', function () {
+    Sanctum::actingAs($this->owner);
+    [$productId, $slug] = publishBook($this, priceMinor: 0, title: 'Free Primer');
+    app()['auth']->forgetGuards();
+    $claim = fn () => $this->withHeaders(bookHeaders($this->learnerToken))->postJson("/api/learn/products/{$slug}/claim");
+
+    $claim()->assertCreated();
+    DB::table('product_entitlements')->where('product_id', $productId)->update(['status' => 'REVOKED']);
+
+    $claim()->assertStatus(403)->assertJsonPath('code', 'book_access_revoked');
+    expect(DB::table('product_entitlements')->where('product_id', $productId)->pluck('status')->all())->toBe(['REVOKED']);
+});
+
 // ── one sales desk ───────────────────────────────────────────────────────────
 
 it('shows book orders and course orders in the same queue', function () {

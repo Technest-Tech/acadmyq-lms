@@ -219,6 +219,17 @@ final class ProductController extends Controller
         if (DB::table('digital_product_files')->where('product_id', $product->id)->doesntExist()) {
             Refusal::because('item_not_ready', 'This item has nothing to download yet.');
         }
+        // Free is not a way around the office's decision: a book it took back stays taken back, as a
+        // free course does (RedemptionController::enrollFree).
+        $revoked = DB::table('product_entitlements')
+            ->where('academy_id', $academyId)
+            ->where('learner_id', $learnerId)
+            ->where('product_id', $product->id)
+            ->where('status', '!=', 'ACTIVE')
+            ->exists();
+        if ($revoked) {
+            Refusal::because('book_access_revoked', 'Your access to this item was revoked.', 403);
+        }
 
         DB::table('product_entitlements')->updateOrInsert(
             ['learner_id' => $learnerId, 'product_id' => $product->id],
