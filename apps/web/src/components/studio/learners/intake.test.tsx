@@ -38,6 +38,7 @@ function wrap(permissions = TRAINER_PERMISSIONS) {
     dashboardSettled: true,
     pendingReceipts: 0,
     newBookings: 0,
+    papersWaiting: 0,
     seesOrders: true,
     seesBookings: true,
     refresh,

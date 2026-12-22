@@ -18,6 +18,7 @@ import {
   Monitor,
   Moon,
   PanelRight,
+  PencilLine,
   ReceiptText,
   Sun,
   X,
@@ -92,7 +93,7 @@ function StudioFrame({ children }: { children: ReactNode }) {
   const tHeader = useTranslations("header");
   const locale = useLocale();
   const { session, can } = useAuth();
-  const { pendingReceipts, newBookings } = useStudioData();
+  const { pendingReceipts, newBookings, papersWaiting } = useStudioData();
   const router = useRouter();
   const pathname = usePathname();
   const [drawer, setDrawer] = useState(false);
@@ -160,6 +161,9 @@ function StudioFrame({ children }: { children: ReactNode }) {
     }
     if (key === "lmsBookings" && newBookings > 0) {
       return { count: newBookings, label: t("nav.bookingsWaiting", { count: newBookings }) };
+    }
+    if (key === "lmsQuizzes" && papersWaiting > 0) {
+      return { count: papersWaiting, label: t("nav.papersWaiting", { count: papersWaiting }) };
     }
     return null;
   };
@@ -426,15 +430,16 @@ function PreviewSite() {
  * The bell: what is waiting on this person, from the same live counts as the sidebar, each line
  * leading to where it is dealt with. It does NOT open `/notifications`: that page's tabs are a
  * school's (cancelled lessons, overdue reports) and the server keeps course-sale rows off it, so
- * for a trainer it is always empty. Not drawn for someone who may see neither orders nor bookings.
+ * for a trainer it is always empty. Not drawn for someone who may see neither orders nor bookings and
+ * has no papers to mark.
  */
 function NotificationsBell() {
   const t = useTranslations("studio");
   const router = useRouter();
-  const { pendingReceipts, newBookings, seesOrders, seesBookings } = useStudioData();
-  if (!seesOrders && !seesBookings) return null;
+  const { pendingReceipts, newBookings, papersWaiting, seesOrders, seesBookings } = useStudioData();
+  if (!seesOrders && !seesBookings && papersWaiting === 0) return null;
 
-  const waiting = pendingReceipts + newBookings;
+  const waiting = pendingReceipts + newBookings + papersWaiting;
   const label = waiting > 0 ? `${t("shell.notifications")}: ${t("nav.toolsWaiting", { count: waiting })}` : t("shell.notifications");
 
   return (
@@ -472,6 +477,12 @@ function NotificationsBell() {
           <DropdownMenuItem onClick={() => router.push("/lms/bookings")} closeOnClick className="min-h-10" data-testid="studio-bell-bookings">
             <CalendarCheck2 aria-hidden />
             {t("nav.bookingsWaiting", { count: newBookings })}
+          </DropdownMenuItem>
+        )}
+        {papersWaiting > 0 && (
+          <DropdownMenuItem onClick={() => router.push("/lms/quizzes")} closeOnClick className="min-h-10" data-testid="studio-bell-papers">
+            <PencilLine aria-hidden />
+            {t("nav.papersWaiting", { count: papersWaiting })}
           </DropdownMenuItem>
         )}
       </DropdownMenuContent>

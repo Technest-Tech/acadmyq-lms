@@ -48,6 +48,12 @@ describe("LmsNeedsYou", () => {
     expect(within(row("receipts")).getByRole("link")).toHaveAttribute("href", "/lms/sales");
   });
 
+  it("counts the papers to mark and links to the quizzes", () => {
+    renderPanel(attention({ papers: 2 }));
+    expect(within(row("papers")).getByText("ورقتان تنتظران تصحيحك")).toBeInTheDocument();
+    expect(within(row("papers")).getByRole("link")).toHaveAttribute("href", "/lms/quizzes");
+  });
+
   it("names a published course that is not on offer, why, and where it is fixed", () => {
     const value = attention({
       off_sale: {

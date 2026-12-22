@@ -20,11 +20,12 @@ final class LmsMailCopy
     public const LEARNER = [
         'welcome', 'order_placed', 'receipt_received', 'order_approved', 'order_free', 'product_approved',
         'order_rejected', 'order_refunded', 'password_reset', 'certificate', 'account_ready', 'course_opened',
+        'quiz_graded',
     ];
 
     /** Templates the trainer receives. */
     public const OWNER = [
-        'owner_order_placed', 'owner_order_free', 'owner_receipt_uploaded', 'owner_booking',
+        'owner_order_placed', 'owner_order_free', 'owner_receipt_uploaded', 'owner_booking', 'owner_paper_waiting',
         'owner_trial_ending', 'owner_plan_ending', 'owner_trial_ended', 'owner_plan_ended',
     ];
 
@@ -46,7 +47,7 @@ final class LmsMailCopy
                 'order' => 'Order number', 'item' => 'Item', 'amount' => 'Amount', 'method' => 'Pay by',
                 'account' => 'Send to', 'holder' => 'Account name', 'buyer' => 'Buyer', 'email' => 'Email',
                 'phone' => 'Phone', 'form' => 'Form', 'serial' => 'Certificate number', 'ends' => 'Ends on', 'coupon' => 'Coupon',
-                'courses' => 'Your courses',
+                'courses' => 'Your courses', 'course' => 'Course', 'score' => 'Your score', 'pass_mark' => 'Pass mark',
                 'footer_learner' => 'You are receiving this because you have an account at :site.',
                 'footer_owner' => 'Sent to you as the owner of :site on Acadmyq.',
                 'free' => 'Free',
@@ -55,7 +56,7 @@ final class LmsMailCopy
                 'order' => 'رقم الطلب', 'item' => 'المشترى', 'amount' => 'المبلغ', 'method' => 'وسيلة الدفع',
                 'account' => 'حوّل إلى', 'holder' => 'صاحب الحساب', 'buyer' => 'المشتري', 'email' => 'البريد',
                 'phone' => 'الهاتف', 'form' => 'النموذج', 'serial' => 'رقم الشهادة', 'ends' => 'تنتهي في', 'coupon' => 'الكوبون',
-                'courses' => 'المفتوح لك',
+                'courses' => 'المفتوح لك', 'course' => 'الدورة', 'score' => 'درجتك', 'pass_mark' => 'درجة النجاح',
                 'footer_learner' => 'وصلتك هذه الرسالة لأن لك حساباً في :site.',
                 'footer_owner' => 'أُرسلت إليك بصفتك صاحب :site على Acadmyq.',
                 'free' => 'مجاني',
@@ -71,6 +72,18 @@ final class LmsMailCopy
                 'heading' => 'أهلاً :name',
                 'lines' => ['حسابك في :site جاهز. ادخل بالبريد وكلمة المرور اللذين اخترتهما، وكل ما تشتريه أو تلتحق به تجده في «دوراتي».'],
                 'button' => 'تصفّح الدورات',
+            ],
+            'quiz_graded' => [
+                'subject' => 'ظهرت درجتك في «:item»',
+                'heading' => 'تم تصحيح إجاباتك',
+                'lines' => ['أهلاً :name، صُحّحت إجاباتك في «:item». افتح الصفحة لتقرأ ما كُتب لك عليها.'],
+                'button' => 'شاهد التصحيح',
+            ],
+            'owner_paper_waiting' => [
+                'subject' => 'إجابات تنتظر تصحيحك: :item',
+                'heading' => 'عندك إجابات تحتاج تصحيحاً',
+                'lines' => ['سلّم :name «:item»، وفيه إجابات لا يصححها غيرك. تظهر له النتيجة بعد أن تضع الدرجات.', 'تصلك رسالة واحدة في اليوم لكل اختبار، والقائمة كاملة في صفحة الاختبارات.'],
+                'button' => 'ابدأ التصحيح',
             ],
             'order_placed' => [
                 'subject' => 'طلبك :order — حوّل المبلغ ثم ارفع الإيصال',
@@ -198,6 +211,18 @@ final class LmsMailCopy
                 'heading' => 'Welcome, :name',
                 'lines' => ['Your account at :site is ready. Sign in with the email and password you chose; everything you buy or join is under "My courses".'],
                 'button' => 'Browse the courses',
+            ],
+            'quiz_graded' => [
+                'subject' => 'Your score for ":item" is out',
+                'heading' => 'Your answers were marked',
+                'lines' => ['Hello :name, your answers to ":item" were marked. Open the page to read what was written about them.'],
+                'button' => 'See the marks',
+            ],
+            'owner_paper_waiting' => [
+                'subject' => 'Answers waiting for your marks: :item',
+                'heading' => 'There are answers to mark',
+                'lines' => [':name handed in ":item", and it has answers only you can mark. Their result comes out once you do.', 'You get one message a day for each quiz. The full list is on the quizzes page.'],
+                'button' => 'Mark the answers',
             ],
             'order_placed' => [
                 'subject' => 'Order :order: transfer the amount, then upload the receipt',

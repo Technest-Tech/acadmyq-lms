@@ -35,6 +35,8 @@ export interface StudioData {
   pendingReceipts: number;
   /** Booking requests nobody has picked up. */
   newBookings: number;
+  /** Papers the trainer has still to mark: the Quizzes row's badge and the bell. */
+  papersWaiting: number;
   /** May this person see orders / bookings at all? (Permission and plan, as the server checks.) */
   seesOrders: boolean;
   seesBookings: boolean;
@@ -46,6 +48,7 @@ const EMPTY: StudioData = {
   dashboardSettled: false,
   pendingReceipts: 0,
   newBookings: 0,
+  papersWaiting: 0,
   seesOrders: false,
   seesBookings: false,
   refresh: () => {},
@@ -164,9 +167,10 @@ export function StudioDataProvider({ children }: { children: ReactNode }) {
     };
   }, [seesBookings, pathname, tick]);
 
+  const papersWaiting = dashboard?.stats.papers_waiting ?? 0;
   const value = useMemo<StudioData>(
-    () => ({ dashboard, dashboardSettled, pendingReceipts, newBookings, seesOrders, seesBookings, refresh }),
-    [dashboard, dashboardSettled, pendingReceipts, newBookings, seesOrders, seesBookings, refresh],
+    () => ({ dashboard, dashboardSettled, pendingReceipts, newBookings, papersWaiting, seesOrders, seesBookings, refresh }),
+    [dashboard, dashboardSettled, pendingReceipts, newBookings, papersWaiting, seesOrders, seesBookings, refresh],
   );
 
   return <StudioDataContext.Provider value={value}>{children}</StudioDataContext.Provider>;

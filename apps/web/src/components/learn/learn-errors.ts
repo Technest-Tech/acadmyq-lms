@@ -84,6 +84,12 @@ const BY_CODE = {
   quiz_not_open_yet: "errors.quizNotOpenYet",
   quiz_closed: "errors.quizClosed",
   quiz_wait: "errors.quizWait",
+  quiz_in_grading: "errors.quizInGrading",
+  quiz_file_too_large: "errors.quizFileTooLarge",
+  quiz_file_failed: "errors.quizFileFailed",
+  quiz_file_type: "errors.quizFileType",
+  quiz_files_full: "errors.quizFilesFull",
+  quiz_file_no_room: "errors.quizFileNoRoom",
 } as const;
 
 export type LearnErrorCode = keyof typeof BY_CODE;

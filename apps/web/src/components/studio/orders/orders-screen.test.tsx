@@ -55,6 +55,7 @@ function wrap(children: React.ReactNode, permissions = TRAINER_PERMISSIONS, dash
     dashboardSettled: true,
     pendingReceipts: 0,
     newBookings: 0,
+    papersWaiting: 0,
     seesOrders: true,
     seesBookings: true,
     refresh,

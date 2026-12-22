@@ -21,6 +21,11 @@ use Illuminate\Support\Str;
  *   ORDER                        {items: [text]} in the right order      [item id] in theirs
  *   BLANKS                       {blanks: [{accepted: [text]}]}, one     {blank id: text}
  *                                for each ___ in the prompt
+ *   LONG                         (none)                                  text
+ *   FILE                         {kinds, max_files}                      (none: its files, {@see QuizFiles})
+ *
+ * The last two are {@see MANUAL}: nothing here can say what they are worth, so a paper that has one
+ * answered waits for its trainer ({@see QuizMarks}).
  *
  * On a paper ({@see QuizPaper}) the spec is spread over the question, with ids that say nothing of the
  * right answer: {@see onPaper()} writes it and {@see shown()} is the part a learner may see.
@@ -30,7 +35,10 @@ final class QuestionGrader
     /** The types answered by picking from `options`. */
     public const CHOICE = ['SINGLE', 'MULTIPLE', 'TRUE_FALSE'];
 
-    public const TYPES = [...self::CHOICE, 'TEXT', 'NUMBER', 'MATCH', 'ORDER', 'BLANKS'];
+    /** The types a person marks. */
+    public const MANUAL = ['LONG', 'FILE'];
+
+    public const TYPES = [...self::CHOICE, 'TEXT', 'NUMBER', 'MATCH', 'ORDER', 'BLANKS', ...self::MANUAL];
 
     /** The types with several parts, that may earn part of their points. */
     private const DIVISIBLE = ['MULTIPLE', 'MATCH', 'ORDER', 'BLANKS'];
@@ -38,12 +46,19 @@ final class QuestionGrader
     /** A blank in a sentence. */
     private const BLANK = '/_{3,}/';
 
-    /** The longest answer kept for one part of a question. */
+    /** The longest answer kept for one part of a question, and for a long answer. */
     private const RESPONSE = 500;
+
+    private const LONG_RESPONSE = 20000;
 
     public static function isChoice(string $type): bool
     {
         return in_array($type, self::CHOICE, true);
+    }
+
+    public static function isManual(string $type): bool
+    {
+        return in_array($type, self::MANUAL, true);
     }
 
     public static function isDivisible(string $type): bool
@@ -82,6 +97,10 @@ final class QuestionGrader
                 fn (array $blank): array => ['accepted' => $texts($blank['accepted'] ?? [])],
                 array_values($spec['blanks'] ?? []),
             )],
+            'FILE' => [
+                'kinds' => array_values(array_intersect(array_keys(QuizFiles::KINDS), is_array($spec['kinds'] ?? null) ? $spec['kinds'] : [])),
+                'max_files' => (int) ($spec['max_files'] ?? 1),
+            ],
             default => null,
         };
     }
@@ -106,6 +125,7 @@ final class QuestionGrader
             $type === 'MATCH' && ! self::matches($spec['pairs']) => ['spec.pairs', 'Matching needs at least two whole pairs, with different answers.'],
             $type === 'ORDER' && count(array_unique($spec['items'])) < 2 => ['spec.items', 'Ordering needs at least two different items.'],
             $type === 'BLANKS' && ! self::fills((string) $question['prompt'], $spec['blanks']) => ['spec.blanks', 'Mark each blank with ___ and write its accepted answers.'],
+            $type === 'FILE' && $spec['kinds'] === [] => ['spec.kinds', 'Choose at least one kind of file.'],
             default => null,
         };
     }
@@ -156,6 +176,7 @@ final class QuestionGrader
         switch ($type) {
             case 'TEXT':
             case 'NUMBER':
+            case 'FILE':
                 return $spec;
             case 'MATCH':
                 $pairs = array_map(fn (array $p): array => ['id' => $id(), 'left' => $p['left'], 'right_id' => $id(), 'right' => $p['right']], $spec['pairs']);
@@ -197,6 +218,7 @@ final class QuestionGrader
             ],
             'ORDER' => ['items' => $plain($question['items'])],
             'BLANKS' => ['blanks' => array_map(fn (array $b): array => ['id' => $b['id']], $question['blanks'])],
+            'FILE' => ['kinds' => $question['kinds'], 'max_files' => $question['max_files'], 'max_mb' => QuizFiles::MAX_MB],
             default => [],
         };
     }
@@ -215,14 +237,15 @@ final class QuestionGrader
     {
         $sent = array_map(fn ($id): string => strtolower((string) $id), $answer['selected_option_ids'] ?? []);
         $response = $answer['response'] ?? null;
-        $text = fn (mixed $given): ?string => is_scalar($given) && trim((string) $given) !== ''
-            ? mb_substr(trim((string) $given), 0, self::RESPONSE) : null;
+        $text = fn (mixed $given, int $most = self::RESPONSE): ?string => is_scalar($given) && trim((string) $given) !== ''
+            ? mb_substr(trim((string) $given), 0, $most) : null;
         $list = is_array($response) ? array_filter($response, is_scalar(...)) : [];
 
         return [
             'selected_option_ids' => array_values(array_intersect(array_column($question['options'], 'id'), $sent)),
             'response' => match ($question['type']) {
                 'TEXT', 'NUMBER' => $text($response),
+                'LONG' => $text($response, self::LONG_RESPONSE),
                 'MATCH' => array_filter(
                     array_intersect_key($list, array_flip(array_column($question['pairs'], 'id'))),
                     fn ($right): bool => in_array($right, array_column($question['rights'], 'id'), true),
@@ -231,7 +254,7 @@ final class QuestionGrader
                 'ORDER' => count($list) === count($question['order']) && array_diff($question['order'], $list) === []
                     ? array_values($list) : null,
                 'BLANKS' => array_filter(
-                    array_map($text, array_intersect_key($list, array_flip(array_column($question['blanks'], 'id')))),
+                    array_map(fn (mixed $given): ?string => $text($given), array_intersect_key($list, array_flip(array_column($question['blanks'], 'id')))),
                     // Zero is an answer.
                     fn (?string $given): bool => $given !== null,
                 ) ?: null,
@@ -298,12 +321,20 @@ final class QuestionGrader
      * parts are choices a wrong one takes one share back: ticking everything earns nothing. Only the
      * full answer is `correct`.
      *
+     * An answer a person has to mark is worth nulls until they do. One left empty is worth nothing, and
+     * waits for nobody.
+     *
      * @param  array<string,mixed>  $question
-     * @param  array{selected_option_ids: list<string>, response: string|array<int|string,string>|null}  $answer  as {@see clean()} leaves it
-     * @return array{correct: bool, points: float}
+     * @param  array{selected_option_ids: list<string>, response: string|array<int|string,string>|null, files?: list<mixed>}  $answer  as {@see clean()} leaves it, with its files
+     * @return array{correct: ?bool, points: ?float}
      */
     public static function grade(array $question, array $answer): array
     {
+        if (self::isManual($question['type'])) {
+            return $answer['response'] === null && ($answer['files'] ?? []) === []
+                ? ['correct' => false, 'points' => 0.0]
+                : ['correct' => null, 'points' => null];
+        }
         if (self::isChoice($question['type'])) {
             $right = array_column(array_filter($question['options'], fn (array $o): bool => $o['correct']), 'id');
             $chosen = $answer['selected_option_ids'];

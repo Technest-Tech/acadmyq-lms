@@ -7,14 +7,20 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useFlash } from "@/components/courses/use-flash";
-import { passRate, quizName, useQuizzesList } from "@/components/courses/use-quizzes";
-import type { QuizRow } from "@/lib/api";
+import {
+  passRate,
+  quizName,
+  useQuizzesList,
+  useWaitingPapers,
+} from "@/components/courses/use-quizzes";
+import type { QuizRow, WaitingPaper } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
+import { numeralLocale } from "@/lib/numerals";
 import { cn } from "@/lib/utils";
 import { StudioButton } from "../button";
 import { ConfirmDialog } from "../courses/confirm-dialog";
-import { StudioChip, StudioEmpty, StudioNote } from "../feedback";
-import { StudioList } from "../list";
+import { StudioChip, StudioCount, StudioEmpty, StudioNote } from "../feedback";
+import { StudioInitial, StudioList, StudioListRow } from "../list";
 import {
   STUDIO_CELL,
   StudioFact,
@@ -24,8 +30,10 @@ import {
 } from "../list-states";
 import { StudioMenu } from "../menu";
 import { StudioPageHeader, StudioPanel } from "../panel";
+import { useStudioData } from "../studio-data";
 import { StudioTable, StudioTd, StudioTh, StudioTr } from "../table";
 import { StudioSearch } from "../toolbar";
+import { StudioQuizPaper } from "./paper-dialog";
 import { StudioQuizBuilder } from "./quiz-builder-dialog";
 
 /** What the builder is told about a quiz opened from here: a lesson that IS the quiz, or a lesson with a few questions. */
@@ -39,8 +47,9 @@ function builderProps(
 }
 
 /**
- * `/lms/quizzes` in the studio: every quiz across the courses, how many tried it and how many passed.
- * Its questions are written here too, in the same builder the course editor opens.
+ * `/lms/quizzes` in the studio: the papers that wait for the trainer's marks, then every quiz across
+ * the courses, how many tried it and how many passed. Its questions are written here too, in the same
+ * builder the course editor opens.
  */
 export function StudioQuizzesScreen() {
   const t = useTranslations("studio.quizzes");
@@ -51,15 +60,27 @@ export function StudioQuizzesScreen() {
   const { can } = useAuth();
   const allowed = can("course.read");
   const list = useQuizzesList({ enabled: allowed });
+  const waiting = useWaitingPapers({ enabled: allowed });
+  const { refresh: refreshStudio } = useStudioData();
   const { flash, show, dismiss } = useFlash();
   const [building, setBuilding] = useState<QuizRow | null>(null);
   const [deleting, setDeleting] = useState<QuizRow | null>(null);
+  /** The waiting paper that is open. It leaves the list once it is marked, and stays open. */
+  const [reading, setReading] = useState<WaitingPaper | null>(null);
 
   if (!allowed) return <StudioEmpty icon={Lock} title={tCourses("noAccess")} />;
 
   const { rows, visible, loading, failed, stats } = list;
   const none = rows.length === 0;
   const nameOf = (quiz: QuizRow) => quizName(quiz, tQuizzes("untitled"));
+
+  /** A paper was marked or deleted: what counts it is read again, here and in the sidebar. */
+  function papersChanged() {
+    void waiting.refresh();
+    list.refresh();
+    refreshStudio();
+  }
+  const next = waiting.papers.find((paper) => paper.id !== reading?.id);
 
   async function confirmDelete() {
     if (deleting === null) return;
@@ -90,6 +111,17 @@ export function StudioQuizzesScreen() {
         >
           {flash.message}
         </StudioNote>
+      )}
+
+      {waiting.papers.length > 0 && (
+        <Waiting
+          papers={waiting.papers}
+          count={waiting.count}
+          onRead={(paper) => {
+            dismiss();
+            setReading(paper);
+          }}
+        />
       )}
 
       <StudioPanel flush aria-busy={loading}>
@@ -146,6 +178,22 @@ export function StudioQuizzesScreen() {
         )}
       </StudioPanel>
 
+      {reading !== null && (
+        <StudioQuizPaper
+          key={reading.id}
+          attemptId={reading.id}
+          quizName={paperName(reading, tQuizzes("untitled"))}
+          onClose={() => setReading(null)}
+          onChanged={papersChanged}
+          onDeleted={() => {
+            setReading(null);
+            papersChanged();
+            show("success", t("paper.deleted"));
+          }}
+          onNext={next && (() => setReading(next))}
+        />
+      )}
+
       {building !== null && (
         <StudioQuizBuilder
           courseId={building.course_id}
@@ -178,6 +226,85 @@ export function StudioQuizzesScreen() {
   );
 }
 
+/** What the quiz of a waiting paper is called. */
+const paperName = (paper: WaitingPaper, untitled: string) =>
+  quizName({ title: paper.quiz_title, lesson_title: paper.lesson_title }, untitled);
+
+/** How many waiting papers are named before the rest is asked for. */
+const WAITING_SHOWN = 5;
+
+/** The papers the trainer has still to mark, the oldest first: whoever waited longest is marked first. */
+function Waiting({
+  papers,
+  count,
+  onRead,
+}: {
+  papers: WaitingPaper[];
+  count: number;
+  onRead: (paper: WaitingPaper) => void;
+}) {
+  const t = useTranslations("studio.quizzes.waiting");
+  const tNav = useTranslations("studio.nav");
+  const tQuizzes = useTranslations("courses.quizzes");
+  const locale = useLocale();
+  const { session } = useAuth();
+  const [all, setAll] = useState(false);
+  const moment = new Intl.DateTimeFormat(numeralLocale(locale), {
+    dateStyle: "medium",
+    timeStyle: "short",
+    timeZone: session?.academy?.timezone,
+  });
+  const shown = all ? papers : papers.slice(0, WAITING_SHOWN);
+
+  return (
+    <StudioPanel
+      title={t("title")}
+      aside={<StudioCount value={count} label={tNav("papersWaiting", { count })} />}
+      className="mb-[14px] md:mb-5"
+      data-testid="studio-waiting-papers"
+    >
+      <StudioList>
+        {shown.map((paper) => {
+          const name = paperName(paper, tQuizzes("untitled"));
+          return (
+            <StudioListRow
+              key={paper.id}
+              onClick={() => onRead(paper)}
+              label={t("open", { name: paper.learner_name, title: name })}
+              leading={<StudioInitial name={paper.learner_name} />}
+              title={<bdi>{paper.learner_name}</bdi>}
+              meta={
+                <>
+                  <bdi>{name}</bdi> · <bdi>{paper.course_title}</bdi>
+                  <span className="block">
+                    {[
+                      paper.submitted_at !== null && moment.format(new Date(paper.submitted_at)),
+                      t("toMark", { count: paper.to_mark }),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </>
+              }
+            />
+          );
+        })}
+      </StudioList>
+      {shown.length < papers.length ? (
+        <StudioButton kind="soft" size="sm" onClick={() => setAll(true)} className="mt-3">
+          {t("showAll", { count: papers.length })}
+        </StudioButton>
+      ) : (
+        papers.length < count && (
+          <p className="text-studio-muted mt-3 text-[13px] leading-[1.7]">
+            {t("oldest", { shown: formatNumber(papers.length, locale) })}
+          </p>
+        )
+      )}
+    </StudioPanel>
+  );
+}
+
 /* ─── The rows ────────────────────────────────────────────────────────────────────────────── */
 
 function QuizRows({
@@ -204,7 +331,7 @@ function QuizRows({
   const cells = quizzes.map((quiz) => {
     const name = nameOf(quiz);
     const href = `/lms/quizzes/${quiz.id}`;
-    const rate = passRate(quiz.passed_count, quiz.attempt_count);
+    const rate = passRate(quiz.passed_count, quiz.attempt_count - quiz.waiting_count);
     const unattached = quiz.lesson_id === null;
     return {
       quiz,
@@ -219,6 +346,7 @@ function QuizRows({
       where: (
         <>
           <bdi>{quiz.course_title}</bdi>
+          {quiz.kind === "ASSIGNMENT" && ` · ${t("builder.kind.ASSIGNMENT")}`}
           {quiz.lesson_type !== null && quiz.lesson_type !== "QUIZ" && ` · ${t("lessonQuestions")}`}
         </>
       ),
@@ -230,7 +358,18 @@ function QuizRows({
           : null,
       questions: formatNumber(quiz.question_count, locale),
       attempts:
-        quiz.attempt_count === 0 ? t("noAttempts") : formatNumber(quiz.attempt_count, locale),
+        quiz.attempt_count === 0 ? (
+          t("noAttempts")
+        ) : (
+          <>
+            {formatNumber(quiz.attempt_count, locale)}
+            {quiz.waiting_count > 0 && (
+              <span className="text-studio-wait block text-[13px] font-normal">
+                {t("waiting.ofThem", { count: quiz.waiting_count })}
+              </span>
+            )}
+          </>
+        ),
       rate:
         rate === null ? (
           "—"
@@ -268,7 +407,11 @@ function QuizRows({
             label={tCourses("menu", { title: name })}
             groups={[
               [
-                { icon: ChartColumn, label: tQuizzes("results"), onClick: () => router.push(href) },
+                {
+                  icon: ChartColumn,
+                  label: tQuizzes("results"),
+                  onClick: () => router.push(href),
+                },
                 {
                   icon: Clapperboard,
                   label: tQuizzes("openCourse"),

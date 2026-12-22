@@ -4,9 +4,13 @@ import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { learnError } from "@/components/learn/learn-errors";
 import {
+  LearnApiError,
+  learnAddQuizFile,
   learnErrorCode,
   learnQuiz,
+  learnQuizFileUrl,
   learnQuizPaper,
+  learnRemoveQuizFile,
   learnSaveQuizAnswers,
   learnStartQuiz,
   learnSubmitQuiz,
@@ -14,6 +18,7 @@ import {
   type LearnQuizPayload,
   type LearnQuizQuestion,
   type LearnQuizResult,
+  type QuizFile,
   type QuizPaper,
   type QuizResponse,
 } from "@/lib/learn-api";
@@ -34,12 +39,15 @@ type Answers = Record<string, LearnQuizAnswer>;
 
 /** Is every part of this question answered? One left out keeps the question among the blanks. */
 export function isAnswered(question: LearnQuizQuestion, answer?: LearnQuizAnswer): boolean {
-  const { selected_option_ids: selected = [], response = null } = answer ?? {};
+  const { selected_option_ids: selected = [], response = null, files = [] } = answer ?? {};
   const filled = (parts: Array<{ id: string }> = []) =>
     parts.every(({ id }) => Boolean((response as Record<string, string> | null)?.[id]?.trim()));
   switch (question.type) {
+    case "FILE":
+      return files.length > 0;
     case "TEXT":
     case "NUMBER":
+    case "LONG":
       return typeof response === "string" && response.trim() !== "";
     case "MATCH":
       return filled(question.lefts);
@@ -95,6 +103,9 @@ export function useQuiz({
   const [notice, setNotice] = useState<string | null>(null);
   /** A handed-in paper they are reading. */
   const [review, setReview] = useState<QuizPaper | null>(null);
+  /** By question: the files on their way, and why the last one did not make it. */
+  const [sending, setSending] = useState<Record<string, string[]>>({});
+  const [fileErrors, setFileErrors] = useState<Record<string, string>>({});
   /** When the open paper ends, on this device's clock; and whether that has come. */
   const [endsAt, setEndsAt] = useState<number | null>(null);
   const [timeUp, setTimeUp] = useState(false);
@@ -115,7 +126,13 @@ export function useQuiz({
       setTimeUp(false);
       setAnswers(kept);
       setData(payload);
-      if (Object.keys(kept).length > 0) setNotice((said) => said ?? t("resumed"));
+      setFileErrors({});
+      if (Object.keys(kept).length > 0) {
+        setNotice(
+          (said) =>
+            said ?? t(payload.quiz.kind === "ASSIGNMENT" ? "assignment.resumed" : "resumed"),
+        );
+      }
     },
     [t],
   );
@@ -187,15 +204,15 @@ export function useQuiz({
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
     const id = attemptId.current;
-    const sending = unsaved.current;
-    if (id === null || Object.keys(sending).length === 0) return;
+    const batch = unsaved.current;
+    if (id === null || Object.keys(batch).length === 0) return;
     unsaved.current = {};
     try {
       await learnSaveQuizAnswers(
         academy,
         lessonId,
         id,
-        Object.entries(sending).map(([question_id, answer]) => ({ question_id, ...answer })),
+        Object.entries(batch).map(([question_id, answer]) => ({ question_id, ...answer })),
       );
     } catch (e) {
       // Handed in while this was on its way: the paper took these answers with it.
@@ -205,7 +222,7 @@ export function useQuiz({
         return;
       }
       // The connection dropped: they go with the next choice, and all of them go with the paper.
-      unsaved.current = { ...sending, ...unsaved.current };
+      unsaved.current = { ...batch, ...unsaved.current };
     }
   }, [academy, lessonId, reopen, t, tLearn]);
 
@@ -236,6 +253,71 @@ export function useQuiz({
           ? current.filter((id) => id !== optionId)
           : [...current, optionId];
     answer(questionId, { selected_option_ids: next });
+  }
+
+  function setFiles(questionId: string, next: (files: QuizFile[]) => QuizFile[]) {
+    setAnswers((all) => {
+      const current = all[questionId] ?? { selected_option_ids: [] };
+      return { ...all, [questionId]: { ...current, files: next(current.files ?? []) } };
+    });
+  }
+
+  function fileError(questionId: string, line: string | null) {
+    setFileErrors(({ [questionId]: _, ...rest }) =>
+      line === null ? rest : { ...rest, [questionId]: line },
+    );
+  }
+
+  /** What went wrong with a file, or that the whole paper is no longer the one on screen. */
+  async function fileRefused(e: unknown, question: LearnQuizQuestion, on: string) {
+    if (attemptId.current !== on) return;
+    // The web server refused the body before the API saw it.
+    const tooLarge = e instanceof LearnApiError && e.status === 413;
+    const line = tooLarge
+      ? tLearn("errors.quizFileTooLarge", { max: question.max_mb ?? 0 })
+      : learnError(e, tLearn, tLearn("errors.quizFileFailed"));
+    if (isStale(e)) await reopen(line);
+    else fileError(question.id, line);
+  }
+
+  /** Sends the chosen files one after another, as many as the question still takes. */
+  async function addFiles(question: LearnQuizQuestion, chosen: File[]) {
+    const on = attemptId.current;
+    if (on === null || timeUp || chosen.length === 0) return;
+    const room = (question.max_files ?? 1) - (answers[question.id]?.files?.length ?? 0);
+    fileError(question.id, chosen.length > room ? tLearn("errors.quizFilesFull") : null);
+    const files = chosen.slice(0, Math.max(0, room));
+    const max = question.max_mb ?? 0;
+    setSending((all) => ({ ...all, [question.id]: files.map((file) => file.name) }));
+    for (const file of files) {
+      try {
+        // Told at once, and not after a phone has sent all of it.
+        if (max > 0 && file.size > max * 1024 * 1024) {
+          fileError(question.id, tLearn("errors.quizFileTooLarge", { max }));
+          continue;
+        }
+        const added = await learnAddQuizFile(academy, lessonId, on, question.id, file);
+        if (attemptId.current === on) setFiles(question.id, (all) => [...all, added.file]);
+      } catch (e) {
+        await fileRefused(e, question, on);
+      } finally {
+        setSending((all) => ({ ...all, [question.id]: (all[question.id] ?? []).slice(1) }));
+      }
+    }
+  }
+
+  async function removeFile(question: LearnQuizQuestion, fileId: string) {
+    const on = attemptId.current;
+    if (on === null || timeUp) return;
+    const before = answers[question.id]?.files ?? [];
+    fileError(question.id, null);
+    setFiles(question.id, (all) => all.filter((file) => file.id !== fileId));
+    try {
+      await learnRemoveQuizFile(academy, lessonId, fileId);
+    } catch (e) {
+      setFiles(question.id, () => before);
+      await fileRefused(e, question, on);
+    }
   }
 
   async function submit() {
@@ -291,6 +373,7 @@ export function useQuiz({
   }, [data, startsIn, load]);
 
   const questions = data?.attempt?.questions ?? [];
+  const uploading = Object.values(sending).some((names) => names.length > 0);
   const blank = questions.flatMap((q, i) => (isAnswered(q, answers[q.id]) ? [] : [i]));
 
   return {
@@ -309,6 +392,16 @@ export function useQuiz({
     response: (questionId: string): QuizResponse | null => answers[questionId]?.response ?? null,
     respond: (questionId: string, response: QuizResponse) =>
       answer(questionId, { selected_option_ids: [], response }),
+    /** What was uploaded to a question, what is on its way, and why the last one was refused. */
+    files: (questionId: string): QuizFile[] => answers[questionId]?.files ?? [],
+    sending: (questionId: string): string[] => sending[questionId] ?? [],
+    fileError: (questionId: string): string | null => fileErrors[questionId] ?? null,
+    addFiles: (question: LearnQuizQuestion, chosen: File[]) => void addFiles(question, chosen),
+    removeFile: (question: LearnQuizQuestion, fileId: string) => void removeFile(question, fileId),
+    /** One of their files, as something the page can show. */
+    fileUrl: (fileId: string) => learnQuizFileUrl(academy, lessonId, fileId),
+    /** A file is on its way: the paper waits for it. */
+    uploading,
     submit,
     busy,
     canSubmit: !busy && blank.length === 0,
@@ -327,7 +420,7 @@ export function useQuiz({
 
 export type QuizState = ReturnType<typeof useQuiz>;
 
-/** They were at the button under the last question; the notice says why the new ones start up here. */
+/** They were at the button under the last question: what came of it, or why the questions are new, is up here. */
 export function showQuizNotice(node: HTMLElement | null): void {
   node?.scrollIntoView?.({ block: "center" });
 }

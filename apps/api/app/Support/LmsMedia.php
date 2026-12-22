@@ -218,6 +218,14 @@ final class LmsMedia
         }
     }
 
+    /** Does the plan have room for this many bytes more? For whoever must not be told its numbers. */
+    public static function hasRoom(string $academyId, int $addBytes): bool
+    {
+        $cap = self::capBytes($academyId);
+
+        return $cap === null || self::usedBytes() + $addBytes <= $cap;
+    }
+
     /** Object key for a fresh asset's source upload. Academy-scoped so RLS + the key agree. */
     public static function sourceKey(string $academyId, string $assetId, ?string $ext): string
     {

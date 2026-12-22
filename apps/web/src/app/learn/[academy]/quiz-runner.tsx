@@ -39,6 +39,16 @@ function ClassicQuiz(props: QuizProps) {
     return <div className="text-muted-foreground rounded-xl border border-dashed p-6 text-sm">…</div>;
   }
 
+  // ── handed in, and its trainer has still to mark it ──
+  if (result?.grading === "PENDING") {
+    return (
+      <div className="space-y-2 rounded-xl border p-6 text-center">
+        <p className="text-lg font-semibold">{t("waiting.title")}</p>
+        <p className="text-muted-foreground text-sm">{t("waiting.text")}</p>
+      </div>
+    );
+  }
+
   // ── result screen ──
   if (result) {
     return (
@@ -48,7 +58,7 @@ function ClassicQuiz(props: QuizProps) {
         ) : (
           <XCircle className="mx-auto size-10 text-red-500" />
         )}
-        <p className="text-lg font-semibold">{t("score", { score: result.score })}</p>
+        <p className="text-lg font-semibold">{t("score", { score: result.score ?? 0 })}</p>
         <p className={cn("text-sm", result.passed ? "text-emerald-600" : "text-red-600")}>
           {result.passed ? t("passed") : t("failed", { mark: data.quiz.pass_mark })}
         </p>
@@ -75,9 +85,14 @@ function ClassicQuiz(props: QuizProps) {
     const closed =
       blocked && data.quiz.attempts_left !== 0
         ? tErrors(
-            ({ NOT_OPEN: "quizNotOpenYet", CLOSED: "quizClosed", WAIT: "quizWait" } as const)[
-              blocked
-            ],
+            (
+              {
+                NOT_OPEN: "quizNotOpenYet",
+                CLOSED: "quizClosed",
+                WAIT: "quizWait",
+                GRADING: "quizInGrading",
+              } as const
+            )[blocked],
           )
         : null;
     return (

@@ -9,10 +9,12 @@ import {
   type DraftQuestion,
   type QuizBuilderState,
 } from "@/components/courses/use-quiz-builder";
+import { QUIZ_FILE_KINDS } from "@/lib/learn-api";
 import { cn } from "@/lib/utils";
 import { StudioButton, StudioIconButton } from "../button";
 import { fieldClass, StudioField, textareaFieldClass } from "../courses/fields";
 import { StudioNote } from "../feedback";
+import { StudioCheck } from "../toolbar";
 import { StudioFileButton, StudioMediaShown } from "./quiz-media";
 
 /** The right answer of a question, as the trainer writes it: one drawing for each type. */
@@ -112,6 +114,10 @@ export function SpecEditor(props: EditorProps) {
       return <Items {...props} />;
     case "BLANKS":
       return <Blanks {...props} />;
+    case "LONG":
+      return <ByHand />;
+    case "FILE":
+      return <Files {...props} />;
     default:
       return null;
   }
@@ -311,6 +317,56 @@ function Blanks({ quiz, question: q, index }: EditorProps) {
           )}
         </StudioField>
       ))}
+    </div>
+  );
+}
+
+/** There is no right answer to write: the trainer reads what comes in and marks it. */
+function ByHand() {
+  const t = useTranslations("studio.quizzes.builder.spec");
+  return <StudioNote>{t("byHand")}</StudioNote>;
+}
+
+function Files({ quiz, question: q, index }: EditorProps) {
+  const t = useTranslations("studio.quizzes.builder.spec");
+  const { kinds, maxFiles } = q.spec;
+  return (
+    <div className="grid grid-cols-1 gap-4">
+      <ByHand />
+      <fieldset className="grid min-w-0 grid-cols-1 gap-2">
+        <legend className="text-studio-ink mb-1 text-sm font-bold">{t("kinds")}</legend>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          {QUIZ_FILE_KINDS.map((kind) => (
+            <StudioCheck
+              key={kind}
+              label={t(`kind.${kind}`)}
+              checked={kinds.includes(kind)}
+              // In the order they are listed, whatever order they were ticked in.
+              onChange={(on) =>
+                quiz.setSpec(index, {
+                  kinds: QUIZ_FILE_KINDS.filter((k) => (k === kind ? on : kinds.includes(k))),
+                })
+              }
+            />
+          ))}
+        </div>
+      </fieldset>
+      <StudioField label={t("maxFiles")} hint={t("maxFilesHint")}>
+        {(field) => (
+          <select
+            {...field}
+            value={maxFiles}
+            onChange={(e) => quiz.setSpec(index, { maxFiles: Number(e.target.value) })}
+            className={fieldClass}
+          >
+            {Array.from({ length: QUIZ_LIMITS.files }, (_, i) => (
+              <option key={i} value={i + 1}>
+                {i + 1}
+              </option>
+            ))}
+          </select>
+        )}
+      </StudioField>
     </div>
   );
 }

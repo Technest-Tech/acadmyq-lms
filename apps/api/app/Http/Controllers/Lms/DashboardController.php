@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Lms;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
+use App\Services\Lms\Quizzes\QuizMarks;
 use App\Services\Lms\TrainerSetup;
 use App\Services\ModuleBilling;
 use App\Services\PlatformAccounts;
@@ -75,6 +76,7 @@ final class DashboardController extends Controller
             ->first();
 
         $site = $this->site($academyId);
+        $papersWaiting = QuizMarks::waitingCount($academyId);
 
         return response()->json([
             'stats' => [
@@ -93,6 +95,7 @@ final class DashboardController extends Controller
                 'products' => (int) ($products->total ?? 0),
                 'published_products' => (int) ($products->published ?? 0),
                 'draft_products' => (int) ($products->draft ?? 0),
+                'papers_waiting' => $papersWaiting,
                 'product_owners' => (int) DB::table('product_entitlements')
                     ->where('status', 'ACTIVE')->count(),
             ],
@@ -112,7 +115,7 @@ final class DashboardController extends Controller
             // `setup`: the first steps towards a link the trainer can sell from, each read from
             // what the account really holds. `attention`: what waits on the trainer right now.
             // Both name the academy in every query (docs/lms/v1 V1-08).
-        ] + TrainerSetup::of($academyId, $site['url'], Gate::allows('course_order.read')));
+        ] + TrainerSetup::of($academyId, $site['url'], Gate::allows('course_order.read'), $papersWaiting));
     }
 
     /**

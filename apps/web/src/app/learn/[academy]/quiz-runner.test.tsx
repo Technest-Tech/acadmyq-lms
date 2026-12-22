@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LearnApiError,
@@ -17,6 +17,9 @@ const api = vi.hoisted(() => ({
   learnSaveQuizAnswers: vi.fn(),
   learnSubmitQuiz: vi.fn(),
   learnQuizPaper: vi.fn(),
+  learnAddQuizFile: vi.fn(),
+  learnRemoveQuizFile: vi.fn(),
+  learnQuizFileUrl: vi.fn(),
 }));
 
 vi.mock("@/lib/learn-api", async (importOriginal) => ({
@@ -60,6 +63,7 @@ const standing = (
 ): LearnQuizPayload => ({
   quiz: {
     id: "q",
+    kind: "QUIZ",
     title: null,
     pass_mark: 60,
     question_count: 1,
@@ -80,13 +84,17 @@ const standing = (
     ...patch,
   },
   attempt,
-  attempts,
+  attempts: attempts.map((a) => ({
+    can_review: (patch.can_review ?? false) && a.has_paper,
+    ...a,
+  })),
 });
 
 const outcome = (patch: object = {}) => ({
   attempt_id: "try",
   score: 100,
   passed: true,
+  grading: null,
   timed_out: false,
   retry_at: null,
   attempts_used: 1,
@@ -229,6 +237,20 @@ describeBothLooks("the quiz a learner takes", () => {
     expect(screen.getByLabelText("الأول")).toBeChecked();
   });
 
+  it("says the answers wait for the trainer, not that they failed", async () => {
+    api.learnQuiz.mockResolvedValue(standing({}, paper("سؤال")));
+    api.learnSubmitQuiz.mockResolvedValue(
+      outcome({ score: null, passed: false, grading: "PENDING", can_start: false }),
+    );
+    show();
+    fireEvent.click(await screen.findByLabelText("الأول"));
+    press(Q.submit);
+
+    expect(await screen.findByText(Q.waiting.title)).toBeInTheDocument();
+    expect(screen.queryByText(Q.failed.replace("{mark}", "60"))).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: Q.retry })).not.toBeInTheDocument();
+  });
+
   it("says so when there is nothing to answer yet, and never starts it", async () => {
     api.learnQuiz.mockResolvedValue(standing({ question_count: 0, can_start: false }));
     show();
@@ -244,6 +266,7 @@ describe("the answers, once the trainer shows them", () => {
     id,
     score: 50,
     passed: false,
+    grading: null,
     submitted_at: "2026-12-22T10:00:00Z",
     timed_out: false,
     has_paper: true,
@@ -251,6 +274,7 @@ describe("the answers, once the trainer shows them", () => {
   });
   const handedIn = (): QuizPaper => ({
     ...line("t2"),
+    answers_hidden: false,
     started_at: "2026-12-22T09:50:00Z",
     pass_mark: 60,
     questions: [
@@ -265,6 +289,9 @@ describe("the answers, once the trainer shows them", () => {
         media: null,
         parts: [],
         tolerance: null,
+        text: null,
+        files: [],
+        comment: null,
         options: [
           { id: "a", text: "ست", media: null, correct: false, chosen: true },
           { id: "b", text: "ثمانٍ", media: null, correct: true, chosen: false },
@@ -281,6 +308,9 @@ describe("the answers, once the trainer shows them", () => {
         media: null,
         parts: [],
         tolerance: null,
+        text: null,
+        files: [],
+        comment: null,
         options: [
           { id: "c", text: "صح", media: null, correct: false, chosen: false },
           { id: "d", text: "خطأ", media: null, correct: true, chosen: false },
@@ -553,15 +583,18 @@ describe("questions that are not a list of choices", () => {
 
   it("reads each part back with what was right where they missed", async () => {
     const R = Q.review;
-    const read = { points: 2, points_earned: 0, is_correct: false, explanation: null, media: null, options: [], tolerance: null };
+    const read = {
+      points: 2, points_earned: 0, is_correct: false, explanation: null, media: null, options: [], tolerance: null,
+      text: null, files: [], comment: null,
+    };
     api.learnQuiz.mockResolvedValue(
       standing({ attempts_used: 1, can_review: true }, null, [
-        { id: "t1", score: 0, passed: false, submitted_at: "2026-12-22T10:00:00Z", timed_out: false, has_paper: true },
+        { id: "t1", score: 0, passed: false, grading: null, submitted_at: "2026-12-22T10:00:00Z", timed_out: false, has_paper: true },
       ]),
     );
     api.learnQuizPaper.mockResolvedValue({
       attempt: {
-        id: "t1", score: 0, passed: false, submitted_at: "2026-12-22T10:00:00Z", timed_out: false, has_paper: true,
+        id: "t1", score: 0, passed: false, grading: null, submitted_at: "2026-12-22T10:00:00Z", timed_out: false, has_paper: true,
         started_at: "2026-12-22T09:50:00Z", pass_mark: 60,
         questions: [
           { ...read, id: "t", type: "TEXT", prompt: "عاصمة مصر؟", parts: [{ label: null, given: "الجيزة", right: ["القاهرة", "Cairo"], correct: false }] },
@@ -581,5 +614,134 @@ describe("questions that are not a list of choices", () => {
     expect(review).toHaveTextContent(`مصر${R.yours} القاهرةاليابان${R.yours} القاهرة${R.rightIs} طوكيو`);
     // Only the one nobody touched says so.
     expect(within(review).getAllByText(new RegExp(R.unanswered))).toHaveLength(1);
+  });
+});
+
+describe("answers a person marks", () => {
+  const inNewLook = () =>
+    renderInSite(<QuizRunner academy="noor" lessonId="l1" />, { locale: "ar", value: { look: "new" } });
+  const F = Q.files;
+  const R = Q.review;
+  const base = { points: 5, media: null, options: [] };
+  const homework = (answers: LearnQuizAttempt["answers"] = {}): LearnQuizAttempt => ({
+    ...paper("س"),
+    id: "try-home",
+    questions: [
+      { ...base, id: "e", type: "LONG", prompt: "لماذا؟" },
+      { ...base, id: "f", type: "FILE", prompt: "ارفع الحل", kinds: ["PDF"], max_files: 2, max_mb: 1 },
+    ],
+    answers,
+  });
+  const stored = (id: string, name: string) => ({
+    file: { id, name, kind: "PDF" as const, size_bytes: 900 },
+  });
+  const pick = (...files: File[]) =>
+    fireEvent.change(document.querySelector("input[type=file]")!, { target: { files } });
+  const pdf = (name: string, bytes = 10) =>
+    new File([new Uint8Array(bytes)], name, { type: "application/pdf" });
+
+  it("writes a long answer, sends each file as it is chosen, and takes no more than asked", async () => {
+    api.learnQuiz.mockResolvedValue(standing({ kind: "ASSIGNMENT" }, homework()));
+    api.learnAddQuizFile
+      .mockResolvedValueOnce(stored("1", "one.pdf"))
+      .mockResolvedValueOnce(stored("2", "two.pdf"));
+    api.learnRemoveQuizFile.mockResolvedValue({ ok: true });
+    api.learnSubmitQuiz.mockResolvedValue(
+      outcome({ score: null, passed: false, grading: "PENDING", can_start: false }),
+    );
+    inNewLook();
+    fireEvent.change(await screen.findByLabelText(Q.answer.label), { target: { value: "لأن" } });
+    pick(pdf("one.pdf"), pdf("two.pdf"), pdf("three.pdf"));
+
+    expect(await screen.findByText("two.pdf")).toBeInTheDocument();
+    expect(api.learnAddQuizFile).toHaveBeenCalledTimes(2);
+    expect(api.learnAddQuizFile.mock.calls[0]!.slice(0, 4)).toEqual(["noor", "l1", "try-home", "f"]);
+    expect(screen.getByText(ERR.quizFilesFull)).toBeInTheDocument();
+    expect(document.querySelector("input[type=file]")).toBeNull();
+
+    press(F.remove.replace("{name}", "one.pdf"));
+    await waitFor(() => expect(screen.queryByText("one.pdf")).not.toBeInTheDocument());
+    expect(api.learnRemoveQuizFile).toHaveBeenCalledWith("noor", "l1", "1");
+
+    press(Q.assignment.submit);
+    expect(await screen.findByText(Q.waiting.title)).toBeInTheDocument();
+    expect(api.learnSubmitQuiz.mock.calls[0]![3]).toEqual([
+      { question_id: "e", selected_option_ids: [], response: "لأن" },
+      { question_id: "f", selected_option_ids: [] },
+    ]);
+  });
+
+  it("refuses a file that is too big before sending it, and puts back one that would not go", async () => {
+    api.learnQuiz.mockResolvedValue(
+      standing({}, homework({ f: { selected_option_ids: [], files: [stored("1", "one.pdf").file] } })),
+    );
+    api.learnRemoveQuizFile.mockRejectedValue(new TypeError("Failed to fetch"));
+    inNewLook();
+    await screen.findByText("one.pdf");
+    pick(pdf("big.pdf", 1024 * 1024 + 1));
+    expect(await screen.findByText(ERR.quizFileTooLarge.replace("{max}", "1"))).toBeInTheDocument();
+    expect(api.learnAddQuizFile).not.toHaveBeenCalled();
+
+    press(F.remove.replace("{name}", "one.pdf"));
+    expect(await screen.findByText(ERR.network)).toBeInTheDocument();
+    expect(screen.getByText("one.pdf")).toBeInTheDocument();
+  });
+
+  it("holds the next try while a paper waits, then shows what the trainer said about it", async () => {
+    const waits = {
+      id: "t1",
+      score: null,
+      passed: false,
+      grading: "PENDING" as const,
+      submitted_at: "2026-12-22T10:00:00Z",
+      timed_out: false,
+      has_paper: true,
+    };
+    api.learnQuiz.mockResolvedValue(
+      standing({ blocked: "GRADING", can_start: false, attempts_used: 1 }, null, [waits]),
+    );
+    inNewLook();
+    expect(await screen.findByText(Q.waiting.title)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    cleanup();
+
+    const marked = { ...waits, score: 60, passed: true, grading: "DONE" as const };
+    api.learnQuiz.mockResolvedValue(
+      standing({ passed: true, best_score: 60, attempts_used: 1 }, null, [
+        { ...marked, can_review: true } as QuizAttemptLine,
+      ]),
+    );
+    api.learnQuizPaper.mockResolvedValue({
+      attempt: {
+        ...marked,
+        answers_hidden: true,
+        started_at: "2026-12-22T09:50:00Z",
+        pass_mark: 60,
+        questions: [
+          {
+            ...base,
+            id: "e",
+            type: "LONG",
+            prompt: "لماذا؟",
+            points_earned: 3,
+            is_correct: false,
+            explanation: null,
+            parts: [],
+            tolerance: null,
+            text: "لأن",
+            files: [],
+            comment: "أحسنت، ينقصها مثال.",
+          },
+        ],
+      },
+    });
+    inNewLook();
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(R.open) }));
+    const review = await screen.findByTestId("quiz-review");
+    expect(review).toHaveTextContent("أحسنت، ينقصها مثال.");
+    expect(review).toHaveTextContent(R.handMarkedOnly);
+    // Three points of five are a mark, not a mistake.
+    expect(within(review).getByLabelText(R.partly)).toBeInTheDocument();
+    expect(within(review).queryByLabelText(R.wrong)).not.toBeInTheDocument();
   });
 });

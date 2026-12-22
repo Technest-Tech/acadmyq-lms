@@ -4,7 +4,7 @@ import { ArrowRight, Clock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { LearnAnswer } from "@/components/learn/new/quiz-answers";
-import { LearnQuizFacts, LearnQuizMedia } from "@/components/learn/new/quiz-bits";
+import { LearnQuizFacts, LearnQuizMedia, useQuizWords } from "@/components/learn/new/quiz-bits";
 import { LearnButton, LearnNote } from "@/components/learn/new/ui";
 import { showQuizNotice, type QuizState } from "@/components/learn/use-quiz";
 import type { LearnQuizAttempt, LearnQuizPayload, LearnQuizQuestion } from "@/lib/learn-api";
@@ -31,8 +31,9 @@ export function LearnQuizPaper({
 }) {
   const t = useTranslations("learn");
   const locale = useLocale();
+  const words = useQuizWords(data.quiz.kind);
   const { questions } = attempt;
-  const { blank, timeUp } = quiz;
+  const { blank, timeUp, uploading } = quiz;
   const oneByOne = data.quiz.one_by_one && questions.length > 1;
   /** One at a time: the question on screen. It opens on the first one still to answer. */
   const [at, setAt] = useState(() => (oneByOne ? (blank[0] ?? questions.length - 1) : 0));
@@ -69,6 +70,8 @@ export function LearnQuizPaper({
     <form
       onSubmit={(e) => {
         e.preventDefault();
+        // A file is on its way: it would be left out of what is handed in.
+        if (uploading && !timeUp) return;
         // Enter, on a question that is not the last one.
         if (!last && !timeUp && !asking) show(at + 1);
         else if (blank.length > 0 && !timeUp && !asking) setAsking(true);
@@ -115,7 +118,7 @@ export function LearnQuizPaper({
             })}
           </p>
           <div className="mt-3 flex flex-wrap gap-3">
-            <LearnButton type="submit" kind="outline" size="md" loading={quiz.busy}>
+            <LearnButton type="submit" kind="outline" size="md" loading={quiz.busy} disabled={uploading}>
               {t("quiz.submitAnyway")}
             </LearnButton>
             <LearnButton kind="quiet" size="md" onClick={() => show(blank[0]!)}>
@@ -148,9 +151,10 @@ export function LearnQuizPaper({
               type="submit"
               kind={solid ? "solid" : "outline"}
               loading={quiz.busy}
+              disabled={uploading && !timeUp}
               className="min-w-40 flex-1 sm:min-w-56 sm:flex-none"
             >
-              {t(timeUp ? "quiz.seeResult" : "quiz.submit")}
+              {timeUp ? t("quiz.seeResult") : words("submit")}
             </LearnButton>
           ) : (
             <LearnButton

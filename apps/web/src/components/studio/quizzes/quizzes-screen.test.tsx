@@ -6,7 +6,14 @@ import enMessages from "../../../../messages/en.json";
 import { filled, renderInStudio } from "../testing-ui";
 import { StudioQuizResults } from "./quiz-results-screen";
 import { StudioQuizzesScreen } from "./quizzes-screen";
-import { attemptFixture, quizDetailFixture, quizFixture, resultsFixture } from "./testing";
+import {
+  attemptFixture,
+  pendingFixture,
+  quizDetailFixture,
+  quizFixture,
+  resultsFixture,
+  waitingFixture,
+} from "./testing";
 
 const push = vi.fn();
 const router = { push: (href: string) => push(href) };
@@ -29,6 +36,9 @@ vi.mock("@/lib/api", async (importActual) => ({
   deleteQuizAttempt: vi.fn(),
   giveExtraAttempt: vi.fn(),
   listQuizAttempts: vi.fn(),
+  listWaitingPapers: vi.fn(),
+  markQuizAttempt: vi.fn(),
+  quizFileUrl: vi.fn(),
 }));
 vi.mock("@/lib/export-excel", () => ({ exportRowsToExcel: vi.fn() }));
 
@@ -71,6 +81,7 @@ const row = async (name: string) =>
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(api.listQuizzes).mockResolvedValue({ quizzes: [QUIZ, LESSON, LOOSE] });
+  vi.mocked(api.listWaitingPapers).mockResolvedValue({ count: 0, papers: [] });
   vi.mocked(api.getQuiz).mockResolvedValue(quizDetailFixture());
   vi.mocked(api.saveQuiz).mockResolvedValue({ ok: true });
   vi.mocked(api.deleteQuiz).mockResolvedValue({ ok: true });
@@ -205,7 +216,13 @@ describe("one quiz's results", () => {
     vi.mocked(api.getQuizResults).mockResolvedValue(
       resultsFixture({
         questions: [
-          { ...resultsFixture().questions[0]!, attempts: 0, correct_count: 0, correct_rate: null },
+          {
+            ...resultsFixture().questions[0]!,
+            attempts: 0,
+            asked: 0,
+            correct_count: 0,
+            correct_rate: null,
+          },
         ],
       }),
     );
@@ -342,5 +359,143 @@ describe("one learner's paper", () => {
       "Dec 20, 2026, 11:00 PM",
       "Dec 21, 2026, 1:30 AM",
     ]);
+  });
+});
+
+describe("marking the papers that wait", () => {
+  const M = S.paper.marks;
+  const mona = waitingFixture();
+  const omar = waitingFixture({ id: "a2", learner_id: "p2", learner_name: "Omar Samy" });
+  const openName = (name: string) => filled(S.waiting.open, { name, title: "Unit test" });
+  const marked = () => {
+    const paper = pendingFixture({ score: 75, passed: true, grading: "DONE" });
+    paper.questions = paper.questions.map((q) =>
+      q.points_earned === null
+        ? { ...q, points_earned: q.id === "x2" ? 3.5 : 2, is_correct: q.id !== "x2", comment: "Good" }
+        : q,
+    );
+    return paper;
+  };
+  const points = (dialog: HTMLElement, i: number) =>
+    within(dialog).getAllByLabelText(/^Mark out of/)[i]!;
+
+  beforeEach(() => {
+    vi.mocked(api.listWaitingPapers)
+      .mockResolvedValueOnce({ count: 2, papers: [mona, omar] })
+      .mockResolvedValue({ count: 1, papers: [omar] });
+    vi.mocked(api.getQuizAttempt).mockResolvedValue({ attempt: pendingFixture() });
+    vi.mocked(api.markQuizAttempt).mockResolvedValue({ attempt: marked() });
+  });
+
+  it("lists them first, wants a mark for each answer, and goes on to the next paper", async () => {
+    const user = userEvent.setup();
+    const refresh = vi.fn();
+    renderInStudio(<StudioQuizzesScreen />, { data: { refresh } });
+    const waiting = await screen.findByTestId("studio-waiting-papers");
+    expect(waiting).toHaveTextContent("2 answers to mark");
+    await user.click(within(waiting).getByRole("button", { name: openName("Mona Adel") }));
+
+    const dialog = await screen.findByRole("dialog", { name: "Mona Adel" });
+    await within(dialog).findByText("Because it is.");
+    expect(dialog).toHaveTextContent(S.waiting.chip);
+    // One question marked itself: only the other two take a mark.
+    expect(within(dialog).getAllByLabelText(/^Mark out of/)).toHaveLength(2);
+
+    await user.type(points(dialog, 0), "6");
+    await user.click(screen.getByTestId("save-marks"));
+    expect(api.markQuizAttempt).not.toHaveBeenCalled();
+    expect(within(dialog).getAllByRole("alert")).toHaveLength(2);
+    expect(points(dialog, 0)).toHaveFocus();
+
+    await user.clear(points(dialog, 0));
+    await user.type(points(dialog, 0), "3.5");
+    await user.type(within(dialog).getAllByLabelText(M.comment)[0]!, " Good ");
+    await user.type(points(dialog, 1), "2");
+    await user.click(screen.getByTestId("save-marks"));
+    expect(await within(dialog).findByTestId("marks-saved")).toBeInTheDocument();
+    expect(api.markQuizAttempt).toHaveBeenCalledWith("a1", [
+      { question_id: "x2", points: 3.5, comment: "Good" },
+      { question_id: "x3", points: 2, comment: null },
+    ]);
+    expect(dialog).toHaveTextContent("75%");
+    expect(refresh).toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: openName("Mona Adel") })).toBeNull();
+
+    vi.mocked(api.getQuizAttempt).mockResolvedValue({
+      attempt: pendingFixture({ id: "a2", learner: { id: "p2", name: "Omar Samy", email: "o@example.com" } }),
+    });
+    await user.click(screen.getByTestId("next-paper"));
+    const next = await screen.findByRole("dialog", { name: "Omar Samy" });
+    expect(await within(next).findByText("Because it is.")).toBeInTheDocument();
+    expect(points(next, 0)).toHaveValue(null);
+    expect(within(next).queryByTestId("marks-saved")).toBeNull();
+  });
+
+  it("asks before closing over marks that were not saved, and keeps them when the save fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.markQuizAttempt).mockRejectedValueOnce(new Error("down"));
+    renderInStudio(<StudioQuizzesScreen />);
+    await user.click(await screen.findByRole("button", { name: openName("Mona Adel") }));
+    const dialog = await screen.findByRole("dialog", { name: "Mona Adel" });
+    await within(dialog).findByText("Because it is.");
+    await user.type(points(dialog, 0), "5");
+    await user.type(points(dialog, 1), "1");
+    await user.click(screen.getByTestId("save-marks"));
+    expect(await within(dialog).findByText(M.failed)).toBeInTheDocument();
+    expect(points(dialog, 0)).toHaveValue(5);
+
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog", { name: "Mona Adel" })).toBeInTheDocument();
+  });
+
+  it("changes the marks of a paper that was marked", async () => {
+    vi.mocked(api.getQuizAttempt).mockResolvedValue({ attempt: marked() });
+    const user = userEvent.setup();
+    renderInStudio(<StudioQuizResults quizId="q1" />);
+    const attempts = within(await screen.findByTestId("quiz-attempts-table"));
+    await user.click(
+      attempts.getByRole("button", { name: filled(S.paper.openNamed, { name: "Mona Adel" }) }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Mona Adel" });
+    await user.click(await within(dialog).findByTestId("change-marks"));
+    expect(points(dialog, 0)).toHaveValue(3.5);
+    await user.clear(points(dialog, 0));
+    await user.type(points(dialog, 0), "5");
+    await user.click(screen.getByTestId("save-marks"));
+    await waitFor(() =>
+      expect(api.markQuizAttempt).toHaveBeenCalledWith("a1", [
+        { question_id: "x2", points: 5, comment: "Good" },
+        { question_id: "x3", points: 2, comment: "Good" },
+      ]),
+    );
+    expect(api.getQuizResults).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets a reader read them without marking", async () => {
+    const user = userEvent.setup();
+    renderInStudio(<StudioQuizzesScreen />, { permissions: ["course.read"] });
+    await user.click(await screen.findByRole("button", { name: openName("Mona Adel") }));
+    const dialog = await screen.findByRole("dialog", { name: "Mona Adel" });
+    expect(await within(dialog).findByText("Because it is.")).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/^Mark out of/)).toBeNull();
+    expect(screen.queryByTestId("save-marks")).toBeNull();
+  });
+
+  it("keeps the ones that wait out of the pass rate, and says how much an essay earned", async () => {
+    const base = resultsFixture();
+    vi.mocked(api.getQuizResults).mockResolvedValue({
+      ...base,
+      summary: { ...base.summary, waiting: 1 },
+      attempts: [{ ...base.attempts[0]!, score: null, passed: false, grading: "PENDING" }],
+      questions: [
+        { ...base.questions[0]!, type: "LONG", points: 5, correct_count: 0, attempts: 3, correct_rate: 60 },
+      ],
+    });
+    renderInStudio(<StudioQuizResults quizId="q1" />);
+    expect(await screen.findByTestId("quiz-figures")).toHaveTextContent("100%");
+    expect(screen.getByText(/1 paper is waiting for your marks/)).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-questions")).toHaveTextContent("average mark, 3 answers");
+    expect(screen.getByTestId("quiz-questions")).not.toHaveTextContent(S.rewritten);
+    expect(screen.getByTestId("quiz-attempts-table")).toHaveTextContent(S.waiting.chip);
   });
 });

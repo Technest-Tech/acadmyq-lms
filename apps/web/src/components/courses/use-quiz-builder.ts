@@ -12,7 +12,7 @@ import {
   type QuestionSpec,
   type QuizQuestionInput,
 } from "@/lib/api";
-import type { QuizMedia } from "@/lib/learn-api";
+import type { QuizFileKind, QuizMedia } from "@/lib/learn-api";
 import { movedItem } from "./use-course-editor";
 
 /**
@@ -39,10 +39,13 @@ export const QUIZ_LIMITS = {
   /** Pairs, things to order, blanks: how many, and the words of each. */
   pieces: 10,
   piece: 500,
+  /** Files one question may take. */
+  files: 5,
 } as const;
 
 /** How a quiz behaves until its trainer says otherwise: the server's own defaults (QuizSettings). */
 export const NEW_QUIZ: QuizOptions = {
+  kind: "QUIZ",
   show_answers: "AFTER_DONE",
   duration_minutes: null,
   opens_at: null,
@@ -84,6 +87,8 @@ export interface DraftSpec {
   items: Array<{ key: number; text: string }>;
   /** For each ___ in the prompt, in order: one accepted answer to a line. */
   blanks: string[];
+  kinds: QuizFileKind[];
+  maxFiles: number;
 }
 
 export interface DraftQuestion {
@@ -112,7 +117,8 @@ export type QuestionProblem =
   | "pairs"
   | "items"
   | "noBlank"
-  | "blanks";
+  | "blanks"
+  | "kinds";
 
 /** The answers written in a field that takes one to a line. */
 const lines = (text: string): string[] =>
@@ -167,6 +173,7 @@ export function questionProblems(q: DraftQuestion): QuestionProblem[] {
   ) {
     problems.push("items");
   }
+  if (q.type === "FILE" && spec.kinds.length === 0) problems.push("kinds");
   if (q.type === "BLANKS") {
     if (blanks === 0 || blanks > QUIZ_LIMITS.pieces) problems.push("noBlank");
     else if (Array.from({ length: blanks }, (_, i) => lines(spec.blanks[i] ?? "")).some((a) => a.length === 0)) {
@@ -193,6 +200,8 @@ function specOf({ type, prompt, spec }: DraftQuestion): QuestionSpec | undefined
           accepted: lines(spec.blanks[i] ?? ""),
         })),
       };
+    case "FILE":
+      return { kinds: spec.kinds, max_files: spec.maxFiles };
     default:
       return undefined;
   }
@@ -245,6 +254,8 @@ export function useQuizBuilder({
       })),
       items: (spec?.items ?? ["", "", ""]).map((text) => ({ key: key(), text })),
       blanks: spec?.blanks?.map((b) => b.accepted.join("\n")) ?? [],
+      kinds: spec?.kinds ?? ["IMAGE", "PDF"],
+      maxFiles: spec?.max_files ?? 1,
     };
   }
   const why = explain ?? ((e: unknown) => (e instanceof Error ? e.message : t("saveFailed")));

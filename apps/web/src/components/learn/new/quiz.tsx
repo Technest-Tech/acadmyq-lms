@@ -1,13 +1,13 @@
 "use client";
 
-import { CheckCircle2, ListChecks, RotateCw, XCircle } from "lucide-react";
+import { CheckCircle2, Hourglass, ListChecks, RotateCw, XCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { LearnQuizFacts, useQuizMoment } from "@/components/learn/new/quiz-bits";
+import { LearnQuizFacts, useQuizMoment, useQuizWords } from "@/components/learn/new/quiz-bits";
 import { LearnQuizPaper } from "@/components/learn/new/quiz-paper";
 import { LearnQuizAttempts, LearnQuizReview } from "@/components/learn/new/quiz-review";
 import { LearnButton, LearnNote, LearnSkeleton } from "@/components/learn/new/ui";
-import { useQuiz, type QuizProps } from "@/components/learn/use-quiz";
+import { showQuizNotice, useQuiz, type QuizProps } from "@/components/learn/use-quiz";
 import type { LearnQuizPayload } from "@/lib/learn-api";
 import { cn } from "@/lib/utils";
 
@@ -45,46 +45,56 @@ export function LearnQuiz({ solid = false, ...props }: QuizProps & { solid?: boo
   }
 
   if (quiz.review !== null) {
-    return <LearnQuizReview paper={quiz.review} onBack={quiz.closeReview} />;
+    return <LearnQuizReview paper={quiz.review} fileUrl={quiz.fileUrl} onBack={quiz.closeReview} />;
+  }
+
+  if (result?.grading === "PENDING") {
+    return (
+      <div ref={showQuizNotice}>
+        <Waiting timedOut={result.timed_out} />
+      </div>
+    );
   }
 
   if (result !== null) {
     return (
-      <Outcome
-        ok={result.passed}
-        title={t("quiz.score", { score: result.score })}
-        text={[
-          result.timed_out && t("quiz.timer.ended"),
-          result.passed ? t("new.quiz.passed") : t("quiz.failed", { mark: data.quiz.pass_mark }),
-          !result.passed && result.retry_at && t("quiz.retryAt", { date: when(result.retry_at) }),
-        ]
-          .filter(Boolean)
-          .join(" ")}
-      >
-        {quiz.canRetry && (
-          <LearnButton
-            kind="outline"
-            size="md"
-            icon={RotateCw}
-            disabled={quiz.busy}
-            onClick={quiz.start}
-          >
-            {t("quiz.retry")}
-          </LearnButton>
-        )}
-        {result.can_review && (
-          <LearnButton
-            kind="outline"
-            size="md"
-            icon={ListChecks}
-            disabled={quiz.busy}
-            onClick={() => quiz.openReview(result.attempt_id)}
-          >
-            {t("quiz.review.open")}
-          </LearnButton>
-        )}
-        {quiz.error && <LearnNote tone="bad">{quiz.error}</LearnNote>}
-      </Outcome>
+      <div ref={showQuizNotice}>
+        <Outcome
+          ok={result.passed}
+          title={t("quiz.score", { score: result.score ?? 0 })}
+          text={[
+            result.timed_out && t("quiz.timer.ended"),
+            result.passed ? t("new.quiz.passed") : t("quiz.failed", { mark: data.quiz.pass_mark }),
+            !result.passed && result.retry_at && t("quiz.retryAt", { date: when(result.retry_at) }),
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        >
+          {quiz.canRetry && (
+            <LearnButton
+              kind="outline"
+              size="md"
+              icon={RotateCw}
+              disabled={quiz.busy}
+              onClick={quiz.start}
+            >
+              {t("quiz.retry")}
+            </LearnButton>
+          )}
+          {result.can_review && (
+            <LearnButton
+              kind="outline"
+              size="md"
+              icon={ListChecks}
+              disabled={quiz.busy}
+              onClick={() => quiz.openReview(result.attempt_id)}
+            >
+              {t("quiz.review.open")}
+            </LearnButton>
+          )}
+          {quiz.error && <LearnNote tone="bad">{quiz.error}</LearnNote>}
+        </Outcome>
+      </div>
     );
   }
 
@@ -118,6 +128,7 @@ function Standing({
 }) {
   const t = useTranslations("learn");
   const when = useQuizMoment();
+  const words = useQuizWords(data.quiz.kind);
   const { can_start, passed, best_score, question_count, pass_mark, attempts_left, blocked } =
     data.quiz;
   const failed = quiz.error && (
@@ -129,10 +140,14 @@ function Standing({
   if (passed) {
     return (
       <>
-        <Outcome ok title={t("quiz.alreadyPassed", { score: best_score ?? 0 })}>
+        <Outcome
+          ok
+          title={words("alreadyPassed", { score: best_score ?? 0 })}
+          text={blocked === "GRADING" ? t("quiz.waiting.last") : undefined}
+        >
           {can_start && (
             <LearnButton kind="outline" size="md" loading={quiz.busy} onClick={quiz.start}>
-              {t("quiz.retake")}
+              {words("retake")}
             </LearnButton>
           )}
         </Outcome>
@@ -140,14 +155,17 @@ function Standing({
       </>
     );
   }
+  if (blocked === "GRADING") {
+    return <Waiting />;
+  }
   if (question_count === 0) {
-    return <LearnNote>{t("quiz.empty")}</LearnNote>;
+    return <LearnNote>{words("empty")}</LearnNote>;
   }
   if (blocked !== null && attempts_left !== 0) {
     const { opens_at, closes_at, retry_at } = data.quiz;
     const line = {
-      NOT_OPEN: opens_at && t("quiz.opensAt", { date: when(opens_at) }),
-      CLOSED: closes_at && t("quiz.closedAt", { date: when(closes_at) }),
+      NOT_OPEN: opens_at && words("opensAt", { date: when(opens_at) }),
+      CLOSED: closes_at && words("closedAt", { date: when(closes_at) }),
       WAIT: retry_at && t("quiz.retryAt", { date: when(retry_at) }),
     }[blocked];
     return (
@@ -186,8 +204,23 @@ function Standing({
         onClick={quiz.start}
         className="mt-5 w-full sm:w-auto sm:min-w-56"
       >
-        {t("quiz.start")}
+        {words("start")}
       </LearnButton>
+    </div>
+  );
+}
+
+/** Handed in, and its trainer has still to mark it. */
+function Waiting({ timedOut = false }: { timedOut?: boolean }) {
+  const t = useTranslations("learn.quiz");
+  return (
+    <div role="status" className="bg-learn-tint rounded-learn px-6 py-9 text-center">
+      <Hourglass className="text-learn-accent mx-auto size-10" aria-hidden />
+      <p className="font-learn mt-3 text-xl font-bold">{t("waiting.title")}</p>
+      <p className="mt-1.5 leading-relaxed">
+        {timedOut && `${t("timer.ended")} `}
+        {t("waiting.text")}
+      </p>
     </div>
   );
 }

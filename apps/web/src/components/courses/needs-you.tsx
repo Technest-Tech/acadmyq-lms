@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, EyeOff, ReceiptText, VideoOff } from "lucide-react";
+import { ArrowLeft, EyeOff, PencilLine, ReceiptText, VideoOff } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
@@ -11,7 +11,7 @@ import { formatNumber } from "@/lib/money";
 
 /**
  * "Needs you now" on the trainer's dashboard (docs/lms/v1 V1-08): what waits on the trainer, each
- * line with the page where it is dealt with. Receipts to review, published courses that are not on
+ * line with the page where it is dealt with. Receipts to review, papers to mark, published courses that are not on
  * offer (with the server's own reason — App\Services\Lms\CourseSale), videos whose processing failed.
  *
  * Renders nothing at all when nothing waits: an empty "all good" box on every visit teaches people
@@ -33,9 +33,10 @@ export function LmsNeedsYou({ attention }: { attention: LmsAttention }) {
   const fixesPayments = auth?.can("payment_method.manage") ?? false;
 
   const receipts = attention.receipts ?? 0;
+  const papers = attention.papers ?? 0;
   const offSale = attention.off_sale;
   const failed = attention.failed_videos;
-  if (receipts <= 0 && offSale.count <= 0 && failed.count <= 0) return null;
+  if (receipts <= 0 && papers <= 0 && offSale.count <= 0 && failed.count <= 0) return null;
 
   const offSaleMore = offSale.count - offSale.courses.length;
   const failedMore = failed.count - failed.lessons.length;
@@ -54,6 +55,12 @@ export function LmsNeedsYou({ attention }: { attention: LmsAttention }) {
         {receipts > 0 && (
           <Need kind="receipts" Icon={ReceiptText} href="/lms/sales" action={t("receiptsAction")}>
             {t("receipts", { count: receipts, shown: formatNumber(receipts, locale) })}
+          </Need>
+        )}
+
+        {papers > 0 && (
+          <Need kind="papers" Icon={PencilLine} href="/lms/quizzes" action={t("papersAction")}>
+            {t("papers", { count: papers, shown: formatNumber(papers, locale) })}
           </Need>
         )}
 

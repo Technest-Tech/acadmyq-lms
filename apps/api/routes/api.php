@@ -508,6 +508,9 @@ Route::middleware(['throttle:learn-read', 'resolve.academy', 'site.open'])->pref
         Route::put('/lessons/{id}/quiz/answers', [LearnerQuizController::class, 'save']);
         Route::post('/lessons/{id}/quiz/submit', [LearnerQuizController::class, 'submit']);
         Route::get('/lessons/{id}/quiz/attempts/{attempt}', [LearnerQuizController::class, 'review'])->whereUuid('attempt');
+        Route::post('/lessons/{id}/quiz/files', [LearnerQuizController::class, 'addFile']);
+        Route::get('/lessons/{id}/quiz/files/{file}', [LearnerQuizController::class, 'file'])->whereUuid('file');
+        Route::delete('/lessons/{id}/quiz/files/{file}', [LearnerQuizController::class, 'removeFile'])->whereUuid('file');
         Route::post('/lessons/{id}/progress', [LearnerPlayerController::class, 'progress']);
 
         // Checkout & orders (docs/lms/10). The main way a paid course is bought: place an order,
@@ -1512,6 +1515,10 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         // The cross-course listing + its results are literal (`quizzes` in the {course} slot), so they
         // precede the course-scoped routes below.
         Route::get('/courses/quizzes', [QuizController::class, 'index']);
+        // What waits for the trainer's marks, the marks, and the files learners handed in.
+        Route::get('/courses/quizzes/waiting', [QuizAttemptController::class, 'waiting']);
+        Route::put('/courses/quizzes/attempts/{id}/marks', [QuizAttemptController::class, 'mark'])->whereUuid('id');
+        Route::get('/courses/quizzes/files/{id}', [QuizAttemptController::class, 'file'])->whereUuid('id');
         Route::get('/courses/quizzes/{id}/results', [QuizController::class, 'results'])->whereUuid('id');
         // One learner's paper, and what the trainer may do about it.
         Route::get('/courses/quizzes/{id}/attempts', [QuizAttemptController::class, 'index'])->whereUuid('id');

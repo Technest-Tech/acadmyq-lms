@@ -140,7 +140,7 @@ export function QuizzesManager() {
               </thead>
               <tbody className="divide-y">
                 {visible.map((q) => {
-                  const rate = passRate(q.passed_count, q.attempt_count);
+                  const rate = passRate(q.passed_count, q.attempt_count - q.waiting_count);
                   return (
                     <tr key={q.id} className={trClass}>
                       <td className={tdClass}>

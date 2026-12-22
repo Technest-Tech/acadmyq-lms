@@ -481,3 +481,30 @@ describe("a picture or a sound in a quiz", () => {
     expect(question(0).getByRole("alert")).toHaveTextContent(B.missing.optionText);
   });
 });
+
+describe("what the trainer marks by hand", () => {
+  it("makes it an assignment with a deadline, an essay and a file", async () => {
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: B.kind.ASSIGNMENT }));
+    expect(screen.getByLabelText(B.kind.attempts)).toHaveValue(3);
+    fireEvent.change(screen.getByLabelText(B.kind.deadline), { target: { value: "2027-01-05T20:00" } });
+
+    await user.selectOptions(question(0).getByLabelText(B.type), "LONG");
+    expect(question(0).getByText(B.spec.byHand)).toBeInTheDocument();
+    await user.selectOptions(question(1).getByLabelText(B.type), "FILE");
+    await user.click(question(1).getByRole("checkbox", { name: B.spec.kind.IMAGE }));
+    await user.click(question(1).getByRole("checkbox", { name: B.spec.kind.PDF }));
+    await user.click(save());
+    expect(question(1).getByText(B.missing.kinds)).toBeInTheDocument();
+    expect(api.saveQuiz).not.toHaveBeenCalled();
+
+    await user.click(question(1).getByRole("checkbox", { name: B.spec.kind.AUDIO }));
+    await user.selectOptions(question(1).getByLabelText(B.spec.maxFiles), "3");
+    await user.click(save());
+    await waitFor(() => expect(api.saveQuiz).toHaveBeenCalled());
+    const sent = vi.mocked(api.saveQuiz).mock.lastCall![2];
+    expect(sent).toMatchObject({ kind: "ASSIGNMENT", closes_at: "2027-01-05T20:00" });
+    expect(sent.questions[0]).toMatchObject({ id: "x1", type: "LONG", options: [] });
+    expect(sent.questions[1]).toMatchObject({ type: "FILE", spec: { kinds: ["AUDIO"], max_files: 3 } });
+  });
+});

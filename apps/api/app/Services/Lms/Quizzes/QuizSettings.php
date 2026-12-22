@@ -12,6 +12,8 @@ use Illuminate\Validation\ValidationException;
  * What the trainer sets on a quiz, apart from its questions: the columns, what each accepts, and how
  * they are read back. A new setting is added here and nowhere else.
  *
+ * - `kind`: a quiz, or an assignment. The same thing with other words around it: an assignment is handed
+ *   in by its closing, and `max_attempts` is how many times.
  * - `duration_minutes`: how long a paper stays open; null is as long as it takes.
  * - `opens_at`, `closes_at`: when a paper may be started. The trainer writes them on the academy's clock
  *   ("2026-12-22T14:00") and reads them back on it.
@@ -25,9 +27,11 @@ final class QuizSettings
     /** When a learner may see the right answers and the explanations ({@see QuizAttempts::canReview()}). */
     public const SHOW_ANSWERS = ['NEVER', 'AFTER_ATTEMPT', 'AFTER_DONE'];
 
+    public const KINDS = ['QUIZ', 'ASSIGNMENT'];
+
     /** What a query that will be handed to {@see QuizAttempts} selects from `quizzes`. */
     public const COLUMNS = [
-        'id', 'course_id', 'title', 'pass_mark', 'max_attempts', 'show_answers', 'duration_minutes', 'opens_at',
+        'id', 'course_id', 'kind', 'title', 'pass_mark', 'max_attempts', 'show_answers', 'duration_minutes', 'opens_at',
         'closes_at', 'retry_wait_minutes', 'shuffle_questions', 'shuffle_options', 'partial_credit', 'one_by_one',
     ];
 
@@ -43,6 +47,7 @@ final class QuizSettings
     public static function rules(): array
     {
         return [
+            'kind' => ['sometimes', 'in:'.implode(',', self::KINDS)],
             'title' => ['sometimes', 'nullable', 'string', 'max:255'],
             'pass_mark' => ['sometimes', 'integer', 'min:0', 'max:100'],
             'max_attempts' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100'],
@@ -99,6 +104,7 @@ final class QuizSettings
         return [
             'id' => (string) $quiz->id,
             'course_id' => (string) $quiz->course_id,
+            'kind' => (string) $quiz->kind,
             'title' => $quiz->title,
             'pass_mark' => (int) $quiz->pass_mark,
             'show_answers' => (string) $quiz->show_answers,

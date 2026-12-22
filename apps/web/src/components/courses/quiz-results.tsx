@@ -41,6 +41,7 @@ function formatWhen(iso: string | null, locale: string): string {
 export function QuizResultsScreen({ quizId }: { quizId: string }) {
   const t = useTranslations("courses.quizzes");
   const tc = useTranslations("courses");
+  const tStudio = useTranslations("studio.quizzes");
   const locale = useLocale();
   const { can } = useAuth();
 
@@ -57,7 +58,7 @@ export function QuizResultsScreen({ quizId }: { quizId: string }) {
   const summary = data?.summary;
   const title = data?.quiz.title?.trim() || t("untitled");
   // Pass rate is per ATTEMPT; `passed_learners` answers the different question of who ever passed.
-  const passRate = summary ? passRateOf(summary.passed, summary.attempts) : null;
+  const passRate = summary ? passRateOf(summary.passed, summary.attempts - summary.waiting) : null;
 
   return (
     <div className="space-y-5 pb-4">
@@ -226,9 +227,13 @@ export function QuizResultsScreen({ quizId }: { quizId: string }) {
                             {a.score === null ? "—" : `${a.score}%`}
                           </td>
                           <td className={tdClass}>
-                            <StatusPill tone={a.passed ? "emerald" : "rose"}>
-                              {a.passed ? t("passed") : t("failed")}
-                            </StatusPill>
+                            {a.grading === "PENDING" ? (
+                              <StatusPill tone="amber">{tStudio("waiting.chip")}</StatusPill>
+                            ) : (
+                              <StatusPill tone={a.passed ? "emerald" : "rose"}>
+                                {a.passed ? t("passed") : t("failed")}
+                              </StatusPill>
+                            )}
                           </td>
                           <td className={cn(tdClass, "text-muted-foreground whitespace-nowrap")}>
                             {formatWhen(a.submitted_at, locale)}

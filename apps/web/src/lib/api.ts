@@ -12,6 +12,8 @@ import type {
   LearnQuestionType,
   LearnSiteContent,
   QuizAttemptLine,
+  QuizFileKind,
+  QuizKind,
   QuizMedia,
   QuizPaper,
 } from "@/lib/learn-api";
@@ -7785,6 +7787,8 @@ export interface LmsSetup {
 
 /** What waits on the trainer right now (App\Services\Lms\TrainerSetup). Counts are whole numbers. */
 export interface LmsAttention {
+  /** Papers the trainer has still to mark. Optional: an older API omits it. */
+  papers?: number;
   /** Orders whose transfer receipt waits for a decision. Null = this person may not see orders. */
   receipts: number | null;
   /** Published courses that are not on offer, newest first (at most five named), with the reason. */
@@ -7818,6 +7822,8 @@ export interface LmsDashboard {
     products: number;
     published_products: number;
     draft_products: number;
+    /** Papers the trainer has still to mark. Optional: an older API omits it. */
+    papers_waiting?: number;
     /** Learners holding at least one ACTIVE download entitlement. */
     product_owners: number;
   };
@@ -8144,6 +8150,8 @@ export const QUESTION_TYPES: readonly QuestionType[] = [
   "BLANKS",
   "MATCH",
   "ORDER",
+  "LONG",
+  "FILE",
 ];
 
 export interface QuizOptionInput {
@@ -8167,6 +8175,9 @@ export interface QuestionSpec {
   items?: string[];
   /** BLANKS: one for each ___ in the prompt. */
   blanks?: Array<{ accepted: string[] }>;
+  /** FILE: what it takes, and how many. */
+  kinds?: QuizFileKind[];
+  max_files?: number;
 }
 
 export interface QuizQuestionInput {
@@ -8191,6 +8202,7 @@ export const QUIZ_SHOW_ANSWERS: readonly QuizShowAnswers[] = [
 
 /** How a quiz behaves, beside its pass mark and its tries. A save changes only what it carries. */
 export interface QuizOptions {
+  kind: QuizKind;
   show_answers: QuizShowAnswers;
   /** How long a paper stays open; null for as long as it takes. */
   duration_minutes: number | null;
@@ -8286,6 +8298,7 @@ export function deleteQuiz(
 
 export interface QuizRow {
   id: string;
+  kind: QuizKind;
   title: string | null;
   pass_mark: number;
   max_attempts: number | null;
@@ -8301,6 +8314,8 @@ export interface QuizRow {
   question_count: number;
   total_points: number;
   attempt_count: number;
+  /** Of them, the ones the trainer has still to mark: they have neither passed nor failed. */
+  waiting_count: number;
   learner_count: number;
   passed_count: number;
   /** null until at least one attempt has been submitted. */
@@ -8344,14 +8359,20 @@ export interface QuizQuestionStat {
   type: QuestionType;
   points: number;
   correct_count: number;
+  /** The answers that were marked, and the papers it was on. */
   attempts: number;
-  /** Percent of submitted attempts that got this question right; null before any attempt. */
+  asked: number;
+  /**
+   * Percent of the marked answers that were right; of a question a person marks, how much of its points
+   * they earned. Null before any.
+   */
   correct_rate: number | null;
 }
 
 export interface QuizResults {
   quiz: {
     id: string;
+    kind: QuizKind;
     title: string | null;
     pass_mark: number;
     max_attempts: number | null;
@@ -8362,6 +8383,7 @@ export interface QuizResults {
   };
   summary: {
     attempts: number;
+    waiting: number;
     learners: number;
     passed: number;
     passed_learners: number;
@@ -8389,6 +8411,46 @@ export function listQuizAttempts(quizId: string): Promise<{
   truncated: boolean;
 }> {
   return apiFetch(`/api/courses/quizzes/${quizId}/attempts`);
+}
+
+/** A paper that waits for the trainer's marks. */
+export interface WaitingPaper extends QuizAttemptLine {
+  learner_id: string;
+  learner_name: string;
+  quiz_id: string;
+  quiz_title: string | null;
+  kind: QuizKind;
+  lesson_title: string | null;
+  course_title: string;
+  /** How many of its answers they have to mark. */
+  to_mark: number;
+}
+
+/** The papers that wait, the oldest first. `count` is of all of them; the list may be shorter. */
+export function listWaitingPapers(): Promise<{ count: number; papers: WaitingPaper[] }> {
+  return apiFetch("/api/courses/quizzes/waiting");
+}
+
+export interface QuizMarkInput {
+  question_id: string;
+  points: number;
+  comment: string | null;
+}
+
+/** The marks for every answer a person marks on this paper; sent again, they change. */
+export function markQuizAttempt(
+  attemptId: string,
+  marks: QuizMarkInput[],
+): Promise<{ attempt: QuizAttemptDetail }> {
+  return apiFetch(`/api/courses/quizzes/attempts/${attemptId}/marks`, {
+    method: "PUT",
+    body: JSON.stringify({ marks }),
+  });
+}
+
+/** A file a learner handed in, as an object URL the caller lets go of (lib/use-file-url.ts). */
+export function quizFileUrl(fileId: string): Promise<string> {
+  return fetchPrivateFileUrl(`/api/courses/quizzes/files/${fileId}`);
 }
 
 export function getQuizAttempt(attemptId: string): Promise<{ attempt: QuizAttemptDetail }> {

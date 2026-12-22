@@ -30,7 +30,7 @@ function renderPlan(dashboard: LmsDashboard | null, { settled = true, permission
       <NextIntlClientProvider locale="en" messages={enMessages}>
         <AuthContext.Provider value={authValue(session)}>
           <StudioDataContext.Provider
-            value={{ dashboard, dashboardSettled: settled, pendingReceipts: 0, newBookings: 0, seesOrders: true, seesBookings: true, refresh: () => {} }}
+            value={{ dashboard, dashboardSettled: settled, pendingReceipts: 0, newBookings: 0, papersWaiting: 0, seesOrders: true, seesBookings: true, refresh: () => {} }}
           >
             <StudioPlanScreen />
           </StudioDataContext.Provider>

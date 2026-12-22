@@ -7,10 +7,12 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\Quizzes\QuizAttempts;
+use App\Services\Lms\Quizzes\QuizFiles;
 use App\Services\Lms\Quizzes\QuizSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * The learner's side of a quiz (docs/lms/04 §quizzes, docs/lms/v1 V1-11). Serves both a QUIZ lesson
@@ -56,6 +58,39 @@ final class QuizController extends Controller
     public function review(string $lessonId, string $attemptId): JsonResponse
     {
         return response()->json(['attempt' => QuizAttempts::review(...$this->sitting($lessonId), attemptId: $attemptId)]);
+    }
+
+    /** POST /api/learn/lessons/{id}/quiz/files — one file more for the answer to a question of the open paper. */
+    public function addFile(Request $request, string $lessonId): JsonResponse
+    {
+        $sitting = $this->sitting($lessonId);
+        $data = $request->validate([
+            'attempt_id' => ['required', 'uuid'],
+            'question_id' => ['required', 'uuid'],
+        ]);
+        // What is wrong with the file itself is said by QuizFiles, with a code the page can word.
+        $file = $request->file('file');
+
+        return response()->json(['file' => QuizAttempts::addFile(
+            ...$sitting,
+            attemptId: $data['attempt_id'],
+            questionId: $data['question_id'],
+            file: is_array($file) ? null : $file,
+        )], 201);
+    }
+
+    /** GET /api/learn/lessons/{id}/quiz/files/{file} — one of their own files. */
+    public function file(string $lessonId, string $fileId): StreamedResponse
+    {
+        return QuizFiles::stream(QuizAttempts::file(...$this->sitting($lessonId), fileId: $fileId));
+    }
+
+    /** DELETE /api/learn/lessons/{id}/quiz/files/{file} — take it out of the open paper. */
+    public function removeFile(string $lessonId, string $fileId): JsonResponse
+    {
+        QuizAttempts::removeFile(...$this->sitting($lessonId), fileId: $fileId);
+
+        return response()->json(['ok' => true]);
     }
 
     // ── internals ────────────────────────────────────────────────────────────

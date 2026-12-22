@@ -690,7 +690,23 @@ export type LearnQuestionType =
   | "NUMBER"
   | "MATCH"
   | "ORDER"
-  | "BLANKS";
+  | "BLANKS"
+  | "LONG"
+  | "FILE";
+
+/** A quiz, or an assignment: the same thing, with a hand-in date and words of its own. */
+export type QuizKind = "QUIZ" | "ASSIGNMENT";
+
+export const QUIZ_FILE_KINDS = ["IMAGE", "PDF", "AUDIO"] as const;
+export type QuizFileKind = (typeof QUIZ_FILE_KINDS)[number];
+
+/** A file handed in as an answer. It is private: it has no link, only its learner and the staff may fetch it. */
+export interface QuizFile {
+  id: string;
+  name: string;
+  kind: QuizFileKind;
+  size_bytes: number;
+}
 
 /** A picture or a sound shown with a question, or a picture that is an answer. The link lasts hours. */
 export interface QuizMedia {
@@ -721,10 +737,14 @@ export interface LearnQuizQuestion {
   items?: QuizPiece[];
   /** BLANKS: one for each ___ in the prompt. */
   blanks?: Array<{ id: string }>;
+  /** FILE: what it takes, how many, and how big each may be. */
+  kinds?: QuizFileKind[];
+  max_files?: number;
+  max_mb?: number;
 }
 
 /**
- * An answer that is not a choice: what was typed (TEXT, NUMBER), the items in their order (ORDER), or
+ * An answer that is not a choice: what was typed (TEXT, NUMBER, LONG), the items in their order (ORDER), or
  * by id what each left was given (MATCH) and each blank was filled with (BLANKS).
  */
 export type QuizResponse = string | string[] | Record<string, string>;
@@ -733,6 +753,8 @@ export type QuizResponse = string | string[] | Record<string, string>;
 export interface LearnQuizAnswer {
   selected_option_ids: string[];
   response?: QuizResponse | null;
+  /** FILE: what was uploaded. Added and removed one by one, never sent with the answers. */
+  files?: QuizFile[];
 }
 
 /** A paper that is being written: its questions as they were when it was opened, and what is kept so far. */
@@ -751,6 +773,7 @@ export interface LearnQuizAttempt {
 export interface LearnQuizPayload {
   quiz: {
     id: string;
+    kind: QuizKind;
     title: string | null;
     pass_mark: number;
     question_count: number;
@@ -760,8 +783,8 @@ export interface LearnQuizPayload {
     closes_at: string | null;
     /** The trainer wants the questions shown one at a time. */
     one_by_one: boolean;
-    /** What keeps them from starting now, tries aside: its dates, or the wait since their last paper. */
-    blocked: "NOT_OPEN" | "CLOSED" | "WAIT" | null;
+    /** What keeps them from starting now, tries aside: a paper not marked yet, its dates, or the wait since their last one. */
+    blocked: "GRADING" | "NOT_OPEN" | "CLOSED" | "WAIT" | null;
     /** When the wait ends. */
     retry_at: string | null;
     /** Seconds until it opens or the wait ends. */
@@ -779,15 +802,18 @@ export interface LearnQuizPayload {
   };
   /** The paper this learner has open, on whichever device they opened it. */
   attempt: LearnQuizAttempt | null;
-  /** The papers they handed in, newest first. */
-  attempts: QuizAttemptLine[];
+  /** The papers they handed in, newest first, and whether each has something to open now. */
+  attempts: Array<QuizAttemptLine & { can_review: boolean }>;
 }
 
 /** One handed-in attempt in a list, for the learner and for the trainer. */
 export interface QuizAttemptLine {
   id: string;
+  /** Null while its trainer has still to mark it. */
   score: number | null;
   passed: boolean;
+  /** Null for a paper that marks itself. */
+  grading: "PENDING" | "DONE" | null;
   submitted_at: string | null;
   /** Its time handed it in. */
   timed_out: boolean;
@@ -811,8 +837,14 @@ export interface QuizPaperQuestion {
   prompt: string;
   type: LearnQuestionType;
   points: number;
-  points_earned: number;
-  is_correct: boolean;
+  /** Null, and `is_correct` with it, while a person has still to mark it. */
+  points_earned: number | null;
+  is_correct: boolean | null;
+  /** LONG: what was written. FILE: what was handed in. */
+  text: string | null;
+  files: QuizFile[];
+  /** What the trainer wrote about it. */
+  comment: string | null;
   explanation: string | null;
   media: QuizMedia | null;
   /** Empty for a question answered by picking. */
@@ -830,19 +862,30 @@ export interface QuizPaperQuestion {
 
 /** Was anything at all answered to it? */
 export const wasAnswered = (q: QuizPaperQuestion): boolean =>
-  q.options.some((o) => o.chosen) || q.parts.some((p) => p.given !== null);
+  q.options.some((o) => o.chosen) ||
+  q.parts.some((p) => p.given !== null) ||
+  q.text !== null ||
+  q.files.length > 0;
+
+/** Is it one only a person can mark? */
+export const isHandMarked = (q: { type: LearnQuestionType }): boolean =>
+  q.type === "LONG" || q.type === "FILE";
 
 /** A handed-in paper with its right answers. */
 export interface QuizPaper extends QuizAttemptLine {
   started_at: string;
   pass_mark: number | null;
+  /** The learner may not see the right answers: only what the trainer marked is here. */
+  answers_hidden: boolean;
   questions: QuizPaperQuestion[];
 }
 
 export interface LearnQuizResult {
   attempt_id: string;
-  score: number;
+  /** Null while the trainer has still to mark it (`grading` is PENDING). */
+  score: number | null;
   passed: boolean;
+  grading: QuizAttemptLine["grading"];
   /** Its time ended: what had been kept was marked. */
   timed_out: boolean;
   retry_at: string | null;
@@ -898,6 +941,44 @@ export function learnSubmitQuiz(
     method: "POST",
     body: JSON.stringify({ attempt_id: attemptId, answers }),
   });
+}
+
+/** One file more for an answer of the open paper. Multipart, so it goes through `learnUpload`. */
+export function learnAddQuizFile(
+  academy: string,
+  lessonId: string,
+  attemptId: string,
+  questionId: string,
+  file: File,
+): Promise<{ file: QuizFile }> {
+  const form = new FormData();
+  form.append("attempt_id", attemptId);
+  form.append("question_id", questionId);
+  form.append("file", file);
+  return learnUpload(academy, `/lessons/${lessonId}/quiz/files`, form);
+}
+
+export function learnRemoveQuizFile(
+  academy: string,
+  lessonId: string,
+  fileId: string,
+): Promise<{ ok: boolean }> {
+  return learnFetch(academy, `/lessons/${lessonId}/quiz/files/${fileId}`, { method: "DELETE" });
+}
+
+/** One of their own files, as an object URL the caller lets go of (lib/use-file-url.ts). */
+export async function learnQuizFileUrl(
+  academy: string,
+  lessonId: string,
+  fileId: string,
+): Promise<string> {
+  const token = getLearnToken(academy);
+  const res = await fetch(`${apiBase()}/api/learn/lessons/${lessonId}/quiz/files/${fileId}`, {
+    headers: { Accept: "*/*", "X-Academy": academy, ...(token && { Authorization: `Bearer ${token}` }) },
+    credentials: "same-origin",
+  });
+  if (!res.ok) throw new LearnApiError(res.status, `File fetch failed (${res.status})`, null);
+  return URL.createObjectURL(await res.blob());
 }
 
 /** One of their own handed-in papers, with the right answers. */

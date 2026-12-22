@@ -30,6 +30,7 @@ import {
 } from "../courses/fields";
 import { StudioDialog } from "../dialog";
 import { StudioEmpty, StudioNote, StudioSkeleton } from "../feedback";
+import { StudioSegmented } from "../segmented";
 import { useUnsavedDialog } from "../unsaved";
 import { ChoiceEditor, SpecEditor } from "./answer-editors";
 import { StudioFileButton, StudioMediaShown } from "./quiz-media";
@@ -246,8 +247,18 @@ export function StudioQuizBuilder({
 function Settings({ quiz }: { quiz: QuizBuilderState }) {
   const t = useTranslations("studio.quizzes.builder");
   const tQuiz = useTranslations("courses.quiz");
+  const { kind } = quiz.options;
   return (
     <div data-part="settings" className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 justify-items-start gap-1.5 sm:col-span-2">
+        <StudioSegmented
+          label={t("kind.label")}
+          value={kind}
+          onChange={(next) => quiz.setOptions({ kind: next })}
+          options={(["QUIZ", "ASSIGNMENT"] as const).map((k) => ({ value: k, label: t(`kind.${k}`) }))}
+        />
+        <p className="text-studio-muted text-[13px] leading-[1.7]">{t(`kind.hint.${kind}`)}</p>
+      </div>
       <StudioField label={tQuiz("passMark")} hint={t("passMarkHint")}>
         {(field) => (
           <input
@@ -264,7 +275,10 @@ function Settings({ quiz }: { quiz: QuizBuilderState }) {
           />
         )}
       </StudioField>
-      <StudioField label={t("attempts")} hint={t("attemptsHint")}>
+      <StudioField
+        label={t(kind === "ASSIGNMENT" ? "kind.attempts" : "attempts")}
+        hint={t(kind === "ASSIGNMENT" ? "kind.attemptsHint" : "attemptsHint")}
+      >
         {(field) => (
           <input
             {...field}
@@ -321,6 +335,7 @@ function Behaviour({ quiz }: { quiz: QuizBuilderState }) {
   const { session } = useAuth();
   const zone = session?.academy?.timezone ?? "UTC";
   const { options, setOptions, settingsProblem } = quiz;
+  const assignment = options.kind === "ASSIGNMENT";
   const problem = settingsProblem === "duration" || settingsProblem === "window" ? settingsProblem : null;
   const wait = options.retry_wait_minutes;
   const waits = wait === null || WAITS.includes(wait) ? WAITS : [...WAITS, wait].sort((a, b) => a - b);
@@ -351,7 +366,8 @@ function Behaviour({ quiz }: { quiz: QuizBuilderState }) {
     <StudioDisclosure
       title={t("title")}
       summary={set.length > 0 ? set.join(" · ") : t("summary")}
-      open={startOpen || problem !== null || undefined}
+      // The deadline of an assignment is in here.
+      open={startOpen || assignment || problem !== null || undefined}
       data-testid="quiz-behaviour"
     >
       <div
@@ -401,7 +417,15 @@ function Behaviour({ quiz }: { quiz: QuizBuilderState }) {
           )}
         </StudioField>
         {(["opens_at", "closes_at"] as const).map((key) => (
-          <StudioField key={key} label={t(key)} hint={t(`${key}_hint`, { zone })}>
+          <StudioField
+            key={key}
+            label={assignment && key === "closes_at" ? tBuilder("kind.deadline") : t(key)}
+            hint={
+              assignment && key === "closes_at"
+                ? tBuilder("kind.deadlineHint", { zone })
+                : t(`${key}_hint`, { zone })
+            }
+          >
             {(field) => (
               <input
                 {...field}

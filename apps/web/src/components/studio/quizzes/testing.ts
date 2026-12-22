@@ -1,11 +1,18 @@
 import { NEW_QUIZ } from "@/components/courses/use-quiz-builder";
-import type { QuizAttemptDetail, QuizDetail, QuizResults, QuizRow } from "@/lib/api";
+import type {
+  QuizAttemptDetail,
+  QuizDetail,
+  QuizResults,
+  QuizRow,
+  WaitingPaper,
+} from "@/lib/api";
 
 /** Fixtures for the quiz screens' own tests. Test-only; nothing in the app imports this. */
 
 export function quizFixture(overrides: Partial<QuizRow> = {}): QuizRow {
   return {
     id: "q1",
+    kind: "QUIZ",
     title: null,
     pass_mark: 60,
     max_attempts: null,
@@ -19,6 +26,7 @@ export function quizFixture(overrides: Partial<QuizRow> = {}): QuizRow {
     question_count: 4,
     total_points: 6,
     attempt_count: 8,
+    waiting_count: 0,
     learner_count: 5,
     passed_count: 6,
     avg_score: 71,
@@ -64,6 +72,7 @@ export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResult
   return {
     quiz: {
       id: "q1",
+      kind: "QUIZ",
       title: null,
       pass_mark: 60,
       max_attempts: null,
@@ -74,6 +83,7 @@ export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResult
     },
     summary: {
       attempts: 4,
+      waiting: 0,
       learners: 3,
       passed: 3,
       passed_learners: 2,
@@ -89,6 +99,7 @@ export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResult
         learner_email: "mona@example.com",
         score: 100,
         passed: true,
+        grading: null,
         started_at: "2026-12-20T21:00:00Z",
         // 01:30 on the 21st in the academy's Cairo.
         submitted_at: "2026-12-20T23:30:00Z",
@@ -102,6 +113,7 @@ export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResult
         learner_email: "omar@example.com",
         score: 50,
         passed: false,
+        grading: null,
         started_at: null,
         submitted_at: "2026-12-19T10:00:00Z",
         timed_out: true,
@@ -117,6 +129,7 @@ export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResult
         points: 1,
         correct_count: 3,
         attempts: 4,
+        asked: 4,
         correct_rate: 75,
       },
     ],
@@ -134,9 +147,11 @@ export function attemptFixture(overrides: Partial<QuizAttemptDetail> = {}): Quiz
     learner: { id: "p1", name: "Mona Adel", email: "mona@example.com" },
     score: 33,
     passed: false,
+    grading: null,
     started_at: "2026-12-20T21:00:00Z",
     submitted_at: "2026-12-20T23:30:00Z",
     has_paper: true,
+    answers_hidden: false,
     pass_mark: 60,
     attempts_used: 3,
     attempts_left: 0,
@@ -153,6 +168,9 @@ export function attemptFixture(overrides: Partial<QuizAttemptDetail> = {}): Quiz
         media: null,
         parts: [],
         tolerance: null,
+        text: null,
+        files: [],
+        comment: null,
         options: [
           { id: "o1", text: "3", media: null, correct: false, chosen: false },
           { id: "o2", text: "4", media: null, correct: true, chosen: true },
@@ -169,12 +187,71 @@ export function attemptFixture(overrides: Partial<QuizAttemptDetail> = {}): Quiz
         media: null,
         parts: [],
         tolerance: null,
+        text: null,
+        files: [],
+        comment: null,
         options: [
           { id: "o3", text: "2", media: null, correct: true, chosen: false },
           { id: "o5", text: "9", media: null, correct: false, chosen: false },
         ],
       },
     ],
+    ...overrides,
+  };
+}
+
+/** A paper of Mona's that waits: a question that marked itself, an essay and a file to mark. */
+export function pendingFixture(overrides: Partial<QuizAttemptDetail> = {}): QuizAttemptDetail {
+  const [first] = attemptFixture().questions;
+  const toMark = {
+    points_earned: null,
+    is_correct: null,
+    explanation: null,
+    media: null,
+    parts: [],
+    tolerance: null,
+    options: [],
+    text: null,
+    files: [],
+    comment: null,
+  };
+  return attemptFixture({
+    score: null,
+    passed: false,
+    grading: "PENDING",
+    questions: [
+      first!,
+      { ...toMark, id: "x2", prompt: "Why?", type: "LONG", points: 5, text: "Because it is." },
+      {
+        ...toMark,
+        id: "x3",
+        prompt: "Record yourself",
+        type: "FILE",
+        points: 2,
+        files: [{ id: "f1", name: "mona.pdf", kind: "PDF", size_bytes: 2_400_000 }],
+      },
+    ],
+    ...overrides,
+  });
+}
+
+export function waitingFixture(overrides: Partial<WaitingPaper> = {}): WaitingPaper {
+  return {
+    id: "a1",
+    score: null,
+    passed: false,
+    grading: "PENDING",
+    submitted_at: "2026-12-20T23:30:00Z",
+    timed_out: false,
+    has_paper: true,
+    learner_id: "p1",
+    learner_name: "Mona Adel",
+    quiz_id: "q1",
+    quiz_title: null,
+    kind: "QUIZ",
+    lesson_title: "Unit test",
+    course_title: "Tajweed basics",
+    to_mark: 2,
     ...overrides,
   };
 }

@@ -9,9 +9,13 @@ import {
   getQuizResults,
   giveExtraAttempt,
   listQuizzes,
+  listWaitingPapers,
+  markQuizAttempt,
   type QuizAttemptDetail,
+  type QuizMarkInput,
   type QuizResults,
   type QuizRow,
+  type WaitingPaper,
 } from "@/lib/api";
 
 /**
@@ -27,7 +31,7 @@ export function quizName(
   return q.title?.trim() || q.lesson_title?.trim() || untitled;
 }
 
-/** Of all submitted attempts, the share that passed, 0 to 100; null before any attempt. */
+/** Of the attempts that have a result, the share that passed, 0 to 100; null before any. */
 export function passRate(passed: number, attempts: number): number | null {
   return attempts > 0 ? Math.round((100 * passed) / attempts) : null;
 }
@@ -74,12 +78,13 @@ export function useQuizzesList({ enabled = true }: { enabled?: boolean } = {}) {
   const stats = useMemo(() => {
     const attempts = rows.reduce((n, r) => n + r.attempt_count, 0);
     const passed = rows.reduce((n, r) => n + r.passed_count, 0);
+    const waiting = rows.reduce((n, r) => n + r.waiting_count, 0);
     return {
       quizzes: rows.length,
       questions: rows.reduce((n, r) => n + r.question_count, 0),
       attempts,
       // Pass rate is meaningless with no attempts: null, never a misleading 0%.
-      passRate: passRate(passed, attempts),
+      passRate: passRate(passed, attempts - waiting),
     };
   }, [rows]);
 
@@ -146,6 +151,29 @@ export function useQuizResults(quizId: string, { enabled = true }: { enabled?: b
   return { data, loading, failed, notFound, dismissFailed: () => setFailed(false), refresh };
 }
 
+/** The papers that wait for the trainer's marks. Read again (`refresh`) after one is marked. */
+export function useWaitingPapers({ enabled = true }: { enabled?: boolean } = {}) {
+  const [data, setData] = useState<{ count: number; papers: WaitingPaper[] } | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  const refresh = useCallback(async () => {
+    try {
+      const next = await listWaitingPapers();
+      setData(next);
+      setFailed(false);
+      return next.papers;
+    } catch {
+      setFailed(true);
+      return null;
+    }
+  }, []);
+  useEffect(() => {
+    if (enabled) void refresh();
+  }, [enabled, refresh]);
+
+  return { count: data?.count ?? 0, papers: data?.papers ?? [], failed, refresh };
+}
+
 /** One learner's handed-in paper, and what the trainer may do about it. */
 export function useQuizAttempt(attemptId: string) {
   const [data, setData] = useState<QuizAttemptDetail | null>(null);
@@ -188,6 +216,10 @@ export function useQuizAttempt(attemptId: string) {
         if (data === null) return;
         const tries = await giveExtraAttempt(data.quiz_id, data.learner.id);
         setData((d) => d && { ...d, ...tries });
+      }),
+    mark: (marks: QuizMarkInput[]) =>
+      run(async () => {
+        setData((await markQuizAttempt(attemptId, marks)).attempt);
       }),
     remove: () =>
       run(async () => {

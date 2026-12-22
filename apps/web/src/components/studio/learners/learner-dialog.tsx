@@ -104,6 +104,7 @@ export function LearnerDialog({
   if (paper !== null) {
     return (
       <StudioQuizPaper
+        key={paper.attemptId}
         attemptId={paper.attemptId}
         quizName={paper.name}
         onClose={() => setPaper(null)}
@@ -362,9 +363,13 @@ function Quizzes({
                   <span className="text-studio-ink text-sm font-bold [overflow-wrap:anywhere]">
                     <bdi>{name}</bdi>
                   </span>
-                  <StudioChip tone={quiz.passed ? "ok" : "bad"}>
-                    {tResults(quiz.passed ? "passed" : "notPassed")}
-                  </StudioChip>
+                  {!quiz.passed && quiz.attempts.some((a) => a.grading === "PENDING") ? (
+                    <StudioChip tone="wait">{tResults("waiting.chip")}</StudioChip>
+                  ) : (
+                    <StudioChip tone={quiz.passed ? "ok" : "bad"}>
+                      {tResults(quiz.passed ? "passed" : "notPassed")}
+                    </StudioChip>
+                  )}
                 </p>
                 <p className="text-studio-muted text-[13px] leading-[1.7]">
                   <bdi>{quiz.course_title}</bdi>
@@ -379,7 +384,9 @@ function Quizzes({
                   const when = attempt.submitted_at === null ? "—" : at(attempt.submitted_at);
                   return (
                     <li key={attempt.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                      <b className="text-studio-ink min-w-11 tabular-nums">{attempt.score ?? 0}%</b>
+                      <b className="text-studio-ink min-w-11 tabular-nums">
+                        {attempt.score === null ? "—" : `${attempt.score}%`}
+                      </b>
                       <span className="text-studio-muted min-w-0 flex-1 text-[13px]">{when}</span>
                       <StudioButton
                         kind="quiet"

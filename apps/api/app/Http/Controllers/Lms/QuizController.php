@@ -6,7 +6,9 @@ namespace App\Http\Controllers\Lms;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
+use App\Services\Lms\Quizzes\QuestionGrader;
 use App\Services\Lms\Quizzes\QuizAttempts;
+use App\Services\Lms\Quizzes\QuizFiles;
 use App\Services\Lms\Quizzes\QuizPaper;
 use App\Services\Lms\Quizzes\QuizQuestions;
 use App\Services\Lms\Quizzes\QuizReview;
@@ -55,7 +57,7 @@ final class QuizController extends Controller
             ->orderBy('c.title')
             ->orderBy('q.created_at')
             ->get([
-                'q.id', 'q.title', 'q.pass_mark', 'q.max_attempts', 'q.created_at',
+                'q.id', 'q.kind', 'q.title', 'q.pass_mark', 'q.max_attempts', 'q.created_at',
                 'c.id as course_id', 'c.title as course_title', 'c.status as course_status',
                 DB::raw('(select count(*) from quiz_questions qq where qq.quiz_id = q.id and qq.archived_at is null) as question_count'),
                 DB::raw('(select coalesce(sum(qq.points), 0) from quiz_questions qq where qq.quiz_id = q.id and qq.archived_at is null) as total_points'),
@@ -63,12 +65,14 @@ final class QuizController extends Controller
                 DB::raw('(select l.title from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_title'),
                 DB::raw('(select l.type from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_type'),
                 DB::raw('(select count(*) from quiz_attempts qa where qa.quiz_id = q.id and qa.submitted_at is not null) as attempt_count'),
+                DB::raw("(select count(*) from quiz_attempts qa where qa.quiz_id = q.id and qa.grading = 'PENDING') as waiting_count"),
                 DB::raw('(select count(distinct qa.learner_id) from quiz_attempts qa where qa.quiz_id = q.id and qa.submitted_at is not null) as learner_count'),
                 DB::raw('(select count(*) from quiz_attempts qa where qa.quiz_id = q.id and qa.passed is true) as passed_count'),
                 DB::raw('(select avg(qa.score) from quiz_attempts qa where qa.quiz_id = q.id and qa.submitted_at is not null) as avg_score'),
             ])
             ->map(fn (object $q): array => [
                 'id' => (string) $q->id,
+                'kind' => (string) $q->kind,
                 'title' => $q->title,
                 'pass_mark' => (int) $q->pass_mark,
                 'max_attempts' => $q->max_attempts !== null ? (int) $q->max_attempts : null,
@@ -84,6 +88,8 @@ final class QuizController extends Controller
                 'question_count' => (int) $q->question_count,
                 'total_points' => (int) $q->total_points,
                 'attempt_count' => (int) $q->attempt_count,
+                // Of them, the ones the trainer has still to mark: they have neither passed nor failed.
+                'waiting_count' => (int) $q->waiting_count,
                 'learner_count' => (int) $q->learner_count,
                 'passed_count' => (int) $q->passed_count,
                 'avg_score' => $q->avg_score !== null ? (int) round((float) $q->avg_score) : null,
@@ -108,7 +114,7 @@ final class QuizController extends Controller
             ->where('q.academy_id', $academyId)
             ->where('q.id', $id)
             ->first([
-                'q.id', 'q.title', 'q.pass_mark', 'q.max_attempts', 'q.course_id', 'c.title as course_title',
+                'q.id', 'q.kind', 'q.title', 'q.pass_mark', 'q.max_attempts', 'q.course_id', 'c.title as course_title',
                 DB::raw('(select l.title from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_title'),
                 DB::raw('(select l.type from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_type'),
             ]);
@@ -125,6 +131,7 @@ final class QuizController extends Controller
             ->whereNotNull('submitted_at')
             ->first([
                 DB::raw('count(*) as attempts'),
+                DB::raw("count(*) filter (where grading = 'PENDING') as waiting"),
                 DB::raw('count(distinct learner_id) as learners'),
                 DB::raw('count(*) filter (where passed is true) as passed'),
                 DB::raw('count(distinct learner_id) filter (where passed is true) as passed_learners'),
@@ -141,7 +148,7 @@ final class QuizController extends Controller
             ->orderByDesc('qa.submitted_at')->orderByDesc('qa.id')
             ->limit(self::RESULTS_LIMIT)
             ->get([
-                'qa.id', 'qa.score', 'qa.passed', 'qa.started_at', 'qa.submitted_at', 'qa.expires_at',
+                'qa.id', 'qa.score', 'qa.passed', 'qa.grading', 'qa.started_at', 'qa.submitted_at', 'qa.expires_at',
                 'l.id as learner_id', 'l.full_name', 'l.email', DB::raw('qa.paper is not null as has_paper'),
             ])
             ->map(fn (object $a): array => QuizReview::line($a) + [
@@ -156,6 +163,7 @@ final class QuizController extends Controller
         return response()->json([
             'quiz' => [
                 'id' => (string) $quiz->id,
+                'kind' => (string) $quiz->kind,
                 'title' => $quiz->title,
                 'pass_mark' => (int) $quiz->pass_mark,
                 'max_attempts' => $quiz->max_attempts !== null ? (int) $quiz->max_attempts : null,
@@ -166,6 +174,7 @@ final class QuizController extends Controller
             ],
             'summary' => [
                 'attempts' => $attemptCount,
+                'waiting' => (int) ($summary->waiting ?? 0),
                 'learners' => (int) ($summary->learners ?? 0),
                 'passed' => (int) ($summary->passed ?? 0),
                 'passed_learners' => (int) ($summary->passed_learners ?? 0),
@@ -255,6 +264,7 @@ final class QuizController extends Controller
         $academyId = $this->currentAcademyId();
         $this->findQuiz($courseId, $id);
 
+        QuizFiles::removeAll($academyId, quizId: $id);
         DB::table('quizzes')->where('id', $id)->delete();
 
         Audit::log('quiz.delete', 'quiz', $id, $academyId, $this->ctx()->userId, $this->ctx()->role);
@@ -267,7 +277,8 @@ final class QuizController extends Controller
     /**
      * How often each question the quiz asks now was answered right, over the handed-in papers that had
      * it. It reads the mark each answer was given at the time, so these rates agree with the scores
-     * beside them whatever was changed in the quiz since.
+     * beside them whatever was changed in the quiz since. An answer a person marks counts once it is
+     * marked, and its rate is how much of the points it earned: nine of ten is not "wrong".
      *
      * @return list<array<string,mixed>>
      */
@@ -280,13 +291,16 @@ final class QuizController extends Controller
             ->where('qa.quiz_id', $quizId)
             ->whereNotNull('qa.submitted_at')
             ->groupBy('qan.question_id')
-            ->selectRaw('qan.question_id, count(*) as attempts, count(*) filter (where qan.is_correct) as correct')
+            ->selectRaw('qan.question_id, count(*) as asked, count(qan.is_correct) as attempts, count(*) filter (where qan.is_correct) as correct, sum(qan.points_earned) as earned')
             ->get()
             ->keyBy('question_id');
 
         return array_map(function (array $q) use ($marks): array {
             $attempts = (int) ($marks[$q['id']]->attempts ?? 0);
             $correct = (int) ($marks[$q['id']]->correct ?? 0);
+            $part = QuestionGrader::isManual($q['type'])
+                ? min(1, (float) ($marks[$q['id']]->earned ?? 0) / max(1, $attempts * $q['points']))
+                : $correct / max(1, $attempts);
 
             return [
                 'id' => $q['id'],
@@ -295,7 +309,9 @@ final class QuizController extends Controller
                 'points' => $q['points'],
                 'correct_count' => $correct,
                 'attempts' => $attempts,
-                'correct_rate' => $attempts > 0 ? (int) round(100 * $correct / $attempts) : null,
+                // On how many papers it was, marked or not.
+                'asked' => (int) ($marks[$q['id']]->asked ?? 0),
+                'correct_rate' => $attempts > 0 ? (int) round(100 * $part) : null,
             ];
         }, QuizPaper::questions($academyId, $quizId));
     }

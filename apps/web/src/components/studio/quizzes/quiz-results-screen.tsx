@@ -18,6 +18,7 @@ import { useFlash } from "@/components/courses/use-flash";
 import { passRate, quizName, useQuizResults } from "@/components/courses/use-quizzes";
 import { listQuizAttempts, type QuizAttemptRow, type QuizResults } from "@/lib/api";
 import { exportRowsToExcel } from "@/lib/export-excel";
+import { isHandMarked } from "@/lib/learn-api";
 import { formatNumber } from "@/lib/money";
 import { numeralLocale } from "@/lib/numerals";
 import { StudioButton, StudioIconButton } from "../button";
@@ -25,6 +26,7 @@ import { StudioChip, StudioEmpty, StudioMeter, StudioNote, StudioSkeleton } from
 import { StudioInitial, StudioList } from "../list";
 import { STUDIO_CELL } from "../list-states";
 import { StudioPageHeader, StudioPanel } from "../panel";
+import { useStudioData } from "../studio-data";
 import { StudioTable, StudioTd, StudioTh, StudioTr } from "../table";
 import { StudioQuizPaper } from "./paper-dialog";
 import { StudioQuizBuilder } from "./quiz-builder-dialog";
@@ -43,6 +45,7 @@ export function StudioQuizResults({ quizId }: { quizId: string }) {
   const allowed = can("course.read");
   const { data, failed, notFound, refresh } = useQuizResults(quizId, { enabled: allowed });
   const { flash, show, dismiss } = useFlash();
+  const { refresh: refreshStudio } = useStudioData();
   const [building, setBuilding] = useState(false);
   /** The attempt whose paper is open. */
   const [reading, setReading] = useState<string | null>(null);
@@ -82,6 +85,11 @@ export function StudioQuizResults({ quizId }: { quizId: string }) {
 
   const { quiz, summary } = data;
   const name = quizName(quiz, tQuizzes("untitled"));
+  /** A paper was marked or deleted: the sidebar counts the ones that wait too. */
+  const changed = () => {
+    refresh();
+    refreshStudio();
+  };
 
   return (
     <div data-testid="studio-quiz-results">
@@ -140,12 +148,14 @@ export function StudioQuizResults({ quizId }: { quizId: string }) {
 
       {reading !== null && (
         <StudioQuizPaper
+          key={reading}
           attemptId={reading}
           quizName={name}
           onClose={() => setReading(null)}
+          onChanged={changed}
           onDeleted={() => {
             setReading(null);
-            refresh();
+            changed();
             show("success", t("paper.deleted"));
           }}
         />
@@ -174,7 +184,7 @@ function Figures({ data: { quiz, summary } }: { data: QuizResults }) {
   const t = useTranslations("studio.quizzes");
   const tQuizzes = useTranslations("courses.quizzes");
   const locale = useLocale();
-  const rate = passRate(summary.passed, summary.attempts);
+  const rate = passRate(summary.passed, summary.attempts - summary.waiting);
   const figures = [
     [tQuizzes("stats.attempts"), formatNumber(summary.attempts, locale)],
     [tQuizzes("stats.learners"), formatNumber(summary.learners, locale)],
@@ -198,6 +208,9 @@ function Figures({ data: { quiz, summary } }: { data: QuizResults }) {
         {t("passMark", { mark: quiz.pass_mark })}
         {summary.learners > 0 &&
           ` ${t("passedLearners", { passed: summary.passed_learners, total: summary.learners })}`}
+        {summary.waiting > 0 && (
+          <b className="text-studio-wait"> {t("waiting.inFigures", { count: summary.waiting })}</b>
+        )}
       </p>
     </StudioPanel>
   );
@@ -208,7 +221,7 @@ function Questions({ data: { questions, summary } }: { data: QuizResults }) {
   const tBuilder = useTranslations("studio.quizzes.builder");
   const tQuizzes = useTranslations("courses.quizzes");
   // A question added later was not on the papers from before it.
-  const rewritten = questions.some((q) => q.attempts < summary.attempts);
+  const rewritten = questions.some((q) => q.asked < summary.attempts);
 
   return (
     <StudioPanel title={tQuizzes("questionBreakdown")} data-testid="quiz-questions">
@@ -226,10 +239,11 @@ function Questions({ data: { questions, summary } }: { data: QuizResults }) {
           )}
           <ol className="divide-studio-rule divide-y">
             {questions.map((q, i) => {
-              const sentence = tQuizzes("correctOf", {
-                correct: q.correct_count,
-                total: q.attempts,
-              });
+              const sentence = isHandMarked(q)
+                ? t("averageShare", { count: q.attempts })
+                : t("correct", {
+                    of: tQuizzes("correctOf", { correct: q.correct_count, total: q.attempts }),
+                  });
               return (
                 <li
                   key={q.id}
@@ -250,14 +264,14 @@ function Questions({ data: { questions, summary } }: { data: QuizResults }) {
                       <p className="text-studio-ink flex items-baseline justify-between gap-3 text-sm font-bold">
                         <span>{q.correct_rate}%</span>
                         <span className="text-studio-muted text-[13px] font-normal">
-                          {t("correct", { of: sentence })}
+                          {sentence}
                         </span>
                       </p>
                       <StudioMeter
                         goal
                         value={q.correct_rate}
                         max={100}
-                        label={t("correct", { of: sentence })}
+                        label={sentence}
                       />
                     </div>
                   )}
@@ -313,7 +327,10 @@ function Attempts({
           {
             header: tQuizzes("col.outcome"),
             value: (a) =>
-              [t(a.passed ? "passed" : "notPassed"), a.timed_out && t("paper.timedOut")]
+              [
+                a.grading === "PENDING" ? t("waiting.chip") : t(a.passed ? "passed" : "notPassed"),
+                a.timed_out && t("paper.timedOut"),
+              ]
                 .filter(Boolean)
                 .join("، "),
             width: 20,
@@ -340,9 +357,11 @@ function Attempts({
   );
   const outcome = (a: QuizAttemptRow) => (
     <span className="flex flex-wrap items-center gap-1.5">
-      <StudioChip tone={a.passed ? "ok" : "bad"}>
-        {a.passed ? t("passed") : t("notPassed")}
-      </StudioChip>
+      {a.grading === "PENDING" ? (
+        <StudioChip tone="wait">{t("waiting.chip")}</StudioChip>
+      ) : (
+        <StudioChip tone={a.passed ? "ok" : "bad"}>{t(a.passed ? "passed" : "notPassed")}</StudioChip>
+      )}
       {a.timed_out && <StudioChip tone="wait">{t("paper.timedOut")}</StudioChip>}
     </span>
   );

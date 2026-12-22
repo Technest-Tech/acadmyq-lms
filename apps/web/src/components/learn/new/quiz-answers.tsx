@@ -1,12 +1,12 @@
 "use client";
 
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Upload } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { LearnQuizMedia } from "@/components/learn/new/quiz-bits";
-import { learnFieldClass } from "@/components/learn/new/ui";
+import { LearnQuizFile, LearnQuizMedia } from "@/components/learn/new/quiz-bits";
+import { LearnNote, learnFieldClass } from "@/components/learn/new/ui";
 import type { QuizState } from "@/components/learn/use-quiz";
-import type { LearnQuizQuestion } from "@/lib/learn-api";
+import type { LearnQuizQuestion, QuizFileKind } from "@/lib/learn-api";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -19,14 +19,29 @@ interface AnswerProps {
   quiz: QuizState;
 }
 
-/** The longest answer the server keeps for one part (QuestionGrader). */
+/** The longest answer the server keeps for one part, and for a long answer (QuestionGrader). */
 const MAX = 500;
+const MAX_LONG = 20000;
+
+/**
+ * What the file picker offers for each kind. HEIC is not named on purpose: an iPhone then sends the
+ * photo as a JPEG, which the trainer's browser can show.
+ */
+const ACCEPT: Record<QuizFileKind, string> = {
+  IMAGE: "image/jpeg,image/png,image/webp,image/gif",
+  PDF: "application/pdf,.pdf",
+  AUDIO: "audio/*,.mp3,.m4a,.aac,.wav,.ogg,.opus",
+};
 
 export function LearnAnswer(props: AnswerProps) {
   switch (props.question.type) {
     case "TEXT":
     case "NUMBER":
       return <Typed {...props} />;
+    case "LONG":
+      return <Essay {...props} />;
+    case "FILE":
+      return <Files {...props} />;
     case "BLANKS":
       return <Blanks {...props} />;
     case "MATCH":
@@ -107,6 +122,87 @@ function Typed({ question, quiz }: AnswerProps) {
       placeholder={t(number ? "number" : "text")}
       className={cn(learnFieldClass, "h-13 text-base", number && "max-w-60")}
     />
+  );
+}
+
+function Essay({ question, quiz }: AnswerProps) {
+  const t = useTranslations("learn.quiz.answer");
+  const given = quiz.response(question.id);
+  return (
+    <textarea
+      value={typeof given === "string" ? given : ""}
+      onChange={(e) => quiz.respond(question.id, e.target.value)}
+      dir="auto"
+      rows={8}
+      maxLength={MAX_LONG}
+      aria-label={t("label")}
+      placeholder={t("text")}
+      className={cn(learnFieldClass, "block h-auto min-h-44 py-3 text-base leading-[1.8]")}
+    />
+  );
+}
+
+/** Files, each sent as it is chosen: the paper needs nothing more for them. */
+function Files({ question, quiz }: AnswerProps) {
+  const t = useTranslations("learn.quiz.files");
+  const locale = useLocale();
+  const { kinds = [], max_files: max = 1, max_mb: size = 0 } = question;
+  const files = quiz.files(question.id);
+  const sending = quiz.sending(question.id);
+  const error = quiz.fileError(question.id);
+  const full = files.length + sending.length >= max;
+  return (
+    <div className="space-y-2.5">
+      {(files.length > 0 || sending.length > 0) && (
+        <ul className="space-y-2.5">
+          {files.map((file) => (
+            <LearnQuizFile
+              key={file.id}
+              file={file}
+              load={() => quiz.fileUrl(file.id)}
+              onRemove={() => quiz.removeFile(question, file.id)}
+            />
+          ))}
+          {sending.map((name, i) => (
+            <li
+              key={`${name}-${i}`}
+              role="status"
+              className="border-learn-rule rounded-learn-control text-learn-muted flex min-h-13 items-center gap-3 border border-dashed px-4 py-3"
+            >
+              <Loader2 className="size-5 shrink-0 animate-spin" aria-hidden />
+              <bdi className="min-w-0 flex-1 [overflow-wrap:anywhere]">{t("sending", { name })}</bdi>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!full && (
+        <label className="border-learn-rule-strong hover:border-learn-accent hover:bg-learn-tint rounded-learn focus-within:outline-learn-accent flex cursor-pointer flex-col items-center gap-2 border-2 border-dashed px-5 py-6 text-center transition-colors focus-within:outline-2 focus-within:outline-offset-3">
+          <Upload className="text-learn-accent size-6" aria-hidden />
+          <span className="font-bold">{t(files.length > 0 ? "addAnother" : "add")}</span>
+          <span className="text-learn-muted max-w-md text-[0.9375rem] leading-relaxed">
+            {t("hint", {
+              kinds: new Intl.ListFormat(locale, { type: "disjunction" }).format(
+                kinds.map((kind) => t(`kinds.${kind}`)),
+              ),
+              max: formatNumber(size, locale),
+            })}{" "}
+            {max > 1 && t("upTo", { count: max, shown: formatNumber(max, locale) })}
+          </span>
+          <input
+            type="file"
+            multiple={max > 1}
+            accept={kinds.map((kind) => ACCEPT[kind]).join(",")}
+            className="sr-only"
+            onChange={(e) => {
+              quiz.addFiles(question, [...(e.target.files ?? [])]);
+              // The same file may be chosen again after it was removed.
+              e.target.value = "";
+            }}
+          />
+        </label>
+      )}
+      {error !== null && <LearnNote tone="bad">{error}</LearnNote>}
+    </div>
   );
 }
 

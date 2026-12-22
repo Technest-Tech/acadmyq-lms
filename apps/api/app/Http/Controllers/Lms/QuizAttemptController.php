@@ -7,17 +7,21 @@ namespace App\Http\Controllers\Lms;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
 use App\Services\Lms\Quizzes\QuizAttempts;
+use App\Services\Lms\Quizzes\QuizFiles;
+use App\Services\Lms\Quizzes\QuizMarks;
 use App\Services\Lms\Quizzes\QuizReview;
 use App\Services\Lms\Quizzes\QuizSettings;
 use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * The trainer and one learner's papers (docs/lms/v1 V1-11): read one, give one more try, take one
- * back. `course.read` reads, `course.manage` changes.
+ * The trainer and the learners' papers (docs/lms/v1 V1-11): read one, mark what only a person can
+ * mark, give one more try, take one back. `course.read` reads, `course.manage` changes.
  */
 final class QuizAttemptController extends Controller
 {
@@ -41,7 +45,7 @@ final class QuizAttemptController extends Controller
             ->whereNotNull('qa.submitted_at')
             ->orderByDesc('qa.submitted_at')->orderByDesc('qa.id')
             ->limit(self::FILE_LIMIT + 1)
-            ->get(['qa.id', 'qa.score', 'qa.passed', 'qa.started_at', 'qa.submitted_at', 'qa.expires_at', DB::raw('qa.paper is not null as has_paper'),
+            ->get(['qa.id', 'qa.score', 'qa.passed', 'qa.grading', 'qa.started_at', 'qa.submitted_at', 'qa.expires_at', DB::raw('qa.paper is not null as has_paper'),
                 'l.id as learner_id', 'l.full_name', 'l.email', 'l.phone']);
 
         return response()->json([
@@ -56,17 +60,66 @@ final class QuizAttemptController extends Controller
         ]);
     }
 
+    /** GET /api/courses/quizzes/waiting — the papers that wait for the trainer's marks, the oldest first. */
+    public function waiting(): JsonResponse
+    {
+        Gate::authorize('course.read');
+
+        return response()->json(QuizMarks::waiting($this->currentAcademyId()));
+    }
+
     /** GET /api/courses/quizzes/attempts/{id} — one paper as it was marked, and where its learner stands. */
     public function show(string $id): JsonResponse
     {
         Gate::authorize('course.read');
         $academyId = $this->currentAcademyId();
+
+        return response()->json(['attempt' => $this->present($academyId, $this->attempt($academyId, $id))]);
+    }
+
+    /**
+     * PUT /api/courses/quizzes/attempts/{id}/marks — the points and the words for every answer a person
+     * marks. Sent again, it changes them.
+     */
+    public function mark(Request $request, string $id): JsonResponse
+    {
+        Gate::authorize('course.manage');
+        $academyId = $this->currentAcademyId();
+        $data = $request->validate([
+            'marks' => ['required', 'array', 'max:300'],
+            'marks.*.question_id' => ['required', 'uuid', 'distinct'],
+            'marks.*.points' => ['required', 'numeric', 'min:0', 'decimal:0,2'],
+            'marks.*.comment' => ['sometimes', 'nullable', 'string', 'max:2000'],
+        ]);
+        $this->attempt($academyId, $id);
+
+        $result = QuizMarks::give($academyId, $id, $data['marks'], $this->ctx()->userId);
         $attempt = $this->attempt($academyId, $id);
+        Audit::log('quiz_attempt.mark', 'quiz_attempt', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
+            before: ['score' => $result['before']],
+            after: ['score' => $result['score'], 'passed' => $result['passed'], 'learner_id' => (string) $attempt->learner_id]);
+
+        return response()->json(['attempt' => $this->present($academyId, $attempt)]);
+    }
+
+    /** GET /api/courses/quizzes/files/{id} — a file a learner handed in. */
+    public function file(string $id): StreamedResponse
+    {
+        Gate::authorize('course.read');
+        $file = QuizFiles::find($this->currentAcademyId(), $id);
+        abort_if($file === null, 404, 'File not found.');
+
+        return QuizFiles::stream($file);
+    }
+
+    /** @return array<string,mixed> a paper as the trainer reads it */
+    private function present(string $academyId, object $attempt): array
+    {
         $quiz = $this->quiz($academyId, (string) $attempt->quiz_id);
         $learner = DB::table('learners')->where('academy_id', $academyId)->where('id', $attempt->learner_id)
             ->first(['id', 'full_name', 'email']);
 
-        return response()->json(['attempt' => QuizReview::present($academyId, $attempt) + [
+        return QuizReview::present($academyId, $attempt) + [
             'quiz_id' => (string) $quiz->id,
             // Another try is no use to them until the trainer moves the closing.
             'quiz_closed' => QuizAttempts::hasClosed($quiz),
@@ -74,7 +127,7 @@ final class QuizAttemptController extends Controller
         ] + array_intersect_key(
             QuizAttempts::standing($academyId, (string) $learner->id, $quiz),
             array_flip(['attempts_used', 'attempts_left', 'max_attempts']),
-        )]);
+        );
     }
 
     /** POST /api/courses/quizzes/{id}/learners/{learner}/extra-attempt — one more try, for them alone. */
@@ -107,6 +160,7 @@ final class QuizAttemptController extends Controller
         $attempt = $this->attempt($academyId, $id);
         $learner = DB::table('learners')->where('academy_id', $academyId)->where('id', $attempt->learner_id)->value('full_name');
 
+        QuizFiles::removeAll($academyId, attemptId: $id);
         DB::table('quiz_attempts')->where('academy_id', $academyId)->where('id', $id)->delete();
         Audit::log('quiz_attempt.delete', 'quiz_attempt', $id, $academyId, $this->ctx()->userId, $this->ctx()->role, before: [
             'full_name' => (string) $learner,

@@ -6766,7 +6766,8 @@
       "lms_course_moderated": "Course moderated",
       "lms_learner_moderated": "Learner moderated",
       "quiz_extra_attempt": "Extra quiz attempt given",
-      "quiz_attempt_delete": "Quiz attempt deleted"
+      "quiz_attempt_delete": "Quiz attempt deleted",
+      "quiz_attempt_mark": "Marked a quiz paper"
     },
     "detail": {
       "back": "Back to course platform",
@@ -7842,7 +7843,13 @@
       "quizTimeOver": "The time for this attempt is over. The answers you had saved were submitted.",
       "quizNotOpenYet": "This quiz has not opened yet.",
       "quizClosed": "This quiz has closed, and no new attempt can be started.",
-      "quizWait": "It is too soon for your next attempt."
+      "quizWait": "It is too soon for your next attempt.",
+      "quizInGrading": "Your last attempt has not been marked yet. You can try again once its score is out.",
+      "quizFileTooLarge": "The file is larger than {max} MB. Choose a smaller one.",
+      "quizFileFailed": "The file did not arrive. Check your connection and try again.",
+      "quizFileType": "This question does not take that kind of file.",
+      "quizFilesFull": "This question takes no more files. Remove one to add another.",
+      "quizFileNoRoom": "The site cannot take files right now. Contact your trainer; your other answers are kept."
     },
     "new": {
       "heroLine": "{lessons, plural, one {# lesson} other {# lessons}} in {courses, plural, one {# course} other {# courses}}, to watch whenever you like.",
@@ -8201,7 +8208,11 @@
         "rightIs": "Right answer:",
         "margin": "(within {n})",
         "leftEmpty": "You left this empty",
-        "place": "Place {n}"
+        "place": "Place {n}",
+        "waiting": "Waiting to be marked",
+        "partly": "Part of the points",
+        "comment": "Your trainer's note",
+        "handMarkedOnly": "These are the questions your trainer marked by hand. The other answers are not shown."
       },
       "duration": "{count, plural, one {# minute} other {# minutes}}",
       "opensAt": "The quiz opens on {date}",
@@ -8244,6 +8255,39 @@
         "orderHint": "Use the arrows to put them in order, first to last.",
         "up": "Move “{item}” up",
         "down": "Move “{item}” down"
+      },
+      "waiting": {
+        "title": "Your answers are in, waiting to be marked",
+        "text": "Your trainer marks them by hand. You get an email when your score is out.",
+        "last": "Your latest attempt is still waiting to be marked."
+      },
+      "files": {
+        "add": "Choose a file",
+        "addAnother": "Add another file",
+        "hint": "{kinds}, up to {max} MB each.",
+        "upTo": "You can add up to {shown} files.",
+        "kinds": {
+          "IMAGE": "A picture",
+          "PDF": "PDF",
+          "AUDIO": "a sound recording"
+        },
+        "sending": "Uploading {name}",
+        "remove": "Remove {name}",
+        "open": "Open",
+        "openNamed": "Open {name}",
+        "again": "Try again",
+        "failed": "The file could not be opened."
+      },
+      "assignment": {
+        "start": "Start the assignment",
+        "submit": "Hand in the assignment",
+        "empty": "This assignment has no questions yet.",
+        "resumed": "You started this assignment before. Your answers are kept as you left them.",
+        "retake": "Hand it in again",
+        "alreadyPassed": "You passed this assignment ({score}%).",
+        "opensAt": "The assignment opens on {date}",
+        "closesAt": "Hand in by {date}",
+        "closedAt": "The deadline passed on {date}"
       }
     },
     "certificate": {
@@ -11342,7 +11386,9 @@
       "failedMore": "{count, plural, one {And one more video could not be processed.} other {And {shown} more videos could not be processed.}}",
       "openCourse": "Open the course",
       "openPayments": "Payment methods",
-      "allCourses": "All courses"
+      "allCourses": "All courses",
+      "papers": "{count, plural, one {One paper is waiting for you to mark it} other {{shown} papers are waiting for you to mark them}}",
+      "papersAction": "Mark the papers"
     },
     "site": {
       "eyebrow": "Course platform",
@@ -15300,7 +15346,8 @@
       },
       "receiptsWaiting": "{count, plural, one {# receipt awaiting review} other {# receipts awaiting review}}",
       "bookingsWaiting": "{count, plural, one {# new booking request} other {# new booking requests}}",
-      "toolsWaiting": "{count, plural, one {# item waiting for you} other {# items waiting for you}}"
+      "toolsWaiting": "{count, plural, one {# item waiting for you} other {# items waiting for you}}",
+      "papersWaiting": "{count, plural, one {# paper to mark} other {# papers to mark}}"
     },
     "storage": {
       "title": "Storage",
@@ -15605,7 +15652,9 @@
           "NUMBER": "Number",
           "BLANKS": "Fill in the blanks",
           "MATCH": "Matching",
-          "ORDER": "Put in order"
+          "ORDER": "Put in order",
+          "LONG": "Long answer, marked by you",
+          "FILE": "A file the learner uploads"
         },
         "pointsLabel": "Points",
         "options": "Answers",
@@ -15631,7 +15680,8 @@
           "pairs": "Write both sides of every pair, with at least two different answers.",
           "items": "Write every item or remove the empty ones, with at least two that differ.",
           "noBlank": "Put ___ where each blank is in the question, from 1 to 10 blanks.",
-          "blanks": "Write at least one accepted answer for every blank."
+          "blanks": "Write at least one accepted answer for every blank.",
+          "kinds": "Choose at least one kind of file."
         },
         "settings": {
           "passMark": "Enter the pass mark as a whole number from 0 to 100.",
@@ -15720,7 +15770,29 @@
           "addItem": "Add an item",
           "removeItem": "Remove item {n}",
           "blank": "Blank {n}",
-          "blanksHint": "Write the sentence as the question, with three underscores ___ where each blank is. Example: Water boils at ___ and freezes at ___."
+          "blanksHint": "Write the sentence as the question, with three underscores ___ where each blank is. Example: Water boils at ___ and freezes at ___.",
+          "byHand": "You read the answer to this question and mark it yourself. The paper shows under “Waiting for you to mark”, and the learner sees no result until you do.",
+          "kinds": "Files it takes",
+          "kind": {
+            "IMAGE": "Pictures",
+            "PDF": "PDF files",
+            "AUDIO": "Sound recordings"
+          },
+          "maxFiles": "How many files at most",
+          "maxFilesHint": "Up to 15 MB each. They count toward your plan's storage."
+        },
+        "kind": {
+          "label": "What it is",
+          "QUIZ": "Quiz",
+          "ASSIGNMENT": "Assignment",
+          "hint": {
+            "QUIZ": "The learner answers it in one sitting.",
+            "ASSIGNMENT": "The learner takes their time and hands it in by the date you set."
+          },
+          "attempts": "How many times it can be handed in",
+          "attemptsHint": "Leave it empty to let the learner hand it in as often as they like.",
+          "deadline": "Deadline",
+          "deadlineHint": "After it nothing new is accepted, and an open paper is handed in as it is. Times are in {zone}."
         }
       },
       "file": {
@@ -15756,8 +15828,39 @@
         "margin": "(within {n})",
         "leftEmpty": "Left empty",
         "place": "Place {n}",
-        "partWrong": "Wrong"
-      }
+        "partWrong": "Wrong",
+        "files": {
+          "open": "Open",
+          "openNamed": "Open {name}",
+          "again": "Try again",
+          "failed": "The file could not be opened."
+        },
+        "marks": {
+          "hint": "{count, plural, one {Give the answer a mark and save. The learner gets the result by email.} other {Give # answers a mark and save. The learner gets the result by email.}}",
+          "none": "Not marked yet, out of {points}",
+          "points": "Mark out of {points}",
+          "comment": "Note to the learner",
+          "commentPlaceholder": "Optional. Shown with the mark",
+          "missing": "Write a mark from 0 to {points}, with two decimals at most.",
+          "save": "Save the marks and send the result",
+          "saveChange": "Save the change",
+          "change": "Change the marks",
+          "saved": "The marks are saved and the learner can see the result.",
+          "failed": "The marks could not be saved. Try again.",
+          "next": "Next paper"
+        }
+      },
+      "waiting": {
+        "title": "Waiting for you to mark",
+        "chip": "Waiting to be marked",
+        "open": "Mark {name}'s paper in {title}",
+        "toMark": "{count, plural, one {# answer to mark} other {# answers to mark}}",
+        "ofThem": "{count} to mark",
+        "showAll": "Show all ({count})",
+        "oldest": "These are the oldest {shown}. The rest appear as you mark them.",
+        "inFigures": "{count, plural, one {# paper is waiting for your marks and is not in the pass rate.} other {# papers are waiting for your marks and are not in the pass rate.}}"
+      },
+      "averageShare": "{count, plural, one {average mark, # answer} other {average mark, # answers}}"
     },
     "blog": {
       "create": "Write a post",

@@ -61,9 +61,10 @@ final class TrainerSetup
     /**
      * @param  ?string  $siteUrl  the academy's site URL as {@see LmsSite::url()} built it, or null
      * @param  bool  $seesOrders  may the person asking read orders (`course_order.read`)?
+     * @param  int  $papersWaiting  handed-in papers the trainer has still to mark
      * @return array{setup: array<string,mixed>, attention: array<string,mixed>}
      */
-    public static function of(string $academyId, ?string $siteUrl, bool $seesOrders): array
+    public static function of(string $academyId, ?string $siteUrl, bool $seesOrders, int $papersWaiting = 0): array
     {
         $acceptsPayments = CourseSale::acceptsPayments($academyId);
 
@@ -129,6 +130,7 @@ final class TrainerSetup
                         ->where('status', 'UNDER_REVIEW')
                         ->count()
                     : null,
+                'papers' => $papersWaiting,
                 'off_sale' => [
                     'count' => count($offSale),
                     'courses' => array_slice($offSale, 0, self::LISTED),

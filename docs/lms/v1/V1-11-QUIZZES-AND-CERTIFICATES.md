@@ -22,7 +22,7 @@
 | 2 | الطالب يرى غلطه، والمدرب يرى ورقة الطالب | تمت ٢٢ ديسمبر. `QuizReview` (الورقة مقروءة)، `QuizSettings` (كل إعداد جديد يُضاف فيه)، `Lms/QuizAttemptController`، و`components/learn/new/quiz-review.tsx` و`components/studio/quizzes/paper-dialog.tsx`، واختبارها `QuizReviewTest` |
 | 3 | الوقت والمواعيد والترتيب العشوائي | تمت ٢٢ ديسمبر. الإعدادات في `QuizSettings`، والإغلاق عند أول قراءة في `QuizAttempts::closeOverdue`، والخلط في `QuizPaper::write`. الواجهة: `components/learn/new/quiz-paper.tsx` (العداد والخريطة) وقسم «الوقت والترتيب» في نافذة الاختبار. اختبارها `QuizTimingTest` |
 | 4 | أنواع أسئلة جديدة، وصور وصوت | تمت ٢٢ ديسمبر. كل نوع في مكان واحد: `QuestionGrader` (ما يكتبه المدرب، وما يراه الطالب، والتصحيح، والقراءة)، وتوحيد الكتابة في `AnswerText`. الملفات مربوطة بمفتاح أجنبي، وما على الأوراق القديمة في `quiz_attempt_media`. الواجهة: `answer-editors.tsx` و`quiz-media.tsx` في الاستوديو و`new/quiz-answers.tsx`. اختبارها `QuizQuestionTypesTest` |
-| 5 | المقالي والواجبات بتصحيح يدوي | لم تبدأ |
+| 5 | المقالي والواجبات بتصحيح يدوي | تمت ٢٢ ديسمبر. `QuizMarks` (الانتظار، والدرجات، والقائمة، والرسائل) و`QuizFiles` (ملفات الطلاب، خاصة وبلا رابط)، و«واجب» إعداد `kind` في `QuizSettings`. الواجهة: `components/studio/quizzes/paper-dialog.tsx` (التصحيح) و`quizzes-screen.tsx` («بانتظار تصحيحك») و`lib/use-file-url.ts`. اختبارها `QuizGradingTest` |
 | 6 | بنك الأسئلة والاستيراد من Excel | لم تبدأ |
 | 7 | إعداد الشهادة لكل موقع ولكل كورس | لم تبدأ |
 | 8 | نسخة ثابتة لكل شهادة، وصفحة تحقق وQR | لم تبدأ |

@@ -1,13 +1,23 @@
 "use client";
 
-import { ArrowRight, CheckCircle2, Circle, Lightbulb, XCircle } from "lucide-react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Circle,
+  Lightbulb,
+  MessageSquareText,
+  PencilLine,
+  XCircle,
+  type LucideIcon,
+} from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
-import { LearnQuizMedia, useQuizMoment } from "@/components/learn/new/quiz-bits";
-import { LearnButton, LearnChip } from "@/components/learn/new/ui";
+import { LearnQuizFile, LearnQuizMedia, useQuizMoment } from "@/components/learn/new/quiz-bits";
+import { LearnButton, LearnChip, LearnNote } from "@/components/learn/new/ui";
 import {
+  isHandMarked,
   wasAnswered,
-  type QuizAttemptLine,
+  type LearnQuizPayload,
   type QuizPaper,
   type QuizPaperQuestion,
 } from "@/lib/learn-api";
@@ -28,7 +38,7 @@ export function LearnQuizAttempts({
   busy,
   onReview,
 }: {
-  attempts: QuizAttemptLine[];
+  attempts: LearnQuizPayload["attempts"];
   used: number;
   canReview: boolean;
   busy: boolean;
@@ -61,23 +71,29 @@ export function LearnQuizAttempts({
                     .join(" · ")}
                 </p>
               </div>
-              <LearnChip tone={attempt.passed ? "ok" : "bad"}>
-                {`${attempt.score ?? 0}% · ${t(attempt.passed ? "passed" : "notPassed")}`}
-              </LearnChip>
-              {canReview &&
-                (attempt.has_paper ? (
-                  <LearnButton
-                    kind="soft"
-                    size="md"
-                    disabled={busy}
-                    onClick={() => onReview(attempt.id)}
-                    aria-label={t("openNamed", { n })}
-                  >
-                    {t("open")}
-                  </LearnButton>
-                ) : (
+              {attempt.grading === "PENDING" ? (
+                <LearnChip>{t("waiting")}</LearnChip>
+              ) : (
+                <LearnChip tone={attempt.passed ? "ok" : "bad"}>
+                  {`${attempt.score ?? 0}% · ${t(attempt.passed ? "passed" : "notPassed")}`}
+                </LearnChip>
+              )}
+              {attempt.can_review ? (
+                <LearnButton
+                  kind="soft"
+                  size="md"
+                  disabled={busy}
+                  onClick={() => onReview(attempt.id)}
+                  aria-label={t("openNamed", { n })}
+                >
+                  {t("open")}
+                </LearnButton>
+              ) : (
+                canReview &&
+                !attempt.has_paper && (
                   <span className="text-learn-muted text-[0.9375rem]">{t("noPaper")}</span>
-                ))}
+                )
+              )}
             </li>
           );
         })}
@@ -86,7 +102,16 @@ export function LearnQuizAttempts({
   );
 }
 
-export function LearnQuizReview({ paper, onBack }: { paper: QuizPaper; onBack: () => void }) {
+export function LearnQuizReview({
+  paper,
+  fileUrl,
+  onBack,
+}: {
+  paper: QuizPaper;
+  /** One of the files on it, as something the page can show. */
+  fileUrl: (fileId: string) => Promise<string>;
+  onBack: () => void;
+}) {
   const t = useTranslations("learn.quiz.review");
   const tQuiz = useTranslations("learn.quiz");
   const locale = useLocale();
@@ -121,29 +146,44 @@ export function LearnQuizReview({ paper, onBack }: { paper: QuizPaper; onBack: (
         <LearnChip tone={paper.passed ? "ok" : "bad"}>
           {tQuiz("score", { score: paper.score ?? 0 })}
         </LearnChip>
-        <LearnChip>
-          {t("rightOf", {
-            right: formatNumber(right, locale),
-            total: formatNumber(paper.questions.length, locale),
-          })}
-        </LearnChip>
+        {/* Nine points of ten are neither right nor wrong: a count would call them wrong. */}
+        {!paper.questions.some(isHandMarked) && (
+          <LearnChip>
+            {t("rightOf", {
+              right: formatNumber(right, locale),
+              total: formatNumber(paper.questions.length, locale),
+            })}
+          </LearnChip>
+        )}
         {paper.submitted_at && <LearnChip>{when(paper.submitted_at)}</LearnChip>}
       </div>
 
+      {paper.answers_hidden && <LearnNote className="mt-5">{t("handMarkedOnly")}</LearnNote>}
+
       <ol className="mt-7 space-y-9">
         {paper.questions.map((question, i) => (
-          <Question key={question.id} question={question} n={i + 1} />
+          <Question key={question.id} question={question} n={i + 1} fileUrl={fileUrl} />
         ))}
       </ol>
     </div>
   );
 }
 
-function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
+function Question({
+  question,
+  n,
+  fileUrl,
+}: {
+  question: QuizPaperQuestion;
+  n: number;
+  fileUrl: (fileId: string) => Promise<string>;
+}) {
   const t = useTranslations("learn.quiz.review");
   const tMedia = useTranslations("learn.quiz.media");
   const locale = useLocale();
-  const Mark = question.is_correct ? CheckCircle2 : XCircle;
+  // Some of the points of an answer a person marked: a mark, not a mistake.
+  const partly = isHandMarked(question) && !question.is_correct && (question.points_earned ?? 0) > 0;
+  const Mark = question.is_correct ? CheckCircle2 : partly ? PencilLine : XCircle;
 
   return (
     <li>
@@ -151,9 +191,9 @@ function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
         <Mark
           className={cn(
             "mt-0.5 size-7 shrink-0",
-            question.is_correct ? "text-learn-ok" : "text-learn-bad",
+            question.is_correct ? "text-learn-ok" : partly ? "text-learn-accent" : "text-learn-bad",
           )}
-          aria-label={t(question.is_correct ? "right" : "wrong")}
+          aria-label={t(question.is_correct ? "right" : partly ? "partly" : "wrong")}
           role="img"
         />
         <div className="min-w-0 flex-1">
@@ -166,7 +206,7 @@ function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
           </p>
           <p className="text-learn-muted text-[0.9375rem]">
             {t("points", {
-              earned: formatNumber(question.points_earned, locale),
+              earned: formatNumber(question.points_earned ?? 0, locale),
               points: formatNumber(question.points, locale),
             })}
             {!wasAnswered(question) && ` · ${t("unanswered")}`}
@@ -178,6 +218,26 @@ function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
         <LearnQuizMedia media={question.media} alt={tMedia("question")} className="mt-3" />
       )}
       {question.parts.length > 0 && <Parts question={question} />}
+      {question.text !== null && (
+        <p
+          dir="auto"
+          className="border-learn-rule rounded-learn-control mt-3 border px-4 py-3 leading-[1.8] break-words whitespace-pre-line"
+        >
+          {question.text}
+        </p>
+      )}
+      {question.files.length > 0 && (
+        <ul className="mt-3 space-y-2.5">
+          {question.files.map((file) => (
+            <LearnQuizFile key={file.id} file={file} load={() => fileUrl(file.id)} />
+          ))}
+        </ul>
+      )}
+      {question.comment && (
+        <Said icon={MessageSquareText} title={t("comment")}>
+          {question.comment}
+        </Said>
+      )}
       <ul className="mt-3 space-y-2.5 empty:hidden">
         {question.options.map((option, i) => {
           const wrong = option.chosen && !option.correct;
@@ -232,17 +292,34 @@ function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
       </ul>
 
       {question.explanation && (
-        <div className="bg-learn-tint rounded-learn-control mt-3 flex items-start gap-3 px-4 py-3.5 leading-[1.75]">
-          <Lightbulb className="text-learn-accent mt-1 size-5 shrink-0" aria-hidden />
-          <div className="min-w-0">
-            <p className="text-learn-accent text-[0.9375rem] font-bold">{t("explanation")}</p>
-            <p dir="auto" className="break-words whitespace-pre-line">
-              {question.explanation}
-            </p>
-          </div>
-        </div>
+        <Said icon={Lightbulb} title={t("explanation")}>
+          {question.explanation}
+        </Said>
       )}
     </li>
+  );
+}
+
+/** What the trainer wrote: about this answer, or for everyone who answers the question. */
+function Said({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: LucideIcon;
+  title: string;
+  children: string;
+}) {
+  return (
+    <div className="bg-learn-tint rounded-learn-control mt-3 flex items-start gap-3 px-4 py-3.5 leading-[1.75]">
+      <Icon className="text-learn-accent mt-1 size-5 shrink-0" aria-hidden />
+      <div className="min-w-0">
+        <p className="text-learn-accent text-[0.9375rem] font-bold">{title}</p>
+        <p dir="auto" className="break-words whitespace-pre-line">
+          {children}
+        </p>
+      </div>
+    </div>
   );
 }
 
