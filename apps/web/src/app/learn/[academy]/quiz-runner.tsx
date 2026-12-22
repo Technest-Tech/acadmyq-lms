@@ -26,6 +26,7 @@ export function QuizRunner({ solid, ...props }: QuizProps & { solid?: boolean })
 
 function ClassicQuiz(props: QuizProps) {
   const t = useTranslations("learn.quiz");
+  const tErrors = useTranslations("learn.errors");
   const { data, attempt, error, notice, start, result, selected, choose, submit, ...quiz } = useQuiz({
     ...props,
     autoStart: true,
@@ -69,7 +70,16 @@ function ClassicQuiz(props: QuizProps) {
 
   // ── no paper is open: passed on a previous attempt, no tries left, or nothing to answer yet ──
   if (attempt === null) {
-    const { passed, best_score, question_count, pass_mark, can_start } = data.quiz;
+    const { passed, best_score, question_count, pass_mark, can_start, blocked } = data.quiz;
+    // The course studio sets these; the wording is the server's refusal, without the date.
+    const closed =
+      blocked && data.quiz.attempts_left !== 0
+        ? tErrors(
+            ({ NOT_OPEN: "quizNotOpenYet", CLOSED: "quizClosed", WAIT: "quizWait" } as const)[
+              blocked
+            ],
+          )
+        : null;
     return (
       <div className="space-y-3 rounded-xl border p-6 text-center">
         {passed && <CheckCircle2 className="mx-auto size-10 text-emerald-500" />}
@@ -78,7 +88,9 @@ function ClassicQuiz(props: QuizProps) {
             ? t("alreadyPassed", { score: best_score ?? 0 })
             : question_count === 0
               ? t("empty")
-              : can_start
+              : closed
+                ? closed
+                : can_start
                 ? t("questions", { count: question_count })
                 : t("usedUp", { score: best_score ?? 0, mark: pass_mark })}
         </p>

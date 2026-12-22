@@ -301,6 +301,13 @@ describe("the player, what the new look adds", () => {
         title: null,
         pass_mark: 60,
         question_count: 1,
+        duration_minutes: null,
+        opens_at: null,
+        closes_at: null,
+        one_by_one: false,
+        blocked: null,
+        retry_at: null,
+        starts_in: null,
         max_attempts: null,
         attempts_used: 0,
         attempts_left: null,
@@ -313,6 +320,8 @@ describe("the player, what the new look adds", () => {
       attempt: {
         id: "try",
         started_at: "2026-12-22T10:00:00Z",
+        expires_at: null,
+        seconds_left: null,
         questions: [
           {
             id: "q1",

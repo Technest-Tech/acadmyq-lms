@@ -20,7 +20,7 @@
 |---|---|---|
 | 1 | الأعطال وأساس المحاولة | تمت ٢٢ ديسمبر. `Services/Lms/Quizzes` (`QuizPaper`, `QuizAttempts`, `QuizQuestions`, `QuestionGrader`) و`CourseCompletion`، واختبارها `QuizAttemptTest` |
 | 2 | الطالب يرى غلطه، والمدرب يرى ورقة الطالب | تمت ٢٢ ديسمبر. `QuizReview` (الورقة مقروءة)، `QuizSettings` (كل إعداد جديد يُضاف فيه)، `Lms/QuizAttemptController`، و`components/learn/new/quiz-review.tsx` و`components/studio/quizzes/paper-dialog.tsx`، واختبارها `QuizReviewTest` |
-| 3 | الوقت والمواعيد والترتيب العشوائي | لم تبدأ |
+| 3 | الوقت والمواعيد والترتيب العشوائي | تمت ٢٢ ديسمبر. الإعدادات في `QuizSettings`، والإغلاق عند أول قراءة في `QuizAttempts::closeOverdue`، والخلط في `QuizPaper::write`. الواجهة: `components/learn/new/quiz-paper.tsx` (العداد والخريطة) وقسم «الوقت والترتيب» في نافذة الاختبار. اختبارها `QuizTimingTest` |
 | 4 | أنواع أسئلة جديدة، وصور وصوت | لم تبدأ |
 | 5 | المقالي والواجبات بتصحيح يدوي | لم تبدأ |
 | 6 | بنك الأسئلة والاستيراد من Excel | لم تبدأ |

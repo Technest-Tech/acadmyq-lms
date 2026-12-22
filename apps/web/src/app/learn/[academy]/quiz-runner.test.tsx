@@ -34,6 +34,8 @@ const paper = (
 ): LearnQuizAttempt => ({
   id: `try-${prompt}`,
   started_at: "2026-12-22T10:00:00Z",
+  expires_at: null,
+  seconds_left: null,
   questions: [
     {
       id: `id-${prompt}`,
@@ -60,6 +62,13 @@ const standing = (
     title: null,
     pass_mark: 60,
     question_count: 1,
+    duration_minutes: null,
+    opens_at: null,
+    closes_at: null,
+    one_by_one: false,
+    blocked: null,
+    retry_at: null,
+    starts_in: null,
     max_attempts: null,
     attempts_used: 0,
     attempts_left: null,
@@ -77,6 +86,8 @@ const outcome = (patch: object = {}) => ({
   attempt_id: "try",
   score: 100,
   passed: true,
+  timed_out: false,
+  retry_at: null,
   attempts_used: 1,
   attempts_left: null,
   max_attempts: null,
@@ -132,7 +143,9 @@ describeBothLooks("the quiz a learner takes", () => {
     await begin();
     await screen.findByText(/سؤال$/);
     expect(api.learnStartQuiz).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: Q.submit })).toBeDisabled();
+    if (lookUnderTest() === "classic") {
+      expect(screen.getByRole("button", { name: Q.submit })).toBeDisabled();
+    }
 
     fireEvent.click(screen.getByLabelText("الأول"));
     fireEvent.click(screen.getByLabelText("الثاني"));
@@ -231,6 +244,7 @@ describe("the answers, once the trainer shows them", () => {
     score: 50,
     passed: false,
     submitted_at: "2026-12-22T10:00:00Z",
+    timed_out: false,
     has_paper: true,
     ...patch,
   });
@@ -319,5 +333,120 @@ describe("the answers, once the trainer shows them", () => {
     inNewLook();
     expect(await screen.findByText("المحاولة ١")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: new RegExp(R.open) })).not.toBeInTheDocument();
+  });
+});
+
+describe("a paper with a time, and one shown a question at a time", () => {
+  const inNewLook = (onPassed = vi.fn()) =>
+    renderInSite(<QuizRunner academy="noor" lessonId="l1" onPassed={onPassed} />, {
+      locale: "ar",
+      value: { look: "new" },
+    });
+  const three = (patch: Partial<LearnQuizAttempt> = {}): LearnQuizAttempt => ({
+    ...paper("س"),
+    id: "try-3",
+    questions: ["أول", "ثانٍ", "ثالث"].map((prompt, i) => ({
+      id: `q${i + 1}`,
+      prompt,
+      type: "SINGLE",
+      points: 1,
+      options: [
+        { id: `${i}a`, text: `نعم ${i + 1}` },
+        { id: `${i}b`, text: `لا ${i + 1}` },
+      ],
+    })),
+    ...patch,
+  });
+
+  it("hands the paper in by itself when its time ends, with what was answered", async () => {
+    api.learnQuiz.mockResolvedValue(standing({ duration_minutes: 1 }, three({ seconds_left: 90 })));
+    api.learnSubmitQuiz.mockResolvedValue(outcome({ score: 33, passed: false, timed_out: true }));
+    vi.useFakeTimers();
+    inNewLook();
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(screen.getByRole("timer")).toHaveTextContent("٠١:٣٠");
+    fireEvent.click(screen.getByLabelText("نعم 1"));
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(screen.getByRole("timer")).toHaveTextContent("٠٠:٥");
+    expect(api.learnSubmitQuiz).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(90_000));
+
+    expect(api.learnSubmitQuiz).toHaveBeenCalledTimes(1);
+    expect(api.learnSubmitQuiz.mock.calls[0]![3]).toEqual([
+      { question_id: "q1", selected_option_ids: ["0a"] },
+      { question_id: "q2", selected_option_ids: [] },
+      { question_id: "q3", selected_option_ids: [] },
+    ]);
+    expect(screen.getByText(new RegExp(Q.timer.ended))).toBeInTheDocument();
+  });
+
+  it("holds the paper as it is when the time ends with no connection, and still gets the result", async () => {
+    api.learnQuiz.mockResolvedValue(standing({}, three({ seconds_left: 1 })));
+    api.learnSubmitQuiz.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    api.learnSubmitQuiz.mockResolvedValue(outcome({ score: 0, passed: false, timed_out: true }));
+    inNewLook();
+    fireEvent.click(await screen.findByRole("button", { name: Q.seeResult }, { timeout: 3000 }));
+    expect(await screen.findByText(new RegExp(Q.timer.ended))).toBeInTheDocument();
+    expect(api.learnSubmitQuiz).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks before it hands in a paper with blanks, and leads back to the first", async () => {
+    api.learnQuiz.mockResolvedValue(standing({}, three()));
+    api.learnSubmitQuiz.mockResolvedValue(outcome({ score: 33, passed: false }));
+    inNewLook();
+    fireEvent.click(await screen.findByLabelText("نعم 2"));
+    press(Q.submit);
+    expect(screen.getByRole("alert")).toHaveTextContent("١ و٣");
+    expect(api.learnSubmitQuiz).not.toHaveBeenCalled();
+
+    press(Q.backToBlank);
+    expect(screen.getByText("أول").closest("li")).toHaveFocus();
+    press(Q.submit);
+    press(Q.submitAnyway);
+    await waitFor(() => expect(api.learnSubmitQuiz).toHaveBeenCalledTimes(1));
+  });
+
+  it("walks the questions one at a time, opens on the first empty one, and jumps from the map", async () => {
+    api.learnQuiz.mockResolvedValue(
+      standing({ one_by_one: true }, three({ answers: { q1: { selected_option_ids: ["0a"] } } })),
+    );
+    inNewLook();
+    expect(await screen.findByText("ثانٍ")).toBeInTheDocument();
+    expect(screen.queryByText("أول")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: Q.submit })).not.toBeInTheDocument();
+    const map = within(screen.getByRole("navigation", { name: Q.map.label }));
+    expect(map.getByRole("button", { name: "السؤال ١، أجبت عنه" })).toBeInTheDocument();
+    expect(map.getByRole("button", { name: "السؤال ٢، لم تُجب عنه" })).toHaveAttribute(
+      "aria-current",
+      "step",
+    );
+
+    press(Q.next);
+    expect(screen.getByText("ثالث").closest("li")).toHaveFocus();
+    expect(screen.getByRole("button", { name: Q.submit })).toBeInTheDocument();
+    fireEvent.click(map.getByRole("button", { name: "السؤال ١، أجبت عنه" }));
+    expect(screen.getByLabelText("نعم 1")).toBeChecked();
+    expect(screen.queryByRole("button", { name: Q.previous })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["NOT_OPEN", { opens_at: "2027-01-05T10:00:00Z", starts_in: 999_999 }, "يُفتح"],
+    ["CLOSED", { closes_at: "2026-12-01T10:00:00Z" }, "أُغلق"],
+    ["WAIT", { retry_at: "2027-01-05T10:00:00Z", starts_in: 999_999, best_score: 20 }, "يمكنك المحاولة"],
+  ] as const)("says why it does not start now: %s", async (blocked, patch, words) => {
+    api.learnQuiz.mockResolvedValue(standing({ blocked, can_start: false, ...patch }));
+    inNewLook();
+    expect(await screen.findByText(new RegExp(`${words}.*٢٠٢`))).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("opens by itself for whoever is waiting on the page", async () => {
+    api.learnQuiz
+      .mockResolvedValueOnce(
+        standing({ blocked: "NOT_OPEN", can_start: false, opens_at: "2026-12-22T10:00:00Z", starts_in: 1 }),
+      )
+      .mockResolvedValue(standing());
+    inNewLook();
+    expect(await screen.findByRole("button", { name: Q.start }, { timeout: 3000 })).toBeInTheDocument();
   });
 });

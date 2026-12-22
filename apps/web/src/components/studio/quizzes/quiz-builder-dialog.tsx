@@ -1,8 +1,9 @@
 "use client";
 
 import { ArrowDown, ArrowUp, Check, Lightbulb, ListChecks, Plus, Trash2, X } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
+import { useAuth } from "@/components/auth-provider";
 import {
   QUIZ_LIMITS,
   useQuizBuilder,
@@ -16,9 +17,16 @@ import {
   type QuestionType,
   type QuizShowAnswers,
 } from "@/lib/api";
+import { numeralLocale } from "@/lib/numerals";
 import { cn } from "@/lib/utils";
 import { StudioButton, StudioIconButton } from "../button";
-import { fieldClass, StudioField, textareaFieldClass } from "../courses/fields";
+import {
+  fieldClass,
+  StudioDisclosure,
+  StudioField,
+  StudioSwitch,
+  textareaFieldClass,
+} from "../courses/fields";
 import { StudioDialog } from "../dialog";
 import { StudioEmpty, StudioNote, StudioSkeleton } from "../feedback";
 import { useUnsavedDialog } from "../unsaved";
@@ -204,6 +212,7 @@ export function StudioQuizBuilder({
             ) : (
               <>
                 <Settings quiz={quiz} />
+                <Behaviour quiz={quiz} />
                 <ol className="grid grid-cols-1 gap-4">
                   {questions.map((q, i) => (
                     <Question
@@ -284,12 +293,139 @@ function Settings({ quiz }: { quiz: QuizBuilderState }) {
           </select>
         )}
       </StudioField>
-      {quiz.settingsProblem !== null && (
+      {(quiz.settingsProblem === "passMark" || quiz.settingsProblem === "maxAttempts") && (
         <p role="alert" className="text-studio-bad text-[13px] font-bold sm:col-span-2">
           {t(`settings.${quiz.settingsProblem}`)}
         </p>
       )}
     </div>
+  );
+}
+
+/** The waits a trainer picks from, in minutes; one set some other way is added to them. */
+const WAITS = [10, 30, 60, 360, 1440, 4320, 10080];
+
+/** What most quizzes never need: a time, dates, a wait between tries, order and half marks. */
+function Behaviour({ quiz }: { quiz: QuizBuilderState }) {
+  const t = useTranslations("studio.quizzes.builder.time");
+  const tBuilder = useTranslations("studio.quizzes.builder");
+  const locale = useLocale();
+  const { session } = useAuth();
+  const zone = session?.academy?.timezone ?? "UTC";
+  const { options, setOptions, settingsProblem } = quiz;
+  const problem = settingsProblem === "duration" || settingsProblem === "window" ? settingsProblem : null;
+  const wait = options.retry_wait_minutes;
+  const waits = wait === null || WAITS.includes(wait) ? WAITS : [...WAITS, wait].sort((a, b) => a - b);
+  const waitName = (minutes: number) =>
+    minutes % 1440 === 0
+      ? t("days", { count: minutes / 1440 })
+      : minutes % 60 === 0
+        ? t("hours", { count: minutes / 60 })
+        : t("minutes", { count: minutes });
+  // The field's own words ("2026-12-22T14:00") are the academy's clock: shown as they are, not moved.
+  const moment = (iso: string) =>
+    new Intl.DateTimeFormat(numeralLocale(locale), {
+      dateStyle: "medium",
+      timeStyle: "short",
+      timeZone: "UTC",
+    }).format(new Date(`${iso}:00Z`));
+  const set = [
+    options.duration_minutes !== null && t("minutes", { count: options.duration_minutes }),
+    options.opens_at !== null && t("opensSet", { date: moment(options.opens_at) }),
+    options.closes_at !== null && t("closesSet", { date: moment(options.closes_at) }),
+    options.shuffle_questions && t("shuffleSet"),
+    options.one_by_one && t("oneByOneSet"),
+  ].filter(Boolean);
+  /** Open from the start when something in it is set already. */
+  const [startOpen] = useState(set.length > 0);
+
+  return (
+    <StudioDisclosure
+      title={t("title")}
+      summary={set.length > 0 ? set.join(" · ") : t("summary")}
+      open={startOpen || problem !== null || undefined}
+      data-testid="quiz-behaviour"
+    >
+      <div
+        data-part={problem !== null ? "settings" : undefined}
+        className="grid grid-cols-1 gap-4 sm:grid-cols-2"
+      >
+        <StudioField label={t("duration")} hint={t("durationHint")}>
+          {(field) => (
+            <input
+              {...field}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={QUIZ_LIMITS.minutes}
+              value={options.duration_minutes ?? ""}
+              placeholder={t("noDuration")}
+              aria-invalid={problem === "duration"}
+              onWheel={(e) => e.currentTarget.blur()}
+              onChange={(e) =>
+                setOptions({
+                  duration_minutes: e.target.value === "" ? null : Number(e.target.value),
+                })
+              }
+              className={fieldClass}
+            />
+          )}
+        </StudioField>
+        <StudioField label={t("wait")} hint={t("waitHint")}>
+          {(field) => (
+            <select
+              {...field}
+              value={wait ?? ""}
+              onChange={(e) =>
+                setOptions({
+                  retry_wait_minutes: e.target.value === "" ? null : Number(e.target.value),
+                })
+              }
+              className={fieldClass}
+            >
+              <option value="">{t("noWait")}</option>
+              {waits.map((minutes) => (
+                <option key={minutes} value={minutes}>
+                  {waitName(minutes)}
+                </option>
+              ))}
+            </select>
+          )}
+        </StudioField>
+        {(["opens_at", "closes_at"] as const).map((key) => (
+          <StudioField key={key} label={t(key)} hint={t(`${key}_hint`, { zone })}>
+            {(field) => (
+              <input
+                {...field}
+                type="datetime-local"
+                value={options[key] ?? ""}
+                aria-invalid={problem === "window"}
+                onChange={(e) => setOptions({ [key]: e.target.value || null })}
+                className={fieldClass}
+              />
+            )}
+          </StudioField>
+        ))}
+      </div>
+      {problem !== null && (
+        <p role="alert" className="text-studio-bad text-[13px] font-bold">
+          {tBuilder(`settings.${problem}`)}
+        </p>
+      )}
+      <div className="divide-studio-rule border-studio-rule divide-y border-t">
+        {(["one_by_one", "shuffle_questions", "shuffle_options", "partial_credit"] as const).map(
+          (key) => (
+            <StudioSwitch
+              key={key}
+              label={t(key)}
+              hint={t(`${key}_hint`)}
+              checked={options[key]}
+              onChange={(on) => setOptions({ [key]: on })}
+            />
+          ),
+        )}
+      </div>
+    </StudioDisclosure>
   );
 }
 

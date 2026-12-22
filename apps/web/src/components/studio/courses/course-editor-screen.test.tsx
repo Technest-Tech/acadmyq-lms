@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { NEW_QUIZ } from "@/components/courses/use-quiz-builder";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { CourseDetail } from "@/lib/api";
 import arMessages from "../../../../messages/ar.json";
@@ -374,7 +375,7 @@ describe("a lesson's questions", () => {
     serve(
       detailFixture({}, [{ id: "s1", title: "Basics", position: 0, lessons: [lessonFixture("l1", { type: "QUIZ", quiz_id: "q1", title: "Final test" })] }]),
     );
-    vi.mocked(api.getQuiz).mockResolvedValue({ quiz: { id: "q1", course_id: "c1", title: null, pass_mark: 60, max_attempts: null, show_answers: "NEVER" }, questions: [] });
+    vi.mocked(api.getQuiz).mockResolvedValue({ quiz: { id: "q1", course_id: "c1", title: null, pass_mark: 60, max_attempts: null, ...NEW_QUIZ }, questions: [] });
     const user = await open();
     await user.click(screen.getByRole("button", { name: C.quiz.build }));
     expect(await screen.findByRole("dialog", { name: "Final test" })).toBeInTheDocument();

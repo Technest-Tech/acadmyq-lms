@@ -12,8 +12,9 @@ use Illuminate\Support\Facades\DB;
  * It holds everything marking and review need, right answers included, so it NEVER leaves the server
  * as it is: {@see forLearner()} is what may be sent.
  *
- * Shape: `{pass_mark, questions: [{id, prompt, type, points, explanation, options: [{id, text, correct}]}]}`,
- * in the order it was shown.
+ * Shape: `{pass_mark, minutes, questions: [{id, prompt, type, points, explanation, partial?, options:
+ * [{id, text, correct}]}]}`, in the order it was shown. `minutes` is the time it was given (null for
+ * none), `partial` that part of the answer earns part of the points.
  */
 final class QuizPaper
 {
@@ -86,13 +87,29 @@ final class QuizPaper
      * A new paper for this quiz.
      *
      * @param  object  $quiz  its `quizzes` row
-     * @return array{pass_mark: int, questions: list<array<string,mixed>>}
+     * @return array{pass_mark: int, minutes: ?int, questions: list<array<string,mixed>>}
      */
     public static function write(string $academyId, object $quiz): array
     {
+        $questions = array_map(function (array $question) use ($quiz): array {
+            if ($quiz->partial_credit && $question['type'] === 'MULTIPLE') {
+                $question['partial'] = true;
+            }
+            // "True" before "False" is how it is read; nothing is hidden by turning it round.
+            if ($quiz->shuffle_options && $question['type'] !== 'TRUE_FALSE') {
+                shuffle($question['options']);
+            }
+
+            return $question;
+        }, self::questions($academyId, (string) $quiz->id));
+        if ($quiz->shuffle_questions) {
+            shuffle($questions);
+        }
+
         return [
             'pass_mark' => (int) $quiz->pass_mark,
-            'questions' => self::questions($academyId, (string) $quiz->id),
+            'minutes' => $quiz->duration_minutes !== null ? (int) $quiz->duration_minutes : null,
+            'questions' => $questions,
         ];
     }
 

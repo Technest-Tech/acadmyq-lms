@@ -268,7 +268,19 @@ describe("one learner's paper", () => {
     await user.click(dialog.getByTestId("give-extra-attempt"));
     expect(api.giveExtraAttempt).toHaveBeenCalledWith("q1", "p1");
     expect(await dialog.findByText(P.given)).toBeInTheDocument();
+    expect(dialog.queryByText(P.givenClosed)).toBeNull();
     expect(dialog.getByText(/Attempts: 3 of 4/)).toBeInTheDocument();
+  });
+
+  it("says when the try they were given cannot start yet", async () => {
+    vi.mocked(api.getQuizAttempt).mockResolvedValue({
+      attempt: attemptFixture({ quiz_closed: true, timed_out: true }),
+    });
+    const { user, dialog } = await read();
+    expect(dialog.getByText(P.timedOut)).toBeInTheDocument();
+    expect(dialog.getByText(/took 150 minutes/)).toBeInTheDocument();
+    await user.click(dialog.getByTestId("give-extra-attempt"));
+    expect(await dialog.findByText(P.givenClosed)).toBeInTheDocument();
   });
 
   it("deletes the attempt only when sure, then reads the results again", async () => {

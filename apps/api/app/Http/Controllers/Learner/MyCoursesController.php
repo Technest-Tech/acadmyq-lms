@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CodeCourses;
 use App\Services\Lms\CourseCompletion;
+use App\Services\Lms\Quizzes\QuizAttempts;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
@@ -35,6 +36,8 @@ final class MyCoursesController extends Controller
     {
         $academyId = $this->currentAcademyId();
         $learnerId = (string) $this->learner()->getKey();
+        // A quiz whose time ended in a closed browser may have finished a lesson.
+        QuizAttempts::closeOverdue($academyId, $learnerId);
 
         $courses = DB::table('enrollments as e')
             ->join('courses as c', 'c.id', '=', 'e.course_id')

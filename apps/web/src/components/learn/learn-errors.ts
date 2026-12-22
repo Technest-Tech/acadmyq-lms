@@ -80,6 +80,10 @@ const BY_CODE = {
   quiz_not_passed: "errors.quizNotPassed",
   quiz_empty: "quiz.empty",
   quiz_answers_hidden: "errors.quizAnswersHidden",
+  quiz_time_over: "errors.quizTimeOver",
+  quiz_not_open_yet: "errors.quizNotOpenYet",
+  quiz_closed: "errors.quizClosed",
+  quiz_wait: "errors.quizWait",
 } as const;
 
 export type LearnErrorCode = keyof typeof BY_CODE;

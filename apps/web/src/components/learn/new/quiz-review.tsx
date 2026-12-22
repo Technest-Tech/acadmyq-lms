@@ -3,10 +3,10 @@
 import { ArrowRight, CheckCircle2, Circle, Lightbulb, XCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
+import { useQuizMoment } from "@/components/learn/new/quiz-bits";
 import { LearnButton, LearnChip } from "@/components/learn/new/ui";
 import type { QuizAttemptLine, QuizPaper, QuizPaperQuestion } from "@/lib/learn-api";
 import { formatNumber } from "@/lib/money";
-import { numeralLocale } from "@/lib/numerals";
 import { cn } from "@/lib/utils";
 
 /**
@@ -14,15 +14,6 @@ import { cn } from "@/lib/utils";
  * question by question. The server sends the right answers only when the trainer shows them, so
  * nothing here decides that.
  */
-
-function useWhen() {
-  const locale = useLocale();
-  const format = new Intl.DateTimeFormat(numeralLocale(locale), {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-  return (iso: string | null) => (iso === null ? null : format.format(new Date(iso)));
-}
 
 /** Their own attempts, newest first. `used` is how many there are in all: the list may be shorter. */
 export function LearnQuizAttempts({
@@ -40,7 +31,7 @@ export function LearnQuizAttempts({
 }) {
   const t = useTranslations("learn.quiz.review");
   const locale = useLocale();
-  const when = useWhen();
+  const when = useQuizMoment();
   if (attempts.length === 0) return null;
 
   return (
@@ -56,7 +47,14 @@ export function LearnQuizAttempts({
             >
               <div className="min-w-0 flex-1 basis-[11rem]">
                 <p className="font-bold">{t("attempt", { n })}</p>
-                <p className="text-learn-muted text-[0.9375rem]">{when(attempt.submitted_at)}</p>
+                <p className="text-learn-muted text-[0.9375rem]">
+                  {[
+                    attempt.submitted_at && when(attempt.submitted_at),
+                    attempt.timed_out && t("timedOut"),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
               </div>
               <LearnChip tone={attempt.passed ? "ok" : "bad"}>
                 {`${attempt.score ?? 0}% · ${t(attempt.passed ? "passed" : "notPassed")}`}
@@ -87,7 +85,7 @@ export function LearnQuizReview({ paper, onBack }: { paper: QuizPaper; onBack: (
   const t = useTranslations("learn.quiz.review");
   const tQuiz = useTranslations("learn.quiz");
   const locale = useLocale();
-  const when = useWhen();
+  const when = useQuizMoment();
   const title = useRef<HTMLHeadingElement>(null);
   // The button they pressed is gone, and the paper is longer than what was here: start at its top.
   useEffect(() => {

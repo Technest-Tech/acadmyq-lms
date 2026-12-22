@@ -25,12 +25,33 @@ export interface QuizProps {
 /** How long after the last choice the answers are sent to be kept. */
 const SAVE_AFTER_MS = 700;
 
+/** A quiz that opens later than this is not waited for with the page open. */
+const WAIT_FOR_MS = 24 * 60 * 60 * 1000;
+
 type Answers = Record<string, LearnQuizAnswer>;
+
+/**
+ * Calls `then` at that moment of this device's clock. It looks again every half minute, because a
+ * device that slept, or a tab in the background, does not keep a long timer.
+ */
+function runAt(moment: number, then: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const look = () => {
+    const left = moment - Date.now();
+    if (left <= 0) then();
+    else timer = setTimeout(look, Math.min(left, 30_000));
+  };
+  look();
+  return () => clearTimeout(timer);
+}
 
 /**
  * Taking a quiz (docs/lms/04, V1-11), for both looks. The server holds the attempt: a paper is opened
  * there, each answer is kept there as it is given, and a paper left half-written opens again as it
  * was, on this device or another. Nothing here knows a right answer.
+ *
+ * A paper with a time is handed in by the server when it ends, whatever this page does; the page sends
+ * it a moment earlier so its learner sees the result at once.
  *
  * `autoStart` opens the paper as the page opens, for the classic look, which has no first screen.
  */
@@ -52,17 +73,24 @@ export function useQuiz({
   const [notice, setNotice] = useState<string | null>(null);
   /** A handed-in paper they are reading. */
   const [review, setReview] = useState<QuizPaper | null>(null);
+  /** When the open paper ends, on this device's clock; and whether that has come. */
+  const [endsAt, setEndsAt] = useState<number | null>(null);
+  const [timeUp, setTimeUp] = useState(false);
 
   /** The answers not kept yet, by question, and the paper they belong to. */
   const unsaved = useRef<Answers>({});
   const attemptId = useRef<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handing = useRef(false);
 
   const open = useCallback(
     (payload: LearnQuizPayload) => {
       const kept = payload.attempt?.answers ?? {};
       attemptId.current = payload.attempt?.id ?? null;
       unsaved.current = {};
+      const left = payload.attempt?.seconds_left ?? null;
+      setEndsAt(left === null ? null : Date.now() + left * 1000);
+      setTimeUp(false);
       setAnswers(kept);
       setData(payload);
       if (Object.keys(kept).length > 0) setNotice((said) => said ?? t("resumed"));
@@ -131,7 +159,7 @@ export function useQuiz({
     [load],
   );
   const isStale = (e: unknown) =>
-    ["quiz_changed", "quiz_attempt_closed"].includes(learnErrorCode(e) ?? "");
+    ["quiz_changed", "quiz_attempt_closed", "quiz_time_over"].includes(learnErrorCode(e) ?? "");
 
   const flush = useCallback(async () => {
     if (timer.current) clearTimeout(timer.current);
@@ -148,12 +176,14 @@ export function useQuiz({
         Object.entries(sending).map(([question_id, answer]) => ({ question_id, ...answer })),
       );
     } catch (e) {
+      // Handed in while this was on its way: the paper took these answers with it.
+      if (handing.current || attemptId.current !== id) return;
       if (isStale(e)) {
         await reopen(learnError(e, tLearn, t("error")));
         return;
       }
       // The connection dropped: they go with the next choice, and all of them go with the paper.
-      if (attemptId.current === id) unsaved.current = { ...sending, ...unsaved.current };
+      unsaved.current = { ...sending, ...unsaved.current };
     }
   }, [academy, lessonId, reopen, t, tLearn]);
 
@@ -168,6 +198,7 @@ export function useQuiz({
   );
 
   function answer(questionId: string, next: LearnQuizAnswer) {
+    if (timeUp) return;
     setAnswers((all) => ({ ...all, [questionId]: next }));
     unsaved.current = { ...unsaved.current, [questionId]: next };
     if (timer.current) clearTimeout(timer.current);
@@ -190,6 +221,7 @@ export function useQuiz({
     if (!attempt || busy) return;
     if (timer.current) clearTimeout(timer.current);
     timer.current = null;
+    handing.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -204,6 +236,7 @@ export function useQuiz({
       );
       attemptId.current = null;
       unsaved.current = {};
+      setEndsAt(null);
       setNotice(null);
       setResult(res);
       if (res.passed) onPassed?.(res);
@@ -212,12 +245,32 @@ export function useQuiz({
       if (isStale(e)) await reopen(line);
       else setError(line);
     } finally {
+      handing.current = false;
       setBusy(false);
     }
   }
 
+  const submitRef = useRef(submit);
+  submitRef.current = submit;
+  useEffect(() => {
+    if (endsAt === null) return;
+    return runAt(endsAt, () => {
+      setTimeUp(true);
+      void submitRef.current();
+    });
+  }, [endsAt]);
+
+  // Waiting on this page for the quiz to open: it opens by itself.
+  const startsIn = data?.attempt || result ? null : (data?.quiz.starts_in ?? null);
+  useEffect(() => {
+    if (startsIn === null || startsIn * 1000 > WAIT_FOR_MS) return;
+    return runAt(Date.now() + startsIn * 1000, () => void load());
+  }, [data, startsIn, load]);
+
   const questions = data?.attempt?.questions ?? [];
-  const answeredAll = questions.every((q) => (answers[q.id]?.selected_option_ids ?? []).length > 0);
+  const answered = (questionId: string) =>
+    (answers[questionId]?.selected_option_ids ?? []).length > 0;
+  const blank = questions.flatMap((q, i) => (answered(q.id) ? [] : [i]));
 
   return {
     data,
@@ -233,7 +286,11 @@ export function useQuiz({
     choose,
     submit,
     busy,
-    canSubmit: !busy && answeredAll,
+    canSubmit: !busy && blank.length === 0,
+    /** The questions with no answer yet, by their place in the paper. */
+    blank,
+    endsAt,
+    timeUp,
     /** Tries left with the open paper among them; null when there is no limit. */
     attemptsLeft: data?.quiz.attempts_left ?? null,
     review,
@@ -242,6 +299,8 @@ export function useQuiz({
     canRetry: result !== null && !result.passed && result.can_start,
   };
 }
+
+export type QuizState = ReturnType<typeof useQuiz>;
 
 /** They were at the button under the last question; the notice says why the new ones start up here. */
 export function showQuizNotice(node: HTMLElement | null): void {

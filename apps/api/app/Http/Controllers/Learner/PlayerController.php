@@ -42,6 +42,7 @@ final class PlayerController extends Controller
         }
 
         $this->assertEnrolled((string) $course->id);
+        QuizAttempts::closeOverdue($academyId, (string) $this->learner()->getKey());
 
         $progress = DB::table('lesson_progress')
             ->where('learner_id', $this->learner()->getKey())
@@ -203,7 +204,7 @@ final class PlayerController extends Controller
      */
     public function certificate(string $slug): JsonResponse
     {
-        $this->currentAcademyId();
+        $academyId = $this->currentAcademyId();
         $learner = $this->learner();
 
         $course = DB::table('courses')->where('slug', $slug)->whereNull('deleted_at')
@@ -212,6 +213,7 @@ final class PlayerController extends Controller
             Refusal::because('course_not_found', 'Course not found.', 404);
         }
         $this->assertEnrolled((string) $course->id);
+        QuizAttempts::closeOverdue($academyId, (string) $learner->getKey());
 
         $cert = DB::table('course_certificates')
             ->where('learner_id', $learner->getKey())

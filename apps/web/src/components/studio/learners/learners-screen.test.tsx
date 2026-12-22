@@ -311,7 +311,7 @@ describe("a learner's quizzes", () => {
     attempts_used: 1,
     attempts_left: 2,
     max_attempts: 3,
-    attempts: [{ id: "a1", score: 33, passed: false, submitted_at: "2026-12-20T10:00:00Z", has_paper: true }],
+    attempts: [{ id: "a1", score: 33, passed: false, submitted_at: "2026-12-20T10:00:00Z", timed_out: false, has_paper: true }],
   };
 
   it("lists them, opens a paper in the window's place, and comes back to the learner", async () => {

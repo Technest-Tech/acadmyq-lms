@@ -1,3 +1,4 @@
+import { NEW_QUIZ } from "@/components/courses/use-quiz-builder";
 import type { QuizAttemptDetail, QuizDetail, QuizResults, QuizRow } from "@/lib/api";
 
 /** Fixtures for the quiz screens' own tests. Test-only; nothing in the app imports this. */
@@ -27,7 +28,7 @@ export function quizFixture(overrides: Partial<QuizRow> = {}): QuizRow {
 
 /** Two questions: one with a single answer, one with several. */
 export const quizDetailFixture = (): QuizDetail => ({
-  quiz: { id: "q1", course_id: "c1", title: null, pass_mark: 70, max_attempts: 3, show_answers: "NEVER" },
+  quiz: { id: "q1", course_id: "c1", title: null, pass_mark: 70, max_attempts: 3, ...NEW_QUIZ, show_answers: "NEVER" },
   questions: [
     {
       id: "x1",
@@ -87,6 +88,7 @@ export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResult
         started_at: "2026-12-20T21:00:00Z",
         // 01:30 on the 21st in the academy's Cairo.
         submitted_at: "2026-12-20T23:30:00Z",
+        timed_out: false,
         has_paper: true,
       },
       {
@@ -98,6 +100,7 @@ export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResult
         passed: false,
         started_at: null,
         submitted_at: "2026-12-19T10:00:00Z",
+        timed_out: true,
         has_paper: false,
       },
     ],
@@ -122,6 +125,8 @@ export function attemptFixture(overrides: Partial<QuizAttemptDetail> = {}): Quiz
   return {
     id: "a1",
     quiz_id: "q1",
+    quiz_closed: false,
+    timed_out: false,
     learner: { id: "p1", name: "Mona Adel", email: "mona@example.com" },
     score: 33,
     passed: false,

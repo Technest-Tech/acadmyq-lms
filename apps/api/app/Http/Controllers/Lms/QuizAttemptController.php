@@ -32,6 +32,7 @@ final class QuizAttemptController extends Controller
         Gate::authorize('course.read');
         $academyId = $this->currentAcademyId();
         $this->quiz($academyId, $id);
+        QuizAttempts::closeOverdue($academyId, quizId: $id);
 
         $attempts = DB::table('quiz_attempts as qa')
             ->join('learners as l', 'l.id', '=', 'qa.learner_id')
@@ -40,7 +41,7 @@ final class QuizAttemptController extends Controller
             ->whereNotNull('qa.submitted_at')
             ->orderByDesc('qa.submitted_at')->orderByDesc('qa.id')
             ->limit(self::FILE_LIMIT + 1)
-            ->get(['qa.id', 'qa.score', 'qa.passed', 'qa.started_at', 'qa.submitted_at', DB::raw('qa.paper is not null as has_paper'),
+            ->get(['qa.id', 'qa.score', 'qa.passed', 'qa.started_at', 'qa.submitted_at', 'qa.expires_at', DB::raw('qa.paper is not null as has_paper'),
                 'l.id as learner_id', 'l.full_name', 'l.email', 'l.phone']);
 
         return response()->json([
@@ -67,6 +68,8 @@ final class QuizAttemptController extends Controller
 
         return response()->json(['attempt' => QuizReview::present($academyId, $attempt) + [
             'quiz_id' => (string) $quiz->id,
+            // Another try is no use to them until the trainer moves the closing.
+            'quiz_closed' => QuizAttempts::hasClosed($quiz),
             'learner' => ['id' => (string) $learner->id, 'name' => (string) $learner->full_name, 'email' => (string) $learner->email],
         ] + array_intersect_key(
             QuizAttempts::standing($academyId, (string) $learner->id, $quiz),

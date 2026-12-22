@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
@@ -258,6 +258,48 @@ describe("what must not be lost", () => {
     await user.click(save());
     expect(vi.mocked(api.saveQuiz).mock.calls[0]![2]).toMatchObject({
       show_answers: "AFTER_ATTEMPT",
+    });
+  });
+
+  it("sets the time, the dates and the order, and sends only those that changed", async () => {
+    vi.mocked(api.getQuiz).mockResolvedValue({
+      ...quizDetailFixture(),
+      quiz: { ...quizDetailFixture().quiz, retry_wait_minutes: 45, closes_at: "2026-12-30T20:00" },
+    });
+    const user = await open();
+    // Something in it is set already, so it is open and says what; an unusual wait keeps its place.
+    expect(screen.getByTestId("quiz-behaviour")).toHaveAttribute("open");
+    expect(screen.getByText(/closes Dec 30, 2026, 8:00/)).toBeInTheDocument();
+    expect(screen.getByLabelText(B.time.wait)).toHaveDisplayValue("45 minutes");
+    await user.type(screen.getByLabelText(B.time.duration), "30");
+    await user.click(screen.getByRole("switch", { name: B.time.shuffle_questions }));
+    await user.click(save());
+
+    const sent = vi.mocked(api.saveQuiz).mock.calls[0]![2];
+    expect(sent).toMatchObject({ duration_minutes: 30, shuffle_questions: true });
+    expect(sent).not.toHaveProperty("retry_wait_minutes");
+    expect(sent).not.toHaveProperty("closes_at");
+  });
+
+  it("refuses a closing before the opening, and a time that is not whole minutes", async () => {
+    const user = await open();
+    const at = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    at(B.time.opens_at, "2026-12-30T20:00");
+    at(B.time.closes_at, "2026-12-30T19:00");
+    await user.click(save());
+    expect(screen.getByText(B.settings.window)).toBeInTheDocument();
+    expect(api.saveQuiz).not.toHaveBeenCalled();
+
+    at(B.time.closes_at, "2026-12-31T19:00");
+    at(B.time.duration, "0");
+    expect(screen.getByText(B.settings.duration)).toBeInTheDocument();
+    at(B.time.duration, "");
+    await user.click(save());
+    expect(vi.mocked(api.saveQuiz).mock.calls[0]![2]).toMatchObject({
+      duration_minutes: null,
+      opens_at: "2026-12-30T20:00",
+      closes_at: "2026-12-31T19:00",
     });
   });
 

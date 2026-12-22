@@ -312,8 +312,11 @@ function Attempts({
           { header: `${tQuizzes("col.score")} (%)`, value: (a) => a.score, numeric: true, width: 14 },
           {
             header: tQuizzes("col.outcome"),
-            value: (a) => t(a.passed ? "passed" : "notPassed"),
-            width: 14,
+            value: (a) =>
+              [t(a.passed ? "passed" : "notPassed"), a.timed_out && t("paper.timedOut")]
+                .filter(Boolean)
+                .join("، "),
+            width: 20,
           },
           { header: t("paper.startedAt"), value: (a) => at(a.started_at) },
           { header: tQuizzes("col.submitted"), value: (a) => at(a.submitted_at) },
@@ -336,9 +339,12 @@ function Attempts({
     </StudioButton>
   );
   const outcome = (a: QuizAttemptRow) => (
-    <StudioChip tone={a.passed ? "ok" : "bad"}>
-      {a.passed ? t("passed") : t("notPassed")}
-    </StudioChip>
+    <span className="flex flex-wrap items-center gap-1.5">
+      <StudioChip tone={a.passed ? "ok" : "bad"}>
+        {a.passed ? t("passed") : t("notPassed")}
+      </StudioChip>
+      {a.timed_out && <StudioChip tone="wait">{t("paper.timedOut")}</StudioChip>}
+    </span>
   );
   const score = (a: QuizAttemptRow) => (a.score === null ? "—" : `${a.score}%`);
   const when = (a: QuizAttemptRow) =>

@@ -40,7 +40,7 @@ final class QuizReview
     /**
      * One attempt in a list. An attempt from before papers were kept has a score and nothing to open.
      *
-     * @return array{id: string, score: ?int, passed: bool, submitted_at: ?string, has_paper: bool}
+     * @return array{id: string, score: ?int, passed: bool, submitted_at: ?string, timed_out: bool, has_paper: bool}
      */
     public static function line(object $attempt): array
     {
@@ -51,8 +51,16 @@ final class QuizReview
             'submitted_at' => $attempt->submitted_at !== null
                 ? Carbon::parse($attempt->submitted_at)->utc()->toIso8601String()
                 : null,
+            'timed_out' => self::timedOut($attempt),
             'has_paper' => (bool) ($attempt->has_paper ?? $attempt->paper !== null),
         ];
+    }
+
+    /** Did its time hand it in, and not its learner? */
+    public static function timedOut(object $attempt): bool
+    {
+        return $attempt->expires_at !== null && $attempt->submitted_at !== null
+            && Carbon::parse($attempt->submitted_at)->greaterThanOrEqualTo(Carbon::parse($attempt->expires_at));
     }
 
     /** @return array<string,mixed> */

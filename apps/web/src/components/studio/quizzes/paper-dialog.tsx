@@ -51,6 +51,12 @@ export function StudioQuizPaper({
     timeZone: session?.academy?.timezone,
   });
   const number = (n: number) => formatNumber(n, locale);
+  /** Whole minutes from opening the paper to handing it in; one left open for days says nothing. */
+  const minutes =
+    data?.submitted_at && data.has_paper
+      ? Math.max(1, Math.round((Date.parse(data.submitted_at) - Date.parse(data.started_at)) / 60_000))
+      : null;
+  const took = minutes !== null && minutes <= 1440 ? minutes : null;
 
   async function give() {
     setProblem(null);
@@ -146,10 +152,16 @@ export function StudioQuizPaper({
             <StudioChip tone={data.passed ? "ok" : "bad"}>
               {tQuizzes(data.passed ? "passed" : "notPassed")}
             </StudioChip>
+            {data.timed_out && <StudioChip tone="wait">{t("timedOut")}</StudioChip>}
             <p className="text-studio-muted min-w-0 text-[13px] leading-[1.7]">
-              {data.submitted_at !== null &&
-                t("submittedOn", { date: moment.format(new Date(data.submitted_at)) })}
-              {data.pass_mark !== null && ` · ${tQuizzes("passMark", { mark: data.pass_mark })}`}
+              {[
+                data.submitted_at !== null &&
+                  t("submittedOn", { date: moment.format(new Date(data.submitted_at)) }),
+                took !== null && t("took", { count: took }),
+                data.pass_mark !== null && tQuizzes("passMark", { mark: data.pass_mark }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
           </div>
 
@@ -162,6 +174,8 @@ export function StudioQuizPaper({
                   max: number(data.max_attempts),
                 })}
           </p>
+
+          {given && data.quiz_closed && <StudioNote tone="wait">{t("givenClosed")}</StudioNote>}
 
           {data.has_paper ? (
             <ol className="grid grid-cols-1 gap-4">

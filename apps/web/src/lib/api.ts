@@ -8161,6 +8161,18 @@ export const QUIZ_SHOW_ANSWERS: readonly QuizShowAnswers[] = [
 /** How a quiz behaves, beside its pass mark and its tries. A save changes only what it carries. */
 export interface QuizOptions {
   show_answers: QuizShowAnswers;
+  /** How long a paper stays open; null for as long as it takes. */
+  duration_minutes: number | null;
+  /** On the academy's clock, as a `datetime-local` field holds it: "2026-12-22T14:00". */
+  opens_at: string | null;
+  closes_at: string | null;
+  /** From handing one paper in to starting the next. */
+  retry_wait_minutes: number | null;
+  shuffle_questions: boolean;
+  shuffle_options: boolean;
+  /** Part of the points for part of an answer with several right options. */
+  partial_credit: boolean;
+  one_by_one: boolean;
 }
 
 export interface QuizDetail {
@@ -8277,6 +8289,8 @@ export interface QuizTries {
 
 export interface QuizAttemptDetail extends QuizPaper, QuizTries {
   quiz_id: string;
+  /** The quiz's closing has passed: nobody starts a paper until it is moved. */
+  quiz_closed: boolean;
   learner: { id: string; name: string; email: string };
 }
 

@@ -1,13 +1,14 @@
 "use client";
 
 import { CheckCircle2, ListChecks, RotateCw, XCircle } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { LearnButton, LearnChip, LearnNote, LearnSkeleton } from "@/components/learn/new/ui";
+import { LearnQuizFacts, useQuizMoment } from "@/components/learn/new/quiz-bits";
+import { LearnQuizPaper } from "@/components/learn/new/quiz-paper";
 import { LearnQuizAttempts, LearnQuizReview } from "@/components/learn/new/quiz-review";
-import { showQuizNotice, useQuiz, type QuizProps } from "@/components/learn/use-quiz";
+import { LearnButton, LearnNote, LearnSkeleton } from "@/components/learn/new/ui";
+import { useQuiz, type QuizProps } from "@/components/learn/use-quiz";
 import type { LearnQuizPayload } from "@/lib/learn-api";
-import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 /**
@@ -18,9 +19,9 @@ import { cn } from "@/lib/utils";
  */
 export function LearnQuiz({ solid = false, ...props }: QuizProps & { solid?: boolean }) {
   const t = useTranslations("learn");
-  const locale = useLocale();
+  const when = useQuizMoment();
   const quiz = useQuiz(props);
-  const { data, attempt, result, attemptsLeft } = quiz;
+  const { data, attempt, result } = quiz;
 
   if (data === null) {
     if (quiz.error === null) {
@@ -52,9 +53,13 @@ export function LearnQuiz({ solid = false, ...props }: QuizProps & { solid?: boo
       <Outcome
         ok={result.passed}
         title={t("quiz.score", { score: result.score })}
-        text={
-          result.passed ? t("new.quiz.passed") : t("quiz.failed", { mark: data.quiz.pass_mark })
-        }
+        text={[
+          result.timed_out && t("quiz.timer.ended"),
+          result.passed ? t("new.quiz.passed") : t("quiz.failed", { mark: data.quiz.pass_mark }),
+          !result.passed && result.retry_at && t("quiz.retryAt", { date: when(result.retry_at) }),
+        ]
+          .filter(Boolean)
+          .join(" ")}
       >
         {quiz.canRetry && (
           <LearnButton
@@ -98,113 +103,7 @@ export function LearnQuiz({ solid = false, ...props }: QuizProps & { solid?: boo
     );
   }
 
-  return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        void quiz.submit();
-      }}
-    >
-      {quiz.notice && (
-        <div role="status" ref={showQuizNotice} className="mb-6">
-          <LearnNote>{quiz.notice}</LearnNote>
-        </div>
-      )}
-      <Facts data={data} attemptsLeft={attemptsLeft} />
-
-      <ol className="mt-6 space-y-9">
-        {attempt.questions.map((question, i) => (
-          <li key={question.id}>
-            <fieldset className="min-w-0">
-              <legend className="mb-3 flex w-full items-start gap-3 text-lg leading-[1.65] font-bold">
-                <span
-                  aria-hidden
-                  className="bg-learn-tint-strong text-learn-accent font-learn flex size-8 shrink-0 items-center justify-center rounded-full text-[0.9375rem]"
-                >
-                  {formatNumber(i + 1, locale)}
-                </span>
-                <span dir="auto" className="min-w-0 flex-1 break-words whitespace-pre-line">
-                  {question.prompt}
-                </span>
-              </legend>
-              {question.type === "MULTIPLE" && (
-                <p className="text-learn-muted mb-3 text-[0.9375rem]">
-                  {t("new.quiz.pickSeveral")}
-                </p>
-              )}
-              <div className="space-y-2.5">
-                {question.options.map((option) => {
-                  const picked = quiz.selected(question.id, option.id);
-                  return (
-                    <label
-                      key={option.id}
-                      className={cn(
-                        "rounded-learn-control flex min-h-13 cursor-pointer items-center gap-3.5 border px-4 py-3 leading-[1.65] transition-colors",
-                        picked
-                          ? "border-learn-accent bg-learn-tint"
-                          : "border-learn-rule-strong hover:border-learn-accent",
-                      )}
-                    >
-                      <input
-                        type={question.type === "MULTIPLE" ? "checkbox" : "radio"}
-                        name={`q-${question.id}`}
-                        checked={picked}
-                        onChange={() => quiz.choose(question.id, option.id, question.type)}
-                        className="learn-focus accent-learn-accent size-5 shrink-0"
-                      />
-                      <span dir="auto" className="min-w-0 break-words">
-                        {option.text}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-          </li>
-        ))}
-      </ol>
-
-      {quiz.error && (
-        <LearnNote tone="bad" className="mt-6">
-          {quiz.error}
-        </LearnNote>
-      )}
-      <LearnButton
-        type="submit"
-        kind={solid ? "solid" : "outline"}
-        loading={quiz.busy}
-        disabled={!quiz.canSubmit}
-        className="mt-7 w-full sm:w-auto sm:min-w-56"
-      >
-        {t("quiz.submit")}
-      </LearnButton>
-    </form>
-  );
-}
-
-function Facts({
-  data,
-  attemptsLeft,
-  className,
-}: {
-  data: LearnQuizPayload;
-  attemptsLeft: number | null;
-  className?: string;
-}) {
-  const t = useTranslations("learn");
-  return (
-    <div className={cn("flex flex-wrap gap-2", className)}>
-      <LearnChip>{t("quiz.questions", { count: data.quiz.question_count })}</LearnChip>
-      <LearnChip>{t("quiz.passMark", { mark: data.quiz.pass_mark })}</LearnChip>
-      {attemptsLeft !== null && (
-        <LearnChip tone={attemptsLeft > 0 ? "neutral" : "bad"}>
-          {attemptsLeft > 0
-            ? t("new.quiz.attemptsLeft", { count: attemptsLeft })
-            : t("new.quiz.noAttempts")}
-        </LearnChip>
-      )}
-    </div>
-  );
+  return <LearnQuizPaper quiz={quiz} attempt={attempt} data={data} solid={solid} />;
 }
 
 /** No paper is open: passed already, no tries left, nothing to answer yet, or the way in. */
@@ -218,7 +117,9 @@ function Standing({
   solid: boolean;
 }) {
   const t = useTranslations("learn");
-  const { can_start, passed, best_score, question_count, pass_mark } = data.quiz;
+  const when = useQuizMoment();
+  const { can_start, passed, best_score, question_count, pass_mark, attempts_left, blocked } =
+    data.quiz;
   const failed = quiz.error && (
     <LearnNote tone="bad" className="mt-5">
       {quiz.error}
@@ -242,6 +143,27 @@ function Standing({
   if (question_count === 0) {
     return <LearnNote>{t("quiz.empty")}</LearnNote>;
   }
+  if (blocked !== null && attempts_left !== 0) {
+    const { opens_at, closes_at, retry_at } = data.quiz;
+    const line = {
+      NOT_OPEN: opens_at && t("quiz.opensAt", { date: when(opens_at) }),
+      CLOSED: closes_at && t("quiz.closedAt", { date: when(closes_at) }),
+      WAIT: retry_at && t("quiz.retryAt", { date: when(retry_at) }),
+    }[blocked];
+    return (
+      <div className="border-learn-rule rounded-learn border px-5 py-6 sm:px-7">
+        <LearnQuizFacts data={data} attemptsLeft={quiz.attemptsLeft} />
+        <p role="status" className="mt-4 text-lg leading-relaxed font-bold">
+          {line}
+        </p>
+        {best_score !== null && (
+          <p className="text-learn-muted mt-1 leading-relaxed">
+            {t("quiz.bestSoFar", { score: best_score, mark: pass_mark })}
+          </p>
+        )}
+      </div>
+    );
+  }
   if (!can_start) {
     return (
       <Outcome
@@ -253,8 +175,10 @@ function Standing({
   }
   return (
     <div className="border-learn-rule rounded-learn border px-5 py-6 sm:px-7">
-      <Facts data={data} attemptsLeft={quiz.attemptsLeft} />
-      <p className="text-learn-muted mt-4 leading-relaxed">{t("quiz.startHint")}</p>
+      <LearnQuizFacts data={data} attemptsLeft={quiz.attemptsLeft} />
+      <p className="text-learn-muted mt-4 leading-relaxed">
+        {t(data.quiz.duration_minutes === null ? "quiz.startHint" : "quiz.startHintTimed")}
+      </p>
       {failed}
       <LearnButton
         kind={solid ? "solid" : "outline"}

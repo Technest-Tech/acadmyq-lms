@@ -53,6 +53,9 @@ final class QuestionGrader
     /**
      * All or nothing: the chosen options must be exactly the right ones. No answer is a wrong answer.
      *
+     * A MULTIPLE question marked `partial` gives a share of its points for each right choice, and a wrong
+     * choice takes one share back: ticking everything earns nothing. Only the full answer is `correct`.
+     *
      * @param  array<string,mixed>  $question
      * @param  array{selected_option_ids: list<string>}  $answer  as {@see clean()} leaves it
      * @return array{correct: bool, points: float}
@@ -64,7 +67,12 @@ final class QuestionGrader
         sort($right);
         sort($chosen);
         $correct = $right !== [] && $right === $chosen;
+        $share = $correct ? 1.0 : 0.0;
+        if (! $correct && $right !== [] && $question['type'] === 'MULTIPLE' && ($question['partial'] ?? false)) {
+            $hits = count(array_intersect($chosen, $right));
+            $share = max(0, 2 * $hits - count($chosen)) / count($right);
+        }
 
-        return ['correct' => $correct, 'points' => $correct ? (float) $question['points'] : 0.0];
+        return ['correct' => $correct, 'points' => round($share * $question['points'], 2)];
     }
 }

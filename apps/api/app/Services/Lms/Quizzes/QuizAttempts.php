@@ -26,6 +26,9 @@ final class QuizAttempts
     /** How many of a learner's own attempts their page lists. */
     private const HISTORY = 20;
 
+    /** Seconds an answer sent as the clock reached zero may take to arrive. */
+    private const GRACE = 15;
+
     /**
      * Where this learner stands with the quiz, and the paper they have open.
      *
@@ -34,9 +37,11 @@ final class QuizAttempts
      */
     public static function state(string $academyId, string $learnerId, object $quiz): array
     {
+        self::closeOverdue($academyId, $learnerId, (string) $quiz->id);
         $open = self::open($academyId, $learnerId, (string) $quiz->id);
         $count = QuizPaper::questionCounts([(string) $quiz->id])[(string) $quiz->id] ?? 0;
         $standing = self::standing($academyId, $learnerId, $quiz);
+        $gate = self::gate($academyId, $learnerId, $quiz, $standing);
 
         return [
             'quiz' => [
@@ -44,8 +49,12 @@ final class QuizAttempts
                 'title' => $quiz->title,
                 'pass_mark' => (int) $quiz->pass_mark,
                 'question_count' => $count,
-            ] + $standing + [
-                'can_start' => $open !== null || ($count > 0 && $standing['attempts_left'] !== 0),
+                'duration_minutes' => $quiz->duration_minutes !== null ? (int) $quiz->duration_minutes : null,
+                'opens_at' => QuizSettings::moment($quiz->opens_at)?->toIso8601String(),
+                'closes_at' => QuizSettings::moment($quiz->closes_at)?->toIso8601String(),
+                'one_by_one' => (bool) $quiz->one_by_one,
+            ] + $standing + $gate + [
+                'can_start' => $open !== null || ($count > 0 && $standing['attempts_left'] !== 0 && $gate['blocked'] === null),
                 'can_review' => $open === null && self::canReview($quiz, $standing),
             ],
             'attempt' => $open === null ? null : self::present($academyId, $open),
@@ -61,14 +70,22 @@ final class QuizAttempts
     public static function start(string $academyId, string $learnerId, object $quiz): array
     {
         self::lock($learnerId, (string) $quiz->id);
+        self::closeOverdue($academyId, $learnerId, (string) $quiz->id);
 
         $open = self::open($academyId, $learnerId, (string) $quiz->id);
         if ($open !== null) {
             return self::present($academyId, $open);
         }
-        if (self::standing($academyId, $learnerId, $quiz)['attempts_left'] === 0) {
+        $standing = self::standing($academyId, $learnerId, $quiz);
+        if ($standing['attempts_left'] === 0) {
             Refusal::because('quiz_attempts_used', 'You have used all your attempts for this quiz.');
         }
+        match (self::gate($academyId, $learnerId, $quiz, $standing)['blocked']) {
+            'NOT_OPEN' => Refusal::because('quiz_not_open_yet', 'This quiz has not opened yet.'),
+            'CLOSED' => Refusal::because('quiz_closed', 'This quiz has closed.'),
+            'WAIT' => Refusal::because('quiz_wait', 'It is too soon for another attempt.'),
+            default => null,
+        };
 
         $paper = QuizPaper::write($academyId, $quiz);
         if ($paper['questions'] === []) {
@@ -83,6 +100,9 @@ final class QuizAttempts
             'learner_id' => $learnerId,
             'quiz_id' => $quiz->id,
             'paper' => json_encode($paper, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+            'started_at' => now(),
+            // With no time of its own a paper ends when the quiz closes.
+            'expires_at' => $paper['minutes'] !== null ? now()->addMinutes($paper['minutes']) : $quiz->closes_at,
         ]);
 
         return self::present($academyId, DB::table('quiz_attempts')->where('academy_id', $academyId)->where('id', $id)->first());
@@ -98,6 +118,9 @@ final class QuizAttempts
         self::lock($learnerId, (string) $quiz->id);
 
         $attempt = self::find($academyId, $learnerId, $quiz, $attemptId);
+        if (self::isOver($attempt) || QuizReview::timedOut($attempt)) {
+            Refusal::because('quiz_time_over', 'The time for this attempt is over.');
+        }
         if ($attempt->submitted_at !== null) {
             Refusal::because('quiz_attempt_closed', 'This attempt has already been handed in.');
         }
@@ -105,7 +128,8 @@ final class QuizAttempts
     }
 
     /**
-     * Hand the paper in: what was kept, with whatever this last request adds to it.
+     * Hand the paper in: what was kept, with whatever this last request adds to it. After its time has
+     * ended the request adds nothing, and what was kept is what is marked.
      *
      * Sending an attempt that is already in (its answer was lost on the way) gives the same result
      * again and changes nothing.
@@ -120,20 +144,25 @@ final class QuizAttempts
         $attempt = self::find($academyId, $learnerId, $quiz, $attemptId);
         $certificate = null;
         if ($attempt->submitted_at === null) {
-            self::write($academyId, $attempt, $answers);
+            if (! self::isOver($attempt)) {
+                self::write($academyId, $attempt, $answers);
+            }
             $certificate = self::close($academyId, $attempt);
             $attempt = DB::table('quiz_attempts')->where('academy_id', $academyId)->where('id', $attempt->id)->first();
         }
         $standing = self::standing($academyId, $learnerId, $quiz);
+        $gate = self::gate($academyId, $learnerId, $quiz, $standing);
 
         return [
             'attempt_id' => (string) $attempt->id,
             'score' => (int) $attempt->score,
             'passed' => (bool) $attempt->passed,
+            'timed_out' => QuizReview::timedOut($attempt),
             'attempts_used' => $standing['attempts_used'],
             'attempts_left' => $standing['attempts_left'],
             'max_attempts' => $standing['max_attempts'],
-            'can_start' => $standing['attempts_left'] !== 0
+            'retry_at' => $gate['retry_at'],
+            'can_start' => $standing['attempts_left'] !== 0 && $gate['blocked'] === null
                 && (QuizPaper::questionCounts([(string) $quiz->id])[(string) $quiz->id] ?? 0) > 0,
             'can_review' => self::canReview($quiz, $standing),
             'certificate' => $certificate !== null ? ['serial' => (string) $certificate->serial] : null,
@@ -163,6 +192,46 @@ final class QuizAttempts
     }
 
     /**
+     * Hand in, as they were kept, the papers whose time has ended. There is no job on a timer: whoever
+     * reads attempts, the learner or the trainer, calls this first.
+     */
+    public static function closeOverdue(string $academyId, ?string $learnerId = null, ?string $quizId = null): void
+    {
+        $due = DB::table('quiz_attempts')
+            ->where('academy_id', $academyId)
+            ->whereNull('submitted_at')
+            ->where('expires_at', '<=', now()->subSeconds(self::GRACE))
+            ->when($learnerId !== null, fn ($q) => $q->where('learner_id', $learnerId))
+            ->when($quizId !== null, fn ($q) => $q->where('quiz_id', $quizId))
+            // Always in one order, so two readers never wait for each other.
+            ->orderBy('learner_id')->orderBy('quiz_id')
+            ->get(['id', 'learner_id', 'quiz_id']);
+
+        foreach ($due as $row) {
+            self::lock((string) $row->learner_id, (string) $row->quiz_id);
+            // Its learner may have handed it in, or the trainer given it more time, while this waited.
+            $attempt = DB::table('quiz_attempts')->where('academy_id', $academyId)->where('id', $row->id)->first();
+            if ($attempt !== null && self::isOver($attempt)) {
+                self::close($academyId, $attempt);
+            }
+        }
+    }
+
+    /**
+     * The trainer moved the quiz's closing: the open papers that end with it (they have no time of their
+     * own) move too. A closing in the past ends them now.
+     */
+    public static function moveClosing(string $academyId, object $quiz): void
+    {
+        $closes = QuizSettings::moment($quiz->closes_at);
+        DB::table('quiz_attempts')
+            ->where('academy_id', $academyId)->where('quiz_id', $quiz->id)
+            ->whereNull('submitted_at')
+            ->whereRaw("paper->>'minutes' is null")
+            ->update(['expires_at' => $closes?->max(now())]);
+    }
+
+    /**
      * Give this learner one more try than the quiz allows.
      *
      * @return array<string,mixed> where they stand now
@@ -187,6 +256,7 @@ final class QuizAttempts
      */
     public static function ofLearner(string $academyId, string $learnerId): array
     {
+        self::closeOverdue($academyId, $learnerId);
         $columns = array_map(fn (string $c): string => "q.{$c}", QuizSettings::COLUMNS);
 
         return DB::table('quizzes as q')
@@ -237,9 +307,57 @@ final class QuizAttempts
     {
         return $standing['attempts_used'] > 0 && match ((string) $quiz->show_answers) {
             'AFTER_ATTEMPT' => true,
-            'AFTER_DONE' => $standing['passed'] || $standing['attempts_left'] === 0,
+            // Nobody tries again after the closing.
+            'AFTER_DONE' => $standing['passed'] || $standing['attempts_left'] === 0 || self::hasClosed($quiz),
             default => false,
         };
+    }
+
+    public static function hasClosed(object $quiz): bool
+    {
+        return QuizSettings::moment($quiz->closes_at)?->lessThanOrEqualTo(now()) ?? false;
+    }
+
+    /**
+     * What keeps this learner from starting a paper now, tries and questions aside: the quiz's dates, or
+     * the wait since their last one (`retry_at` is when that ends). `starts_in` is the seconds left to
+     * whichever of them ends by itself, counted here because a device's clock may be wrong.
+     *
+     * @param  array{attempts_used: int, attempts_left: ?int}  $standing
+     * @return array{blocked: 'NOT_OPEN'|'CLOSED'|'WAIT'|null, retry_at: ?string, starts_in: ?int}
+     */
+    private static function gate(string $academyId, string $learnerId, object $quiz, array $standing): array
+    {
+        $retry = null;
+        if ($quiz->retry_wait_minutes !== null && $standing['attempts_used'] > 0 && $standing['attempts_left'] !== 0) {
+            $last = DB::table('quiz_attempts')
+                ->where('academy_id', $academyId)->where('learner_id', $learnerId)->where('quiz_id', $quiz->id)
+                ->max('submitted_at');
+            $retry = QuizSettings::moment($last)?->addMinutes((int) $quiz->retry_wait_minutes);
+            $retry = $retry?->greaterThan(now()) ? $retry : null;
+        }
+
+        $opens = QuizSettings::moment($quiz->opens_at);
+        $blocked = match (true) {
+            self::hasClosed($quiz) => 'CLOSED',
+            $opens?->greaterThan(now()) ?? false => 'NOT_OPEN',
+            $retry !== null => 'WAIT',
+            default => null,
+        };
+        $starts = ['NOT_OPEN' => $opens, 'WAIT' => $retry][$blocked] ?? null;
+
+        return [
+            'blocked' => $blocked,
+            'retry_at' => $retry?->toIso8601String(),
+            'starts_in' => $starts === null ? null : (int) ceil(now()->diffInSeconds($starts)),
+        ];
+    }
+
+    /** Has an open paper's time ended, and the last answer had its chance to arrive? */
+    private static function isOver(object $attempt): bool
+    {
+        return $attempt->submitted_at === null
+            && (QuizSettings::moment($attempt->expires_at)?->addSeconds(self::GRACE)->lessThanOrEqualTo(now()) ?? false);
     }
 
     /** @return list<array<string,mixed>> the learner's own attempts, newest first */
@@ -250,7 +368,7 @@ final class QuizAttempts
             ->whereNotNull('submitted_at')
             ->orderByDesc('submitted_at')->orderByDesc('id')
             ->limit(self::HISTORY)
-            ->get(['id', 'score', 'passed', 'submitted_at', DB::raw('paper is not null as has_paper')])
+            ->get(['id', 'score', 'passed', 'submitted_at', 'expires_at', DB::raw('paper is not null as has_paper')])
             ->map(fn (object $a): array => QuizReview::line($a))->all();
     }
 
@@ -356,7 +474,12 @@ final class QuizAttempts
         $score = $total > 0 ? (int) round(100 * $earned / $total) : 0;
         $passed = $score >= $paper['pass_mark'];
         DB::table('quiz_attempts')->where('academy_id', $academyId)->where('id', $attempt->id)
-            ->update(['score' => $score, 'passed' => $passed, 'submitted_at' => now()]);
+            ->update([
+                'score' => $score,
+                'passed' => $passed,
+                // It ended when its time did, whenever this is.
+                'submitted_at' => QuizSettings::moment($attempt->expires_at)?->min(now()) ?? now(),
+            ]);
 
         return $passed ? CourseCompletion::quizPassed($academyId, (string) $attempt->learner_id, (string) $attempt->quiz_id) : null;
     }
@@ -381,9 +504,15 @@ final class QuizAttempts
     /** @return array<string,mixed> */
     private static function present(string $academyId, object $attempt): array
     {
+        $expires = QuizSettings::moment($attempt->expires_at);
+
         return [
             'id' => (string) $attempt->id,
             'started_at' => Carbon::parse($attempt->started_at)->utc()->toIso8601String(),
+            'expires_at' => $expires?->toIso8601String(),
+            // Counted here, so a device whose clock is wrong counts down right. Rounded up: the page sends
+            // the paper when this ends, and not a moment before the time does.
+            'seconds_left' => $expires === null ? null : max(0, (int) ceil(now()->diffInSeconds($expires))),
             'questions' => QuizPaper::forLearner(self::paper($attempt)),
             // An object even when it is empty: it is read by question id.
             'answers' => (object) self::answers($academyId, (string) $attempt->id),

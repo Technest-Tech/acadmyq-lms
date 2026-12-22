@@ -29,10 +29,27 @@ export const QUIZ_LIMITS = {
   option: 1000,
   explanation: 2000,
   options: 10,
+  minutes: 1440,
 } as const;
 
 /** How a quiz behaves until its trainer says otherwise: the server's own defaults (QuizSettings). */
-const NEW_QUIZ: QuizOptions = { show_answers: "AFTER_DONE" };
+export const NEW_QUIZ: QuizOptions = {
+  show_answers: "AFTER_DONE",
+  duration_minutes: null,
+  opens_at: null,
+  closes_at: null,
+  retry_wait_minutes: null,
+  shuffle_questions: false,
+  shuffle_options: false,
+  partial_credit: false,
+  one_by_one: false,
+};
+
+/** Of everything the server says about a quiz, how it behaves. */
+const optionsOf = (quiz: QuizOptions): QuizOptions =>
+  Object.fromEntries(
+    Object.keys(NEW_QUIZ).map((key) => [key, quiz[key as keyof QuizOptions]]),
+  ) as unknown as QuizOptions;
 
 /** `key` is the screen's own: it keeps a question's fields together while questions change places. */
 export interface DraftOption {
@@ -122,7 +139,7 @@ export function useQuizBuilder({
         if (!alive) return;
         setPassMark(String(d.quiz.pass_mark));
         setMaxAttempts(d.quiz.max_attempts === null ? "" : String(d.quiz.max_attempts));
-        setSaved({ show_answers: d.quiz.show_answers });
+        setSaved(optionsOf(d.quiz));
         setQuestions(
           d.questions.map((q) => ({
             key: ++keys.current,
@@ -198,7 +215,9 @@ export function useQuizBuilder({
   }
 
   const problems = questions.map(questionProblems);
-  const settingsProblem: "passMark" | "maxAttempts" | null = !inRange(
+  const behaviour: QuizOptions = { ...saved, ...changed };
+  const { duration_minutes: minutes, opens_at: opens, closes_at: closes } = behaviour;
+  const settingsProblem: "passMark" | "maxAttempts" | "duration" | "window" | null = !inRange(
     passMark,
     0,
     QUIZ_LIMITS.passMark,
@@ -206,7 +225,12 @@ export function useQuizBuilder({
     ? "passMark"
     : maxAttempts !== "" && !inRange(maxAttempts, 1, QUIZ_LIMITS.attempts)
       ? "maxAttempts"
-      : null;
+      : minutes !== null && !inRange(String(minutes), 1, QUIZ_LIMITS.minutes)
+        ? "duration"
+        : // Both are "2026-12-22T14:00", which sorts as it reads.
+          opens && closes && closes <= opens
+          ? "window"
+          : null;
 
   async function submit() {
     if (loadFailed) return;
@@ -275,7 +299,7 @@ export function useQuizBuilder({
       setMaxAttempts(value);
     },
     /** How the quiz behaves, with what was changed here. */
-    options: { ...saved, ...changed },
+    options: behaviour,
     setOptions: (next: Partial<QuizOptions>) => {
       setDirty(true);
       setChanged((all) => ({ ...all, ...next }));

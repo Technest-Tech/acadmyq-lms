@@ -702,6 +702,10 @@ export interface LearnQuizAnswer {
 export interface LearnQuizAttempt {
   id: string;
   started_at: string;
+  /** When it is handed in as it stands; null when it has no time. */
+  expires_at: string | null;
+  /** The same, counted by the server: a device's own clock may be wrong. */
+  seconds_left: number | null;
   questions: LearnQuizQuestion[];
   /** By question id. */
   answers: Record<string, LearnQuizAnswer>;
@@ -713,6 +717,18 @@ export interface LearnQuizPayload {
     title: string | null;
     pass_mark: number;
     question_count: number;
+    /** How long a paper stays open once started. */
+    duration_minutes: number | null;
+    opens_at: string | null;
+    closes_at: string | null;
+    /** The trainer wants the questions shown one at a time. */
+    one_by_one: boolean;
+    /** What keeps them from starting now, tries aside: its dates, or the wait since their last paper. */
+    blocked: "NOT_OPEN" | "CLOSED" | "WAIT" | null;
+    /** When the wait ends. */
+    retry_at: string | null;
+    /** Seconds until it opens or the wait ends. */
+    starts_in: number | null;
     max_attempts: number | null;
     attempts_used: number;
     /** Null when there is no limit. */
@@ -736,6 +752,8 @@ export interface QuizAttemptLine {
   score: number | null;
   passed: boolean;
   submitted_at: string | null;
+  /** Its time handed it in. */
+  timed_out: boolean;
   /** False for one from before papers were kept: it has a score and nothing to open. */
   has_paper: boolean;
 }
@@ -763,6 +781,9 @@ export interface LearnQuizResult {
   attempt_id: string;
   score: number;
   passed: boolean;
+  /** Its time ended: what had been kept was marked. */
+  timed_out: boolean;
+  retry_at: string | null;
   attempts_used: number;
   attempts_left: number | null;
   max_attempts: number | null;

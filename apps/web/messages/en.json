@@ -7838,7 +7838,11 @@
       "quizChanged": "The trainer updated this quiz while you were answering, and this try was not counted. It is opening again with the new questions.",
       "quizAttemptClosed": "This attempt was already handed in, maybe from another device. This is where you stand now.",
       "quizNotPassed": "This lesson is completed by passing the quiz.",
-      "quizAnswersHidden": "The answers to this quiz are not shown right now."
+      "quizAnswersHidden": "The answers to this quiz are not shown right now.",
+      "quizTimeOver": "The time for this attempt is over. The answers you had saved were submitted.",
+      "quizNotOpenYet": "This quiz has not opened yet.",
+      "quizClosed": "This quiz has closed, and no new attempt can be started.",
+      "quizWait": "It is too soon for your next attempt."
     },
     "new": {
       "heroLine": "{lessons, plural, one {# lesson} other {# lessons}} in {courses, plural, one {# course} other {# courses}}, to watch whenever you like.",
@@ -8191,7 +8195,34 @@
         "chosenWrong": "Your answer",
         "correct": "The right answer",
         "explanation": "Why",
-        "openNamed": "See your answers to attempt {n}"
+        "openNamed": "See your answers to attempt {n}",
+        "timedOut": "Time ran out"
+      },
+      "duration": "{count, plural, one {# minute} other {# minutes}}",
+      "opensAt": "The quiz opens on {date}",
+      "closesAt": "Closes on {date}",
+      "closedAt": "The quiz closed on {date}",
+      "retryAt": "You can try again on {date}.",
+      "bestSoFar": "Your best score is {score}%, and the pass mark is {mark}%.",
+      "startHintTimed": "The clock starts when you press the button and does not stop if you close the page. Your answers are kept as you go, and handed in as they are when the time ends.",
+      "next": "Next question",
+      "previous": "Previous question",
+      "questionOf": "Question {n} of {total}. ",
+      "blank": "{count, plural, one {You left question {list} empty. Submit your answers as they are?} other {You left questions {list} empty. Submit your answers as they are?}}",
+      "submitAnyway": "Yes, submit",
+      "backToBlank": "Back to what I left",
+      "seeResult": "See the result",
+      "map": {
+        "label": "Question map",
+        "answered": "{done} of {total} answered",
+        "empty": "Question {n}, not answered",
+        "done": "Question {n}, answered"
+      },
+      "timer": {
+        "label": "Time left in the quiz",
+        "left": "Time left",
+        "near": "{count, plural, one {One minute left} other {# minutes left}}",
+        "ended": "The time ended and your answers were submitted."
       }
     },
     "certificate": {
@@ -15571,7 +15602,9 @@
         },
         "settings": {
           "passMark": "Enter the pass mark as a whole number from 0 to 100.",
-          "maxAttempts": "Enter the attempts as a whole number from 1 to 100, or leave it empty."
+          "maxAttempts": "Enter the attempts as a whole number from 1 to 100, or leave it empty.",
+          "duration": "Enter the time in whole minutes from 1 to 1440, or leave it empty.",
+          "window": "Pick a closing time after the opening time."
         },
         "answered": "{count, plural, one {This quiz was submitted once} other {This quiz was submitted # times}}. Scores and answers stay as they are, and the change is seen by those who start the quiz after you save.",
         "removeWarning": "All the questions and the results of those who answered them are deleted, and this cannot be undone. The lesson itself stays.",
@@ -15589,7 +15622,36 @@
         "explain": "Explain the answer",
         "explainNamed": "Explain the answer to question {n}",
         "explanation": "Explanation",
-        "explanationHint": "The learner sees it with the right answer."
+        "explanationHint": "The learner sees it with the right answer.",
+        "time": {
+          "title": "Time and order",
+          "summary": "A time limit, opening and closing dates, and shuffled questions.",
+          "minutes": "{count, plural, one {# minute} other {# minutes}}",
+          "hours": "{count, plural, one {# hour} other {# hours}}",
+          "days": "{count, plural, one {# day} other {# days}}",
+          "opensSet": "opens {date}",
+          "closesSet": "closes {date}",
+          "shuffleSet": "shuffled",
+          "oneByOneSet": "one at a time",
+          "duration": "Time limit in minutes",
+          "noDuration": "No limit",
+          "durationHint": "The clock starts when the learner opens the paper. When it ends their saved answers are handed in, even if they closed the browser.",
+          "wait": "Wait before the next attempt",
+          "waitHint": "Counted from handing in the previous one.",
+          "noWait": "No wait",
+          "opens_at": "Opens",
+          "closes_at": "Closes",
+          "opens_at_hint": "Nobody starts before it. In {zone} time.",
+          "closes_at_hint": "Nobody starts after it. Whoever started before it finishes their time; with no time limit, their paper is handed in at the closing.",
+          "one_by_one": "Show one question at a time",
+          "one_by_one_hint": "With a map to move around and see what is still empty.",
+          "shuffle_questions": "Shuffle the questions",
+          "shuffle_questions_hint": "Each paper gets its own order.",
+          "shuffle_options": "Shuffle the answers",
+          "shuffle_options_hint": "True or false stays as it is. Leave it off if you use an answer like \"all of the above\".",
+          "partial_credit": "Part marks for part of the answer",
+          "partial_credit_hint": "For questions with several correct answers: each right choice earns its share, and each wrong one takes a share back."
+        }
       },
       "file": {
         "failed": "Could not make the file. Try again.",
@@ -15615,7 +15677,10 @@
         "earned": "{earned} of {points}",
         "chosenRight": "Their answer, right",
         "chosenWrong": "Their answer",
-        "correct": "The right answer"
+        "correct": "The right answer",
+        "timedOut": "Time ran out",
+        "took": "{count, plural, one {took # minute} other {took # minutes}}",
+        "givenClosed": "The quiz has closed, so they cannot start the attempt until you move the closing time in the quiz settings."
       }
     },
     "blog": {

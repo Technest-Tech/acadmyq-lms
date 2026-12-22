@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Lms;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
+use App\Services\Lms\Quizzes\QuizAttempts;
 use App\Services\Lms\Quizzes\QuizPaper;
 use App\Services\Lms\Quizzes\QuizQuestions;
 use App\Services\Lms\Quizzes\QuizReview;
@@ -42,6 +43,8 @@ final class QuizController extends Controller
     {
         Gate::authorize('course.read');
         $academyId = $this->currentAcademyId();
+
+        QuizAttempts::closeOverdue($academyId);
 
         // Scalar subqueries rather than joins: `lessons.quiz_id` is not unique, so a join would
         // duplicate a quiz row per attached lesson and inflate every aggregate with it.
@@ -113,6 +116,8 @@ final class QuizController extends Controller
             abort(404, 'Quiz not found.');
         }
 
+        QuizAttempts::closeOverdue($academyId, quizId: $id);
+
         // Unsubmitted rows are attempts in progress — they carry no score and would skew every stat.
         $summary = DB::table('quiz_attempts')
             ->where('academy_id', $academyId)
@@ -136,7 +141,7 @@ final class QuizController extends Controller
             ->orderByDesc('qa.submitted_at')->orderByDesc('qa.id')
             ->limit(self::RESULTS_LIMIT)
             ->get([
-                'qa.id', 'qa.score', 'qa.passed', 'qa.started_at', 'qa.submitted_at',
+                'qa.id', 'qa.score', 'qa.passed', 'qa.started_at', 'qa.submitted_at', 'qa.expires_at',
                 'l.id as learner_id', 'l.full_name', 'l.email', DB::raw('qa.paper is not null as has_paper'),
             ])
             ->map(fn (object $a): array => QuizReview::line($a) + [
@@ -189,7 +194,7 @@ final class QuizController extends Controller
             'id' => $quizId,
             'academy_id' => $academyId,
             'course_id' => $courseId,
-        ] + QuizSettings::columns($data) + ['pass_mark' => 60]);
+        ] + QuizSettings::columns($academyId, $data) + ['pass_mark' => 60]);
 
         Audit::log('quiz.create', 'quiz', $quizId, $academyId, $this->ctx()->userId, $this->ctx()->role,
             after: ['course_id' => $courseId]);
@@ -215,18 +220,21 @@ final class QuizController extends Controller
     {
         Gate::authorize('course.manage');
         $academyId = $this->currentAcademyId();
-        $this->findQuiz($courseId, $id);
+        $quiz = $this->findQuiz($courseId, $id);
 
         $data = $request->validate(QuizSettings::rules() + QuizQuestions::rules());
         if (array_key_exists('questions', $data)) {
             QuizQuestions::check($data['questions']);
         }
 
-        $meta = QuizSettings::columns($data);
+        $meta = QuizSettings::columns($academyId, $data, $quiz);
 
-        DB::transaction(function () use ($academyId, $id, $meta, $data): void {
+        DB::transaction(function () use ($academyId, $courseId, $id, $meta, $data): void {
             if ($meta !== []) {
                 DB::table('quizzes')->where('id', $id)->update($meta + ['updated_at' => now()]);
+            }
+            if (array_key_exists('closes_at', $meta)) {
+                QuizAttempts::moveClosing($academyId, $this->findQuiz($courseId, $id));
             }
 
             if (array_key_exists('questions', $data)) {
@@ -309,7 +317,7 @@ final class QuizController extends Controller
     private function present(object $quiz): array
     {
         return [
-            'quiz' => QuizSettings::present($quiz),
+            'quiz' => QuizSettings::present($this->currentAcademyId(), $quiz),
             'questions' => array_map(fn (array $q): array => [
                 'options' => array_map(fn (array $o): array => [
                     'id' => $o['id'], 'text' => $o['text'], 'is_correct' => $o['correct'],
