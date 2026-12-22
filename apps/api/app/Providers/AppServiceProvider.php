@@ -9,11 +9,13 @@ use App\Payroll\PayoutHook;
 use App\Services\Invoicing;
 use App\Services\Payroll;
 use App\Support\CustomDomain;
+use App\Support\Database\ZonedPostgresConnection;
 use App\Support\JobRuns;
 use App\Support\Lms\FfmpegHlsTranscoder;
 use App\Support\Lms\HlsTranscoder;
 use App\Support\LmsSite;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Connection;
 use Illuminate\Http\Request;
 use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Queue\Events\JobProcessed;
@@ -28,6 +30,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        // Dates go to PostgreSQL with their offset, so an instant is stored as the instant that was
+        // meant whatever zone the database session is in (see ZonedPostgresGrammar).
+        Connection::resolverFor('pgsql', static fn (...$arguments) => new ZonedPostgresConnection(...$arguments));
+
         // Sprint 7: rebind the billing seam to the real price-snapshotting Invoicing service.
         // The MVP InvoiceBillingHook (zero-amount placeholder) is superseded. The firing
         // conditions and guards in AttendanceService are unchanged; only the money implementation
