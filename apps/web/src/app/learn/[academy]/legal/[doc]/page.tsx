@@ -4,7 +4,8 @@ import { FileText, RefreshCcw, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { notFound, useParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useLearn, useLearnHref } from "@/components/learn/context";
+import { useLearn, useLearnHref, useLearnLook } from "@/components/learn/context";
+import { LearnLegal, type DocKey } from "@/components/learn/new/legal";
 import { Container, PageHero } from "@/components/learn/sections";
 
 /**
@@ -20,20 +21,21 @@ import { Container, PageHero } from "@/components/learn/sections";
  * The responsibility line at the bottom is NOT client-editable. It states that the course owner —
  * not the platform — is responsible for the content and for honouring refunds, which is the
  * platform's position and not theirs to reword.
+ *
+ * Which words show is decided here; components/learn/new/legal.tsx draws them in the new look.
  */
 
 const DOCS = {
   terms: { key: "terms", Icon: FileText },
   refund: { key: "refund", Icon: RefreshCcw },
   privacy: { key: "privacy", Icon: ShieldCheck },
-} as const;
-
-type DocKey = keyof typeof DOCS;
+} as const satisfies Record<DocKey, unknown>;
 
 export default function LegalPage() {
   const t = useTranslations("learn");
   const href = useLearnHref();
   const { site, siteName } = useLearn();
+  const look = useLearnLook();
   const params = useParams<{ doc: string }>();
 
   const doc = params.doc as DocKey;
@@ -44,6 +46,12 @@ export default function LegalPage() {
   const written = site.legal?.[doc]?.trim() ?? "";
   const body = written || t(`legal.default.${doc}`, { name: business });
   const updated = site.legal?.updated_at?.trim();
+
+  const others = (Object.keys(DOCS) as DocKey[]).filter((d) => d !== doc);
+
+  if (look === "new") {
+    return <LearnLegal {...{ doc, business, body, updated, others }} />;
+  }
 
   return (
     <>
@@ -75,13 +83,11 @@ export default function LegalPage() {
             <Link href={href("/courses")} className="text-primary hover:underline">
               {t("catalog.browse")}
             </Link>
-            {(Object.keys(DOCS) as DocKey[])
-              .filter((d) => d !== doc)
-              .map((d) => (
-                <Link key={d} href={href(`/legal/${d}`)} className="text-primary hover:underline">
-                  {t(`legal.${d}.title`)}
-                </Link>
-              ))}
+            {others.map((d) => (
+              <Link key={d} href={href(`/legal/${d}`)} className="text-primary hover:underline">
+                {t(`legal.${d}.title`)}
+              </Link>
+            ))}
             {site.pages.contact && (
               <Link href={href("/contact")} className="text-primary hover:underline">
                 {t("nav.contact")}

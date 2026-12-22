@@ -1,12 +1,10 @@
 "use client";
 
-import { Clock, Mail, MapPin, Phone, Ticket } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
+import { Mail, Ticket } from "lucide-react";
 import { notFound } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState, type ComponentType } from "react";
-import { useFormClasses } from "@/components/learn/auth-forms";
 import { useLearn, useLearnLook } from "@/components/learn/context";
+import { LearnContact } from "@/components/learn/new/contact";
 import {
   Container,
   CtaButton,
@@ -14,10 +12,9 @@ import {
   Section,
   SectionHeading,
 } from "@/components/learn/sections";
-import { useSocialLinks, whatsappHref } from "@/components/learn/site-chrome";
+import { useSocialLinks } from "@/components/learn/site-chrome";
 import { WhatsappIcon } from "@/components/learn/social-icons";
-import { learnCatalog, type LearnCourseCard } from "@/lib/learn-api";
-import { cn } from "@/lib/utils";
+import { useAskAboutCourse, useContactChannels } from "@/components/learn/use-contact";
 
 /**
  * How to reach the academy (docs/lms/09 §7).
@@ -32,54 +29,24 @@ import { cn } from "@/lib/utils";
  * yet. That sentence ("لم تُضَف بيانات التواصل بعد") used to be the whole page for an unconfigured
  * client — a public admission of an empty settings screen. A client with nothing filled in gets a
  * finished page pointing at the catalogue instead.
+ *
+ * What there is to show is use-contact.ts; this file is the classic drawing of it,
+ * components/learn/new/contact.tsx the new one.
  */
 export default function ContactPage() {
-  const t = useTranslations("learn");
-  const { academy, site, siteName, commerce, openRedeem } = useLearn();
-  const socials = useSocialLinks();
+  const { site } = useLearn();
   const look = useLearnLook();
 
   if (!site.pages.contact) notFound();
+  return look === "new" ? <LearnContact /> : <ClassicContact />;
+}
 
+function ClassicContact() {
+  const t = useTranslations("learn");
+  const { academy, site, siteName, commerce, openRedeem } = useLearn();
+  const socials = useSocialLinks();
+  const channels = useContactChannels();
   const { contact } = site;
-  const channels = [
-    contact.whatsapp && {
-      Icon: WhatsappIcon,
-      label: t("contact.whatsapp"),
-      value: contact.whatsapp,
-      href: whatsappHref(contact.whatsapp, t("whatsapp.prefill", { name: siteName })),
-    },
-    contact.phone && {
-      Icon: Phone,
-      label: t("contact.phone"),
-      value: contact.phone,
-      href: `tel:${contact.phone.replace(/[^\d+]/g, "")}`,
-    },
-    contact.email && {
-      Icon: Mail,
-      label: t("contact.email"),
-      value: contact.email,
-      href: `mailto:${contact.email}`,
-    },
-    contact.address && {
-      Icon: MapPin,
-      label: t("contact.address"),
-      value: contact.address,
-      href: null,
-    },
-    contact.hours && {
-      Icon: Clock,
-      label: t("contact.hours"),
-      value: contact.hours,
-      href: null,
-    },
-  ].filter(Boolean) as {
-    Icon: ComponentType<{ className?: string }> | LucideIcon;
-    label: string;
-    value: string;
-    href: string | null;
-  }[];
-
   const canAsk = Boolean(contact.whatsapp || contact.email);
 
   return (
@@ -91,7 +58,7 @@ export default function ContactPage() {
 
       <Section>
         {channels.length > 0 ? (
-          <ul className={cn("grid gap-5 sm:grid-cols-2", look === "new" && "grid-cols-1")}>
+          <ul className="grid gap-5 sm:grid-cols-2">
             {channels.map(({ Icon, label, value, href }) => {
               const body = (
                 <>
@@ -209,25 +176,9 @@ export default function ContactPage() {
  */
 function AskAboutCourse() {
   const t = useTranslations("learn");
-  const { academy, site, siteName } = useLearn();
-  const [courses, setCourses] = useState<LearnCourseCard[] | null>(null);
-  const [slug, setSlug] = useState("");
-  const look = useLearnLook();
-  const form = useFormClasses();
-
-  useEffect(() => {
-    learnCatalog(academy)
-      .then((r) => setCourses(r.courses))
-      .catch(() => setCourses([]));
-  }, [academy]);
-
-  const chosen = (courses ?? []).find((c) => c.slug === slug) ?? null;
-  const message = chosen
-    ? t("whatsapp.aboutCourse", { name: siteName, course: chosen.title })
-    : t("whatsapp.prefill", { name: siteName });
-
-  // Nothing to choose between — the generic channels above already say everything.
-  if (courses !== null && courses.length === 0) return null;
+  const ask = useAskAboutCourse();
+  if (ask === null) return null;
+  const { courses, slug, setSlug } = ask;
 
   return (
     <Section tone="muted">
@@ -249,11 +200,7 @@ function AskAboutCourse() {
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
               disabled={courses === null}
-              className={
-                look === "new"
-                  ? form.field
-                  : "border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-11 w-full rounded-xl border px-3.5 text-sm outline-none transition-shadow focus-visible:ring-4 disabled:opacity-60"
-              }
+              className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-11 w-full rounded-xl border px-3.5 text-sm outline-none transition-shadow focus-visible:ring-4 disabled:opacity-60"
             >
               <option value="">
                 {courses === null
@@ -269,23 +216,14 @@ function AskAboutCourse() {
           </div>
 
           <div className="flex flex-col gap-3 sm:flex-row">
-            {site.contact.whatsapp && (
-              <CtaButton
-                className="flex-1"
-                href={whatsappHref(site.contact.whatsapp, message)}
-              >
+            {ask.whatsappHref && (
+              <CtaButton className="flex-1" href={ask.whatsappHref}>
                 <WhatsappIcon className="size-4" />
                 {t("contact.askOnWhatsapp")}
               </CtaButton>
             )}
-            {site.contact.email && (
-              <CtaButton
-                variant="outline"
-                className="flex-1"
-                href={`mailto:${site.contact.email}?subject=${encodeURIComponent(
-                  chosen ? chosen.title : siteName,
-                )}&body=${encodeURIComponent(message)}`}
-              >
+            {ask.mailHref && (
+              <CtaButton variant="outline" className="flex-1" href={ask.mailHref}>
                 <Mail className="size-4" aria-hidden />
                 {t("contact.askByEmail")}
               </CtaButton>
