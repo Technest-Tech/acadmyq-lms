@@ -3,12 +3,11 @@
 import { CheckCircle2, Loader2, Mail } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
-import { useState, type FormEvent } from "react";
 import { AuthShell, useFormClasses } from "@/components/learn/auth-forms";
 import { useLearn, useLearnHref, useLearnLook } from "@/components/learn/context";
-import { learnError } from "@/components/learn/learn-errors";
+import { LearnForgotPassword } from "@/components/learn/new/password";
+import { useForgotPassword } from "@/components/learn/use-password-reset";
 import { AlertBanner } from "@/components/ui/alert";
-import { LearnApiError, learnErrorCode, learnForgotPassword } from "@/lib/learn-api";
 
 /**
  * "I forgot my password" (docs/lms/10 §2). The success screen is shown for ANY well-formed address,
@@ -19,33 +18,15 @@ import { LearnApiError, learnErrorCode, learnForgotPassword } from "@/lib/learn-
  * "check your WhatsApp or your email" rather than promising one and sending the other.
  */
 export default function ForgotPasswordPage() {
+  return useLearnLook() === "new" ? <LearnForgotPassword /> : <ClassicForgotPassword />;
+}
+
+function ClassicForgotPassword() {
   const t = useTranslations("learn");
   const href = useLearnHref();
-  const look = useLearnLook();
   const form = useFormClasses();
-  const { academy, siteName } = useLearn();
-
-  const [email, setEmail] = useState("");
-  const [sent, setSent] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError(null);
-    try {
-      await learnForgotPassword(academy, email.trim());
-      setSent(true);
-    } catch (err) {
-      // The only thing this form can get wrong is the address; anything else is on our side.
-      const badAddress =
-        err instanceof LearnApiError && err.status === 422 && learnErrorCode(err) === undefined;
-      setError(badAddress ? t("auth.emailRequired") : learnError(err, t));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { siteName } = useLearn();
+  const { email, setEmail, sent, busy, error, submit } = useForgotPassword();
 
   if (sent) {
     return (
@@ -78,11 +59,7 @@ export default function ForgotPasswordPage() {
         <button
           type="submit"
           disabled={busy || email.trim() === ""}
-          className={
-            look === "new"
-              ? form.submit
-              : "bg-primary text-primary-foreground inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all disabled:opacity-60"
-          }
+          className="bg-primary text-primary-foreground inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all disabled:opacity-60"
         >
           {busy ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />

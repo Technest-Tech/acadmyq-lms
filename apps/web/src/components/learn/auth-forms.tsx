@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useContext, useId, useState, type ReactNode } from "react";
 import { LearnContext, useLearnLook } from "@/components/learn/context";
 import { learnError } from "@/components/learn/learn-errors";
-import { learnButtonClass, learnFieldClass } from "@/components/learn/new/ui";
+import { LearnNote, learnButtonClass, learnFieldClass } from "@/components/learn/new/ui";
 import { AlertBanner } from "@/components/ui/alert";
 import {
   learnErrorCode,
@@ -100,8 +100,23 @@ export function AuthShell({
   );
 }
 
+/** What a form has to say about itself, in this site's look. */
+function FormNotice({
+  variant,
+  message,
+}: {
+  variant: "success" | "info" | "error";
+  message: string;
+}) {
+  if (useLearnLook() === "new") {
+    const tone = ({ success: "ok", info: "info", error: "bad" } as const)[variant];
+    return <LearnNote tone={tone}>{message}</LearnNote>;
+  }
+  return <AlertBanner variant={variant} message={message} />;
+}
+
 /** A labelled field. The label is always visible — it is what the box is, not a hint. */
-function Field({
+export function Field({
   id,
   label,
   hint,
@@ -131,7 +146,7 @@ function Field({
  * A password box with a reveal toggle. Typing a password blind on a phone keyboard is the single
  * most common reason a sign-in fails twice in a row.
  */
-function PasswordField({
+export function PasswordField({
   id,
   label,
   hint,
@@ -278,7 +293,7 @@ export function AuthForm({
           {intent}
         </p>
       )}
-      {error && <AlertBanner variant="error" message={error} />}
+      {error && <FormNotice variant="error" message={error} />}
 
       {mode === "register" && (
         <Field id={`${ids}-name`} label={t("auth.fullName")}>
@@ -409,6 +424,7 @@ export function RedeemForm({
   const t = useTranslations("learn");
   const id = useId();
   const { field, submit: submitButton } = useFormClasses();
+  const look = useLearnLook();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -434,13 +450,17 @@ export function RedeemForm({
     const pending = result.pending_count ?? 0;
     return (
       <div className="space-y-4">
-        <AlertBanner variant={banner.variant} message={t(banner.key)} />
+        <FormNotice variant={banner.variant} message={t(banner.key)} />
         {result.courses.length > 0 && (
           <ul className="space-y-1.5">
             {result.courses.map((course) => (
               <li
                 key={course.id}
-                className="border-border/70 flex items-center gap-2 rounded-xl border px-3 py-2 text-sm"
+                className={
+                  look === "new"
+                    ? "bg-learn-tint rounded-learn-control flex items-center gap-3 px-4 py-3 font-bold break-words"
+                    : "border-border/70 flex items-center gap-2 rounded-xl border px-3 py-2 text-sm"
+                }
               >
                 <Ticket className="text-primary size-4 shrink-0" aria-hidden />
                 {course.title}
@@ -468,7 +488,7 @@ export function RedeemForm({
         void submit();
       }}
     >
-      {error && <AlertBanner variant="error" message={error} />}
+      {error && <FormNotice variant="error" message={error} />}
       <p className="text-muted-foreground text-sm">{t("redeem.hint")}</p>
       <Field id={id} label={t("redeem.title")}>
         <input

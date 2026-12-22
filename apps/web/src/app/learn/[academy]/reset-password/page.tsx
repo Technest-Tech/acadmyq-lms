@@ -2,14 +2,13 @@
 
 import { CheckCircle2, KeyRound, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { Suspense, useState, type FormEvent } from "react";
+import { Suspense } from "react";
 import { AuthShell, useFormClasses } from "@/components/learn/auth-forms";
-import { useLearn, useLearnHref, useLearnLook } from "@/components/learn/context";
-import { learnError } from "@/components/learn/learn-errors";
+import { useLearnHref, useLearnLook } from "@/components/learn/context";
+import { LearnResetPassword } from "@/components/learn/new/password";
+import { useResetPassword } from "@/components/learn/use-password-reset";
 import { AlertBanner } from "@/components/ui/alert";
-import { learnResetPassword } from "@/lib/learn-api";
 
 /**
  * The page the reset link opens (docs/lms/10 §2). The token rides in the query string, is spent
@@ -17,9 +16,10 @@ import { learnResetPassword } from "@/lib/learn-api";
  * which is the point of a reset.
  */
 export default function ResetPasswordPage() {
+  const look = useLearnLook();
   return (
     <Suspense fallback={null}>
-      <ResetPasswordForm />
+      {look === "new" ? <LearnResetPassword /> : <ResetPasswordForm />}
     </Suspense>
   );
 }
@@ -27,45 +27,21 @@ export default function ResetPasswordPage() {
 function ResetPasswordForm() {
   const t = useTranslations("learn");
   const href = useLearnHref();
-  const look = useLearnLook();
   const form = useFormClasses();
-  const { academy } = useLearn();
-  const params = useSearchParams();
-  const token = params.get("token") ?? "";
+  const {
+    noToken,
+    password,
+    setPassword,
+    confirm,
+    setConfirm,
+    mismatch,
+    done,
+    busy,
+    error,
+    submit,
+  } = useResetPassword();
 
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [done, setDone] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const mismatch = confirm !== "" && password !== confirm;
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (mismatch) return;
-    // Said here, in the site's language, and not by a server-side validation sentence.
-    if (password.length < 8) {
-      setError(t("auth.passwordShort"));
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await learnResetPassword(academy, {
-        token,
-        password,
-        password_confirmation: confirm,
-      });
-      setDone(true);
-    } catch (err) {
-      setError(learnError(err, t));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (token === "") {
+  if (noToken) {
     return (
       <AuthShell title={t("reset.title")}>
         <AlertBanner variant="error" message={t("reset.missingToken")} />
@@ -117,11 +93,7 @@ function ResetPasswordForm() {
         <button
           type="submit"
           disabled={busy || password.length < 8 || mismatch}
-          className={
-            look === "new"
-              ? form.submit
-              : "bg-primary text-primary-foreground inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all disabled:opacity-60"
-          }
+          className="bg-primary text-primary-foreground inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all disabled:opacity-60"
         >
           {busy ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />
