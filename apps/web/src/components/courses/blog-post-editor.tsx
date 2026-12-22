@@ -106,8 +106,11 @@ export function BlogPostEditor({ postId }: { postId: string }) {
     };
   }, [postId]);
 
+  // Counts edits, so a save can tell whether anything was typed after it left.
+  const edits = useRef(0);
   function patch(next: Partial<Draft>) {
     setDraft((d) => (d === null ? d : { ...d, ...next }));
+    edits.current += 1;
     setDirty(true);
   }
 
@@ -120,6 +123,7 @@ export function BlogPostEditor({ postId }: { postId: string }) {
   const save = useCallback(async (): Promise<boolean> => {
     const d = draftRef.current;
     if (d === null || post === null) return false;
+    const version = edits.current;
     setSaving(true);
     try {
       const input: BlogPostInput = {
@@ -138,9 +142,18 @@ export function BlogPostEditor({ postId }: { postId: string }) {
       setPost((p) => (p === null ? p : { ...p, ...res.post, excerpt: input.excerpt ?? null }));
       // The server may have adjusted the slug (taken → suffixed); show what it actually saved.
       setDraft((cur) =>
-        cur === null ? cur : { ...cur, slug: res.post.slug, cover_media_asset_id: undefined },
+        cur === null
+          ? cur
+          : {
+              ...cur,
+              slug: cur.slug === d.slug ? res.post.slug : cur.slug,
+              cover_media_asset_id:
+                cur.cover_media_asset_id === d.cover_media_asset_id
+                  ? undefined
+                  : cur.cover_media_asset_id,
+            },
       );
-      setDirty(false);
+      if (edits.current === version) setDirty(false);
       return true;
     } catch (e) {
       showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
