@@ -6,6 +6,7 @@ use Database\Seeders\DemoAcademySeeder;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\CreatesAuthUsers;
 use Tests\Concerns\CreatesTenantData;
@@ -79,4 +80,31 @@ it('names the academy in every query', function (string $path) {
     'the books' => '/api/courses/products',
     'the book counts' => '/api/courses/products/summary',
     'one book' => '/api/courses/products/{book}',
+]);
+
+it('names the academy when it looks up an uploaded picture or file', function (string $verb, string $path, string $key, string $kind) {
+    $asset = (string) Str::uuid();
+    $this->asAcademy($this->academy);
+    DB::table('media_assets')->insert([
+        'id' => $asset, 'academy_id' => $this->academy, 'kind' => $kind,
+        'storage_key' => "academies/{$this->academy}/{$asset}", 'status' => 'READY',
+        'original_filename' => 'file.pdf', 'size_bytes' => 10,
+    ]);
+    $lookups = [];
+    DB::listen(function (QueryExecuted $query) use (&$lookups, $asset): void {
+        if (str_starts_with($query->sql, 'select') && str_contains($query->sql, 'from "media_assets" where')
+            && in_array($asset, $query->bindings, true)) {
+            $lookups[] = in_array($this->academy, $query->bindings, true);
+        }
+    });
+
+    $this->json($verb, strtr($path, ['{post}' => $this->post, '{book}' => $this->book]), [
+        $key => $asset, 'title' => 'With a file',
+    ])->assertSuccessful();
+
+    expect($lookups)->not->toBe([])->and($lookups)->not->toContain(false);
+})->with([
+    'a post\'s cover' => ['PATCH', '/api/courses/posts/{post}', 'cover_media_asset_id', 'IMAGE'],
+    'a book\'s cover' => ['PATCH', '/api/courses/products/{book}', 'cover_media_asset_id', 'IMAGE'],
+    'a book\'s file' => ['POST', '/api/courses/products/{book}/files', 'media_asset_id', 'DOCUMENT'],
 ]);

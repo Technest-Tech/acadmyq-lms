@@ -442,7 +442,7 @@ final class ProductController extends Controller
 
     /**
      * The uploaded asset a file points at. Must be a READY DOCUMENT/AUDIO/VIDEO upload of THIS
-     * academy — RLS scopes the lookup, so another tenant's id simply fails the check.
+     * academy: another one's id is not found, and simply fails the check.
      */
     private function resolveFileAsset(array $data): ?object
     {
@@ -451,7 +451,7 @@ final class ProductController extends Controller
             return null;
         }
 
-        $asset = DB::table('media_assets')->where('id', $assetId)
+        $asset = DB::table('media_assets')->where('academy_id', $this->currentAcademyId())->where('id', $assetId)
             ->first(['id', 'kind', 'status', 'size_bytes', 'original_filename']);
 
         if ($asset === null || (string) $asset->status !== 'READY'
@@ -538,7 +538,7 @@ final class ProductController extends Controller
     {
         $assetId = $data['cover_media_asset_id'] ?? null;
         if ($assetId !== null) {
-            $asset = DB::table('media_assets')->where('id', $assetId)->first(['storage_key', 'kind', 'status']);
+            $asset = DB::table('media_assets')->where('academy_id', $this->currentAcademyId())->where('id', $assetId)->first(['storage_key', 'kind', 'status']);
             if ($asset === null || (string) $asset->kind !== 'IMAGE' || (string) $asset->status !== 'READY') {
                 throw ValidationException::withMessages([
                     'cover_media_asset_id' => ['That image is not ready yet — please re-upload it.'],

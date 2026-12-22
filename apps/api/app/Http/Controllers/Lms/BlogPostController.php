@@ -297,7 +297,7 @@ final class BlogPostController extends Controller
     {
         $assetId = $data['cover_media_asset_id'] ?? null;
         if ($assetId !== null) {
-            $asset = DB::table('media_assets')->where('id', $assetId)->first(['storage_key', 'kind', 'status']);
+            $asset = DB::table('media_assets')->where('academy_id', $this->currentAcademyId())->where('id', $assetId)->first(['storage_key', 'kind', 'status']);
             if ($asset === null || (string) $asset->kind !== 'IMAGE' || (string) $asset->status !== 'READY') {
                 throw ValidationException::withMessages([
                     'cover_media_asset_id' => ['That image is not ready yet — please re-upload it.'],
