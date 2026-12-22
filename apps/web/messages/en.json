@@ -15352,6 +15352,33 @@
         "download": "Download",
         "check": "Check mark"
       }
+    },
+    "payments": {
+      "failed": "Could not load your accounts. Check your connection and try again.",
+      "add": "Add account",
+      "editNamed": "Edit {name}",
+      "showNamed": "Show {name} at checkout",
+      "copyNamed": "Copy the {name} number",
+      "copied": "Copied",
+      "off": "Off",
+      "emptyTitle": "No receiving accounts yet",
+      "emptyHint": "Add the account learners transfer your course prices to: InstaPay, a wallet or a bank account.",
+      "how": "How does the money reach you?",
+      "labelHint": "A name the learner sees instead of the method's own. Leave it empty if you do not need one.",
+      "activeHint": "The learner sees it on the payment page.",
+      "accountNameHint": "As the learner sees it on the transfer screen, so they know it is yours.",
+      "currencyHint": "All your course prices are in this currency. It cannot change after the first sale.",
+      "offSale": "Published courses nobody can buy right now ({count}): {titles}{more, plural, =0 {} other { and # more}}. Turn an account on, or accept access codes on them.",
+      "needsNumber": "Write the account number first. It is what the learner transfers to.",
+      "needsInstructions": "Write the payment instructions first, so the learner knows how to pay you.",
+      "remove": "Delete account",
+      "removeNamed": "Delete the {name} account?",
+      "removeBody": "Its details are cleared and learners no longer see it when they pay. Orders already placed stay as they are.",
+      "learner": {
+        "title": "What does the learner see?",
+        "sees": "When buying, they see only your active accounts, in the order shown here. They transfer the amount to one and upload the receipt. You review it and the course opens for them.",
+        "notNeeded": "Free courses and access codes need no account."
+      }
     }
   }
 }

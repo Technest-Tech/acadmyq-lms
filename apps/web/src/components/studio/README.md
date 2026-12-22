@@ -11,6 +11,7 @@ capabilities include `lms.only`. It is asked in these places and nowhere else:
 - `studio-gate.tsx`, mounted by `app/(app)/layout.tsx`: studio shell or the school's `AppShell`.
 - `app/(app)/lms/home.tsx`: the studio overview or the old LMS dashboard at `/lms`.
 - `app/(app)/lms/courses/screen.tsx` and `[id]/screen.tsx`: the studio's course pages or the school's.
+- `app/(app)/lms/site/screen.tsx` and `payments/screen.tsx`: the studio's pages or the school's.
 - `components/auth-provider.tsx`: the studio writes digits as 0-9 in Arabic too. Format numbers and
   dates through `lib/money.ts` or `numeralLocale()` and they follow.
 
@@ -34,12 +35,16 @@ does not.
 | `list.tsx` | `StudioList`, `StudioListRow`, `StudioInitial`. |
 | `table.tsx` | `StudioTable`, `StudioTh`, `StudioTr` (`onClick` for a whole-row target), `StudioTd`. |
 | `dialog.tsx` | `StudioDialog`: the project's `Modal` (a bottom sheet on a phone) in the studio's look. |
+| `save-bar.tsx` | `StudioSaveBar`: the bar that stays at the foot of a page with something to save. |
+| `leave-guard.tsx` | `LeaveGuard`: asks before unsaved edits are left (a link in the panel, closing the tab). |
 | `plan-notices.tsx`, `plan-screen.tsx` | The plan and storage warnings; the `/lms/plan` page. |
 | `overview/` | The home: `overview-screen.tsx`, `sales-chart.tsx`. |
 | `courses/` | The library (`courses-screen.tsx`), the editor (`course-editor-screen.tsx`) and the lesson dialog. `fields.tsx` there holds the form controls: `StudioField`, `StudioSwitch`, `StudioLines`, `StudioDisclosure`. |
 | `orders/` | `/lms/sales`: `orders-screen.tsx`, and `order-dialog.tsx`, the studio's one order window (the overview opens it too). |
 | `learners/` | `/lms/learners`: `learners-screen.tsx`, `learner-dialog.tsx`. |
 | `codes/` | `/lms/codes`: `codes-screen.tsx`, `create-codes-dialog.tsx`. |
+| `site/` | "Customise my site" (`site-screen.tsx`), its controls (`site-fields.tsx`) and the preview (`site-preview.tsx`). |
+| `payments/` | The receiving accounts: `payments-screen.tsx` and its dialog. |
 | `format.ts` | `formatBytes`, `firstName`. |
 | `testing.ts` | Fixtures for tests only. |
 
@@ -121,8 +126,8 @@ export function LearnersScreen() {
 
 ## Pages not redrawn yet
 
-Payment methods, the site builder, books, the quiz builder (also opened from the course editor),
-quizzes, blog and bookings still render their old screens inside the new frame. They pick
+Books, the quiz builder (also opened from the course editor), quizzes, blog and bookings
+still render their old screens inside the new frame. They pick
 up the studio's colours through the shared kit tokens (`--primary`, `--border`, the violet scale)
 remapped in `studio-look.css`, and their page banner (`data-slot="lms-page-header"`) is drawn plain
 there. Redraw them one at a time with the kit above; when the last one is
@@ -130,7 +135,9 @@ done, the "shared kit" half of `studio-look.css` can be deleted.
 
 A page with two drawings has one brain: what it loads, stores and refuses is a hook both views use
 (`components/courses/use-courses-list.ts`, `use-course-editor.ts`, `use-lesson-form.ts`,
-`use-media-upload.ts`). A rule changed there changes for the school and the studio together.
+`use-media-upload.ts`, `use-site-editor.ts`, `use-payment-methods.ts`). The fields of the public site are
+shared too: `site-block-fields.tsx` holds every one, and each view passes the controls it draws them
+with (`SiteFieldKit`). A rule changed there changes for the school and the studio together.
 
 ## The bell
 

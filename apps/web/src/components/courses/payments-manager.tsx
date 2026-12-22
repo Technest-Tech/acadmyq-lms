@@ -11,21 +11,17 @@ import {
   Wallet,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
-import { useAuth } from "@/components/auth-provider";
-import { courseError } from "@/components/courses/course-errors";
 import { Field, inputClass, selectClass, textareaClass } from "@/components/courses/form-bits";
 import { PageHeader, Panel, SectionTitle } from "@/components/courses/lms-ui";
+import {
+  currencyChoices,
+  offSaleValues,
+  PAYMENT_METHOD_NEEDS,
+  usePaymentMethods,
+} from "@/components/courses/use-payment-methods";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import {
-  getLmsPaymentMethods,
-  saveLmsPaymentMethods,
-  setLmsCurrency,
-  type LmsPaymentMethod,
-  type PaymentMethodType,
-} from "@/lib/api";
-import { useAcademyDefaults } from "@/lib/academy-defaults";
+import type { LmsPaymentMethod, PaymentMethodType } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /**
@@ -38,91 +34,32 @@ import { cn } from "@/lib/utils";
  * send the money.
  */
 
-const METHOD_META: Record<
-  PaymentMethodType,
-  { Icon: typeof Wallet; color: string; needsBank: boolean; needsNumber: boolean }
-> = {
-  INSTAPAY: { Icon: Smartphone, color: "violet", needsBank: false, needsNumber: true },
-  VODAFONE_CASH: { Icon: Wallet, color: "rose", needsBank: false, needsNumber: true },
-  BANK_TRANSFER: { Icon: Landmark, color: "blue", needsBank: true, needsNumber: true },
-  OTHER: { Icon: Banknote, color: "slate", needsBank: false, needsNumber: false },
+const METHOD_ICON: Record<PaymentMethodType, typeof Wallet> = {
+  INSTAPAY: Smartphone,
+  VODAFONE_CASH: Wallet,
+  BANK_TRANSFER: Landmark,
+  OTHER: Banknote,
 };
-
-/** The currencies these clients actually sell in. Free text would only invite typos. */
-const CURRENCIES = ["EGP", "SAR", "AED", "USD", "EUR", "GBP", "KWD", "QAR", "JOD"];
 
 export function PaymentsManager() {
   const t = useTranslations("courses");
   const locale = useLocale();
-  const { can } = useAuth();
-  const canManage = can("payment_method.manage");
-  const canSetCurrency = can("payment_settings.manage");
-
-  const [methods, setMethods] = useState<LmsPaymentMethod[]>([]);
-  // Published courses that are sold at checkout only and have just lost (or never had) a live
-  // method: still published, but off sale. Named here because this page is where it is fixed.
-  const [offSale, setOffSale] = useState<{ id: string; title: string }[]>([]);
-  // The academy's own defaults (Settings → Academy) open the pickers; the form can still change them.
-  const defaults = useAcademyDefaults();
-  const [currency, setCurrency] = useState(defaults.currency || "EGP");
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(null);
-
-  const showAlert = (variant: "success" | "error", message: string) => {
-    setAlert({ variant, message });
-    if (variant === "success") setTimeout(() => setAlert(null), 3500);
-  };
-
-  useEffect(() => {
-    getLmsPaymentMethods()
-      .then((r) => {
-        setMethods(r.methods);
-        setCurrency(r.currency);
-        setOffSale(r.off_sale_courses ?? []);
-      })
-      .catch(() => showAlert("error", t("alerts.failed")))
-      .finally(() => setLoading(false));
-  }, [t]);
-
-  function patch(type: PaymentMethodType, changes: Partial<LmsPaymentMethod>) {
-    setMethods((ms) => ms.map((m) => (m.type === type ? { ...m, ...changes } : m)));
-    setDirty(true);
-  }
-
-  async function save() {
-    setSaving(true);
-    try {
-      const r = await saveLmsPaymentMethods(methods);
-      setMethods(r.methods);
-      setOffSale(r.off_sale_courses ?? []);
-      setDirty(false);
-      showAlert("success", t("payments.saved"));
-    } catch (e) {
-      // The API's own message is the useful one here ("add the account number first"), not a generic
-      // failure line — it names exactly which rule the client tripped.
-      showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function changeCurrency(next: string) {
-    const previous = currency;
-    setCurrency(next);
-    try {
-      await setLmsCurrency(next);
-      showAlert("success", t("payments.currencySaved"));
-    } catch (e) {
-      setCurrency(previous);
-      // A refusal for existing sales or open orders comes with a code and is said in the page's
-      // own language; anything else keeps the API's message.
-      showAlert("error", courseError(e, t));
-    }
-  }
-
-  const activeCount = methods.filter((m) => m.is_active).length;
+  const {
+    canManage,
+    canSetCurrency,
+    methods,
+    offSale,
+    currency,
+    loading,
+    saving,
+    dirty,
+    alert,
+    dismissAlert,
+    patch,
+    save,
+    changeCurrency,
+    noneActive,
+  } = usePaymentMethods();
 
   return (
     <div className="space-y-5">
@@ -133,7 +70,7 @@ export function PaymentsManager() {
         subtitle={t("payments.subtitle")}
         actions={
           canManage ? (
-            <Button onClick={save} disabled={saving || !dirty || loading}>
+            <Button onClick={() => void save()} disabled={saving || !dirty || loading}>
               <Save className="size-4" />
               {saving ? t("payments.saving") : t("payments.save")}
             </Button>
@@ -141,26 +78,12 @@ export function PaymentsManager() {
         }
       />
 
-      {alert && (
-        <AlertBanner variant={alert.variant} message={alert.message} onDismiss={() => setAlert(null)} />
-      )}
+      {alert && <AlertBanner variant={alert.variant} message={alert.message} onDismiss={dismissAlert} />}
 
-      {!loading && activeCount === 0 && (
-        <AlertBanner variant="info" message={t("payments.noneActiveWarning")} />
-      )}
+      {!loading && noneActive && <AlertBanner variant="info" message={t("payments.noneActiveWarning")} />}
 
       {!loading && offSale.length > 0 && (
-        <AlertBanner
-          variant="info"
-          message={t("payments.offSaleCourses", {
-            count: offSale.length,
-            titles: offSale
-              .slice(0, 3)
-              .map((c) => c.title)
-              .join(locale === "ar" ? "، " : ", "),
-            more: Math.max(0, offSale.length - 3),
-          })}
-        />
+        <AlertBanner variant="info" message={t("payments.offSaleCourses", offSaleValues(offSale, locale))} />
       )}
 
       <Panel Icon={CircleDollarSign} color="amber" title={t("payments.currency")}>
@@ -172,7 +95,7 @@ export function PaymentsManager() {
               onChange={(e) => void changeCurrency(e.target.value)}
               className={cn(selectClass, "w-40")}
             >
-              {(CURRENCIES.includes(currency) ? CURRENCIES : [currency, ...CURRENCIES]).map((c) => (
+              {currencyChoices(currency).map((c) => (
                 <option key={c} value={c}>
                   {c}
                 </option>
@@ -218,8 +141,8 @@ function MethodCard({
   onChange: (changes: Partial<LmsPaymentMethod>) => void;
 }) {
   const t = useTranslations("courses");
-  const meta = METHOD_META[method.type];
-  const { Icon } = meta;
+  const needs = PAYMENT_METHOD_NEEDS[method.type];
+  const Icon = METHOD_ICON[method.type];
 
   return (
     <div
@@ -251,7 +174,7 @@ function MethodCard({
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {meta.needsNumber && (
+        {needs.number && (
           <Field label={t(`payments.number.${method.type}`)}>
             <input
               dir="ltr"
@@ -271,7 +194,7 @@ function MethodCard({
             className={inputClass}
           />
         </Field>
-        {meta.needsBank && (
+        {needs.bank && (
           <Field label={t("payments.bankName")}>
             <input
               value={method.bank_name ?? ""}

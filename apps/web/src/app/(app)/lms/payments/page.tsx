@@ -1,5 +1,5 @@
-import { PaymentsManager } from "@/components/courses/payments-manager";
+import { PaymentsScreen } from "./screen";
 
 export default function LmsPaymentsPage() {
-  return <PaymentsManager />;
+  return <PaymentsScreen />;
 }

@@ -9,6 +9,7 @@ use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
 use App\Services\Lms\CourseOrders;
 use App\Services\Lms\CourseSale;
 use App\Support\Audit;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -48,8 +49,9 @@ final class PaymentMethodController extends Controller
         if (! Gate::any(['course_order.read', 'payment_method.manage'])) {
             abort(403, 'This action is unauthorized.');
         }
+        $academyId = $this->currentAcademyId();
 
-        $rows = DB::table('lms_payment_methods')
+        $rows = $this->accounts($academyId)
             ->orderBy('position')
             ->orderBy('type')
             ->get()
@@ -81,7 +83,7 @@ final class PaymentMethodController extends Controller
             // Switching the last method off is the owner's call and is never refused — but these
             // published courses are sold at checkout only, so they are off sale until a method is
             // live again or codes are turned on for them (CourseSale). The screen says so.
-            'off_sale_courses' => CourseSale::waitingForPaymentMethod($this->currentAcademyId()),
+            'off_sale_courses' => CourseSale::waitingForPaymentMethod($academyId),
         ]);
     }
 
@@ -108,7 +110,7 @@ final class PaymentMethodController extends Controller
             'methods.*.position' => ['sometimes', 'integer', 'min:0', 'max:99'],
         ]);
 
-        $before = DB::table('lms_payment_methods')->where('is_active', true)->pluck('type')->all();
+        $before = $this->accounts($academyId)->where('is_active', true)->pluck('type')->all();
 
         DB::transaction(function () use ($data, $academyId): void {
             foreach ($data['methods'] as $i => $m) {
@@ -133,12 +135,10 @@ final class PaymentMethodController extends Controller
                     'updated_at' => now(),
                 ];
 
-                $existing = DB::table('lms_payment_methods')
-                    ->where('type', $m['type'])
-                    ->first(['id']);
+                $existing = $this->accounts($academyId)->where('type', $m['type'])->first(['id']);
 
                 if ($existing !== null) {
-                    DB::table('lms_payment_methods')->where('id', $existing->id)->update($payload);
+                    $this->accounts($academyId)->where('id', $existing->id)->update($payload);
 
                     continue;
                 }
@@ -152,7 +152,7 @@ final class PaymentMethodController extends Controller
             }
         });
 
-        $after = DB::table('lms_payment_methods')->where('is_active', true)->pluck('type')->all();
+        $after = $this->accounts($academyId)->where('is_active', true)->pluck('type')->all();
 
         Audit::log('lms_payment_method.update', 'lms_payment_method', null, $academyId,
             $this->ctx()->userId, $this->ctx()->role,
@@ -199,6 +199,16 @@ final class PaymentMethodController extends Controller
             after: ['default_currency' => $currency], before: ['default_currency' => $before]);
 
         return response()->json(['ok' => true, 'currency' => $currency]);
+    }
+
+    /**
+     * This academy's receiving accounts. Every read and every update on this page goes through here,
+     * so each names the academy itself: row-level security is the backstop, never the only filter on
+     * where a client's money is sent.
+     */
+    private function accounts(string $academyId): Builder
+    {
+        return DB::table('lms_payment_methods')->where('academy_id', $academyId);
     }
 
     private function nullable(mixed $value): ?string

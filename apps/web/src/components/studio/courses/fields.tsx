@@ -60,36 +60,43 @@ export function StudioField({
   );
 }
 
-/** An on/off setting: its name and what it does, with a switch at the far end. The whole row is the target. */
+/**
+ * An on/off setting: its name and what it does, with a switch at the far end. The whole row is the
+ * target. `bare` leaves only the switch, for a row that already shows the name.
+ */
 export function StudioSwitch({
   checked,
   onChange,
   label,
   hint,
   disabled = false,
+  bare = false,
 }: {
   checked: boolean;
   onChange: (checked: boolean) => void;
   label: string;
   hint?: string;
   disabled?: boolean;
+  bare?: boolean;
 }) {
   const hintId = useId();
   return (
-    <label className={cn("flex min-h-12 items-center gap-4 py-3", disabled ? "cursor-default" : "cursor-pointer")}>
-      <span className="min-w-0 flex-1">
-        <span className="text-studio-ink block text-sm font-bold">{label}</span>
-        {hint && (
-          <span id={hintId} aria-hidden className="text-studio-muted mt-0.5 block text-[13px] leading-[1.7]">
-            {hint}
-          </span>
-        )}
-      </span>
+    <label className={cn("flex items-center", bare ? "min-h-10" : "min-h-12 gap-4 py-3", disabled ? "cursor-default" : "cursor-pointer")}>
+      {!bare && (
+        <span className="min-w-0 flex-1">
+          <span className="text-studio-ink block text-sm font-bold">{label}</span>
+          {hint && (
+            <span id={hintId} aria-hidden className="text-studio-muted mt-0.5 block text-[13px] leading-[1.7]">
+              {hint}
+            </span>
+          )}
+        </span>
+      )}
       <input
         type="checkbox"
         role="switch"
         aria-label={label}
-        aria-describedby={hint ? hintId : undefined}
+        aria-describedby={hint && !bare ? hintId : undefined}
         checked={checked}
         disabled={disabled}
         onChange={(e) => onChange(e.target.checked)}

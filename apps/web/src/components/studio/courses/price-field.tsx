@@ -6,7 +6,7 @@ import { priceToMinor } from "@/components/courses/form-bits";
 import { fieldClass, StudioField } from "./fields";
 
 /** The currency by its name ("Egyptian Pound"), or its code where the browser has no name for it. */
-function currencyName(currency: string, locale: string): string {
+export function currencyName(currency: string, locale: string): string {
   try {
     return new Intl.DisplayNames([locale], { type: "currency" }).of(currency) ?? currency;
   } catch {
