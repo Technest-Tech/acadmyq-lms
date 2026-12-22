@@ -48,7 +48,7 @@ final class ProductController extends Controller
             ->whereNull('p.deleted_at')
             ->select([
                 'p.id', 'p.title', 'p.slug', 'p.status',
-                'p.cover_image_path', 'p.price_minor', 'p.checkout_enabled',
+                'p.cover_image_path', 'p.price_minor', 'p.compare_at_minor', 'p.checkout_enabled',
                 'p.published_at', 'p.created_at',
                 DB::raw('(select count(*) from digital_product_files f where f.product_id = p.id) as file_count'),
                 DB::raw('(select count(*) from digital_product_files f where f.product_id = p.id and f.is_preview) as preview_count'),
@@ -122,6 +122,7 @@ final class ProductController extends Controller
             'slug' => $this->uniqueSlugIn('digital_products', $academyId, $data['title'], 'book'),
             'description' => $data['description'] ?? null,
             'price_minor' => $data['price_minor'] ?? 0,
+            'compare_at_minor' => $data['compare_at_minor'] ?? null,
             'checkout_enabled' => $data['checkout_enabled'] ?? true,
             'cover_image_path' => $this->resolveCover($data),
             'status' => 'DRAFT',
@@ -157,7 +158,7 @@ final class ProductController extends Controller
         $data = $request->validate($this->rules(creating: false));
 
         $update = [];
-        foreach (['title', 'description', 'price_minor', 'checkout_enabled'] as $field) {
+        foreach (['title', 'description', 'price_minor', 'compare_at_minor', 'checkout_enabled'] as $field) {
             if (array_key_exists($field, $data)) {
                 $update[$field] = is_string($data[$field]) ? trim($data[$field]) : $data[$field];
             }
@@ -506,6 +507,8 @@ final class ProductController extends Controller
             'slug' => $creating ? ['prohibited'] : ['sometimes', 'string', 'max:255', 'regex:/^[a-z0-9-]+$/'],
             // Integer minor units in the academy's currency. 0 (or omitted) = free.
             'price_minor' => ['sometimes', 'integer', 'min:0', 'max:'.self::MAX_PRICE_MINOR],
+            // What it cost before, crossed out beside the price while it is the higher of the two.
+            'compare_at_minor' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:'.self::MAX_PRICE_MINOR],
             'checkout_enabled' => ['sometimes', 'boolean'],
             'cover_media_asset_id' => ['sometimes', 'nullable', 'uuid'],
             'cover_image_path' => ['sometimes', 'nullable', 'string', 'max:1024'],
@@ -570,6 +573,7 @@ final class ProductController extends Controller
         }
 
         $p->price_minor = (int) ($p->price_minor ?? 0);
+        $p->compare_at_minor = isset($p->compare_at_minor) ? (int) $p->compare_at_minor : null;
         $p->currency = $this->academyCurrency();
         $p->is_free = $p->price_minor === 0;
         // `sells_online` is the honest answer: the Buy button also needs a live receiving account,

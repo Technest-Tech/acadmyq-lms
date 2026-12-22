@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Learner;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
+use App\Services\Lms\Coupons;
 use App\Services\Lms\CourseOrders;
 use App\Services\Lms\CourseSale;
 use App\Services\Lms\SiteStanding;
@@ -83,12 +84,38 @@ final class CheckoutController extends Controller
             'currency' => $this->academyCurrency($academyId),
             'payment_methods' => $this->activeMethods(),
             'open_order' => $open === null ? null : $this->orderDto($open),
+            // Whether a coupon box is worth showing: some code works on this course today.
+            'takes_coupon' => Coupons::offeredFor($academyId, (string) $course->id),
             'buyer' => [
                 'full_name' => $learner->full_name,
                 'email' => $learner->email,
                 'phone' => $learner->phone,
             ],
         ]);
+    }
+
+    /**
+     * POST /api/learn/checkout/{slug}/coupon — what a coupon takes off this course for this learner.
+     *
+     * Only an answer to show: nothing is reserved, and placing the order works it out again. Refusals
+     * are {@see Coupons}': `coupon_invalid`, `coupon_expired`, `coupon_other_course`,
+     * `coupon_already_used`, `coupon_used_up`.
+     */
+    public function coupon(Request $request, string $slug): JsonResponse
+    {
+        $academyId = $this->currentAcademyId();
+        SiteStanding::refuseNew();
+        $course = $this->sellableCourse($slug);
+        $data = $request->validate(['coupon_code' => ['required', 'string', 'max:60']]);
+
+        $quote = Coupons::quote($academyId, $course, (string) $this->learner()->getKey(), $data['coupon_code']);
+
+        return response()->json(['coupon' => [
+            'code' => $quote['code'],
+            'list_price_minor' => $quote['list_price_minor'],
+            'discount_minor' => $quote['discount_minor'],
+            'total_minor' => $quote['total_minor'],
+        ]]);
     }
 
     /**
@@ -107,6 +134,7 @@ final class CheckoutController extends Controller
         $data = $request->validate([
             'payment_method_id' => ['sometimes', 'nullable', 'uuid'],
             'accept_terms' => ['accepted'],
+            'coupon_code' => ['sometimes', 'nullable', 'string', 'max:60'],
         ]);
 
         if ($this->isEnrolled((string) $course->id)) {
@@ -136,10 +164,12 @@ final class CheckoutController extends Controller
             $learner,
             $this->academyCurrency($academyId),
             $data['payment_method_id'] ?? null,
+            couponCode: $data['coupon_code'] ?? null,
         );
 
         return response()->json([
             'ok' => true,
+            // PAID already when a coupon covered the whole price: the course is open.
             'order' => $this->orderDto($order),
         ], 201);
     }
@@ -268,8 +298,8 @@ final class CheckoutController extends Controller
             // A book has no subtitle column; `courseDto` reads it with `?? null`, so one select
             // cannot serve both — pick the columns the table actually has.
             ->first($isProduct
-                ? ['id', 'title', 'slug', 'cover_image_path', 'price_minor']
-                : ['id', 'title', 'slug', 'subtitle', 'cover_image_path', 'price_minor']);
+                ? ['id', 'title', 'slug', 'cover_image_path', 'price_minor', 'compare_at_minor']
+                : ['id', 'title', 'slug', 'subtitle', 'cover_image_path', 'price_minor', 'compare_at_minor']);
 
         $receipts = DB::table('course_order_receipts')
             ->where('order_id', $order->id)
@@ -453,7 +483,7 @@ final class CheckoutController extends Controller
             ->where('slug', $slug)
             ->where('status', 'PUBLISHED')
             ->whereNull('deleted_at')
-            ->first(['id', 'title', 'slug', 'subtitle', 'cover_image_path', 'price_minor',
+            ->first(['id', 'title', 'slug', 'subtitle', 'cover_image_path', 'price_minor', 'compare_at_minor',
                 'checkout_enabled', 'code_enabled']);
 
         if ($course === null) {
@@ -480,7 +510,7 @@ final class CheckoutController extends Controller
             ->where('slug', $slug)
             ->where('status', 'PUBLISHED')
             ->whereNull('deleted_at')
-            ->first(['id', 'title', 'slug', 'cover_image_path', 'price_minor', 'checkout_enabled']);
+            ->first(['id', 'title', 'slug', 'cover_image_path', 'price_minor', 'compare_at_minor', 'checkout_enabled']);
 
         if ($product === null) {
             Refusal::because('item_not_found', 'Item not found.', 404);
@@ -561,6 +591,7 @@ final class CheckoutController extends Controller
             'subtitle' => $c->subtitle ?? null,
             'cover_image_path' => LmsMedia::coverUrl($c->cover_image_path ?? null),
             'price_minor' => (int) ($c->price_minor ?? 0),
+            'compare_at_minor' => $this->priceBefore($c),
         ];
     }
 
@@ -572,6 +603,9 @@ final class CheckoutController extends Controller
             'order_number' => (string) $o->order_number,
             'status' => (string) $o->status,
             'price_minor' => (int) $o->price_minor,
+            'list_price_minor' => (int) ($o->list_price_minor ?? $o->price_minor),
+            'discount_minor' => (int) $o->discount_minor,
+            'coupon_code' => $o->coupon_code,
             'currency' => (string) $o->currency,
             'channel' => (string) $o->channel,
             'payment_method_id' => $o->payment_method_id === null ? null : (string) $o->payment_method_id,

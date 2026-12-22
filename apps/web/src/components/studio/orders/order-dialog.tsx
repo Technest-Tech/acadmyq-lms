@@ -219,6 +219,12 @@ export function OrderDialog({
                 <strong className="text-studio-ink text-[22px] leading-[1.4] font-extrabold">
                   {formatMoney({ amount: order.price_minor, currency: order.currency }, locale)}
                 </strong>
+                {(order.discount_minor ?? 0) > 0 && (
+                  <s className="text-studio-muted text-[15px]">
+                    <span className="sr-only">{t("listPrice")} </span>
+                    {formatMoney({ amount: order.list_price_minor ?? order.price_minor, currency: order.currency }, locale)}
+                  </s>
+                )}
                 {order.item_type === "PRODUCT" && (
                   <StudioChip tone="info" dot={false}>
                     {tSales("itemBook")}
@@ -234,6 +240,15 @@ export function OrderDialog({
                   label={tSales("col.method")}
                   value={order.payment_method_type ? tSales(`method.${order.payment_method_type}`) : "—"}
                 />
+                {order.coupon_code && (
+                  <Fact
+                    label={t("coupon")}
+                    value={t("couponOff", {
+                      code: order.coupon_code,
+                      amount: formatMoney({ amount: order.discount_minor ?? 0, currency: order.currency }, locale),
+                    })}
+                  />
+                )}
                 {(order.learner.phone ?? order.buyer_phone) && (
                   <Fact label={tSales("col.phone")} value={order.learner.phone ?? order.buyer_phone ?? ""} ltr />
                 )}

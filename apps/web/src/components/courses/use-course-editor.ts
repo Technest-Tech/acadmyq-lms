@@ -31,6 +31,8 @@ export interface CourseForm {
   subtitle: string;
   description: string;
   price_minor: number;
+  /** The price before the discount; null for none. */
+  compare_at_minor: number | null;
   /** How this course may be unlocked (docs/lms/10 §1): checkout, access codes, or both. */
   checkout_enabled: boolean;
   code_enabled: boolean;
@@ -50,6 +52,7 @@ const BLANK: CourseForm = {
   subtitle: "",
   description: "",
   price_minor: 0,
+  compare_at_minor: null,
   checkout_enabled: true,
   code_enabled: true,
   level: "",
@@ -65,6 +68,7 @@ function formOf(course: CourseDetail["course"]): CourseForm {
     subtitle: course.subtitle ?? "",
     description: course.description ?? "",
     price_minor: course.price_minor,
+    compare_at_minor: course.compare_at_minor ?? null,
     checkout_enabled: course.checkout_enabled ?? true,
     code_enabled: course.code_enabled ?? true,
     level: course.level ?? "",
@@ -207,6 +211,7 @@ export function useCourseEditor(courseId: string) {
         subtitle: form.subtitle.trim() || null,
         description: form.description.trim() || null,
         price_minor: form.price_minor,
+        compare_at_minor: form.compare_at_minor,
         checkout_enabled: form.checkout_enabled,
         code_enabled: form.code_enabled,
         level: form.level === "" ? null : form.level,

@@ -124,6 +124,20 @@ trait InteractsWithLms
         return null;
     }
 
+    /**
+     * Until when something given `$expires` works (an access code, a coupon). A bare day ("2027-01-15", what the form sends) is
+     * its LAST day, so it ends with that day on the academy's clock. A full moment is kept as it is.
+     */
+    protected function lastMoment(string $academyId, ?string $expires): ?string
+    {
+        if ($expires === null || preg_match('/^\d{4}-\d{2}-\d{2}$/', $expires) !== 1) {
+            return $expires;
+        }
+        $timezone = (string) (DB::table('academies')->where('id', $academyId)->value('timezone') ?: 'UTC');
+
+        return Carbon::parse($expires, $timezone)->setTime(23, 59, 59)->utc()->toIso8601String();
+    }
+
     /** ISO-8601 UTC (or null) — the timestamp shape the web client expects. */
     protected function iso(mixed $value): ?string
     {

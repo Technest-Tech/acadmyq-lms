@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   learnBookCheckout: vi.fn(),
   learnPlaceOrder: vi.fn(),
   learnPlaceBookOrder: vi.fn(),
+  learnCouponQuote: vi.fn(),
 }));
 const push = vi.hoisted(() => vi.fn());
 
@@ -241,6 +242,120 @@ describe("checkout, what the new look adds", () => {
     expect(summary).not.toHaveTextContent(/٢٥٠|250/);
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
+  describe("a coupon", () => {
+    const C = T.coupon;
+    const quote = (patch = {}) => ({
+      coupon: {
+        code: "RAMADAN20",
+        list_price_minor: 25000,
+        discount_minor: 5000,
+        total_minor: 20000,
+        ...patch,
+      },
+    });
+    const type = (code: string) => {
+      fireEvent.change(screen.getByRole("textbox", { name: C.label }), { target: { value: code } });
+      fireEvent.click(screen.getByRole("button", { name: C.apply }));
+    };
+    const openWithCoupons = async (value = {}, patch: Partial<LearnCheckout> = {}) => {
+      api.learnCheckout.mockResolvedValue(checkout({ takes_coupon: true, ...patch }));
+      showNew("course", value);
+      await screen.findByText(COURSE.title);
+    };
+
+    it("asks for one only where the server says one would work", async () => {
+      api.learnCheckout.mockResolvedValue(checkout());
+      showNew();
+      await screen.findByText(COURSE.title);
+      expect(screen.queryByRole("textbox", { name: C.label })).not.toBeInTheDocument();
+    });
+
+    it("shows the server's new total, and places the order with the coupon", async () => {
+      api.learnCouponQuote.mockResolvedValue(quote());
+      api.learnPlaceOrder.mockResolvedValue({ order: openOrder() });
+      await openWithCoupons();
+      type(" ramadan20 ");
+
+      expect(await screen.findByTestId("coupon-applied")).toHaveTextContent("RAMADAN20");
+      expect(api.learnCouponQuote).toHaveBeenCalledWith("noor", "tajweed", "ramadan20");
+      const summary = screen.getByRole("complementary");
+      expect(summary).toHaveTextContent(/٢٥٠|250/);
+      expect(summary).toHaveTextContent(/٥٠|50/);
+      expect(summary).toHaveTextContent(/٢٠٠|200/);
+
+      agree();
+      pressPlace();
+      await waitFor(() =>
+        expect(api.learnPlaceOrder).toHaveBeenCalledWith("noor", "tajweed", {
+          payment_method_id: "m1",
+          accept_terms: true,
+          coupon_code: "RAMADAN20",
+        }),
+      );
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/learn/noor/orders/ORD-2026-000007"));
+    });
+
+    it("can be taken off again, and the order is then at the full price", async () => {
+      api.learnCouponQuote.mockResolvedValue(quote());
+      api.learnPlaceOrder.mockResolvedValue({ order: openOrder() });
+      await openWithCoupons();
+      type("RAMADAN20");
+      fireEvent.click(await screen.findByRole("button", { name: C.remove }));
+
+      expect(screen.queryByText(C.discount)).not.toBeInTheDocument();
+      agree();
+      pressPlace();
+      await waitFor(() => expect(api.learnPlaceOrder).toHaveBeenCalled());
+      expect(api.learnPlaceOrder.mock.calls[0]![2]).not.toHaveProperty("coupon_code");
+    });
+
+    it("says why one is refused, and leaves the price as it is", async () => {
+      api.learnCouponQuote.mockRejectedValue(
+        new LearnApiError(422, "expired", { code: "coupon_expired" }),
+      );
+      await openWithCoupons();
+      type("OLD");
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(T.errors.couponExpired);
+      expect(screen.queryByText(C.discount)).not.toBeInTheDocument();
+    });
+
+    it("goes back to the full price when the last use went to someone else meanwhile", async () => {
+      api.learnCouponQuote.mockResolvedValue(quote());
+      api.learnPlaceOrder.mockRejectedValue(
+        new LearnApiError(422, "used up", { code: "coupon_used_up" }),
+      );
+      await openWithCoupons();
+      type("RAMADAN20");
+      await screen.findByTestId("coupon-applied");
+      agree();
+      pressPlace();
+
+      expect(await screen.findByText(T.errors.couponUsedUp)).toBeInTheDocument();
+      expect(screen.queryByText(C.discount)).not.toBeInTheDocument();
+      expect(push).not.toHaveBeenCalled();
+    });
+
+    it("with nothing left to pay, asks for no transfer and opens the course", async () => {
+      const refresh = vi.fn().mockResolvedValue(undefined);
+      api.learnCouponQuote.mockResolvedValue(quote({ discount_minor: 25000, total_minor: 0 }));
+      api.learnPlaceOrder.mockResolvedValue({
+        order: openOrder({ status: "PAID", price_minor: 0 }),
+      });
+      // Even on a site that has no receiving account today.
+      await openWithCoupons({ refresh }, { payment_methods: [] });
+      type("GIFT");
+
+      expect(await screen.findByText(C.nothingToPay)).toBeInTheDocument();
+      expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+      agree();
+      fireEvent.click(screen.getByRole("button", { name: C.open }));
+
+      await waitFor(() => expect(push).toHaveBeenCalledWith("/learn/noor/watch/tajweed"));
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
   });
 
   it("names who the order is made out to", async () => {

@@ -343,6 +343,25 @@ function Facts({ view }: { view: OrderView }) {
         </div>
       </div>
       <dl className="border-learn-rule mt-4 grid grid-cols-1 gap-y-3 border-t pt-4 text-[0.9375rem]">
+        {(order.discount_minor ?? 0) > 0 && (
+          <>
+            <Fact label={t("coupon.priceBefore")}>
+              <bdi className="whitespace-nowrap">
+                {price({ ...order, price_minor: order.list_price_minor ?? order.price_minor })}
+              </bdi>
+            </Fact>
+            <Fact label={t("coupon.discount")}>
+              <bdi className="text-learn-ok whitespace-nowrap">
+                {`\u2212${price({ ...order, price_minor: order.discount_minor ?? 0 })}`}
+              </bdi>
+            </Fact>
+            {order.coupon_code && (
+              <Fact label={t("coupon.label")}>
+                <bdi className="break-all">{order.coupon_code}</bdi>
+              </Fact>
+            )}
+          </>
+        )}
         <Fact label={t("orders.amount")}>
           <bdi className="font-learn text-lg whitespace-nowrap">{price(order)}</bdi>
         </Fact>

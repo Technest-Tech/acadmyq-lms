@@ -22,7 +22,7 @@ import { StudioButton, StudioIconButton } from "../button";
 import { StudioCopyLink } from "../copy-link";
 import { ConfirmDialog } from "../courses/confirm-dialog";
 import { fieldClass, StudioDisclosure, StudioField, textareaFieldClass } from "../courses/fields";
-import { PriceInput } from "../courses/price-field";
+import { PriceBeforeInput, PriceInput } from "../courses/price-field";
 import { CoverUpload } from "../courses/uploads";
 import { StudioSaveBar, type SaveBarLine } from "../save-bar";
 import { StudioEmpty, StudioNote, StudioSkeleton } from "../feedback";
@@ -246,6 +246,18 @@ function Editor({ bookId }: { bookId: string }) {
               hint={t("priceHint")}
               onChange={(minor) => patch({ price_minor: minor })}
             />
+            {priceMinor > 0 && (
+              <div className="mt-4">
+                <PriceBeforeInput
+                  key={editor.formSeed}
+                  defaultMinor={form.compare_at_minor ?? 0}
+                  priceMinor={priceMinor}
+                  currency={product.currency}
+                  disabled={!canManage}
+                  onChange={(minor) => patch({ compare_at_minor: minor })}
+                />
+              </div>
+            )}
           </StudioPanel>
 
           {url !== null && (

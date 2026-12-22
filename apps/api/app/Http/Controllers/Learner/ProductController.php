@@ -41,7 +41,7 @@ final class ProductController extends Controller
             ->whereNull('p.deleted_at')
             ->orderByDesc('p.published_at')
             ->get([
-                'p.id', 'p.title', 'p.slug', 'p.cover_image_path', 'p.price_minor',
+                'p.id', 'p.title', 'p.slug', 'p.cover_image_path', 'p.price_minor', 'p.compare_at_minor',
                 'p.checkout_enabled', 'p.published_at', 'p.updated_at',
                 DB::raw('(select count(*) from digital_product_files f where f.product_id = p.id) as file_count'),
                 DB::raw('(select count(*) from digital_product_files f where f.product_id = p.id and f.is_preview) as preview_count'),
@@ -283,6 +283,7 @@ final class ProductController extends Controller
             'preview_count' => isset($p->preview_count) ? (int) $p->preview_count : null,
             'owner_count' => isset($p->owner_count) ? (int) $p->owner_count : null,
             'price_minor' => (int) $p->price_minor,
+            'compare_at_minor' => $this->priceBefore($p),
             'currency' => $currency,
             'is_free' => $free,
             'checkout_enabled' => (bool) $p->checkout_enabled,

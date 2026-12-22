@@ -54,7 +54,7 @@ final class CourseController extends Controller
             ->whereNull('c.deleted_at')
             ->select([
                 'c.id', 'c.title', 'c.slug', 'c.subtitle', 'c.status',
-                'c.cover_image_path', 'c.price_minor', 'c.checkout_enabled', 'c.code_enabled',
+                'c.cover_image_path', 'c.price_minor', 'c.compare_at_minor', 'c.checkout_enabled', 'c.code_enabled',
                 'c.published_at', 'c.created_at',
                 DB::raw('(select count(*) from lessons l where l.course_id = c.id) as lesson_count'),
                 // How many lessons there are, and whether any can be opened yet, are two facts
@@ -124,6 +124,8 @@ final class CourseController extends Controller
             'description' => ['sometimes', 'nullable', 'string', 'max:10000'],
             // Integer minor units, in the academy's currency. 0 (or omitted) = free.
             'price_minor' => ['sometimes', 'integer', 'min:0', 'max:'.self::MAX_PRICE_MINOR],
+            // What it cost before, crossed out beside the price while it is the higher of the two.
+            'compare_at_minor' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:'.self::MAX_PRICE_MINOR],
             // How this course may be unlocked (docs/lms/10 §1). Both default on: checkout is the
             // main door, codes stay for offline sales, and a course can offer either or both.
             'checkout_enabled' => ['sometimes', 'boolean'],
@@ -139,6 +141,7 @@ final class CourseController extends Controller
             'subtitle' => $data['subtitle'] ?? null,
             'description' => $data['description'] ?? null,
             'price_minor' => $data['price_minor'] ?? 0,
+            'compare_at_minor' => $data['compare_at_minor'] ?? null,
             'checkout_enabled' => $data['checkout_enabled'] ?? true,
             'code_enabled' => $data['code_enabled'] ?? true,
             'cover_image_path' => $this->resolveCover($data),
@@ -240,12 +243,14 @@ final class CourseController extends Controller
             'slug' => ['sometimes', 'string', 'max:255', 'regex:/^[a-z0-9-]+$/'],
             // Integer minor units, in the academy's currency. 0 = free.
             'price_minor' => ['sometimes', 'integer', 'min:0', 'max:'.self::MAX_PRICE_MINOR],
+            // What it cost before, crossed out beside the price while it is the higher of the two.
+            'compare_at_minor' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:'.self::MAX_PRICE_MINOR],
             'checkout_enabled' => ['sometimes', 'boolean'],
             'code_enabled' => ['sometimes', 'boolean'],
         ] + $this->coverRules() + $this->salesRules());
 
         $update = [];
-        foreach (['title', 'subtitle', 'description', 'price_minor', 'checkout_enabled', 'code_enabled'] as $field) {
+        foreach (['title', 'subtitle', 'description', 'price_minor', 'compare_at_minor', 'checkout_enabled', 'code_enabled'] as $field) {
             if (array_key_exists($field, $data)) {
                 $update[$field] = is_string($data[$field]) ? trim($data[$field]) : $data[$field];
             }
@@ -504,6 +509,7 @@ final class CourseController extends Controller
         // Price is money: integer minor units + the academy's currency. `is_free` is derived so the
         // client renders a "Free" pill without reimplementing the 0-means-free rule.
         $c->price_minor = (int) ($c->price_minor ?? 0);
+        $c->compare_at_minor = isset($c->compare_at_minor) ? (int) $c->compare_at_minor : null;
         $c->currency = $this->academyCurrency();
         $c->is_free = $c->price_minor === 0;
         // The unlock channels (docs/lms/10 §1). `sells_online` is the honest answer the editor needs:

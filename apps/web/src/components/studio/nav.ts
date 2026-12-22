@@ -9,6 +9,7 @@ import {
   Newspaper,
   ShoppingBag,
   Store,
+  TicketPercent,
   Users,
   Wallet,
   type LucideIcon,
@@ -41,6 +42,7 @@ export type StudioNavKey =
   | "lmsPayments"
   | "lmsWhatsapp"
   | "lmsCodes"
+  | "lmsCoupons"
   | "lmsBooks"
   | "lmsBlog"
   | "lmsBookings"
@@ -68,6 +70,7 @@ export const STUDIO_NAV: readonly StudioNavItem[] = [
   { key: "lmsWhatsapp", href: "/lms/whatsapp", icon: MessageCircle, group: "platform", permission: "settings.manage", capability: "whatsapp.automation" },
 
   { key: "lmsCodes", href: "/lms/codes", icon: KeyRound, group: "tools", permission: "access_code.manage" },
+  { key: "lmsCoupons", href: "/lms/coupons", icon: TicketPercent, group: "tools", permission: "course_coupon.manage", capability: "lms" },
   { key: "lmsBooks", href: "/lms/books", icon: Library, group: "tools", permission: "course.read", capability: "lms" },
   { key: "lmsQuizzes", href: "/lms/quizzes", icon: ListChecks, group: "tools", permission: "course.read" },
   { key: "lmsBlog", href: "/lms/blog", icon: Newspaper, group: "tools", permission: "course.read", capability: "lms" },

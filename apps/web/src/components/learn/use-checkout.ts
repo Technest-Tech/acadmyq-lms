@@ -9,9 +9,12 @@ import { learnError } from "@/components/learn/learn-errors";
 import {
   learnBookCheckout,
   learnCheckout,
+  learnCouponQuote,
+  learnErrorCode,
   learnPlaceBookOrder,
   learnPlaceOrder,
   type LearnCheckout,
+  type LearnCouponQuote,
   type LearnPaymentMethod,
   type LearnPaymentMethodType,
 } from "@/lib/learn-api";
@@ -29,7 +32,7 @@ export function useCheckout(kind: "course" | "book") {
   const t = useTranslations("learn");
   const router = useRouter();
   const href = useLearnHref();
-  const { academy, learner, loading: authLoading, openAuth } = useLearn();
+  const { academy, learner, loading: authLoading, openAuth, refresh } = useLearn();
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
   const isBook = kind === "book";
@@ -39,6 +42,11 @@ export function useCheckout(kind: "course" | "book") {
   const [methodId, setMethodId] = useState<string | null>(null);
   const [terms, setTerms] = useState(false);
   const [placing, setPlacing] = useState(false);
+  const [couponText, setCouponText] = useState("");
+  /** The coupon the server accepted, with what it does to the price. */
+  const [coupon, setCoupon] = useState<LearnCouponQuote | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [checkingCoupon, setCheckingCoupon] = useState(false);
 
   // You buy as somebody. An anonymous visitor gets the sign-in modal, not a broken screen.
   useEffect(() => {
@@ -65,6 +73,20 @@ export function useCheckout(kind: "course" | "book") {
 
   useEffect(load, [load]);
 
+  async function applyCoupon() {
+    const code = couponText.trim();
+    if (code === "" || checkingCoupon) return;
+    setCheckingCoupon(true);
+    setCouponError(null);
+    try {
+      setCoupon((await learnCouponQuote(academy, slug, code)).coupon);
+    } catch (e) {
+      setCouponError(learnError(e, t));
+    } finally {
+      setCheckingCoupon(false);
+    }
+  }
+
   async function place() {
     if (!terms || !data) return;
     setPlacing(true);
@@ -73,17 +95,32 @@ export function useCheckout(kind: "course" | "book") {
       const body = { payment_method_id: methodId, accept_terms: true } as const;
       const r = isBook
         ? await learnPlaceBookOrder(academy, slug, body)
-        : await learnPlaceOrder(academy, slug, body);
+        : await learnPlaceOrder(academy, slug, {
+            ...body,
+            ...(coupon !== null ? { coupon_code: coupon.code } : {}),
+          });
+      if (r.order.status === "PAID" && nothingToPay) {
+        // The coupon covered it all, so the course is open already: it must be in their list
+        // before the player asks.
+        await refresh();
+        router.push(ownedHref);
+        return;
+      }
       router.push(href(`/orders/${r.order.order_number}`));
     } catch (e) {
       // The course went off sale while this page was open, the account was removed, the site
-      // lapsed: each is said in the site's language, with what to do next.
+      // lapsed: each is said in the site's language, with what to do next. A coupon that ran out
+      // meanwhile is taken off, so the total on screen is again the one they would pay.
+      if (learnErrorCode(e)?.startsWith("coupon_")) setCoupon(null);
       setError(learnError(e, t, t("checkout.failed")));
       setPlacing(false);
     }
   }
 
   const methods = data?.payment_methods ?? [];
+  const nothingToPay = coupon !== null && coupon.total_minor === 0;
+  /** Where "you already own this" goes: the player, or the book's downloads. */
+  const ownedHref = href(isBook ? `/b/${slug}` : `/watch/${slug}`);
 
   return {
     isBook,
@@ -103,11 +140,27 @@ export function useCheckout(kind: "course" | "book") {
     setTerms,
     placing,
     place,
-    canPlace: !placing && terms && methods.length > 0,
+    canPlace: !placing && terms && (methods.length > 0 || nothingToPay),
+    /** No box where no coupon would work, nor beside an order already made at its own price. */
+    takesCoupon: data?.takes_coupon === true && !data.open_order,
+    couponText,
+    setCouponText: (text: string) => {
+      setCouponText(text);
+      setCouponError(null);
+    },
+    coupon,
+    couponError,
+    checkingCoupon,
+    applyCoupon,
+    removeCoupon: () => {
+      setCoupon(null);
+      setCouponText("");
+      setCouponError(null);
+    },
+    nothingToPay,
     /** Where the item lives on the site. */
     itemHref: href(isBook ? `/b/${slug}` : `/c/${slug}`),
-    /** Where "you already own this" goes: the player, or the book's downloads. */
-    ownedHref: href(isBook ? `/b/${slug}` : `/watch/${slug}`),
+    ownedHref,
   };
 }
 

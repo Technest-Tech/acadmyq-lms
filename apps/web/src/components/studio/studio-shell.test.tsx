@@ -87,6 +87,9 @@ const OLD_COURSE_KEYS = [
   "lmsSite",
 ];
 
+/** Pages made for the studio: the old shell never had them. */
+const NEW_KEYS = ["lmsWhatsapp", "lmsCoupons"];
+
 const navKeys = () => Array.from(document.querySelectorAll("[data-nav]")).map((el) => el.getAttribute("data-nav"));
 const navHrefs = () => Array.from(document.querySelectorAll("[data-nav]")).map((el) => el.getAttribute("href"));
 
@@ -102,8 +105,7 @@ describe("StudioShell: nothing the old shell reached is lost", () => {
 
     // The old shell really did show this account its course pages (the comparison is not empty).
     expect(oldKeys).toEqual(expect.arrayContaining(OLD_COURSE_KEYS));
-    // The number has a page of its own here; the old shell has the school's.
-    expect(STUDIO_NAV.map((item) => item.key).filter((key) => key !== "lmsWhatsapp").sort()).toEqual([...OLD_COURSE_KEYS].sort());
+    expect(STUDIO_NAV.map((item) => item.key).filter((key) => !NEW_KEYS.includes(key)).sort()).toEqual([...OLD_COURSE_KEYS].sort());
 
     renderStudio(session);
     await screen.findByTestId("studio-shell");
@@ -139,7 +141,7 @@ describe("StudioShell: nothing the old shell reached is lost", () => {
       Array.from(document.querySelectorAll(`[data-nav-group="${name}"] [data-nav]`)).map((el) => el.getAttribute("data-nav"));
     expect(group("workspace")).toEqual(["lmsHome", "courses", "lmsLearners", "lmsSales"]);
     expect(group("platform")).toEqual(["lmsSite", "lmsPayments"]);
-    expect(group("tools")).toEqual(["lmsCodes", "lmsBooks", "lmsQuizzes", "lmsBlog", "lmsBookings"]);
+    expect(group("tools")).toEqual(["lmsCodes", "lmsCoupons", "lmsBooks", "lmsQuizzes", "lmsBlog", "lmsBookings"]);
 
     const more = screen.getByTestId("studio-more-tools");
     expect(more).toHaveAttribute("aria-expanded", "false");
@@ -253,6 +255,7 @@ describe("StudioShell: the same checks as before decide what is listed", () => {
       // The one difference, on purpose: the server opens payment methods to whoever may change them,
       // and the old shell never listed the page for that person.
       if (permission === "payment_method.manage") expected.push("lmsPayments");
+      if (permission === "course_coupon.manage") expected.push("lmsCoupons");
       expected.sort();
       old.unmount();
 

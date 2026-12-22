@@ -20,7 +20,7 @@ import { CourseStanding } from "./course-standing";
 import { CoverArt } from "./cover-art";
 import { fieldClass, StudioDisclosure, StudioField, StudioLines, StudioSwitch, textareaFieldClass } from "./fields";
 import { LessonDialog } from "./lesson-dialog";
-import { PriceInput } from "./price-field";
+import { PriceBeforeInput, PriceInput } from "./price-field";
 import { CoverUpload } from "./uploads";
 
 /** How often a course with a video still in processing is read again, so its row settles by itself. */
@@ -284,6 +284,18 @@ function Editor({ courseId }: { courseId: string }) {
               disabled={!canManage}
               onChange={(minor) => patchForm({ price_minor: minor })}
             />
+            {form.price_minor > 0 && (
+              <div className="mt-4">
+                <PriceBeforeInput
+                  key={editor.formSeed}
+                  defaultMinor={form.compare_at_minor ?? 0}
+                  priceMinor={form.price_minor}
+                  currency={course.currency}
+                  disabled={!canManage}
+                  onChange={(minor) => patchForm({ compare_at_minor: minor })}
+                />
+              </div>
+            )}
             {/* Only a priced course has a door to choose: a free one is one press for anyone. */}
             {form.price_minor > 0 && (
               <div className="border-studio-rule mt-5 border-t pt-3">

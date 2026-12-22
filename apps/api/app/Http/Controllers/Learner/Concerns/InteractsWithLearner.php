@@ -69,4 +69,15 @@ trait InteractsWithLearner
     {
         return $value === null ? null : Carbon::parse($value)->utc()->toIso8601String();
     }
+
+    /**
+     * The trainer's "price before", or null when there is nothing to cross out: none was written, or it
+     * is not above today's price. A page that gets a number may draw it; it never has to compare.
+     */
+    protected function priceBefore(object $item): ?int
+    {
+        $before = $item->compare_at_minor ?? null;
+
+        return $before !== null && (int) $before > (int) $item->price_minor ? (int) $before : null;
+    }
 }

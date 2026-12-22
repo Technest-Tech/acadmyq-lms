@@ -41,7 +41,7 @@ final class ClientDeleted
     /** Permanent deletes: listed from the audit trail, never restorable. */
     public const HARD_DELETES = [
         'teacher.delete', 'invoice.deleted', 'class_group.deleted', 'session.deleted', 'payout.deleted',
-        'lesson.delete', 'course_section.delete', 'quiz.delete', 'access_code.delete', 'level.deleted',
+        'lesson.delete', 'course_section.delete', 'quiz.delete', 'access_code.delete', 'course_coupon.delete', 'level.deleted',
         'room.deleted', 'role.delete', 'academy_holiday.deleted', 'lms_booking.delete', 'lms_booking_form.delete',
         'group_assessment.deleted',
     ];

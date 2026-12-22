@@ -102,6 +102,7 @@ use App\Http\Controllers\Lms\BlogPostController as LmsBlogPostController;
 use App\Http\Controllers\Lms\BookingFormController as LmsBookingFormController;
 use App\Http\Controllers\Lms\BookingRequestController as LmsBookingRequestController;
 use App\Http\Controllers\Lms\CodeController;
+use App\Http\Controllers\Lms\CouponController;
 use App\Http\Controllers\Lms\CourseController;
 use App\Http\Controllers\Lms\CourseMessagesController;
 use App\Http\Controllers\Lms\DashboardController as LmsDashboardController;
@@ -507,7 +508,12 @@ Route::middleware(['throttle:learn-read', 'resolve.academy', 'site.open'])->pref
         // transfer the money outside the app, upload the receipt, watch the status page. Codes are
         // untouched above — a course can offer either door, or both.
         Route::get('/checkout/{slug}', [LearnerCheckoutController::class, 'show'])->where('slug', '[a-z0-9-]+');
-        Route::post('/courses/{slug}/orders', [LearnerCheckoutController::class, 'store'])->where('slug', '[a-z0-9-]+');
+        // What a coupon takes off, before the order is placed. A tighter ceiling than reading, on both
+        // routes that answer whether a code is real, so codes cannot be found by trying them.
+        Route::middleware('throttle:learn-coupon')->group(function () {
+            Route::post('/checkout/{slug}/coupon', [LearnerCheckoutController::class, 'coupon'])->where('slug', '[a-z0-9-]+');
+            Route::post('/courses/{slug}/orders', [LearnerCheckoutController::class, 'store'])->where('slug', '[a-z0-9-]+');
+        });
 
         // The buyer's bookshelf (docs/lms/11): what they own, the download links for it, the
         // one-click claim on a free book, and the book twin of the course checkout. `/checkout/book`
@@ -1506,6 +1512,12 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::post('/courses/codes/batch', [CodeController::class, 'batch']);
         Route::patch('/courses/codes/{id}', [CodeController::class, 'update']);
         Route::delete('/courses/codes/{id}', [CodeController::class, 'destroy']);
+
+        // Coupons: a discount a learner types at checkout (docs/lms/v1 V1-10).
+        Route::get('/courses/coupons', [CouponController::class, 'index']);
+        Route::post('/courses/coupons', [CouponController::class, 'store']);
+        Route::patch('/courses/coupons/{id}', [CouponController::class, 'update'])->whereUuid('id');
+        Route::delete('/courses/coupons/{id}', [CouponController::class, 'destroy'])->whereUuid('id');
 
         // Learners + their enrollments (staff view; block / revoke access).
         Route::get('/courses/learners', [LearnerAdminController::class, 'index']);

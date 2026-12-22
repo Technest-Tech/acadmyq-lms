@@ -36,7 +36,7 @@ final class CatalogController extends Controller
             ->whereNull('c.deleted_at')
             ->orderByDesc('c.published_at')
             ->get([
-                'c.id', 'c.title', 'c.slug', 'c.subtitle', 'c.cover_image_path', 'c.price_minor', 'c.published_at',
+                'c.id', 'c.title', 'c.slug', 'c.subtitle', 'c.cover_image_path', 'c.price_minor', 'c.compare_at_minor', 'c.published_at',
                 'c.updated_at', 'c.checkout_enabled', 'c.code_enabled', 'c.level', 'c.category',
                 // The card's facts (docs/lms/09). Correlated counts, not joins: a catalogue is tens of
                 // rows, and this keeps one row per course without a group-by over every lesson.
@@ -63,6 +63,7 @@ final class CatalogController extends Controller
                 'published_at' => $this->iso($c->published_at),
                 'updated_at' => $this->iso($c->updated_at),
                 'price_minor' => (int) $c->price_minor,
+                'compare_at_minor' => $this->priceBefore($c),
                 'currency' => $currency,
                 'is_free' => (int) $c->price_minor === 0,
                 // Two chips, and only when the client set them (docs/lms/09 §3). The catalogue's
@@ -130,7 +131,7 @@ final class CatalogController extends Controller
             ->where('status', 'PUBLISHED')
             ->whereNull('deleted_at')
             ->first([
-                'id', 'title', 'slug', 'subtitle', 'description', 'cover_image_path', 'price_minor',
+                'id', 'title', 'slug', 'subtitle', 'description', 'cover_image_path', 'price_minor', 'compare_at_minor',
                 'published_at', 'updated_at', 'checkout_enabled', 'code_enabled',
                 'level', 'category', 'outcomes', 'requirements', 'audience',
             ]);
@@ -172,6 +173,7 @@ final class CatalogController extends Controller
                 'published_at' => $this->iso($course->published_at),
                 'updated_at' => $this->iso($course->updated_at),
                 'price_minor' => (int) $course->price_minor,
+                'compare_at_minor' => $this->priceBefore($course),
                 'currency' => $this->academyCurrency($academyId),
                 'is_free' => (int) $course->price_minor === 0,
                 'level' => $course->level,

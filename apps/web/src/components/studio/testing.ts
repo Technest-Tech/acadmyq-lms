@@ -14,6 +14,7 @@ export const TRAINER_PERMISSIONS = [
   "course.manage",
   "learner.read",
   "access_code.manage",
+  "course_coupon.manage",
   "course_order.read",
   "course_order.manage",
   "booking.read",

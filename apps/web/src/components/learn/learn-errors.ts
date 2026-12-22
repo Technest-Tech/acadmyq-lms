@@ -47,6 +47,13 @@ const BY_CODE = {
   item_is_free: "errors.itemIsFree",
   book_access_revoked: "errors.bookAccessRevoked",
   already_owned: "errors.alreadyOwned",
+  // a coupon
+  coupon_invalid: "errors.couponInvalid",
+  coupon_expired: "errors.couponExpired",
+  coupon_other_course: "errors.couponOtherCourse",
+  coupon_already_used: "errors.couponAlreadyUsed",
+  coupon_used_up: "errors.couponUsedUp",
+  coupon_order_open: "errors.couponOrderOpen",
   // an order
   no_payment_method: "errors.noPaymentMethod",
   payment_method_unavailable: "errors.paymentMethodUnavailable",

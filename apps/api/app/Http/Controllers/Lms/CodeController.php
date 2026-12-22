@@ -150,20 +150,6 @@ final class CodeController extends Controller
 
     // ── internals ────────────────────────────────────────────────────────────
 
-    /**
-     * Until when a code given `$expires` works. A bare day ("2027-01-15", what the form sends) is
-     * its LAST day, so it ends with that day on the academy's clock. A full moment is kept as it is.
-     */
-    private function lastMoment(string $academyId, ?string $expires): ?string
-    {
-        if ($expires === null || preg_match('/^\d{4}-\d{2}-\d{2}$/', $expires) !== 1) {
-            return $expires;
-        }
-        $timezone = (string) (DB::table('academies')->where('id', $academyId)->value('timezone') ?: 'UTC');
-
-        return Carbon::parse($expires, $timezone)->setTime(23, 59, 59)->utc()->toIso8601String();
-    }
-
     /** @return array<string,mixed> */
     private function present(object $c): array
     {

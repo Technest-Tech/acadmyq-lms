@@ -139,6 +139,11 @@ class AppServiceProvider extends ServiceProvider
             Limit::perHour(20)->by('booking|'.$perTenant($request)),
         ]);
 
+        // Counted per signed-in learner, not per address: on a launch day many buyers share one mobile
+        // carrier's address, and an account is what trying codes costs.
+        RateLimiter::for('learn-coupon', fn (Request $request) => Limit::perMinute(20)
+            ->by('coupon|'.$perTenant($request).'|'.sha1((string) $request->bearerToken())));
+
         // The free preview lesson's playback (docs/lms/14 R4): an anonymous read whose answer is a
         // signed URL to a video file. The page asks once per opened preview, so this is far above
         // one person's browsing — and it is per IP, which on a mobile carrier is many people behind

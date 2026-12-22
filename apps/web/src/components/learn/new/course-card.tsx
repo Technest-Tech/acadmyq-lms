@@ -27,31 +27,44 @@ function useCourseHref(): (course: Pick<LearnCourseCard, "id" | "slug">) => stri
 
 /**
  * The price, "free", or that it is not on sale. The server's verdict comes first: a price beside a
- * course nobody can get right now looks like something to buy.
+ * course nobody can get right now looks like something to buy. A price before the discount stands
+ * crossed out beside it.
  */
 export function LearnPrice({
   course,
   className,
 }: {
-  course: Pick<LearnCourseCard, "available" | "is_free" | "price_minor" | "currency">;
+  course: Pick<
+    LearnCourseCard,
+    "available" | "is_free" | "price_minor" | "compare_at_minor" | "currency"
+  >;
   className?: string;
 }) {
   const t = useTranslations("learn");
   const price = useCoursePrice();
+  const before = course.compare_at_minor ?? null;
 
   if (course.available === false) {
     return <span className="text-learn-muted text-[0.9375rem]">{t("catalog.notOnSale")}</span>;
   }
+  const amount = course.is_free ? t("catalog.free") : price(course);
+  const tone = course.is_free ? "text-learn-ok" : "text-learn-ink";
+  if (before === null) {
+    return (
+      <bdi className={cn("font-learn text-lg font-bold whitespace-nowrap", tone, className)}>
+        {amount}
+      </bdi>
+    );
+  }
+  // Sized from this price, whatever size the page gives it.
   return (
-    <bdi
-      className={cn(
-        "font-learn text-lg font-bold whitespace-nowrap",
-        course.is_free ? "text-learn-ok" : "text-learn-ink",
-        className,
-      )}
-    >
-      {course.is_free ? t("catalog.free") : price(course)}
-    </bdi>
+    <span className={cn("font-learn text-lg", className)}>
+      <bdi className={cn("font-bold whitespace-nowrap", tone)}>{amount}</bdi>{" "}
+      <s className="text-learn-muted text-[max(0.65em,0.875rem)] whitespace-nowrap">
+        <span className="sr-only">{t("catalog.priceBefore")} </span>
+        <bdi>{price({ price_minor: before, currency: course.currency })}</bdi>
+      </s>
+    </span>
   );
 }
 

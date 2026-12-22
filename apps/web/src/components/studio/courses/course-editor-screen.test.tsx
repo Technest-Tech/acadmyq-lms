@@ -217,6 +217,14 @@ describe("the bar that stays", () => {
     expect(await bar().findByRole("button", { name: C.editor.unpublish })).toBeInTheDocument();
   });
 
+  it("saves a price before the discount, from the field beside the price", async () => {
+    const user = await open();
+    const before = screen.getByLabelText(new RegExp(S.price.beforeLabel.split(" (")[0]!));
+    await user.type(before, "900");
+    await user.click(bar().getByTestId("save-course"));
+    await waitFor(() => expect(api.updateCourse).toHaveBeenLastCalledWith("c1", expect.objectContaining({ compare_at_minor: 90_000 })));
+  });
+
   it("does not publish what it could not save", async () => {
     vi.mocked(api.updateCourse).mockRejectedValue(new Error("no"));
     const user = await open();

@@ -1,9 +1,9 @@
 "use client";
 
-import { Download, Play } from "lucide-react";
+import { Download, Play, X } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { useLearn, useLearnHref } from "@/components/learn/context";
 import { CourseCover } from "@/components/learn/new/art";
 import {
@@ -18,6 +18,7 @@ import {
   LearnEmpty,
   LearnFailed,
   LearnNote,
+  learnFieldClass,
 } from "@/components/learn/new/ui";
 import { useCoursePrice } from "@/components/learn/storefront";
 import {
@@ -85,7 +86,7 @@ export function LearnCheckoutPage({ kind }: { kind: "course" | "book" }) {
       </h1>
 
       <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1.7fr)_minmax(19rem,1fr)] lg:gap-14">
-        <Summary data={data} isBook={isBook} />
+        <Summary checkout={checkout} data={data} />
         <div className="min-w-0 lg:col-start-1 lg:row-start-1">
           {data.open_order ? <Resume data={data} /> : <Form checkout={checkout} />}
         </div>
@@ -96,16 +97,19 @@ export function LearnCheckoutPage({ kind }: { kind: "course" | "book" }) {
 
 // ── what is being bought ──────────────────────────────────────────────────────
 
-function Summary({ data, isBook }: { data: LearnCheckout; isBook: boolean }) {
+function Summary({ checkout, data }: { checkout: Checkout; data: LearnCheckout }) {
   const t = useTranslations("learn");
   const { siteName } = useLearn();
   const price = useCoursePrice();
+  const { isBook, coupon, takesCoupon } = checkout;
   const { course, buyer, open_order: open } = data;
-  // An order already open keeps the price it was made at.
-  const total = {
-    price_minor: open?.price_minor ?? course.price_minor,
-    currency: open?.currency ?? data.currency ?? "EGP",
-  };
+  const currency = open?.currency ?? data.currency ?? "EGP";
+  const money = (minor: number) => price({ price_minor: minor, currency });
+  // An order already open keeps the price it was made at, coupon and all.
+  const cut = open
+    ? { list: open.list_price_minor ?? open.price_minor, off: open.discount_minor ?? 0 }
+    : { list: coupon?.list_price_minor ?? course.price_minor, off: coupon?.discount_minor ?? 0 };
+  const total = open?.price_minor ?? coupon?.total_minor ?? course.price_minor;
 
   return (
     <aside
@@ -133,9 +137,20 @@ function Summary({ data, isBook }: { data: LearnCheckout; isBook: boolean }) {
         </div>
       </div>
 
-      <div className="border-learn-rule mt-4 flex flex-wrap items-baseline justify-between gap-x-4 border-t pt-4 lg:mt-5 lg:pt-5">
-        <span className="font-bold">{t("checkout.total")}</span>
-        <bdi className="font-learn text-2xl font-bold whitespace-nowrap">{price(total)}</bdi>
+      <div className="border-learn-rule mt-4 space-y-2 border-t pt-4 lg:mt-5 lg:pt-5">
+        {takesCoupon && <Coupon checkout={checkout} />}
+        {cut.off > 0 && (
+          <>
+            <Amount label={t("coupon.priceBefore")}>{money(cut.list)}</Amount>
+            <Amount label={t("coupon.discount")} className="text-learn-ok">
+              {`\u2212${money(cut.off)}`}
+            </Amount>
+          </>
+        )}
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4" aria-live="polite">
+          <span className="font-bold">{t("checkout.total")}</span>
+          <bdi className="font-learn text-2xl font-bold whitespace-nowrap">{money(total)}</bdi>
+        </div>
       </div>
 
       {buyer && (
@@ -150,6 +165,101 @@ function Summary({ data, isBook }: { data: LearnCheckout; isBook: boolean }) {
         </div>
       )}
     </aside>
+  );
+}
+
+function Amount({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <p className={cn("flex flex-wrap items-baseline justify-between gap-x-4", className)}>
+      <span>{label}</span>
+      <bdi className="font-learn font-bold whitespace-nowrap">{children}</bdi>
+    </p>
+  );
+}
+
+/** The box for a coupon, and then the coupon itself, with a way to take it off again. */
+function Coupon({ checkout }: { checkout: Checkout }) {
+  const t = useTranslations("learn");
+  const id = useId();
+  const { coupon, couponText, couponError } = checkout;
+
+  if (coupon !== null) {
+    return (
+      <div className="flex items-center justify-between gap-3 pb-1">
+        <p className="min-w-0">
+          {t("coupon.label")}{" "}
+          <bdi className="font-bold break-all" data-testid="coupon-applied">
+            {coupon.code}
+          </bdi>
+        </p>
+        <LearnButton
+          kind="quiet"
+          size="md"
+          icon={X}
+          className="-me-2 shrink-0"
+          disabled={checkout.placing}
+          onClick={checkout.removeCoupon}
+        >
+          {t("coupon.remove")}
+        </LearnButton>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      className="pb-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void checkout.applyCoupon();
+      }}
+    >
+      <label htmlFor={id} className="mb-2 block font-bold">
+        {t("coupon.label")}
+      </label>
+      <div className="flex gap-2">
+        <input
+          id={id}
+          value={couponText}
+          onChange={(e) => checkout.setCouponText(e.target.value)}
+          maxLength={40}
+          autoComplete="off"
+          autoCapitalize="characters"
+          spellCheck={false}
+          dir="auto"
+          aria-invalid={couponError !== null}
+          aria-describedby={couponError === null ? undefined : `${id}-error`}
+          className={cn(
+            learnFieldClass,
+            "h-12 min-w-0 flex-1",
+            couponError !== null && "border-learn-bad",
+          )}
+        />
+        <LearnButton
+          type="submit"
+          kind="outline"
+          size="md"
+          className="h-12 shrink-0"
+          loading={checkout.checkingCoupon}
+          disabled={couponText.trim() === ""}
+        >
+          {t("coupon.apply")}
+        </LearnButton>
+      </div>
+      {couponError !== null && (
+        <p id={`${id}-error`} role="alert" className="text-learn-bad mt-2 text-[0.9375rem]">
+          {couponError}
+        </p>
+      )}
+    </form>
   );
 }
 
@@ -179,9 +289,9 @@ function Resume({ data }: { data: LearnCheckout }) {
 function Form({ checkout }: { checkout: Checkout }) {
   const t = useTranslations("learn");
   const href = useLearnHref();
-  const { isBook, methods, methodId, terms, error } = checkout;
+  const { isBook, methods, terms, error, nothingToPay } = checkout;
 
-  if (methods.length === 0) {
+  if (methods.length === 0 && !nothingToPay) {
     return (
       <LearnEmpty title={t(isBook ? "books.notSold" : "checkout.noMethods")}>
         <LearnButton kind="outline" size="md" href={href("/contact")}>
@@ -199,32 +309,11 @@ function Form({ checkout }: { checkout: Checkout }) {
         void checkout.place();
       }}
     >
-      <fieldset className="min-w-0">
-        <legend className="font-learn mb-4 text-xl leading-[1.5] font-bold">
-          {t("checkout.chooseMethod")}
-        </legend>
-        <div className="border-learn-rule rounded-learn divide-learn-rule divide-y overflow-hidden border">
-          {methods.map((method) => (
-            <Method
-              key={method.id}
-              method={method}
-              selected={methodId === method.id}
-              onSelect={() => checkout.setMethodId(method.id)}
-            />
-          ))}
-        </div>
-      </fieldset>
-
-      <section>
-        <h2 className="mb-3 text-xl leading-[1.5] font-bold">{t("new.checkout.next")}</h2>
-        <Steps>
-          {[
-            t("checkout.step1"),
-            t("checkout.step2"),
-            t(isBook ? "new.checkout.step3Book" : "checkout.step3"),
-          ]}
-        </Steps>
-      </section>
+      {nothingToPay ? (
+        <LearnNote tone="ok">{t("coupon.nothingToPay")}</LearnNote>
+      ) : (
+        <Transfer checkout={checkout} />
+      )}
 
       <div>
         {/* Consent is recorded on the order, not assumed (docs/lms/10 §3). */}
@@ -255,13 +344,52 @@ function Form({ checkout }: { checkout: Checkout }) {
           disabled={!checkout.canPlace}
           className="mt-4 w-full sm:w-auto sm:min-w-64"
         >
-          {t("checkout.placeOrder")}
+          {t(nothingToPay ? "coupon.open" : "checkout.placeOrder")}
         </LearnButton>
-        <p className="text-learn-muted mt-3 text-[0.9375rem] leading-relaxed">
-          {t("checkout.placeHint")}
-        </p>
+        {!nothingToPay && (
+          <p className="text-learn-muted mt-3 text-[0.9375rem] leading-relaxed">
+            {t("checkout.placeHint")}
+          </p>
+        )}
       </div>
     </form>
+  );
+}
+
+/** Where the money goes, and what happens after it is sent. */
+function Transfer({ checkout }: { checkout: Checkout }) {
+  const t = useTranslations("learn");
+  const { isBook, methods, methodId } = checkout;
+
+  return (
+    <>
+      <fieldset className="min-w-0">
+        <legend className="font-learn mb-4 text-xl leading-[1.5] font-bold">
+          {t("checkout.chooseMethod")}
+        </legend>
+        <div className="border-learn-rule rounded-learn divide-learn-rule divide-y overflow-hidden border">
+          {methods.map((method) => (
+            <Method
+              key={method.id}
+              method={method}
+              selected={methodId === method.id}
+              onSelect={() => checkout.setMethodId(method.id)}
+            />
+          ))}
+        </div>
+      </fieldset>
+
+      <section>
+        <h2 className="mb-3 text-xl leading-[1.5] font-bold">{t("new.checkout.next")}</h2>
+        <Steps>
+          {[
+            t("checkout.step1"),
+            t("checkout.step2"),
+            t(isBook ? "new.checkout.step3Book" : "checkout.step3"),
+          ]}
+        </Steps>
+      </section>
+    </>
   );
 }
 

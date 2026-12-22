@@ -108,7 +108,11 @@ final class CourseOrders
      *
      * @param  object  $item  the courses / digital_products row (id, title, slug, price_minor)
      * @param  object  $learner  the learners row / model (id, full_name, email, phone)
+     *                           A coupon is taken under its own lock, after the pair's, and what it takes off is written on the
+     *                           order: changing or deleting the coupon later leaves the order as it is. A coupon that covers the
+     *                           whole price leaves nothing to pay, so the order is born PAID and the course opens with it.
      * @param  'COURSE'|'PRODUCT'  $itemType  which table $item came from
+     * @param  ?string  $couponCode  a course only: coupons are for courses
      * @return object the course_orders row
      */
     public function place(
@@ -118,21 +122,31 @@ final class CourseOrders
         string $currency,
         ?string $paymentMethodId = null,
         string $itemType = 'COURSE',
+        ?string $couponCode = null,
     ): object {
         $learnerId = (string) ($learner->id ?? $learner->getKey());
         $itemId = (string) $item->id;
 
         $this->lockPair($learnerId, $itemId);
 
+        $couponCode = $itemType === 'COURSE' ? Coupons::normalise($couponCode) : '';
+
         $existing = $this->liveOrder($learnerId, $itemType, $itemId);
         if ($existing !== null) {
+            $this->assertSameCoupon($existing, $couponCode);
+
             return $this->resume($existing, $paymentMethodId);
+        }
+
+        $coupon = $couponCode === '' ? null : Coupons::take($academyId, $item, $learnerId, $couponCode);
+        if ($coupon !== null && $coupon['total_minor'] === 0) {
+            $this->assertMayOpenFree($learnerId, $itemId);
         }
 
         try {
             // Its own savepoint: a unique violation aborts the PostgreSQL transaction it happens in,
             // and the request still has an answer to give. The order number goes back with it.
-            $id = DB::transaction(function () use ($academyId, $item, $learner, $learnerId, $currency, $paymentMethodId, $itemType): string {
+            $id = DB::transaction(function () use ($academyId, $item, $learner, $learnerId, $currency, $paymentMethodId, $itemType, $coupon): string {
                 $id = (string) Str::uuid();
                 $number = (string) DB::selectOne(
                     'select app.next_course_order_number(?) as n',
@@ -156,7 +170,12 @@ final class CourseOrders
                     // Exactly one of these is non-null; the DB's course_orders_item_chk says the same thing.
                     'course_id' => $itemType === 'COURSE' ? $item->id : null,
                     'product_id' => $itemType === 'PRODUCT' ? $item->id : null,
-                    'price_minor' => (int) $item->price_minor,
+                    // What is due. What it was before the coupon stays beside it.
+                    'price_minor' => $coupon['total_minor'] ?? (int) $item->price_minor,
+                    'list_price_minor' => (int) $item->price_minor,
+                    'discount_minor' => $coupon['discount_minor'] ?? 0,
+                    'coupon_id' => $coupon['id'] ?? null,
+                    'coupon_code' => $coupon['code'] ?? null,
                     'currency' => $currency,
                     'status' => 'AWAITING_PAYMENT',
                     'channel' => 'MANUAL',
@@ -182,12 +201,75 @@ final class CourseOrders
         }
 
         $order = $this->find($id);
+        if ($coupon !== null && $coupon['total_minor'] === 0) {
+            return $this->openFree($academyId, $order);
+        }
 
         $item = $this->item($order);
         $this->notifyStaff($academyId, self::STAFF_ORDER_PLACED, $order, $item);
         $this->messageLearner($academyId, $order, $item, 'ORDER_PLACED');
 
         return $order;
+    }
+
+    /**
+     * "Buy" leads back to the order already there, at the price it was made at. Someone who typed a
+     * coupon must not be walked into a dearer order without a word: they are told which order to
+     * cancel first.
+     */
+    private function assertSameCoupon(object $existing, string $couponCode): void
+    {
+        if ($couponCode !== '' && $couponCode !== (string) $existing->coupon_code) {
+            Refusal::field('coupon_code', 'coupon_order_open',
+                'You already have order '.$existing->order_number.' for this course. Cancel it to use a coupon.',
+                ['order_number' => (string) $existing->order_number]);
+        }
+    }
+
+    /**
+     * A full coupon opens the course with nobody's approval, so it must not undo a decision the desk
+     * made: access it took back stays taken back, as with a free course
+     * (RedemptionController::enrollFree).
+     */
+    private function assertMayOpenFree(string $learnerId, string $courseId): void
+    {
+        $revoked = DB::table('enrollments')
+            ->where('learner_id', $learnerId)
+            ->where('course_id', $courseId)
+            ->where('status', '!=', 'ACTIVE')
+            ->exists();
+        if ($revoked) {
+            Refusal::because('access_revoked', 'Your access to this course was revoked.', 403);
+        }
+    }
+
+    /** Settle an order a coupon covered in full: nothing to transfer, nothing to review, the course opens. */
+    private function openFree(string $academyId, object $order): object
+    {
+        DB::table('course_orders')->where('id', $order->id)->update([
+            'status' => 'PAID',
+            'confirmed_at' => now(),
+            // No money is sent anywhere, so no receiving account belongs on it.
+            'payment_method_id' => null,
+            'payment_method_type' => null,
+            'updated_at' => now(),
+        ]);
+        $this->grantAccess($academyId, $order, (string) $order->id);
+
+        $order = $this->find((string) $order->id);
+        $item = $this->item($order);
+        $this->notifyStaff($academyId, self::STAFF_ORDER_PLACED, $order, $item);
+        $this->notifyLearner($academyId, $order, $item, 'ORDER_APPROVED');
+        Audit::log('course_order.coupon_free', 'course_order', (string) $order->id, $academyId, null, 'LEARNER',
+            after: ['status' => 'PAID', 'coupon' => $order->coupon_code, 'discount_minor' => (int) $order->discount_minor]);
+
+        return $order;
+    }
+
+    /** A coupon covered the whole price: there was nothing to pay. */
+    private function coveredByCoupon(object $order): bool
+    {
+        return $order->coupon_code !== null && (int) $order->price_minor === 0;
     }
 
     /** Hand back an order the learner already has, on the receiving account they just picked. */
@@ -861,7 +943,11 @@ final class CourseOrders
         // The same news by email, to the owner: the page above is only seen by someone who opens it.
         app(LmsMail::class)->owner(
             $academyId,
-            $type === self::STAFF_RECEIPT_UPLOADED ? 'owner_receipt_uploaded' : 'owner_order_placed',
+            match (true) {
+                $type === self::STAFF_RECEIPT_UPLOADED => 'owner_receipt_uploaded',
+                $this->coveredByCoupon($order) => 'owner_order_free',
+                default => 'owner_order_placed',
+            },
             [
                 'order' => (string) $order->order_number,
                 'item' => $item['title'],
@@ -875,6 +961,7 @@ final class CourseOrders
                     ['buyer', (string) $order->buyer_name],
                     ['email', (string) $order->buyer_email],
                     ['phone', (string) $order->buyer_phone],
+                    ['coupon', (string) $order->coupon_code],
                 ],
                 'localized' => fn (string $locale): array => [
                     'facts' => [['amount', LmsMail::money((int) $order->price_minor, (string) $order->currency, $locale)]],
@@ -944,7 +1031,11 @@ final class CourseOrders
         $template = match ($type) {
             'ORDER_PLACED' => 'order_placed',
             'RECEIPT_RECEIVED' => 'receipt_received',
-            'ORDER_APPROVED' => $isProduct ? 'product_approved' : 'order_approved',
+            'ORDER_APPROVED' => match (true) {
+                $isProduct => 'product_approved',
+                $this->coveredByCoupon($order) => 'order_free',
+                default => 'order_approved',
+            },
             'ORDER_REJECTED' => 'order_rejected',
             'ORDER_REFUNDED' => 'order_refunded',
             default => null,

@@ -47,6 +47,7 @@ does not.
 | `orders/` | `/lms/sales`: `orders-screen.tsx`, and `order-dialog.tsx`, the studio's one order window (the overview opens it too). |
 | `learners/` | `/lms/learners`: `learners-screen.tsx`, `learner-dialog.tsx`. |
 | `codes/` | `/lms/codes`: `codes-screen.tsx`, `create-codes-dialog.tsx`. |
+| `coupons/` | `/lms/coupons`: `coupons-screen.tsx`, `coupon-dialog.tsx` (a new coupon and a change to one). |
 | `site/` | "Customise my site" (`site-screen.tsx`), its controls (`site-fields.tsx`) and the preview (`site-preview.tsx`). |
 | `payments/` | The receiving accounts: `payments-screen.tsx` and its dialog. |
 | `whatsapp/` | `/lms/whatsapp`: `whatsapp-screen.tsx`, the trainer's number and the order messages; only on a plan with WhatsApp. |

@@ -49,6 +49,7 @@ final class OrderController extends Controller
             ->leftJoin('learners as l', 'l.id', '=', 'o.learner_id')
             ->select([
                 'o.id', 'o.order_number', 'o.status', 'o.channel', 'o.price_minor', 'o.currency',
+                'o.list_price_minor', 'o.discount_minor', 'o.coupon_code',
                 'o.payment_method_type', 'o.buyer_name', 'o.buyer_email', 'o.buyer_phone',
                 'o.rejection_reason', 'o.submitted_at', 'o.confirmed_at', 'o.created_at',
                 'o.item_type', 'o.course_id', 'o.product_id',
@@ -434,6 +435,11 @@ final class OrderController extends Controller
             'status' => (string) $r->status,
             'channel' => (string) $r->channel,
             'price_minor' => (int) $r->price_minor,
+            // Before the coupon, what came off, and which code. An order from before coupons kept no
+            // list price: what it cost is what was due.
+            'list_price_minor' => (int) ($r->list_price_minor ?? $r->price_minor),
+            'discount_minor' => (int) $r->discount_minor,
+            'coupon_code' => $r->coupon_code,
             'currency' => (string) $r->currency,
             'payment_method_type' => $r->payment_method_type,
             'buyer_name' => $r->buyer_name,

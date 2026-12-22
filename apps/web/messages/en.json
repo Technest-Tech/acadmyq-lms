@@ -638,6 +638,7 @@
         "course_section_delete": "Course section",
         "quiz_delete": "Quiz",
         "access_code_delete": "Access code",
+        "course_coupon_delete": "Coupon",
         "level_deleted": "Level",
         "room_deleted": "Room",
         "role_delete": "Role",
@@ -6750,6 +6751,9 @@
       "access_code_batch": "Access codes generated",
       "access_code_update": "Access code updated",
       "access_code_delete": "Access code deleted",
+      "course_coupon_create": "Coupon created",
+      "course_coupon_update": "Coupon updated",
+      "course_coupon_delete": "Coupon deleted",
       "quiz_create": "Quiz created",
       "lms_limits_set": "Capacity caps changed",
       "lms_subdomain_set": "Course site changed",
@@ -7434,7 +7438,8 @@
       "archived": "Course archived.",
       "deleted": "Course deleted.",
       "lessonAdded": "Lesson added.",
-      "failed": "Something went wrong. Please try again."
+      "failed": "Something went wrong. Please try again.",
+      "couponCodeTaken": "You already have a coupon with this code. Choose another."
     },
     "tabs": {
       "courses": "Courses",
@@ -7762,6 +7767,12 @@
       "codeInactive": "This code has been switched off. Ask whoever gave it to you for a new one.",
       "codeExpired": "This code has expired. Ask whoever gave it to you for a new one.",
       "codeUsedUp": "This code has been used as many times as it allows. Ask whoever gave it to you for another.",
+      "couponInvalid": "This coupon is not correct or no longer works. Check the letters and numbers and type it as you received it.",
+      "couponExpired": "This coupon has expired.",
+      "couponOtherCourse": "This coupon is for another course.",
+      "couponAlreadyUsed": "You have already used this coupon. It works once per student.",
+      "couponUsedUp": "This coupon has been used as many times as it allows.",
+      "couponOrderOpen": "You already have order {number} open for this course. Cancel it first, then order again with the coupon.",
       "codeNoCourses": "This code doesn't open any course right now. Contact the academy, or buy the course from its page.",
       "courseNotFound": "This course is not on the site. Open the courses page and choose another.",
       "lessonNotFound": "This lesson is no longer available. Refresh the page and choose another one.",
@@ -7905,6 +7916,15 @@
       "done": "Start learning",
       "signInFirst": "Sign in or create an account, then enter your code."
     },
+    "coupon": {
+      "label": "Coupon",
+      "apply": "Apply",
+      "remove": "Remove",
+      "priceBefore": "Price before the coupon",
+      "discount": "Discount",
+      "nothingToPay": "The coupon covers the whole price: there is nothing to transfer, and the course opens right away.",
+      "open": "Open the course"
+    },
     "catalog": {
       "title": "Courses",
       "subtitle": "Browse the catalogue and pick where to start.",
@@ -7931,6 +7951,7 @@
       "clearAll": "Clear all",
       "access": "Access",
       "price": "Price",
+      "priceBefore": "Price before the discount",
       "priceAll": "All prices",
       "priceFree": "Free",
       "pricePaid": "Paid",
@@ -10241,6 +10262,7 @@
       "access_code": "Access codes",
       "learner": "Learners",
       "course_order": "Course orders",
+      "course_coupon": "Course coupons",
       "payment_method": "Receiving accounts",
       "room": "Video classroom",
       "recording": "Recordings",
@@ -10576,6 +10598,10 @@
       "course_order_manage": {
         "label": "Manage course orders",
         "desc": "Approve transfer receipts, refund, and remove access"
+      },
+      "course_coupon_manage": {
+        "label": "Manage discount coupons",
+        "desc": "Create, change and switch off course discount coupons"
       },
       "payment_method_manage": {
         "label": "Manage receiving accounts",
@@ -15077,7 +15103,10 @@
       "price": {
         "title": "Course price",
         "label": "Price ({currency})",
-        "hint": "Type 0 if the course is free."
+        "hint": "Type 0 if the course is free.",
+        "beforeLabel": "Price before the discount ({currency})",
+        "beforeHint": "Shown crossed out beside the price on your site.",
+        "beforeTooLow": "It will not show on your site: it is not above the current price."
       },
       "channels": {
         "title": "How a learner gets the course",
@@ -15136,6 +15165,7 @@
       "lmsPayments": "Payment methods",
       "lmsWhatsapp": "WhatsApp",
       "lmsCodes": "Access codes",
+      "lmsCoupons": "Discount coupons",
       "lmsBooks": "Books & PDFs",
       "lmsQuizzes": "Quizzes",
       "lmsBlog": "Blog",
@@ -15187,7 +15217,10 @@
         "paid": "The order was accepted and marked paid",
         "refunded": "The money was refunded",
         "cancelled": "The order was cancelled"
-      }
+      },
+      "listPrice": "Price before the coupon",
+      "coupon": "Coupon",
+      "couponOff": "{code}, {amount} off"
     },
     "next": {
       "publish": "Publish a course first, then share your site's link with your learners.",
@@ -15606,6 +15639,70 @@
       "madeHint": "Copy the codes and send them to your learners. You can always find them on this page.",
       "copyAll": "{count, plural, one {Copy the code} other {Copy all codes}}",
       "done": "Done"
+    },
+    "coupons": {
+      "create": "New coupon",
+      "subtitle": "A code a learner types when buying to lower the price.",
+      "tabs": "Coupon status",
+      "tab": {
+        "valid": "Working now",
+        "over": "Not working"
+      },
+      "state": {
+        "active": "Working",
+        "inactive": "Switched off",
+        "expired": "Expired",
+        "used": "Used up"
+      },
+      "search": "Search coupons",
+      "searchPlaceholder": "Coupon or course",
+      "column": {
+        "code": "Coupon",
+        "off": "Discount",
+        "course": "Course",
+        "uses": "Uses",
+        "state": "Status",
+        "actions": "Actions"
+      },
+      "allCourses": "All courses",
+      "until": "Works until",
+      "noEnd": "No end date",
+      "openUses": "{used}, no limit",
+      "usedOf": "{used} of {limit}",
+      "copy": "Copy coupon {code}",
+      "options": "Options for coupon {code}",
+      "edit": "Edit",
+      "switchOff": "Switch off",
+      "switchOn": "Switch on",
+      "delete": "Delete",
+      "failed": "Could not load coupons.",
+      "empty": "No coupons yet",
+      "emptyHint": "Make a discount for a campaign or your followers: a percentage or an amount, on one course or on all of them.",
+      "emptyTab": "No coupons with this status",
+      "confirmDelete": "Delete this coupon?",
+      "deleteBody": "It is deleted for good and stops working. Orders that used it keep their price.",
+      "editTitle": "Edit coupon {code}",
+      "form": {
+        "code": "Coupon",
+        "codeHint": "Letters and numbers without spaces, 3 to 40. It cannot be changed later.",
+        "kind": "Kind of discount",
+        "percent": "Percentage",
+        "amount": "Amount",
+        "percentValue": "Discount (%)",
+        "percentHint": "From 1 to 100. With 100 the course opens right away with no payment.",
+        "amountValue": "Discount ({currency})",
+        "amountHint": "If it is more than the course price, the course opens right away with no payment.",
+        "course": "Works on",
+        "courseHint": "For paid courses, not books.",
+        "ends": "Last day (optional)",
+        "endsHint": "It works until this day ends.",
+        "maxUses": "Most times it can be used (optional)",
+        "maxUsesHint": "Leave it empty for no limit.",
+        "once": "Each learner can use it once. A cancelled order does not count.",
+        "ordersStay": "Changes apply to new orders. Earlier orders keep their price.",
+        "submit": "Create",
+        "save": "Save"
+      }
     },
     "overview": {
       "greeting": "Welcome, {name}",

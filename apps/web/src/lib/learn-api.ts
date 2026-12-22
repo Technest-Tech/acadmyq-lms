@@ -346,6 +346,8 @@ export interface LearnCourseCard {
   updated_at?: string | null;
   /** One-off unlock price in integer minor units, in the academy's currency. 0 = free. */
   price_minor: number;
+  /** The price before the discount, shown crossed out. Null when there is none to show. */
+  compare_at_minor?: number | null;
   currency: string;
   is_free: boolean;
   /** How this course may be unlocked (docs/lms/10 §1). Optional: an older API build omits them. */
@@ -415,6 +417,8 @@ export interface LearnCourseDetail {
     updated_at?: string | null;
     /** One-off unlock price in integer minor units, in the academy's currency. 0 = free. */
     price_minor: number;
+    /** The price before the discount, shown crossed out. Null when there is none to show. */
+    compare_at_minor?: number | null;
     currency: string;
     is_free: boolean;
     checkout_enabled?: boolean;
@@ -706,7 +710,12 @@ export interface LearnOrder {
   id: string;
   order_number: string;
   status: LearnOrderStatus;
+  /** What is due, after the coupon if there was one. */
   price_minor: number;
+  /** What the coupon took off: `list_price_minor` − `discount_minor` = `price_minor`. */
+  list_price_minor?: number;
+  discount_minor?: number;
+  coupon_code?: string | null;
   currency: string;
   channel: "MANUAL" | "GATEWAY";
   payment_method_id: string | null;
@@ -774,7 +783,10 @@ export interface LearnCheckout {
     subtitle: string | null;
     cover_image_path: string | null;
     price_minor: number;
+    compare_at_minor?: number | null;
   };
+  /** A coupon works on this course today: only then is there a box to type one in. */
+  takes_coupon?: boolean;
   currency?: string;
   payment_methods?: LearnPaymentMethod[];
   /**
@@ -792,11 +804,33 @@ export function learnCheckout(academy: string, slug: string): Promise<LearnCheck
 export function learnPlaceOrder(
   academy: string,
   slug: string,
-  input: { payment_method_id?: string | null; accept_terms: true },
+  input: { payment_method_id?: string | null; accept_terms: true; coupon_code?: string },
 ): Promise<{ ok: boolean; order: LearnOrder }> {
   return learnFetch(academy, `/courses/${slug}/orders`, {
     method: "POST",
     body: JSON.stringify(input),
+  });
+}
+
+/** What a coupon does to one course's price, for this learner, right now. */
+export interface LearnCouponQuote {
+  /** As the trainer wrote it. */
+  code: string;
+  list_price_minor: number;
+  discount_minor: number;
+  /** 0 when the coupon covers the whole price: there is nothing to pay. */
+  total_minor: number;
+}
+
+/** Asks only: the coupon is taken when the order is placed. */
+export function learnCouponQuote(
+  academy: string,
+  slug: string,
+  couponCode: string,
+): Promise<{ coupon: LearnCouponQuote }> {
+  return learnFetch(academy, `/checkout/${slug}/coupon`, {
+    method: "POST",
+    body: JSON.stringify({ coupon_code: couponCode }),
   });
 }
 
@@ -922,6 +956,8 @@ export interface LearnProductCard {
   preview_count: number | null;
   owner_count: number | null;
   price_minor: number;
+  /** The price before the discount, shown crossed out. Null when there is none to show. */
+  compare_at_minor?: number | null;
   currency: string;
   is_free: boolean;
   checkout_enabled: boolean;

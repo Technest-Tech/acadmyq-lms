@@ -111,8 +111,24 @@ describe("the book's own fields", () => {
       title: "Second edition",
       description: "What it covers",
       price_minor: 25_000,
+      compare_at_minor: null,
     });
     expect(bar().getByTestId("save-book")).toBeDisabled();
+  });
+
+  it("saves a price before the discount, and says when the site would not show it", async () => {
+    const user = await open();
+    const P = enMessages.studio.courses.price;
+    const before = screen.getByLabelText(new RegExp(P.beforeLabel.split(" (")[0]!));
+    expect(before).toHaveValue(null);
+
+    await user.type(before, "200");
+    expect(screen.getByText(P.beforeTooLow)).toBeInTheDocument();
+    await user.clear(before);
+    await user.type(before, "400");
+    expect(screen.getByText(P.beforeHint)).toBeInTheDocument();
+    await user.click(bar().getByTestId("save-book"));
+    expect(api.updateProduct).toHaveBeenCalledWith("b1", expect.objectContaining({ price_minor: 25_000, compare_at_minor: 40_000 }));
   });
 
   it("keeps what is typed while a save is on its way as unsaved", async () => {

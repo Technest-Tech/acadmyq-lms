@@ -234,6 +234,7 @@ export function useBookEditor(
           title: res.product.title,
           description: res.product.description ?? "",
           price_minor: res.product.price_minor,
+          compare_at_minor: res.product.compare_at_minor ?? null,
         });
         setFormSeed((n) => n + 1);
       }

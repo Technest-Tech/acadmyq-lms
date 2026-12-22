@@ -7613,6 +7613,8 @@ export interface CourseRow {
   has_ready_lesson?: boolean;
   /** One-off unlock price in integer minor units, in the academy's currency. 0 = free. */
   price_minor: number;
+  /** The price before the discount, as stored. The site shows it only while it is above the price. */
+  compare_at_minor?: number | null;
   /** ISO 4217 code the price is denominated in (the academy's default currency). */
   currency: string;
   /** Derived: true when `price_minor` is 0. */
@@ -7709,6 +7711,8 @@ export interface CourseInput {
   description?: string | null;
   /** One-off unlock price in integer minor units (academy currency). 0 / omitted = free. */
   price_minor?: number;
+  /** The price before the discount, crossed out on the site. Null for none. */
+  compare_at_minor?: number | null;
   /** A READY IMAGE upload to use as the cover; the API stores its key and serves a loadable url. */
   cover_media_asset_id?: string | null;
   /** Sell this course through checkout (docs/lms/10 §1). Default true. */
@@ -8385,6 +8389,56 @@ export function deleteCode(id: string): Promise<{ ok: boolean }> {
   return apiFetch(`/api/courses/codes/${id}`, { method: "DELETE" });
 }
 
+/** Whether a coupon works for someone new, in the order the checkout refuses it. The server's word. */
+export type CouponState = "active" | "inactive" | "expired" | "used";
+
+/** A discount code for courses (docs/lms/v1 V1-10). */
+export interface Coupon {
+  id: string;
+  code: string;
+  kind: "PERCENT" | "AMOUNT";
+  /** 1–100 for a percentage; integer minor units of the academy's currency for an amount. */
+  value: number;
+  /** Null when it works on every course. */
+  course_id: string | null;
+  course_title: string | null;
+  ends_at: string | null;
+  max_uses: number | null;
+  uses: number;
+  is_active: boolean;
+  state: CouponState;
+  created_at: string | null;
+}
+
+export interface CouponInput {
+  kind: Coupon["kind"];
+  value: number;
+  course_id: string | null;
+  /** A day (`YYYY-MM-DD`): it works until that day ends on the academy's clock. */
+  ends_at?: string | null;
+  max_uses: number | null;
+}
+
+export function listCoupons(): Promise<{ coupons: Coupon[]; currency: string }> {
+  return apiFetch("/api/courses/coupons");
+}
+
+export function createCoupon(input: CouponInput & { code: string }): Promise<{ coupon: Coupon }> {
+  return apiFetch("/api/courses/coupons", { method: "POST", body: JSON.stringify(input) });
+}
+
+/** Everything but the code. Orders already made keep the discount they were made with. */
+export function updateCoupon(
+  id: string,
+  patch: Partial<CouponInput> & { is_active?: boolean },
+): Promise<{ coupon: Coupon }> {
+  return apiFetch(`/api/courses/coupons/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
+}
+
+export function deleteCoupon(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/courses/coupons/${id}`, { method: "DELETE" });
+}
+
 export function listCourseLearners(): Promise<{
   learners: CourseLearnerRow[];
 }> {
@@ -8695,6 +8749,8 @@ export interface ProductRow {
   status: CourseStatus;
   cover_image_path: string | null;
   price_minor: number;
+  /** The price before the discount, as stored. The site shows it only while it is above the price. */
+  compare_at_minor?: number | null;
   currency: string;
   is_free: boolean;
   checkout_enabled: boolean;
@@ -8748,6 +8804,8 @@ export interface ProductInput {
   slug?: string;
   /** Integer minor units in the academy's currency. 0 = free. */
   price_minor?: number;
+  /** The price before the discount, crossed out on the site. Null for none. */
+  compare_at_minor?: number | null;
   checkout_enabled?: boolean;
   /** An uploaded IMAGE asset wins over a pasted url; either key present (even null) is an edit. */
   cover_media_asset_id?: string | null;
@@ -10598,7 +10656,12 @@ export interface CourseOrderRow {
   order_number: string;
   status: CourseOrderStatus;
   channel: "MANUAL" | "GATEWAY";
+  /** What was due, after the coupon if there was one. */
   price_minor: number;
+  /** `list_price_minor` − `discount_minor` = `price_minor`. */
+  list_price_minor?: number;
+  discount_minor?: number;
+  coupon_code?: string | null;
   currency: string;
   payment_method_type: PaymentMethodType | null;
   buyer_name: string | null;

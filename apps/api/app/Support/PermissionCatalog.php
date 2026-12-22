@@ -88,6 +88,8 @@ final class PermissionCatalog
         // The sales half of the LMS (docs/lms/10): the order queue and the buyers, then the money
         // decisions (approve a transfer receipt, refund, pull access) and the receiving accounts.
         'course_order.read', 'course_order.manage', 'payment_method.manage',
+        // Coupons on the course site (docs/lms/v1 V1-10): make them, change them, switch them off.
+        'course_coupon.manage',
         // Booking requests from the course site (docs/lms/13) — "book a consultation", "book a
         // course": open the inbox vs. work it (status, notes, delete) and configure the forms.
         'booking.read', 'booking.manage',
@@ -169,6 +171,8 @@ final class PermissionCatalog
         'teacher.set_pay', 'staff.set_salary', 'session.bill_override',
         // Course sales: the queue prints what every buyer paid, and deciding an order moves money.
         'course_order.read', 'course_order.manage', 'payment_method.manage',
+        // A coupon gives money away.
+        'course_coupon.manage',
     ];
 
     /**
@@ -234,7 +238,7 @@ final class PermissionCatalog
         ['key' => 'teacher_pay', 'kind' => 'financial', 'view' => [], 'manage' => ['teacher.set_pay']],
         ['key' => 'staff_salaries', 'kind' => 'financial', 'view' => [], 'manage' => ['staff.set_salary']],
         ['key' => 'lesson_billing', 'kind' => 'financial', 'view' => [], 'manage' => ['session.bill_override']],
-        ['key' => 'course_sales', 'kind' => 'financial', 'view' => ['course_order.read'], 'manage' => ['course_order.manage', 'payment_method.manage']],
+        ['key' => 'course_sales', 'kind' => 'financial', 'view' => ['course_order.read'], 'manage' => ['course_order.manage', 'payment_method.manage', 'course_coupon.manage']],
         ['key' => 'payment_settings', 'kind' => 'financial', 'view' => [], 'manage' => ['payment_settings.manage']],
 
         ['key' => 'statistics', 'kind' => 'statistics', 'view' => ['supervision.stats', 'teacher_quality.insights', 'finance.overview'], 'manage' => []],
@@ -250,7 +254,7 @@ final class PermissionCatalog
     private const FEATURE_BY_DOMAIN = [
         'room' => 'video.conferencing', 'recording' => 'video.conferencing',
         'course' => 'lms', 'access_code' => 'lms', 'learner' => 'lms',
-        'course_order' => 'lms', 'payment_method' => 'lms', 'booking' => 'lms',
+        'course_order' => 'lms', 'course_coupon' => 'lms', 'payment_method' => 'lms', 'booking' => 'lms',
         'crm' => 'crm',
         'invoice' => 'invoicing',
         'receipt' => 'accounting',
@@ -387,7 +391,7 @@ final class PermissionCatalog
             'trial.read', 'trial.manage',
             'crm.read', 'crm.manage',
             'course.read', 'course.manage', 'access_code.manage', 'learner.read',
-            'course_order.read', 'course_order.manage', 'payment_method.manage',
+            'course_order.read', 'course_order.manage', 'payment_method.manage', 'course_coupon.manage',
             'booking.read', 'booking.manage',
             'notification.read',
             'invoice.read', 'invoice.create', 'invoice.close', 'invoice.mark_paid', 'invoice.send_link',

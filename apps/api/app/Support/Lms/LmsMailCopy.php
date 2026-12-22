@@ -18,13 +18,13 @@ final class LmsMailCopy
 {
     /** Templates a learner receives. */
     public const LEARNER = [
-        'welcome', 'order_placed', 'receipt_received', 'order_approved', 'product_approved',
+        'welcome', 'order_placed', 'receipt_received', 'order_approved', 'order_free', 'product_approved',
         'order_rejected', 'order_refunded', 'password_reset', 'certificate',
     ];
 
     /** Templates the trainer receives. */
     public const OWNER = [
-        'owner_order_placed', 'owner_receipt_uploaded', 'owner_booking',
+        'owner_order_placed', 'owner_order_free', 'owner_receipt_uploaded', 'owner_booking',
         'owner_trial_ending', 'owner_plan_ending', 'owner_trial_ended', 'owner_plan_ended',
     ];
 
@@ -45,7 +45,7 @@ final class LmsMailCopy
             ? [
                 'order' => 'Order number', 'item' => 'Item', 'amount' => 'Amount', 'method' => 'Pay by',
                 'account' => 'Send to', 'holder' => 'Account name', 'buyer' => 'Buyer', 'email' => 'Email',
-                'phone' => 'Phone', 'form' => 'Form', 'serial' => 'Certificate number', 'ends' => 'Ends on',
+                'phone' => 'Phone', 'form' => 'Form', 'serial' => 'Certificate number', 'ends' => 'Ends on', 'coupon' => 'Coupon',
                 'footer_learner' => 'You are receiving this because you have an account at :site.',
                 'footer_owner' => 'Sent to you as the owner of :site on Acadmyq.',
                 'free' => 'Free',
@@ -53,7 +53,7 @@ final class LmsMailCopy
             : [
                 'order' => 'رقم الطلب', 'item' => 'المشترى', 'amount' => 'المبلغ', 'method' => 'وسيلة الدفع',
                 'account' => 'حوّل إلى', 'holder' => 'صاحب الحساب', 'buyer' => 'المشتري', 'email' => 'البريد',
-                'phone' => 'الهاتف', 'form' => 'النموذج', 'serial' => 'رقم الشهادة', 'ends' => 'تنتهي في',
+                'phone' => 'الهاتف', 'form' => 'النموذج', 'serial' => 'رقم الشهادة', 'ends' => 'تنتهي في', 'coupon' => 'الكوبون',
                 'footer_learner' => 'وصلتك هذه الرسالة لأن لك حساباً في :site.',
                 'footer_owner' => 'أُرسلت إليك بصفتك صاحب :site على Acadmyq.',
                 'free' => 'مجاني',
@@ -86,6 +86,12 @@ final class LmsMailCopy
                 'subject' => 'تم تأكيد الدفع — «:item» مفتوح لك',
                 'heading' => 'الكورس مفتوح لك الآن',
                 'lines' => ['أكّدنا وصول المبلغ للطلب :order. «:item» صار ضمن «دوراتي» وتستطيع البدء من الآن.'],
+                'button' => 'ابدأ المشاهدة',
+            ],
+            'order_free' => [
+                'subject' => '«:item» مفتوح لك',
+                'heading' => 'الكورس مفتوح لك الآن',
+                'lines' => ['غطّى الكوبون سعر «:item» كاملاً، فلا يلزمك تحويل أي مبلغ. تجده ضمن «دوراتي» وتستطيع البدء من الآن.'],
                 'button' => 'ابدأ المشاهدة',
             ],
             'product_approved' => [
@@ -122,6 +128,12 @@ final class LmsMailCopy
                 'subject' => 'طلب جديد :order — :item',
                 'heading' => 'وصلك طلب جديد',
                 'lines' => ['سجّل :buyer طلباً ولم يرفع الإيصال بعد. لا يلزمك شيء الآن: تصلك رسالة عند رفع الإيصال.'],
+                'button' => 'افتح الطلبات',
+            ],
+            'owner_order_free' => [
+                'subject' => 'تسجيل بكوبون :order — :item',
+                'heading' => 'سجّل متعلم بكوبون يغطي السعر كاملاً',
+                'lines' => ['فُتح «:item» لـ:buyer مباشرة لأن الكوبون غطّى السعر كاملاً. لا يوجد مبلغ تنتظره ولا إيصال تراجعه.'],
                 'button' => 'افتح الطلبات',
             ],
             'owner_receipt_uploaded' => [
@@ -191,6 +203,12 @@ final class LmsMailCopy
                 'lines' => ['We confirmed the payment for order :order. ":item" is under "My courses" and you can start now.'],
                 'button' => 'Start watching',
             ],
+            'order_free' => [
+                'subject' => '":item" is open',
+                'heading' => 'Your course is open now',
+                'lines' => ['The coupon covered the whole price of ":item", so there is nothing to transfer. It is under "My courses" and you can start now.'],
+                'button' => 'Start watching',
+            ],
             'product_approved' => [
                 'subject' => 'Payment confirmed: ":item" is ready to download',
                 'heading' => 'Your file is ready',
@@ -225,6 +243,12 @@ final class LmsMailCopy
                 'subject' => 'New order :order: :item',
                 'heading' => 'You have a new order',
                 'lines' => [':buyer placed an order and has not uploaded a receipt yet. Nothing to do now: you get a message when the receipt arrives.'],
+                'button' => 'Open orders',
+            ],
+            'owner_order_free' => [
+                'subject' => 'Joined with a coupon, :order: :item',
+                'heading' => 'A learner joined with a coupon for the full price',
+                'lines' => ['":item" opened for :buyer at once, because the coupon covered the whole price. There is no money to wait for and no receipt to review.'],
                 'button' => 'Open orders',
             ],
             'owner_receipt_uploaded' => [

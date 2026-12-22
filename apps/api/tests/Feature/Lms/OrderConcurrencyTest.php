@@ -101,12 +101,12 @@ beforeEach(function () {
     };
 
     /** Run $attempt on B and prove it is held at the pair's lock, not somewhere further down. */
-    $this->heldAtTheLock = function (callable $attempt): void {
+    $this->heldAtTheLock = function (callable $attempt, string $lock = 'pg_advisory_xact_lock'): void {
         try {
             $attempt();
         } catch (QueryException $e) {
             expect($e->getMessage())->toContain('lock timeout')
-                ->and($e->getSql())->toContain('pg_advisory_xact_lock');
+                ->and($e->getSql())->toContain($lock);
             DB::rollBack();
 
             return;
@@ -250,3 +250,37 @@ it('holds the refund of a second paid order until the first commits, so the last
     expect(($this->holds)($shop, $type))->toBeFalse();
     DB::rollBack();
 })->with(['COURSE', 'PRODUCT']);
+
+it('gives the last use of a coupon to one of two learners who reach for it together', function () {
+    $shop = ($this->shop)();
+    $second = (object) ['id' => (string) Str::uuid(), 'email' => 'second@example.com', 'full_name' => 'Second', 'phone' => null];
+    DB::connection('ord_a')->transaction(function () use ($shop, $second): void {
+        TenantContext::apply(userId: null, academyId: $shop['academy'], role: 'ACADEMY_OWNER', connection: 'ord_a');
+        DB::connection('ord_a')->table('learners')->insert(['id' => $second->id, 'academy_id' => $shop['academy'],
+            'email' => $second->email, 'password' => 'not-a-real-hash', 'full_name' => $second->full_name, 'status' => 'ACTIVE']);
+        DB::connection('ord_a')->table('course_coupons')->insert(['academy_id' => $shop['academy'], 'code' => 'LAST',
+            'kind' => 'PERCENT', 'value' => 10, 'max_uses' => 1]);
+    });
+    $place = fn (object $learner) => $this->orders->place($shop['academy'], $shop['COURSE'], $learner, 'EGP', couponCode: 'last');
+
+    // A takes the last use and has not committed yet.
+    ($this->openRequest)('ord_a', $shop['academy']);
+    expect((int) $place($shop['learner'])->price_minor)->toBe(67500);
+
+    // B cannot see A's order: counting the uses now would find one left. It waits at the coupon.
+    ($this->openRequest)('ord_b', $shop['academy']);
+    expect(DB::table('course_orders')->count())->toBe(0);
+    ($this->heldAtTheLock)(fn () => $place($second), 'from "course_coupons"');
+
+    DB::connection('ord_a')->commit();
+
+    ($this->openRequest)('ord_b', $shop['academy']);
+    try {
+        $place($second);
+        throw new RuntimeException('The coupon was used twice.');
+    } catch (HttpResponseException $e) {
+        expect($e->getResponse()->getData(true)['code'])->toBe('coupon_used_up');
+    }
+    expect(DB::table('course_orders')->count())->toBe(1);
+    DB::rollBack();
+});
