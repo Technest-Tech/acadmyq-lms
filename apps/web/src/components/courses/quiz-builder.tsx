@@ -65,6 +65,8 @@ export function QuizBuilder({
   const t = useTranslations("courses.quiz");
   const forLesson = lessonTitle !== undefined;
   const [loading, setLoading] = useState(quizId !== null);
+  // A save replaces every question: with the old ones unread there is nothing safe to save.
+  const [loadFailed, setLoadFailed] = useState(false);
   const [passMark, setPassMark] = useState(60);
   const [maxAttempts, setMaxAttempts] = useState<number | "">("");
   const [questions, setQuestions] = useState<Draft[]>([]);
@@ -86,7 +88,10 @@ export function QuizBuilder({
           })),
         );
       })
-      .catch(() => setError(t("loadFailed")))
+      .catch(() => {
+        setLoadFailed(true);
+        setError(t("loadFailed"));
+      })
       .finally(() => setLoading(false));
   }, [courseId, quizId, t]);
 
@@ -178,7 +183,7 @@ export function QuizBuilder({
       onClose={onClose}
       title={forLesson ? t("lessonTitle", { lesson: lessonTitle }) : t("title")}
       description={
-        loading
+        loading || loadFailed
           ? undefined
           : t("summary", { questions: questions.length, points: totalPoints })
       }
@@ -191,7 +196,7 @@ export function QuizBuilder({
               variant="ghost"
               className="text-destructive me-auto"
               onClick={remove}
-              disabled={busy || loading}
+              disabled={busy || loading || loadFailed}
             >
               <Trash2 /> {t("removeAll")}
             </Button>
@@ -199,7 +204,7 @@ export function QuizBuilder({
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             {t("cancel")}
           </Button>
-          <Button type="button" onClick={submit} disabled={busy || loading || !valid}>
+          <Button type="button" onClick={submit} disabled={busy || loading || loadFailed || !valid}>
             {t("save")}
           </Button>
         </>
@@ -214,7 +219,7 @@ export function QuizBuilder({
             <Sk className="h-32 rounded-xl" />
             <Sk className="h-32 rounded-xl" />
           </div>
-        ) : (
+        ) : loadFailed ? null : (
           <>
             <div className="bg-muted/40 grid grid-cols-1 gap-4 rounded-xl p-3 sm:grid-cols-2">
               <Field label={t("passMark")}>
