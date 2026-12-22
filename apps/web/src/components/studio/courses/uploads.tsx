@@ -11,13 +11,13 @@ import { useStudioData } from "../studio-data";
 import { CoverArt } from "./cover-art";
 
 /**
- * The studio's two upload controls: a course's cover and a lesson's video. Sending the file,
+ * The studio's two upload controls: a cover (a course's, a book's, a post's) and a lesson's video. Sending the file,
  * confirming it and following its processing is `useMediaUpload`, the same as everywhere else in
  * the product; these only draw where the file stands and what can be done about it.
  */
 
 /** Pressing it, or dropping a file on it, both hand the file over. */
-function useFilePick(onFile: (file: File) => void) {
+export function useFilePick(onFile: (file: File) => void) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   return {
@@ -56,7 +56,7 @@ function useFilePick(onFile: (file: File) => void) {
 }
 
 /** A file on its way: its name, how far it is, and a bar. */
-function Progress({ name, percent, children }: { name: string | null; percent: number; children?: ReactNode }) {
+export function Progress({ name, percent, children }: { name: string | null; percent: number; children?: ReactNode }) {
   const t = useTranslations("courses.media");
   return (
     <div className="border-studio-rule rounded-studio-control grid grid-cols-1 gap-2.5 border p-4" data-testid="upload-progress">
@@ -82,7 +82,7 @@ function Progress({ name, percent, children }: { name: string | null; percent: n
 }
 
 /** The upload did not go through: why, and the one thing that helps. */
-function UploadError({ error, storageFull, onRetry }: { error: string | null; storageFull: boolean; onRetry: () => void }) {
+export function UploadError({ error, storageFull, onRetry }: { error: string | null; storageFull: boolean; onRetry: () => void }) {
   const t = useTranslations("courses.media");
   const tPlan = useTranslations("studio.plan");
   return (
@@ -109,7 +109,7 @@ function UploadError({ error, storageFull, onRetry }: { error: string | null; st
 }
 
 /** Storage moved: the sidebar's meter reads it again, but only for a file sent from here. */
-function useStorageRefresh(onChange: (assetId: string | null) => void) {
+export function useStorageRefresh(onChange: (assetId: string | null) => void) {
   const { refresh } = useStudioData();
   const sent = useRef(false);
   return {
@@ -134,10 +134,13 @@ export function CoverUpload({
   url,
   onChange,
   onBusyChange,
+  alt,
   children,
 }: {
   /** The saved cover, if any. */
   url: string | null;
+  /** What the picture is, for a screen reader; "course cover" when left out. */
+  alt?: string;
   onChange: MediaUploadOptions["onChange"];
   onBusyChange: (busy: boolean) => void;
   children?: ReactNode;
@@ -169,7 +172,7 @@ export function CoverUpload({
           pick.over && "outline-studio-blue outline-2 -outline-offset-2 outline-dashed",
         )}
       >
-        <CoverArt url={shown} alt={shown === null ? "" : t("alt")} />
+        <CoverArt url={shown} alt={shown === null ? "" : (alt ?? t("alt"))} />
       </div>
       {children}
       {media.phase === "uploading" && <Progress name={media.name} percent={media.percent} />}

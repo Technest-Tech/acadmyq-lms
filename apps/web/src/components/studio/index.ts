@@ -4,7 +4,9 @@
  */
 export { isStudioAccount } from "./account";
 export { StudioButton, StudioIconButton, studioButtonClass, type StudioButtonKind } from "./button";
+export { StudioCopyLink } from "./copy-link";
 export { StudioDialog } from "./dialog";
+export { StudioEditorBar, type EditorLine } from "./editor-bar";
 export {
   StudioChip,
   StudioCount,
@@ -17,6 +19,8 @@ export {
 export { firstName, formatBytes } from "./format";
 export { LeaveGuard } from "./leave-guard";
 export { StudioInitial, StudioList, StudioListRow } from "./list";
+export { STUDIO_CELL, StudioFact, StudioListFailed, StudioListLoading, StudioNoMatch } from "./list-states";
+export { StudioMenu, type StudioMenuItem } from "./menu";
 export { STUDIO_NAV, STUDIO_PLAN_HREF, type StudioNavItem, type StudioNavKey } from "./nav";
 export { useNextStep } from "./next-step";
 export { StudioHeading, StudioPageHeader, StudioPanel } from "./panel";
@@ -26,3 +30,4 @@ export { StudioSegmented } from "./segmented";
 export { STUDIO_REFRESH_EVENT, useStudioData, type StudioData } from "./studio-data";
 export { StudioTable, StudioTd, StudioTh, StudioTr } from "./table";
 export { StudioCheck, StudioField, studioFieldClass, StudioSearch, StudioTabs } from "./toolbar";
+export { useUnsavedDialog, useUnsavedPage } from "./unsaved";

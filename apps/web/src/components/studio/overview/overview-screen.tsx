@@ -357,11 +357,11 @@ function ReviewCard({
 
 /* ─── Course performance ──────────────────────────────────────────────────────────────────── */
 
-/** Where a best seller opens: a course in its editor; a digital product on its shelf (it has no page
-    of its own); one deleted since, nowhere. */
+/** Where a best seller opens: a course in its editor; a book on its own page; one deleted
+    since, nowhere. */
 function itemHref(item: Pick<StudioOverviewItem, "item_type" | "id" | "in_catalogue">): string | undefined {
   if (!item.in_catalogue) return undefined;
-  return item.item_type === "COURSE" ? `/lms/courses/${item.id}` : "/lms/books";
+  return item.item_type === "COURSE" ? `/lms/courses/${item.id}` : `/lms/books/${item.id}`;
 }
 
 function Cover({ url, product = false }: { url: string | null; product?: boolean }) {

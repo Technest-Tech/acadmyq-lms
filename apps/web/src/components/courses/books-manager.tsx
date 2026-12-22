@@ -19,8 +19,7 @@ import {
   Users,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
-import { useAuth } from "@/components/auth-provider";
+import { useState } from "react";
 import { CourseStatusBadge } from "@/components/courses/course-status-badge";
 import {
   CheckOption,
@@ -41,6 +40,13 @@ import {
   type SegmentOption,
 } from "@/components/courses/lms-ui";
 import { MediaUpload } from "@/components/courses/media-upload";
+import {
+  BOOK_FILE_ACCEPT,
+  useBookEditor,
+  useBooksList,
+  type BookStatusFilter,
+  type StatusChangedKey,
+} from "@/components/courses/use-books";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -51,29 +57,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Modal } from "@/components/ui/modal";
-import {
-  addProductFile,
-  COURSE_STATUSES,
-  createProduct,
-  deleteProduct,
-  deleteProductFile,
-  getProduct,
-  getProductSummary,
-  listProducts,
-  reorderProductFiles,
-  setProductStatus,
-  updateProduct,
-  updateProductFile,
-  type CourseStatus,
-  type ProductDetail,
-  type ProductFile,
-  type ProductInput,
-  type ProductRow,
-  type ProductSummary,
-} from "@/lib/api";
+import { COURSE_STATUSES, type CourseStatus, type ProductRow } from "@/lib/api";
 import { cn } from "@/lib/utils";
-
-type StatusFilter = "all" | CourseStatus;
 
 /** Spine tints, picked deterministically per book so a shelf of them stays scannable. */
 const SPINE_COLORS = ["amber", "rose", "violet", "indigo", "teal", "emerald", "blue", "cyan"];
@@ -83,10 +68,6 @@ function spineColor(id: string) {
   for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
   return lmsColor(SPINE_COLORS[hash % SPINE_COLORS.length]);
 }
-
-/** What the browser should offer to pick for a book file — PDFs first, then the rest. */
-const FILE_ACCEPT =
-  ".pdf,.epub,.mobi,.doc,.docx,.zip,.txt,.md,application/pdf,application/epub+zip,text/plain";
 
 /** Human file size. Books are megabytes, so one decimal is enough and never reads as fake precision. */
 function fileSize(bytes: number | null): string | null {
@@ -105,109 +86,44 @@ function fileSize(bytes: number | null): string | null {
 export function BooksManager() {
   const t = useTranslations("books");
   const locale = useLocale();
-  const { can } = useAuth();
-  const canManage = can("course.manage");
-
-  const [rows, setRows] = useState<ProductRow[]>([]);
-  const [summary, setSummary] = useState<ProductSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<StatusFilter>("all");
-  const [search, setSearch] = useState("");
-  const [refreshToken, setRefreshToken] = useState(0);
-
-  const [creating, setCreating] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<ProductRow | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(null);
+  const {
+    canManage,
+    rows,
+    summary,
+    loading,
+    refresh,
+    filter,
+    setFilter,
+    search,
+    setSearch,
+    filtered,
+    clearFilters,
+    creating,
+    openCreate,
+    closeCreate,
+    create,
+    deleting,
+    askDelete,
+    cancelDelete,
+    confirmDelete,
+    changeStatus,
+    busy,
+    alert,
+    showAlert,
+    dismissAlert,
+    // Straight into the editor: a book with no file cannot be published, so the very next thing the
+    // client has to do is upload one.
+  } = useBooksList({ onCreated: setEditingId });
 
-  const refresh = useCallback(() => setRefreshToken((n) => n + 1), []);
-
-  const showAlert = useCallback((variant: "success" | "error", message: string) => {
-    setAlert({ variant, message });
-    if (variant === "success") setTimeout(() => setAlert(null), 4000);
-  }, []);
-
-  useEffect(() => {
-    void getProductSummary()
-      .then(setSummary)
-      .catch(() => {});
-  }, [refreshToken]);
-
-  useEffect(() => {
-    const handle = setTimeout(() => {
-      setLoading(true);
-      void listProducts({
-        pageSize: 100,
-        search: search.trim() || undefined,
-        filter: filter === "all" ? undefined : { status: filter },
-      })
-        .then((res) => setRows(res.rows))
-        .catch(() => showAlert("error", t("alerts.failed")))
-        .finally(() => setLoading(false));
-    }, 250);
-    return () => clearTimeout(handle);
-  }, [filter, search, refreshToken, t, showAlert]);
-
-  async function submitCreate(input: {
-    title: string;
-    price_minor: number;
-    cover_media_asset_id: string | null;
-  }) {
-    setBusy(true);
-    try {
-      const { productId } = await createProduct({
-        title: input.title.trim(),
-        price_minor: input.price_minor,
-        cover_media_asset_id: input.cover_media_asset_id,
-      });
-      setCreating(false);
-      refresh();
-      // Straight into the editor: a book with no file cannot be published, so the very next thing
-      // the client has to do is upload one.
-      setEditingId(productId);
-    } catch (e) {
-      showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function confirmDelete() {
-    if (!deleting) return;
-    setBusy(true);
-    try {
-      await deleteProduct(deleting.id);
-      setDeleting(null);
-      refresh();
-      showAlert("success", t("alerts.deleted"));
-    } catch {
-      showAlert("error", t("alerts.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function changeStatus(book: ProductRow, status: CourseStatus, successKey: string) {
-    try {
-      await setProductStatus(book.id, status);
-      refresh();
-      showAlert("success", t(successKey));
-    } catch (e) {
-      showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
-    }
-  }
-
-  const segments: SegmentOption<StatusFilter>[] = [
+  const segments: SegmentOption<BookStatusFilter>[] = [
     { value: "all", label: t("filter.all"), count: summary?.total },
     ...COURSE_STATUSES.map((s) => ({
-      value: s as StatusFilter,
+      value: s as BookStatusFilter,
       label: t(`filter.${s}`),
       count: summary?.[s.toLowerCase() as "draft" | "published" | "archived"],
     })),
   ];
-
-  const filtered = search.trim() !== "" || filter !== "all";
 
   return (
     <div className="space-y-5 pb-4">
@@ -218,7 +134,7 @@ export function BooksManager() {
         subtitle={t("subtitle")}
         actions={
           canManage && (
-            <Button size="lg" onClick={() => setCreating(true)}>
+            <Button size="lg" onClick={openCreate}>
               <Plus /> {t("new")}
             </Button>
           )
@@ -226,11 +142,7 @@ export function BooksManager() {
       />
 
       {alert && (
-        <AlertBanner
-          variant={alert.variant}
-          message={alert.message}
-          onDismiss={() => setAlert(null)}
-        />
+        <AlertBanner variant={alert.variant} message={alert.message} onDismiss={dismissAlert} />
       )}
 
       {/* The one warning worth interrupting for: books priced but nowhere to send the money. */}
@@ -270,13 +182,7 @@ export function BooksManager() {
               title={t("noResults")}
               description={t("noResultsHint")}
               action={
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setSearch("");
-                    setFilter("all");
-                  }}
-                >
+                <Button variant="outline" onClick={clearFilters}>
                   {t("clearFilters")}
                 </Button>
               }
@@ -289,7 +195,7 @@ export function BooksManager() {
               description={t("emptyHint")}
               action={
                 canManage && (
-                  <Button size="lg" onClick={() => setCreating(true)}>
+                  <Button size="lg" onClick={openCreate}>
                     <Plus /> {t("new")}
                   </Button>
                 )
@@ -305,7 +211,7 @@ export function BooksManager() {
               book={b}
               canManage={canManage}
               onOpen={() => setEditingId(b.id)}
-              onDelete={() => setDeleting(b)}
+              onDelete={() => askDelete(b)}
               onStatus={(status, key) => void changeStatus(b, status, key)}
             />
           ))}
@@ -316,8 +222,8 @@ export function BooksManager() {
         <CreateBookModal
           busy={busy}
           currency={summary?.currency ?? "USD"}
-          onCancel={() => setCreating(false)}
-          onSubmit={submitCreate}
+          onCancel={closeCreate}
+          onSubmit={(input) => void create(input)}
         />
       )}
 
@@ -335,11 +241,11 @@ export function BooksManager() {
 
       <Modal
         open={deleting !== null}
-        onClose={() => setDeleting(null)}
+        onClose={cancelDelete}
         title={t("confirm.deleteTitle")}
         footer={
           <>
-            <Button variant="outline" onClick={() => setDeleting(null)} disabled={busy}>
+            <Button variant="outline" onClick={cancelDelete} disabled={busy}>
               {t("form.cancel")}
             </Button>
             <Button variant="destructive" onClick={confirmDelete} disabled={busy}>
@@ -378,7 +284,7 @@ function BookCard({
   canManage: boolean;
   onOpen: () => void;
   onDelete: () => void;
-  onStatus: (status: CourseStatus, successKey: string) => void;
+  onStatus: (status: CourseStatus, successKey: StatusChangedKey) => void;
 }) {
   const t = useTranslations("books");
   const locale = useLocale();
@@ -609,69 +515,11 @@ function BookEditor({
 }) {
   const t = useTranslations("books");
 
-  const [product, setProduct] = useState<ProductDetail | null>(null);
-  const [files, setFiles] = useState<ProductFile[]>([]);
-  const [form, setForm] = useState<ProductInput | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [fileBusy, setFileBusy] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    void getProduct(productId)
-      .then((res) => {
-        if (!alive) return;
-        setProduct(res.product);
-        setFiles(res.files);
-        setForm({
-          title: res.product.title,
-          description: res.product.description ?? "",
-          price_minor: res.product.price_minor,
-        });
-      })
-      .catch(() => onAlert("error", t("alerts.failed")));
-    return () => {
-      alive = false;
-    };
-  }, [productId, onAlert, t]);
-
-  function patch(next: Partial<ProductInput>) {
-    setForm((f) => (f === null ? f : { ...f, ...next }));
-  }
+  const editor = useBookEditor(productId, { say: onAlert });
+  const { product, files, form, patch, saving, fileBusy } = editor;
 
   async function save() {
-    if (form === null) return;
-    setSaving(true);
-    try {
-      // Dropped from the spread, then re-added only when it holds a real asset id (see below).
-      const { cover_media_asset_id: cover, ...rest } = form;
-      await updateProduct(productId, {
-        ...rest,
-        description: form.description?.trim() || null,
-        // Send the cover key ONLY when a new image actually landed. The uploader reports `null`
-        // while a pick is in flight and again if it fails, and the API reads a present-but-null key
-        // as "clear the cover" — so passing it through would delete the existing cover on a failed
-        // upload, which is a worse outcome than the retry the user was about to make.
-        ...(typeof cover === "string" ? { cover_media_asset_id: cover } : {}),
-      });
-      onAlert("success", t("alerts.saved"));
-      onClose();
-    } catch (e) {
-      onAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  /** Every file mutation funnels through here so the shelf always re-renders from the server. */
-  async function mutateFiles(run: () => Promise<{ files: ProductFile[] }>) {
-    setFileBusy(true);
-    try {
-      setFiles((await run()).files);
-    } catch (e) {
-      onAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
-    } finally {
-      setFileBusy(false);
-    }
+    if (await editor.save()) onClose();
   }
 
   const disabled = !canManage || saving;
@@ -774,11 +622,7 @@ function BookEditor({
                             checked={file.is_preview}
                             disabled={fileBusy}
                             onChange={(e) =>
-                              void mutateFiles(() =>
-                                updateProductFile(productId, file.id, {
-                                  is_preview: e.target.checked,
-                                }),
-                              )
+                              void editor.updateFile(file.id, { is_preview: e.target.checked })
                             }
                           />
                           <span className="hidden sm:inline">{t("files.previewToggle")}</span>
@@ -788,17 +632,7 @@ function BookEditor({
                           size="icon"
                           aria-label={t("files.moveUp")}
                           disabled={fileBusy || index === 0}
-                          onClick={() => {
-                            // Swap with the row above and send the whole order — the API rewrites
-                            // positions from the array, so a partial list would renumber the rest.
-                            const ids = files.map((f) => f.id);
-                            const above = ids[index - 1];
-                            const here = ids[index];
-                            if (above === undefined || here === undefined) return;
-                            ids[index - 1] = here;
-                            ids[index] = above;
-                            void mutateFiles(() => reorderProductFiles(productId, ids));
-                          }}
+                          onClick={() => void editor.moveFile(index, index - 1)}
                         >
                           <ArrowUpRight className="rotate-[-45deg]" />
                         </Button>
@@ -807,9 +641,7 @@ function BookEditor({
                           size="icon"
                           aria-label={t("files.remove")}
                           disabled={fileBusy}
-                          onClick={() =>
-                            void mutateFiles(() => deleteProductFile(productId, file.id))
-                          }
+                          onClick={() => void editor.removeFile(file.id)}
                         >
                           <Trash2 />
                         </Button>
@@ -820,12 +652,7 @@ function BookEditor({
               </ul>
             )}
 
-            {canManage && (
-              <AddFileRow
-                busy={fileBusy}
-                onAdd={(input) => mutateFiles(() => addProductFile(productId, input))}
-              />
-            )}
+            {canManage && <AddFileRow busy={fileBusy} onAdd={editor.addFile} />}
           </section>
 
           {/* ── the pitch: what a shop actually needs to list a book ─────────── */}
@@ -898,7 +725,11 @@ function AddFileRow({
   onAdd,
 }: {
   busy: boolean;
-  onAdd: (input: { title: string; media_asset_id: string; is_preview: boolean }) => Promise<void>;
+  onAdd: (input: {
+    title: string;
+    media_asset_id: string;
+    is_preview: boolean;
+  }) => Promise<boolean>;
 }) {
   const t = useTranslations("books");
   const [title, setTitle] = useState("");
@@ -927,7 +758,7 @@ function AddFileRow({
           <MediaUpload
             key={nonce}
             kind="DOCUMENT"
-            accept={FILE_ACCEPT}
+            accept={BOOK_FILE_ACCEPT}
             onChange={setAssetId}
             onBusyChange={setUploading}
           />

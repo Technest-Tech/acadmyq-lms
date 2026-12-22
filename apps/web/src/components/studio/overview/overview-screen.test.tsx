@@ -279,7 +279,7 @@ describe("the studio's overview: an account that is selling", () => {
     expect(screen.queryByTestId("studio-review-reject")).toBeNull();
   });
 
-  it("ranks what sold, each row opening its course or the bookshelf", async () => {
+  it("ranks what sold, each row opening its course or its book", async () => {
     renderOverview();
 
     const rows = await screen.findAllByTestId("studio-performance-row");
@@ -289,7 +289,7 @@ describe("the studio's overview: an account that is selling", () => {
     expect(rows[0]).toHaveTextContent("EGP 900");
     expect(within(rows[0]!).getByRole("link")).toHaveAttribute("href", "/lms/courses/c1");
     expect(rows[0]!.querySelector("img")).toHaveAttribute("src", "https://cdn.example/c1.jpg");
-    expect(within(rows[1]!).getByRole("link")).toHaveAttribute("href", "/lms/books");
+    expect(within(rows[1]!).getByRole("link")).toHaveAttribute("href", "/lms/books/p1");
     expect(rows[1]!.querySelector("img")).toBeNull();
   });
 

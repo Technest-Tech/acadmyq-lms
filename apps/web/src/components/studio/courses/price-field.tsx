@@ -15,26 +15,29 @@ export function currencyName(currency: string, locale: string): string {
 }
 
 /**
- * What a course costs, as one number: zero, or nothing, is free. Reports integer minor units. Fills
- * itself once from `defaultMinor`; give it a new `key` after the course was read again.
+ * What a course or a book costs, as one number: zero, or nothing, is free. Reports integer minor units. Fills
+ * itself once from `defaultMinor`; give it a new `key` after it was read again.
  */
 export function PriceInput({
   defaultMinor,
   currency,
   onChange,
   disabled = false,
+  hint,
 }: {
   defaultMinor: number;
   currency: string;
   onChange: (minor: number) => void;
   disabled?: boolean;
+  /** Said under the field; the course's own line when left out. */
+  hint?: string;
 }) {
   const t = useTranslations("studio.courses.price");
   const locale = useLocale();
   const [text, setText] = useState(String(defaultMinor / 100));
 
   return (
-    <StudioField label={t("label", { currency: currencyName(currency, locale) })} hint={t("hint")}>
+    <StudioField label={t("label", { currency: currencyName(currency, locale) })} hint={hint ?? t("hint")}>
       {(field) => (
         <input
           {...field}
