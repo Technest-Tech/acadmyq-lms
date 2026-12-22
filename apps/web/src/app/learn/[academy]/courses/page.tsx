@@ -15,8 +15,8 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useLearn } from "@/components/learn/context";
+import type { ReactNode } from "react";
+import { useLearn, useLearnLook } from "@/components/learn/context";
 import {
   CourseThumb,
   Pill,
@@ -29,7 +29,16 @@ import {
   CourseListSkeleton,
 } from "@/components/learn/course-card";
 import { Container, CtaBand, CtaButton } from "@/components/learn/sections";
-import { learnCatalog, type LearnCourseCard } from "@/lib/learn-api";
+import {
+  CATALOGUE_SORTS,
+  useCatalogue,
+  type CatalogueLength as Length,
+  type CatalogueLevel as Level,
+  type CataloguePrice as Price,
+  type CatalogueSort as Sort,
+} from "@/components/learn/use-catalogue";
+import { LearnCatalogue } from "@/components/learn/new/catalogue";
+import type { LearnCourseCard } from "@/lib/learn-api";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -38,180 +47,55 @@ import { cn } from "@/lib/utils";
  * marketplace is: search, facets, sort and two densities, with the learner's own courses one click
  * away at the top.
  *
- * All of it runs client-side on purpose. A catalogue is tens of rows, already in memory after one
- * request; a round-trip per keystroke or per facet click would be strictly slower and would put
- * load on the API for no gain.
- *
- * Those tools are for finding a course among many. A trainer with one or two courses has nothing
- * to search or sort, and around a single card they are most of the page, so they come in only
- * once the catalogue has BROWSE_TOOLS_FROM courses (docs/lms/v1, V1-08).
+ * What the page knows and does (loading, search, facets, sort, which tools are worth showing) is
+ * `useCatalogue`; this file is the classic drawing of it, components/learn/new/catalogue.tsx the
+ * course platform's.
  */
-
-/** Up to three courses sit on one row, all in view: search, filters, sorting and layouts start here. */
-const BROWSE_TOOLS_FROM = 4;
-
-type Sort =
-  | "newest"
-  | "popular"
-  | "longest"
-  | "shortest"
-  | "priceLow"
-  | "priceHigh"
-  | "az";
-type Price = "all" | "free" | "paid";
-type Length = "any" | "short" | "medium" | "long";
-/** "" = every level / every topic. Both facets only exist when the catalogue actually varies. */
-type Level = "" | NonNullable<LearnCourseCard["level"]>;
-
-const HOUR = 3600;
-
 export default function CatalogPage() {
+  return useLearnLook() === "new" ? <LearnCatalogue /> : <ClassicCatalogue />;
+}
+
+function ClassicCatalogue() {
   const t = useTranslations("learn");
   const locale = useLocale();
-  const { academy, site, stats, commerce, openRedeem, isEnrolled, learner } =
-    useLearn();
-
-  const [courses, setCourses] = useState<LearnCourseCard[] | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  const [query, setQuery] = useState("");
-  const [price, setPrice] = useState<Price>("all");
-  const [length, setLength] = useState<Length>("any");
-  const [level, setLevel] = useState<Level>("");
-  const [category, setCategory] = useState("");
-  const [mineOnly, setMineOnly] = useState(false);
-  const [previewOnly, setPreviewOnly] = useState(false);
-  const [sort, setSort] = useState<Sort>("newest");
-  const [view, setView] = useState<"grid" | "list">("grid");
-  const [filtersOpen, setFiltersOpen] = useState(false);
-
-  useEffect(() => {
-    learnCatalog(academy)
-      .then((r) => setCourses(r.courses))
-      .catch(() => setFailed(true));
-  }, [academy]);
-
-  const all = useMemo(() => courses ?? [], [courses]);
-  const mine = useMemo(
-    () => all.filter((c) => isEnrolled(c.id)),
-    [all, isEnrolled],
-  );
-  // Facets only earn their space when the catalogue actually varies along them.
-  const hasPaid = all.some((c) => !c.is_free);
-  const hasFree = all.some((c) => c.is_free);
-  const hasDurations = all.some((c) => (c.duration_seconds ?? 0) > 0);
-  const hasPreviews = all.some((c) => (c.preview_count ?? 0) > 0);
-  // Derived from the rows themselves: a client who never set a level gets no level facet, and the
-  // topic list is their own vocabulary rather than a taxonomy the platform imposed.
-  const levels = useMemo(
-    () =>
-      (["BEGINNER", "INTERMEDIATE", "ADVANCED", "ALL_LEVELS"] as const).filter(
-        (value) => all.some((c) => c.level === value),
-      ),
-    [all],
-  );
-  const categories = useMemo(
-    () =>
-      [
-        ...new Set(
-          all.map((c) => c.category?.trim()).filter((v): v is string => !!v),
-        ),
-      ].sort((a, b) => a.localeCompare(b, locale)),
-    [all, locale],
-  );
-  const totalLessons = all.reduce(
-    (sum, course) => sum + course.lesson_count,
-    0,
-  );
-  // Until the catalogue arrives, the site document's own count of published courses stands in for
-  // it: the tools neither flash on a one-course site nor turn up late on a full one.
-  const courseCount = courses !== null ? all.length : stats.courses;
-  const browseTools = courseCount >= BROWSE_TOOLS_FROM;
-
-  const visible = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-
-    const filtered = all.filter((c) => {
-      // No tools on screen means nothing the visitor could have set, or could now clear.
-      if (!browseTools) return true;
-      if (mineOnly && !isEnrolled(c.id)) return false;
-      if (price === "free" && !c.is_free) return false;
-      if (price === "paid" && c.is_free) return false;
-      if (previewOnly && (c.preview_count ?? 0) === 0) return false;
-      if (level !== "" && c.level !== level) return false;
-      if (category !== "" && (c.category ?? "").trim() !== category) return false;
-
-      const seconds = c.duration_seconds ?? 0;
-      if (length === "short" && !(seconds > 0 && seconds < HOUR)) return false;
-      if (length === "medium" && !(seconds >= HOUR && seconds < 3 * HOUR))
-        return false;
-      if (length === "long" && !(seconds >= 3 * HOUR)) return false;
-
-      if (needle === "") return true;
-      return (
-        c.title.toLowerCase().includes(needle) ||
-        (c.subtitle ?? "").toLowerCase().includes(needle) ||
-        (c.category ?? "").toLowerCase().includes(needle)
-      );
-    });
-
-    const at = (c: LearnCourseCard) => new Date(c.published_at ?? 0).getTime();
-    const seconds = (c: LearnCourseCard) => c.duration_seconds ?? 0;
-
-    return [...filtered].sort((a, b) => {
-      switch (sort) {
-        case "popular":
-          return (
-            (b.learner_count ?? 0) - (a.learner_count ?? 0) || at(b) - at(a)
-          );
-        case "longest":
-          return seconds(b) - seconds(a);
-        case "shortest":
-          return seconds(a) - seconds(b);
-        case "priceLow":
-          return a.price_minor - b.price_minor;
-        case "priceHigh":
-          return b.price_minor - a.price_minor;
-        case "az":
-          return a.title.localeCompare(b.title, locale);
-        default:
-          return at(b) - at(a);
-      }
-    });
-  }, [
+  const { academy, site, commerce, openRedeem, learner } = useLearn();
+  const {
+    courses,
+    failed,
     all,
+    mine,
+    visible,
+    totalLessons,
+    courseCount,
     browseTools,
     query,
+    setQuery,
     price,
+    setPrice,
     length,
+    setLength,
     level,
+    setLevel,
+    levels,
     category,
+    setCategory,
+    categories,
     mineOnly,
+    setMineOnly,
     previewOnly,
+    setPreviewOnly,
     sort,
-    isEnrolled,
-    locale,
-  ]);
-
-  const activeFilters =
-    (price !== "all" ? 1 : 0) +
-    (length !== "any" ? 1 : 0) +
-    (level !== "" ? 1 : 0) +
-    (category !== "" ? 1 : 0) +
-    (mineOnly ? 1 : 0) +
-    (previewOnly ? 1 : 0);
-
-  const filtering = browseTools && (query.trim() !== "" || activeFilters > 0);
-
-  const clearAll = () => {
-    setPrice("all");
-    setLength("any");
-    setLevel("");
-    setCategory("");
-    setMineOnly(false);
-    setPreviewOnly(false);
-    setQuery("");
-  };
+    setSort,
+    view,
+    setView,
+    filtersOpen,
+    setFiltersOpen,
+    shows,
+    active,
+    filtering,
+    clearAll,
+  } = useCatalogue();
+  const activeFilters = active.length;
 
   const facets = (
     <FacetPanel
@@ -223,10 +107,10 @@ export default function CatalogPage() {
       setMineOnly={setMineOnly}
       previewOnly={previewOnly}
       setPreviewOnly={setPreviewOnly}
-      showPrice={hasPaid && hasFree}
-      showLength={hasDurations}
-      showPreview={hasPreviews}
-      showMine={mine.length > 0}
+      showPrice={shows.price}
+      showLength={shows.length}
+      showPreview={shows.preview}
+      showMine={shows.mine}
       counts={{ mine: mine.length }}
       level={level}
       setLevel={setLevel}
@@ -411,17 +295,7 @@ export default function CatalogPage() {
                     onChange={(e) => setSort(e.target.value as Sort)}
                     className="border-input bg-background focus-visible:border-ring h-10 rounded-xl border px-3 text-sm font-semibold outline-none"
                   >
-                    {(
-                      [
-                        "newest",
-                        "popular",
-                        "longest",
-                        "shortest",
-                        "priceLow",
-                        "priceHigh",
-                        "az",
-                      ] as const
-                    ).map((value) => (
+                    {CATALOGUE_SORTS.map((value) => (
                       <option key={value} value={value}>
                         {t(`catalog.sortBy.${value}`)}
                       </option>
@@ -482,41 +356,9 @@ export default function CatalogPage() {
 
             {browseTools && activeFilters > 0 && (
               <div className="mb-5 flex flex-wrap items-center gap-2">
-                {price !== "all" && (
-                  <FilterChip
-                    label={t(
-                      `catalog.price${price === "free" ? "Free" : "Paid"}`,
-                    )}
-                    onClear={() => setPrice("all")}
-                  />
-                )}
-                {length !== "any" && (
-                  <FilterChip
-                    label={t(`catalog.length.${length}`)}
-                    onClear={() => setLength("any")}
-                  />
-                )}
-                {mineOnly && (
-                  <FilterChip
-                    label={t("catalog.tabMine")}
-                    onClear={() => setMineOnly(false)}
-                  />
-                )}
-                {level !== "" && (
-                  <FilterChip
-                    label={t(`catalog.level.${level}`)}
-                    onClear={() => setLevel("")}
-                  />
-                )}
-                {category !== "" && (
-                  <FilterChip label={category} onClear={() => setCategory("")} />
-                )}
-                {previewOnly && (
-                  <FilterChip
-                    label={t("catalog.hasPreview")}
-                    onClear={() => setPreviewOnly(false)}
-                  />
-                )}
+                {active.map(({ key, label, clear }) => (
+                  <FilterChip key={key} label={label} onClear={clear} />
+                ))}
               </div>
             )}
 

@@ -1,8 +1,8 @@
 import { screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import * as learnApi from "@/lib/learn-api";
 import type { LearnCourseCard } from "@/lib/learn-api";
-import { renderInSite, type LearnFixture } from "@/test/learn-site";
+import { describeBothLooks, renderInSite, type LearnFixture } from "@/test/learn-site";
 import enMessages from "../../../../../messages/en.json";
 import CatalogPage from "./page";
 
@@ -63,7 +63,7 @@ beforeEach(() => {
   vi.mocked(learnApi.learnCatalog).mockReset();
 });
 
-describe("the catalogue of a trainer with one course", () => {
+describeBothLooks("the catalogue of a trainer with one course", () => {
   it("shows the course, and none of the tools for looking through many", async () => {
     renderCatalogue([course(1)], 1);
 
@@ -97,7 +97,7 @@ describe("the catalogue of a trainer with one course", () => {
   });
 });
 
-describe("the catalogue of a site with nothing published", () => {
+describeBothLooks("the catalogue of a site with nothing published", () => {
   it("says so to a visitor and points at the contact page, with nothing to search or filter", async () => {
     renderCatalogue([], 0);
 
@@ -118,7 +118,7 @@ describe("the catalogue of a site with nothing published", () => {
   });
 });
 
-describe("a catalogue with courses to look through", () => {
+describeBothLooks("a catalogue with courses to look through", () => {
   it("has search, filters, sorting and both layouts from the first frame, as before", async () => {
     renderCatalogue("pending", 4);
     expect(tools().search).not.toBeNull();
