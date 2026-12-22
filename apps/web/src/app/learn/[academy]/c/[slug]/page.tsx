@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  Award,
   BadgeCheck,
   BarChart3,
   CalendarCheck2,
@@ -9,25 +8,20 @@ import {
   ChevronDown,
   ChevronLeft,
   Dot,
-  Download,
-  FileText,
-  HelpCircle,
   Lock,
   MessageCircle,
   PlayCircle,
   RefreshCw,
   Share2,
   ShoppingBag,
-  Smartphone,
   Sparkles,
   Ticket,
-  Video,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { useLearn } from "@/components/learn/context";
+import { useState } from "react";
+import { useLearn, useLearnLook } from "@/components/learn/context";
 import {
   CourseThumb,
   LessonTypeIcon,
@@ -37,46 +31,34 @@ import {
   useLessonTypeLabel,
 } from "@/components/learn/course-bits";
 import { CourseGrid } from "@/components/learn/course-card";
+import { LearnCoursePage } from "@/components/learn/new/course";
 import {
   Container,
   CtaButton,
   FaqAccordion,
   Section,
 } from "@/components/learn/sections";
-import {
-  useBottomBarInset,
-  useRequestCodeHref,
-} from "@/components/learn/site-chrome";
-import { learnError } from "@/components/learn/learn-errors";
 import { SiteModal } from "@/components/learn/site-modal";
 import {
-  courseAction,
-  offersCode,
-  orderToContinue,
-  useBuyHint,
-  salesBlocks,
   splitExpertise,
   useCoursePrice,
   useLevelLabel,
   type CourseAction,
 } from "@/components/learn/storefront";
 import {
-  learnCatalog,
-  learnCourse,
-  learnEnrollFree,
-  learnOrders,
-  type LearnCourseCard,
-  type LearnCourseDetail,
-  type LearnLesson,
-  type LearnOrder,
-  type LearnSection,
+  courseActionHref,
+  useCourseIncludes,
+  useCourseOffer,
+  useCoursePage,
+  useShareLink,
+} from "@/components/learn/use-course-page";
+import type {
+  LearnCourseDetail,
+  LearnLesson,
+  LearnOrder,
+  LearnSection,
 } from "@/lib/learn-api";
-import {
-  courseStats,
-  formatMonthYear,
-  lessonsOf,
-  sumDuration,
-} from "@/lib/learn-format";
+import { sumDuration } from "@/lib/learn-format";
 import { cn } from "@/lib/utils";
 import { LessonContent } from "../../lesson-content";
 
@@ -88,117 +70,50 @@ import { LessonContent } from "../../lesson-content";
  *
  * Locked lessons stay VISIBLE (titles, types and runtimes only): seeing what you would get is the
  * whole point, and the API withholds the content itself, so nothing leaks.
+ *
+ * What loads and which action this visitor has is `useCoursePage`; this file is the classic drawing,
+ * components/learn/new/course.tsx the course platform's.
  */
 export default function CourseDetailPage() {
+  const { slug } = useParams<{ slug: string }>();
+  return useLearnLook() === "new" ? (
+    <LearnCoursePage slug={slug} />
+  ) : (
+    <ClassicCoursePage slug={slug} />
+  );
+}
+
+function ClassicCoursePage({ slug }: { slug: string }) {
   const t = useTranslations("learn");
   const locale = useLocale();
-  const { academy, site, learner, isEnrolled, openRedeem, requireAuth, refresh } =
-    useLearn();
-  const params = useParams<{ slug: string }>();
-  const router = useRouter();
-  const slug = params.slug;
+  const { academy, site } = useLearn();
   const price = useCoursePrice();
   const levelLabel = useLevelLabel();
+  const {
+    course,
+    sections,
+    problem,
+    others,
+    stats,
+    previews,
+    preview,
+    setPreview,
+    cardRef,
+    cardVisible,
+    enrolled,
+    order,
+    action,
+    joining,
+    joinError,
+    joinFree,
+    buy,
+    redeem: openRedeem,
+    blocks,
+    instructors,
+    updated,
+  } = useCoursePage(slug);
 
-  const [data, setData] = useState<LearnCourseDetail | null>(null);
-  const [missing, setMissing] = useState(false);
-  const [others, setOthers] = useState<LearnCourseCard[]>([]);
-  const [preview, setPreview] = useState<LearnLesson | null>(null);
-  const [joining, setJoining] = useState(false);
-  const [joinError, setJoinError] = useState<string | null>(null);
-  /** This buyer's unfinished order for THIS course, if they have one (docs/lms/10 §3). */
-  const [order, setOrder] = useState<LearnOrder | null>(null);
-  // The floating card is the primary CTA; once it scrolls away the mobile bar takes over.
-  const cardRef = useRef<HTMLDivElement>(null);
-  const [cardVisible, setCardVisible] = useState(true);
-
-  useEffect(() => {
-    setData(null);
-    setMissing(false);
-    learnCourse(academy, slug)
-      .then(setData)
-      .catch(() => setMissing(true));
-    learnCatalog(academy)
-      .then((r) =>
-        setOthers(r.courses.filter((c) => c.slug !== slug).slice(0, 3)),
-      )
-      .catch(() => setOthers([]));
-  }, [academy, slug]);
-
-  // A signed-in visitor may be part-way through buying this course already. Showing them "Buy this
-  // course" again would start a second order for something they have already transferred money for,
-  // so the card has to know. Anonymous visitors skip the request entirely.
-  useEffect(() => {
-    if (!learner) {
-      setOrder(null);
-      return;
-    }
-    let live = true;
-    learnOrders(academy)
-      .then((r) => {
-        if (!live) return;
-        setOrder(orderToContinue(r.orders, slug));
-      })
-      .catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [academy, slug, learner]);
-
-  useEffect(() => {
-    const node = cardRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => setCardVisible(entries[0]?.isIntersecting ?? true),
-      { rootMargin: "-80px 0px 0px 0px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [data]);
-
-  /**
-   * Free course = no code, no paywall: sign in (if needed) and the enrollment is created on the
-   * spot. `refresh` re-reads /me, so the card flips to "Continue" without a reload.
-   */
-  const joinFree = () =>
-    requireAuth(async () => {
-      setJoinError(null);
-      setJoining(true);
-      try {
-        await learnEnrollFree(academy, slug);
-        await refresh();
-      } catch (e) {
-        setJoinError(learnError(e, t, t("course.enrollFailed")));
-      } finally {
-        setJoining(false);
-      }
-    }, intent);
-
-  /**
-   * Buy (docs/lms/10 §3). Sign-in comes FIRST — you buy as somebody, and an anonymous visitor
-   * landing on a checkout only to be bounced to a login is the worst version of this flow.
-   */
-  const buy = () =>
-    requireAuth(
-      () => router.push(`/learn/${academy}/checkout/${slug}`),
-      intent,
-    );
-
-  // Named in the sign-in dialog, so the detour explains itself and the visitor knows they will end
-  // up back on this course rather than on a generic library page.
-  const intent = data
-    ? t("auth.continueTo", { course: data.course.title })
-    : undefined;
-
-  const stats = useMemo(() => courseStats(data?.sections ?? []), [data]);
-  // While the sticky purchase bar is up, the floating WhatsApp button lifts clear of it.
-  useBottomBarInset(!cardVisible && data !== null);
-  const previews = useMemo(
-    () => lessonsOf(data?.sections ?? []).filter((l) => l.is_preview),
-    [data],
-  );
-
-  if (missing) {
+  if (problem !== null) {
     return (
       <Container className="py-28 text-center">
         <p className="text-muted-foreground text-sm">{t("course.notFound")}</p>
@@ -214,26 +129,12 @@ export default function CourseDetailPage() {
     );
   }
 
-  if (!data) return <DetailSkeleton />;
-
-  const course = data.course;
-  const enrolled = isEnrolled(course.id);
-  const updated = formatMonthYear(
-    course.updated_at ?? course.published_at,
-    locale,
-  );
-  const instructors = site.instructors.show
-    ? site.instructors.items.slice(0, 3)
-    : [];
-  // ONE decision, read by both the enrol card and the sticky mobile bar, so the page can never
-  // offer "Buy" in one place and "Redeem a code" in the other.
-  const action = courseAction(course, enrolled, order);
-  const blocks = salesBlocks(course);
+  if (course === null) return <DetailSkeleton />;
 
   const enrolCard = (
     <EnrolCard
       course={course}
-      sections={data.sections}
+      sections={sections}
       action={action}
       order={order}
       joining={joining}
@@ -446,7 +347,7 @@ export default function CourseDetailPage() {
             ) : (
               stats.sections > 0 && (
                 <div id="course-overview" className="scroll-mt-36">
-                  <SyllabusGlance sections={data.sections} />
+                  <SyllabusGlance sections={sections} />
                 </div>
               )
             )}
@@ -473,7 +374,7 @@ export default function CourseDetailPage() {
               </div>
 
               <Curriculum
-                sections={data.sections}
+                sections={sections}
                 enrolled={enrolled}
                 watchBase={`/learn/${academy}/watch/${slug}`}
                 onPreview={setPreview}
@@ -546,7 +447,7 @@ export default function CourseDetailPage() {
             <section className="space-y-4 lg:hidden">
               <h2 className="text-xl font-bold">{t("course.includes")}</h2>
               <div className="bg-card rounded-2xl border p-5">
-                <IncludesList sections={data.sections} />
+                <IncludesList sections={sections} />
               </div>
             </section>
           </div>
@@ -670,27 +571,8 @@ function EnrolCard({
 }) {
   const t = useTranslations("learn");
   const price = useCoursePrice();
-  const requestCodeHref = useRequestCodeHref(course.title);
-  const { commerce, lapsed } = useLearn();
-  const [copied, setCopied] = useState(false);
-  // "Book this course" (docs/lms/13): the client's first form that asks which course, with this one
-  // already picked. Under the client's own name for it, and never for someone already enrolled.
-  const bookingForm =
-    action === "continue" ? undefined : commerce.bookings?.find((b) => b.ask_course);
-
-  // Names only the ways to pay this academy really has live (the API sends their types, never the
-  // accounts) — storefront.tsx.
-  const buyHint = useBuyHint()(course);
-
-  const share = async () => {
-    try {
-      await navigator.clipboard.writeText(window.location.href);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      /* clipboard blocked (insecure origin / permissions) — the URL bar still works */
-    }
-  };
+  const { copied, share } = useShareLink();
+  const offer = useCourseOffer(course, action);
 
   return (
     // `text-foreground` is load-bearing: the card sits inside the white-on-dark headline band, and
@@ -754,55 +636,37 @@ function EnrolCard({
         />
 
         {/* Secondary doors, only where they are real. */}
-        {/* A lapsed site takes no code, even beside an order the learner still has open. */}
-        {!lapsed && offersCode(course, action) && (
+        {offer.offersCode && (
           <CtaButton variant="outline" onClick={onRedeem} className="w-full">
             <Ticket className="size-4" aria-hidden />
             {t("course.haveCode")}
           </CtaButton>
         )}
-        {action === "redeem" && (
-          // With no checkout, a visitor holding no code needs a way to ask for one, and the answer
-          // is a person — WhatsApp, else the contact page.
-          <CtaButton variant="outline" href={requestCodeHref} className="w-full">
+        {offer.requestCodeHref !== null && (
+          <CtaButton variant="outline" href={offer.requestCodeHref} className="w-full">
             <MessageCircle className="size-4" aria-hidden />
             {t("course.requestCode")}
           </CtaButton>
         )}
-        {bookingForm && (
+        {offer.booking && (
           <CtaButton
             variant={action === "unavailable" ? "solid" : "outline"}
-            href={`/learn/${academy}/book/${bookingForm.slug}?course=${encodeURIComponent(course.slug)}`}
+            href={offer.booking.href}
             className="w-full"
           >
             <CalendarCheck2 className="size-4" aria-hidden />
-            <span dir="auto">{bookingForm.title}</span>
+            <span dir="auto">{offer.booking.title}</span>
           </CtaButton>
         )}
-        {action === "unavailable" && !bookingForm && (
+        {offer.closed !== null && (
           <p className="text-muted-foreground rounded-xl border border-dashed p-4 text-center text-sm">
-            {lapsed ? t("errors.siteLapsed") : t("course.notForSale")}
+            {offer.closed}
           </p>
         )}
 
-        {(action === "buy" || action === "redeem") && (
+        {offer.hint !== null && (
           <p className="text-muted-foreground text-center text-xs leading-relaxed">
-            {action === "buy" ? buyHint : t("redeem.hint")}
-          </p>
-        )}
-        {action === "pay" && (
-          <p className="text-muted-foreground text-center text-xs leading-relaxed">
-            {t("course.orderAwaitingHint")}
-          </p>
-        )}
-        {action === "review" && (
-          <p className="text-muted-foreground text-center text-xs leading-relaxed">
-            {t("course.orderReviewHint")}
-          </p>
-        )}
-        {action === "fix" && (
-          <p className="text-muted-foreground text-center text-xs leading-relaxed">
-            {t("course.orderRejectedHint")}
+            {offer.hint}
           </p>
         )}
 
@@ -814,7 +678,7 @@ function EnrolCard({
 
         {/* What a buyer wants next to a price: what happens if this isn't for them. Shown only on a
             site that actually takes money, where a refund is a thing that can happen. */}
-        {(action === "buy" || action === "pay" || action === "review" || action === "fix") && (
+        {offer.policies && (
           <p className="text-muted-foreground flex flex-wrap justify-center gap-x-4 gap-y-1 text-xs">
             <Link
               href={`/learn/${academy}/legal/refund`}
@@ -885,11 +749,13 @@ function PrimaryAction({
 }) {
   const t = useTranslations("learn");
 
+  const href = courseActionHref(academy, course.slug, action, order) ?? undefined;
+
   switch (action) {
     case "continue":
       return (
         <CtaButton
-          href={`/learn/${academy}/watch/${course.slug}`}
+          href={href}
           className={className}
           size={size}
         >
@@ -919,7 +785,7 @@ function PrimaryAction({
     case "pay":
       return (
         <CtaButton
-          href={`/learn/${academy}/orders/${order?.order_number ?? ""}`}
+          href={href}
           className={className}
           size={size}
         >
@@ -931,7 +797,7 @@ function PrimaryAction({
       return (
         <CtaButton
           variant="outline"
-          href={`/learn/${academy}/orders/${order?.order_number ?? ""}`}
+          href={href}
           className={className}
           size={size}
         >
@@ -942,7 +808,7 @@ function PrimaryAction({
     case "fix":
       return (
         <CtaButton
-          href={`/learn/${academy}/orders/${order?.order_number ?? ""}`}
+          href={href}
           className={className}
           size={size}
         >
@@ -962,47 +828,9 @@ function PrimaryAction({
   }
 }
 
-/** "This course includes" — every line derived from what the course actually contains. */
+/** "This course includes". */
 function IncludesList({ sections }: { sections: LearnSection[] }) {
-  const t = useTranslations("learn");
-  const stats = courseStats(sections);
-
-  const rows: { icon: typeof Video; label: ReactNode }[] = [];
-  if (stats.videos > 0) {
-    rows.push({
-      icon: Video,
-      label:
-        stats.duration > 0 ? (
-          <>
-            <Duration seconds={stats.duration} /> {t("course.includesVideo")}
-          </>
-        ) : (
-          t("course.includesVideoCount", { count: stats.videos })
-        ),
-    });
-  }
-  if (stats.readings > 0) {
-    rows.push({
-      icon: FileText,
-      label: t("course.includesReadings", { count: stats.readings }),
-    });
-  }
-  if (stats.downloads > 0) {
-    rows.push({
-      icon: Download,
-      label: t("course.includesDownloads", { count: stats.downloads }),
-    });
-  }
-  if (stats.quizzes > 0) {
-    rows.push({
-      icon: HelpCircle,
-      label: t("course.includesQuizzes", { count: stats.quizzes }),
-    });
-  }
-  // How long access lasts is what the site's terms say, not a promise this page can make.
-  rows.push({ icon: BadgeCheck, label: t("course.includesAccess") });
-  rows.push({ icon: Smartphone, label: t("course.includesDevices") });
-  rows.push({ icon: Award, label: t("course.certificateIncluded") });
+  const rows = useCourseIncludes(sections);
 
   return (
     <ul className="space-y-2.5 text-sm">
