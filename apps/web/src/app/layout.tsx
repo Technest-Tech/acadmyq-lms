@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { Almarai, Amiri, Great_Vibes, Playfair_Display, Tajawal } from "next/font/google";
 import { headers } from "next/headers";
+import { studioDisplay, studioText } from "@/components/studio/fonts";
 import { THEME_INIT_SCRIPT, ThemeProvider } from "@/components/theme-provider";
 import { ToastProvider } from "@/components/ui/toast";
 import { Catalog } from "@/i18n/catalog";
@@ -10,6 +11,7 @@ import { direction, type Locale } from "@/i18n/config";
 import { PATHNAME_HEADER } from "@/lib/request-headers";
 import "./globals.css";
 import "./centre-look.css";
+import "./studio-look.css";
 
 const tajawal = Tajawal({
   subsets: ["arabic", "latin"],
@@ -131,7 +133,7 @@ export default async function RootLayout({
     <html
       lang={locale}
       dir={dir}
-      className={`${tajawal.variable} ${almarai.variable} ${amiri.variable} ${playfair.variable} ${greatVibes.variable}`}
+      className={`${tajawal.variable} ${almarai.variable} ${amiri.variable} ${playfair.variable} ${greatVibes.variable} ${studioDisplay.variable} ${studioText.variable}`}
       suppressHydrationWarning
     >
       <head>

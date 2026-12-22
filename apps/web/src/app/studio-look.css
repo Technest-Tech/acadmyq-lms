@@ -1,0 +1,320 @@
+/*
+ * THE STUDIO: the course platform's own workspace (an `lms.only` account, components/studio).
+ *
+ * It hangs off `html[data-look="modern"][data-palette="studio"]`, set by the studio shell through
+ * `applyWorkspaceTheme("studio")` (lib/branding.ts). On <html>, like every workspace look, because
+ * dialogs, menus and tooltips portal to <body>. No other workspace matches a single rule here.
+ *
+ * Two layers:
+ *
+ *  1. The studio's OWN tokens (`--studio-*`): the approved design's colours, corners and motion.
+ *     globals.css maps them into Tailwind (`bg-studio-tint`, `text-studio-ink`, `rounded-studio`…),
+ *     and the primitives in components/studio are written in those utilities only.
+ *  2. The shared kit's tokens (`--background`, `--primary`, `--border`…) pointed at the same values,
+ *     so a screen that has not been redrawn yet (the course editor, the order queue, the site
+ *     builder) already sits in the studio's colours inside the new frame.
+ *
+ * `data-look="modern"` is kept on purpose: it brings the modern kit's calmer cards, buttons and
+ * tables to those older screens. What the studio does not want from that kit (its enlarged type
+ * scale, gradients, glows, the Quran academy's ornaments) is undone here.
+ * Unlayered, like centre-look.css: it has to beat Tailwind's layered utilities.
+ *
+ * The approved design is light. The dark palette below is derived from it so the theme switch the
+ * panel already offers keeps working; it has not been through a design review.
+ */
+html[data-look="modern"][data-palette="studio"]:not([data-profile="centre"]) {
+  /* ── 1. The studio's own tokens ─────────────────────────────────────────────────────────── */
+  --studio-blue: #1958ed; /* what acts: primary buttons, links, the selected nav row */
+  --studio-blue-strong: #1045cd; /* its hover */
+  --studio-blue-ink: #174fd6; /* blue text on a tint */
+  --studio-on-blue: #ffffff;
+  --studio-ink: #142340; /* headings and body text */
+  --studio-muted: #61708b; /* secondary text: 5.0:1 on white, 4.7:1 on the page ground */
+  --studio-subtle: #52617a; /* resting nav rows and quiet buttons */
+  --studio-faint: #93a1b9; /* decoration only: chevrons, separators. Never text */
+  --studio-rule: #e2e7ef; /* hairlines and card borders */
+  --studio-rule-strong: #d5deeb; /* field and outline-button borders */
+  --studio-back: #f6f8fc; /* the page ground */
+  --studio-surface: #ffffff; /* cards, the sidebar, the top bar */
+  --studio-sunken: #f0f4fa; /* hover wash, the segmented control's track, a neutral chip */
+  --studio-field: #fcfdff; /* an input's ground */
+  --studio-tint: #edf4ff; /* the selected row, soft buttons, notes */
+  --studio-tint-strong: #dbe9ff; /* their hover */
+  --studio-focus: #6ea0ff; /* the keyboard ring */
+  --studio-scrim: #0a1d3c60; /* behind a drawer or a dialog */
+
+  /* Status pairs: text on its own tint, each at least 4.5:1. */
+  --studio-ok: #087453;
+  --studio-ok-tint: #e7f8f0;
+  --studio-wait: #94510a;
+  --studio-wait-tint: #fff3d8;
+  --studio-bad: #a53a2b;
+  --studio-bad-tint: #ffede9;
+
+  --studio-radius-card: 15px;
+  --studio-radius-control: 10px;
+  --studio-radius-dialog: 18px;
+  --studio-ease: cubic-bezier(0.16, 0.8, 0.2, 1);
+  --studio-speed: 180ms;
+  --studio-shadow-pop: 0 24px 75px #00000024; /* dialogs and menus only; cards are flat */
+
+  /* The site builder's sticky preview, under this frame's 74px top bar. */
+  --lms-preview-room: 10.125rem;
+
+  color-scheme: light;
+
+  /* The text face: Almarai for Arabic, the system sans for digits and Latin (studio/fonts.ts). */
+  --font-sans: var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
+
+  /* The design's own sizes: the modern look sets these two a step larger. */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.5;
+
+  /* ── 2. The shared kit, in the studio's colours ─────────────────────────────────────────── */
+  --background: var(--studio-back);
+  --foreground: var(--studio-ink);
+  --card: var(--studio-surface);
+  --card-foreground: var(--studio-ink);
+  --popover: var(--studio-surface);
+  --popover-foreground: var(--studio-ink);
+  --primary: var(--studio-blue);
+  --primary-foreground: var(--studio-on-blue);
+  --ring: var(--studio-blue);
+  --secondary: var(--studio-sunken);
+  --secondary-foreground: var(--studio-ink);
+  --muted: var(--studio-sunken);
+  --muted-foreground: var(--studio-muted);
+  --accent: var(--studio-tint);
+  --accent-foreground: var(--studio-blue-ink);
+  --destructive: #c2362b;
+  --border: var(--studio-rule);
+  --input: var(--studio-rule-strong);
+  --chart-1: var(--studio-blue);
+  --chart-2: #0aa679;
+  --radius: 0.625rem;
+
+  /* Where the classic kit drew a gold thread, the studio has its one blue. */
+  --gold: var(--studio-blue);
+  --gold-foreground: var(--studio-on-blue);
+
+  --sidebar: var(--studio-surface);
+  --sidebar-foreground: var(--studio-subtle);
+  --sidebar-primary: var(--studio-blue);
+  --sidebar-primary-foreground: var(--studio-on-blue);
+  --sidebar-accent: var(--studio-sunken);
+  --sidebar-accent-foreground: var(--studio-blue-ink);
+  --sidebar-border: var(--studio-rule);
+  --sidebar-ring: var(--studio-focus);
+
+  /* The older screens' page band, flat. */
+  --hero-gradient: linear-gradient(var(--studio-tint), var(--studio-tint));
+  --hero-foreground: var(--studio-ink);
+  --hero-muted: var(--studio-muted);
+  --hero-border: var(--studio-rule);
+
+  /* Flat: no card shadow, no gradient button, no glow. */
+  --card-shadow: none;
+  --primary-gradient: linear-gradient(var(--studio-blue), var(--studio-blue));
+  --primary-glow: transparent;
+  --primary-glow-strong: transparent;
+  --float-shadow: #14234026;
+  --scrollbar-thumb: #b7c5dc;
+
+  /* The older course screens draw in violet; here their house tone is the studio's blue. */
+  --color-violet-50: #f3f7ff;
+  --color-violet-100: #e6efff;
+  --color-violet-200: #cfdfff;
+  --color-violet-300: #a9c4ff;
+  --color-violet-400: #6f9bfb;
+  --color-violet-500: #3b74f2;
+  --color-violet-600: #1958ed;
+  --color-violet-700: #1045cd;
+  --color-violet-800: #1339a3;
+  --color-violet-900: #142f7d;
+  --color-violet-950: #101d4b;
+}
+
+html.dark[data-look="modern"][data-palette="studio"]:not([data-profile="centre"]) {
+  --studio-blue: #3f78f5;
+  --studio-blue-strong: #5c8cf7;
+  --studio-blue-ink: #9dbcff;
+  --studio-on-blue: #ffffff;
+  --studio-ink: #e9eefa;
+  --studio-muted: #a3b0c9;
+  --studio-subtle: #b9c4d9;
+  --studio-faint: #66738e;
+  --studio-rule: #263453;
+  --studio-rule-strong: #34446a;
+  --studio-back: #0e1628;
+  --studio-surface: #151f36;
+  --studio-sunken: #1c2944;
+  --studio-field: #111a2e;
+  --studio-tint: #1b2c55;
+  --studio-tint-strong: #233a70;
+  --studio-focus: #8fb4ff;
+  --studio-scrim: #02081299;
+
+  --studio-ok: #6fe0b5;
+  --studio-ok-tint: #0f3a2d;
+  --studio-wait: #f5c26b;
+  --studio-wait-tint: #40300f;
+  --studio-bad: #ffa598;
+  --studio-bad-tint: #47201b;
+
+  --studio-shadow-pop: 0 24px 75px #00000080;
+
+  color-scheme: dark;
+
+  --destructive: #f0796c;
+  --chart-2: #3ecf9f;
+  --float-shadow: #00000066;
+  --scrollbar-thumb: #34446a;
+
+  --color-violet-50: #131d38;
+  --color-violet-100: #1b2c55;
+  --color-violet-200: #233a70;
+  --color-violet-300: #2f4f99;
+  --color-violet-400: #3f6fd6;
+  --color-violet-500: #4f82f6;
+  --color-violet-600: #6f9bfb;
+  --color-violet-700: #9dbcff;
+  --color-violet-800: #c3d6ff;
+  --color-violet-900: #dde8ff;
+  --color-violet-950: #eef3ff;
+}
+
+/* ── What the studio does not take from the shared kit ──────────────────────────────────────── */
+
+/* None of the Quran academy's ornaments. */
+html[data-palette="studio"] .ornament,
+html[data-palette="studio"] svg.text-gold\/60,
+html[data-palette="studio"] svg.text-gold\/50 {
+  display: none;
+}
+
+html[data-palette="studio"] [class*="via-gold"] {
+  background-image: none;
+}
+
+/* Cards are flat: a hairline and the studio's corner. */
+html[data-look="modern"][data-palette="studio"] .centre-surface,
+html[data-look="modern"][data-palette="studio"] [data-slot="card"] {
+  border-color: var(--studio-rule);
+  border-radius: var(--studio-radius-card);
+  box-shadow: none;
+}
+
+html[data-look="modern"][data-palette="studio"] .bg-card.border[class*="rounded-"]:not(input, select, textarea, button, a) {
+  border-color: var(--studio-rule);
+  box-shadow: none;
+}
+
+html[data-look="modern"][data-palette="studio"] [data-slot="button"] {
+  border-radius: var(--studio-radius-control);
+  font-weight: 700;
+}
+
+html[data-look="modern"][data-palette="studio"] [data-slot="button"][data-variant="default"] {
+  box-shadow: none;
+}
+
+html[data-look="modern"][data-palette="studio"] [data-slot="button"][data-variant="default"]:hover:not(:disabled) {
+  background-image: linear-gradient(var(--studio-blue-strong), var(--studio-blue-strong));
+}
+
+/* ── The studio's own frame and primitives (`.studio`, set by the shell and by StudioDialog) ── */
+
+.studio {
+  color: var(--studio-ink);
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+  caret-color: var(--studio-blue);
+}
+
+.studio ::selection {
+  background: #c4dafe;
+  color: #122b67;
+}
+
+/* Every page and section heading, the older screens' included, is in the heading face. */
+.studio :is(h1, h2) {
+  font-family: var(--font-studio-display), var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
+  font-weight: 650;
+}
+
+/* The older LMS screens open on a decorated banner (lms-ui.tsx PageHeader). In the studio the same
+   markup reads as `StudioPageHeader`: the title is the hierarchy, with no box around it. */
+.studio [data-slot="lms-page-header"] {
+  overflow: visible;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.studio [data-slot="lms-page-header"] [data-decor] {
+  display: none;
+}
+
+.studio [data-slot="lms-page-header"] h1 {
+  font-size: 1.375rem;
+  line-height: 1.55;
+  letter-spacing: -0.45px;
+  overflow: visible;
+  white-space: normal;
+}
+
+@media (min-width: 48rem) {
+  .studio [data-slot="lms-page-header"] h1 {
+    font-size: 1.6875rem;
+  }
+}
+
+/* The shared look draws the sidebar's scrollbar for a dark sidebar; this one is white. */
+html[data-look="modern"][data-palette="studio"] [data-testid="sidebar"],
+html[data-look="modern"][data-palette="studio"] [data-testid="sidebar"] * {
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+}
+
+/* One ring for every control the studio draws, visible on white and on the page ground. The older
+   screens inside the frame keep their own ring. */
+.studio-focus:focus-visible {
+  outline: 3px solid var(--studio-focus);
+  outline-offset: 3px;
+}
+
+.studio-press {
+  transition:
+    background-color var(--studio-speed) var(--studio-ease),
+    border-color var(--studio-speed) var(--studio-ease),
+    color var(--studio-speed) var(--studio-ease),
+    transform var(--studio-speed) var(--studio-ease);
+}
+
+.studio-press:active:not(:disabled, [aria-disabled="true"]) {
+  transform: scale(0.982);
+}
+
+@keyframes studio-reveal {
+  from {
+    opacity: 0.5;
+    transform: translateY(8px);
+  }
+}
+
+.studio-reveal {
+  animation: studio-reveal var(--studio-speed) cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio *,
+  .studio *::before,
+  .studio *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

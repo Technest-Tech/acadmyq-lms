@@ -215,6 +215,46 @@
 }
 
 /*
+ * The STUDIO's tokens (the course platform's own workspace, components/studio) as Tailwind
+ * utilities: `bg-studio-tint`, `text-studio-ink`, `border-studio-rule`, `rounded-studio`,
+ * `font-studio`, `ease-studio`. The values live in studio-look.css and exist only under
+ * `html[data-palette="studio"]`, so these utilities are for the studio's own components.
+ */
+@theme inline {
+  --color-studio-blue: var(--studio-blue);
+  --color-studio-blue-strong: var(--studio-blue-strong);
+  --color-studio-blue-ink: var(--studio-blue-ink);
+  --color-studio-on-blue: var(--studio-on-blue);
+  --color-studio-ink: var(--studio-ink);
+  --color-studio-muted: var(--studio-muted);
+  --color-studio-subtle: var(--studio-subtle);
+  --color-studio-faint: var(--studio-faint);
+  --color-studio-rule: var(--studio-rule);
+  --color-studio-rule-strong: var(--studio-rule-strong);
+  --color-studio-back: var(--studio-back);
+  --color-studio-surface: var(--studio-surface);
+  --color-studio-sunken: var(--studio-sunken);
+  --color-studio-field: var(--studio-field);
+  --color-studio-tint: var(--studio-tint);
+  --color-studio-tint-strong: var(--studio-tint-strong);
+  --color-studio-focus: var(--studio-focus);
+  --color-studio-scrim: var(--studio-scrim);
+  --color-studio-ok: var(--studio-ok);
+  --color-studio-ok-tint: var(--studio-ok-tint);
+  --color-studio-wait: var(--studio-wait);
+  --color-studio-wait-tint: var(--studio-wait-tint);
+  --color-studio-bad: var(--studio-bad);
+  --color-studio-bad-tint: var(--studio-bad-tint);
+  --radius-studio: var(--studio-radius-card);
+  --radius-studio-control: var(--studio-radius-control);
+  --radius-studio-dialog: var(--studio-radius-dialog);
+  --ease-studio: var(--studio-ease);
+  --shadow-studio-pop: var(--studio-shadow-pop);
+  /* Headings: Alexandria, then the text face (both loaded from the repo, components/studio/fonts.ts). */
+  --font-studio: var(--font-studio-display), var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
+}
+
+/*
  * The shared LocaleSwitcher, reused verbatim in the footer, reads `--background`/`--muted`/
  * `--foreground` — which on the deep footer ground would paint it as a light chip dropped onto the
  * band. Re-pointing those four tokens on the wrapper makes it part of the band instead, without

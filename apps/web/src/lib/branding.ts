@@ -54,9 +54,11 @@ export function applyBranding(branding: Branding): void {
  * new design in the Quran academy's own green and gold (`modern_look`, switched on per client); CENTRE
  * is the learning centre's violet version of the same design; COURSES is the same design in the
  * courses & curricula theme (`courses_art`: an English or curriculum academy that is not a centre,
- * 2026-11-10 — ocean blue and coral, no Quran ornaments, `data-palette="courses"`).
+ * 2026-11-10 — ocean blue and coral, no Quran ornaments, `data-palette="courses"`). STUDIO is the
+ * course platform's own workspace (an `lms.only` account, components/studio): the modern design's
+ * kit under the studio's tokens (`data-palette="studio"`, studio-look.css).
  */
-export type WorkspaceLook = "classic" | "modern" | "centre" | "courses";
+export type WorkspaceLook = "classic" | "modern" | "centre" | "courses" | "studio";
 
 /**
  * Put the workspace's look on <html>. A classic academy gets exactly what it always got
@@ -78,7 +80,7 @@ export function applyWorkspaceTheme(look: WorkspaceLook): void {
   root.dataset.look = "modern";
   if (look === "centre") root.dataset.profile = "centre";
   else delete root.dataset.profile;
-  if (look === "courses") root.dataset.palette = "courses";
+  if (look === "courses" || look === "studio") root.dataset.palette = look;
   else delete root.dataset.palette;
   root.style.removeProperty("--primary");
   root.style.removeProperty("--ring");
@@ -108,7 +110,7 @@ export function rememberWorkspace(look: WorkspaceLook): void {
 export function rememberedLook(): WorkspaceLook {
   try {
     const saved = localStorage.getItem(WORKSPACE_KEY);
-    return saved === "centre" || saved === "modern" || saved === "courses" ? saved : "classic";
+    return saved === "centre" || saved === "modern" || saved === "courses" || saved === "studio" ? saved : "classic";
   } catch {
     return "classic";
   }
@@ -118,4 +120,4 @@ export function rememberedLook(): WorkspaceLook {
  * Runs in <body> ahead of the shell's HTML on a hard load, so the loading screen wears the workspace's
  * look from the first frame instead of flashing the classic one while the session is fetched.
  */
-export const WORKSPACE_INIT_SCRIPT = `try{var w=localStorage.getItem("${WORKSPACE_KEY}"),d=document.documentElement.dataset;if(w==="centre"||w==="modern"||w==="courses"){d.look="modern";if(w==="centre")d.profile="centre";if(w==="courses")d.palette="courses"}}catch(e){}`;
+export const WORKSPACE_INIT_SCRIPT = `try{var w=localStorage.getItem("${WORKSPACE_KEY}"),d=document.documentElement.dataset;if(w==="centre"||w==="modern"||w==="courses"||w==="studio"){d.look="modern";if(w==="centre")d.profile="centre";if(w==="courses"||w==="studio")d.palette=w}}catch(e){}`;

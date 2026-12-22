@@ -1,0 +1,123 @@
+# The studio
+
+The course platform's own workspace: what an `lms.only` account works in instead of the school
+app's shell. Everything here is scoped to that workspace; no other account loads a pixel of it.
+
+## Who gets it
+
+One question, one answer: `isStudioAccount(session)` (`account.ts`), true when the session's
+capabilities include `lms.only`. It is asked in three places and nowhere else:
+
+- `studio-gate.tsx`, mounted by `app/(app)/layout.tsx`: studio shell or the school's `AppShell`.
+- `app/(app)/lms/home.tsx`: the studio overview or the old LMS dashboard at `/lms`.
+- `components/auth-provider.tsx`: the studio writes digits as 0-9 in Arabic too. Format numbers and
+  dates through `lib/money.ts` or `numeralLocale()` and they follow.
+
+A Super Admin who entered a course platform gets the studio (the session carries that academy's
+capabilities) with an "exit" control. A school that also sells courses (`lms` without `lms.only`)
+does not.
+
+## What exists
+
+| File | What it is |
+| --- | --- |
+| `studio-shell.tsx` | The frame: sidebar, top bar, the scrolling `<main>`. |
+| `nav.ts` | The sidebar's entries and their permission and capability checks. |
+| `studio-data.tsx` | `useStudioData()`: dashboard (plan, storage, site), orders and bookings waiting, `refresh()`. |
+| `panel.tsx` | `StudioPageHeader`, `StudioPanel` (the card), `StudioHeading`. |
+| `button.tsx` | `StudioButton` (`primary`, `outline`, `soft`, `quiet`, `danger`), `StudioIconButton`. |
+| `feedback.tsx` | `StudioChip`, `StudioCount`, `StudioEmpty`, `StudioNote`, `StudioMeter`, `StudioSkeleton`. |
+| `segmented.tsx` | `StudioSegmented`: two to four choices of one thing. |
+| `list.tsx` | `StudioList`, `StudioListRow`, `StudioInitial`. |
+| `table.tsx` | `StudioTable`, `StudioTh`, `StudioTr`, `StudioTd`. |
+| `dialog.tsx` | `StudioDialog`: the project's `Modal` (a bottom sheet on a phone) in the studio's look. |
+| `plan-notices.tsx`, `plan-screen.tsx` | The plan and storage warnings; the `/lms/plan` page. |
+| `overview/` | The home: `overview-screen.tsx`, `sales-chart.tsx`, `order-review-dialog.tsx`. |
+| `format.ts` | `formatBytes`, `firstName`. |
+| `testing.ts` | Fixtures for tests only. |
+
+Import from `@/components/studio` (the barrel), except the shell and the gate.
+
+## Tokens
+
+Defined in `app/studio-look.css` under `html[data-look="modern"][data-palette="studio"]`, mapped
+into Tailwind in `app/globals.css`. Use the utilities, never a hex value:
+
+- Colour: `studio-blue` (acts), `studio-blue-strong` (its hover), `studio-blue-ink` (blue text on a
+  tint), `studio-ink` (text), `studio-muted` (secondary text), `studio-subtle` (resting controls),
+  `studio-faint` (decoration only, never text), `studio-rule`, `studio-rule-strong`, `studio-back`
+  (page), `studio-surface` (cards), `studio-sunken`, `studio-field`, `studio-tint`,
+  `studio-tint-strong`, and the status pairs `studio-ok`, `studio-wait`, `studio-bad` with
+  `-tint`. Example: `bg-studio-tint text-studio-blue-ink border-studio-rule`.
+- Corners: `rounded-studio` (cards, 15px), `rounded-studio-control` (buttons and fields, 10px),
+  `rounded-studio-dialog` (18px).
+- Type: `font-studio` (Alexandria) for `h1` and `h2`; everything else is the body face (Almarai for
+  Arabic, the system sans for digits and Latin, as in the design). Sizes: `h1` 27px (22px on a
+  phone), `h2` 18px, body 14 to 15px, small 13px, never under 12px.
+- Motion: `ease-studio`, and the helper classes `studio-press` (hover and press feedback) and
+  `studio-focus` (the 3px keyboard ring). Reduced motion is honoured for everything under `.studio`.
+- Spacing: 20px between cards (14px on a phone), 24px inside a card (16px on a phone).
+
+Both faces are files in `src/fonts/` (OFL licence beside each), loaded by `next/font/local` in
+`fonts.ts`. The studio adds nothing a build has to fetch.
+
+## Building a page
+
+```tsx
+"use client";
+import { StudioButton, StudioEmpty, StudioPageHeader, StudioPanel } from "@/components/studio";
+
+export function LearnersScreen() {
+  return (
+    <>
+      <StudioPageHeader title={t("title")} action={<StudioButton kind="primary" size="lg">{t("add")}</StudioButton>} />
+      <StudioPanel title={t("all")}>
+        <StudioEmpty title={t("emptyTitle")} hint={t("emptyHint")} />
+      </StudioPanel>
+    </>
+  );
+}
+```
+
+- The shell already gives the page its width, padding and scroll. A page starts at its
+  `StudioPageHeader`; it adds no wrapper, no max-width and no outer padding.
+- `<main>` is the only scroller, so a page's own `sticky top-0` bar sticks under the top bar.
+- Strings go in the `studio` namespace of `messages/ar.json` and `en.json`, same keys in both,
+  added with small edits. Plain standard Arabic, no emoji, no exclamation marks.
+- A new sidebar entry is ONE object in `STUDIO_NAV` (`nav.ts`) and its `studio.nav.<key>` label.
+  Give it the same `permission` and `capability` the server enforces for the page.
+- Need the plan, storage, site address or a waiting count? `useStudioData()`. After changing one of
+  them (a receipt decided, an upload finished) call its `refresh()`, or from outside React
+  `window.dispatchEvent(new Event(STUDIO_REFRESH_EVENT))`.
+
+## Do not
+
+- Do not ask "is this a studio account" any other way than `isStudioAccount`.
+- Do not use the school kit's `PageHero`, gradients, glows, shadows on cards, or its violet and
+  gold. Cards are flat with a hairline border.
+- Do not write a colour, radius or easing by hand; add a token if one is missing.
+- Do not put more than one `primary` button in a section.
+- Do not truncate money, and do not add two currencies together.
+- Do not write a `grid` without a base `grid-cols-1`; do not make a hit target under 40px; do not
+  remove the focus ring.
+- Do not show a number the server did not send. An empty list says so with `StudioEmpty`.
+- Do not show a price for the platform itself. The plan page shows only the price the server sends
+  for this client.
+- Do not mount `StudioShell` anywhere but `studio-gate.tsx`: a shell mounted by a page is torn down
+  on every navigation.
+- Do not add a chart library for one chart: `overview/sales-chart.tsx` is hand-written SVG.
+
+## Pages not redrawn yet
+
+Courses, the course editor, learners, orders, payment methods, the site builder, access codes,
+books, quizzes, blog and bookings still render their old screens inside the new frame. They pick
+up the studio's colours through the shared kit tokens (`--primary`, `--border`, the violet scale)
+remapped in `studio-look.css`, and their page banner (`data-slot="lms-page-header"`) is drawn plain
+there. Redraw them one at a time with the kit above; when the last one is
+done, the "shared kit" half of `studio-look.css` can be deleted.
+
+## The bell
+
+It lists the orders and booking requests that wait, from the same counts as the sidebar. The
+school's `/notifications` page has nothing for a course platform, so nothing in the studio links to
+it. A new kind of waiting work is a count in `studio-data.tsx` and a line in `NotificationsBell`.

@@ -252,15 +252,21 @@ export function PageHeader({
 }) {
   const c = lmsColor(color);
   return (
-    <header className="bg-card relative overflow-hidden rounded-2xl p-4 shadow-sm ring-1 ring-foreground/[0.06] sm:p-5">
-      <div className={cn("absolute inset-x-0 top-0 h-1 bg-gradient-to-r", c.stripe)} />
+    // `data-slot` / `data-decor`: in the course studio the banner is drawn plain (studio-look.css).
+    <header
+      data-slot="lms-page-header"
+      className="bg-card relative overflow-hidden rounded-2xl p-4 shadow-sm ring-1 ring-foreground/[0.06] sm:p-5"
+    >
+      <div data-decor className={cn("absolute inset-x-0 top-0 h-1 bg-gradient-to-r", c.stripe)} />
       <div
+        data-decor
         className={cn(
           "pointer-events-none absolute -top-20 -end-10 size-48 rounded-full blur-3xl",
           c.glow,
         )}
       />
       <Icon
+        data-decor
         className="text-foreground/[0.03] dark:text-foreground/[0.05] pointer-events-none absolute -bottom-6 -end-4 size-32"
         strokeWidth={1.25}
         aria-hidden
@@ -269,6 +275,7 @@ export function PageHeader({
       <div className="relative flex flex-wrap items-start justify-between gap-4">
         <div className="flex min-w-0 items-center gap-3">
           <span
+            data-decor
             className={cn(
               "flex size-11 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-md",
               c.chip,

@@ -1,7 +1,7 @@
 /**
  * Which digits Arabic text is written in. The product writes Arabic-Indic digits (٠-٩) by default;
  * a learning centre's workspace writes 0-9, the digits its timetables, invoices and phones already
- * use, and in which a large 0 reads as a zero rather than a dot.
+ * use, and so does the course studio (its design does). In those digits a large 0 reads as a zero rather than a dot.
  *
  * Module state rather than a prop, because the formatters are plain functions called from hundreds
  * of places. AuthProvider sets it the moment the session arrives, before anything in the shell
