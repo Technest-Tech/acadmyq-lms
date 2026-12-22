@@ -1,22 +1,15 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { useState } from "react";
 import { CheckOption, Field, inputClass, textareaClass } from "@/components/courses/form-bits";
 import { LESSON_STYLE, lmsColor } from "@/components/courses/lms-ui";
 import { MediaUpload } from "@/components/courses/media-upload";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import {
-  addLesson,
-  AUTHORABLE_LESSON_TYPES,
-  updateLesson,
-  type Lesson,
-  type LessonInput,
-  type LessonType,
-} from "@/lib/api";
+import { AUTHORABLE_LESSON_TYPES, type Lesson, type LessonType } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useLessonForm } from "./use-lesson-form";
 
 /**
  * Add or edit a lesson. The `type` picker offers the authorable kinds (YouTube / uploaded video /
@@ -38,59 +31,27 @@ export function LessonModal({
   onSaved: () => void;
 }) {
   const t = useTranslations("courses");
-  const editing = lesson !== undefined;
-
-  const [title, setTitle] = useState(lesson?.title ?? "");
-  const [type, setType] = useState<LessonType>(
-    lesson && AUTHORABLE_LESSON_TYPES.includes(lesson.type) ? lesson.type : "YOUTUBE",
-  );
-  const [isPreview, setIsPreview] = useState(lesson?.is_preview ?? false);
-  const [youtubeUrl, setYoutubeUrl] = useState(
-    lesson?.youtube_video_id ? `https://www.youtube.com/watch?v=${lesson.youtube_video_id}` : "",
-  );
-  const [body, setBody] = useState(lesson?.body ?? "");
-  const [url, setUrl] = useState(lesson?.attachment_path ?? "");
-  const [mediaAssetId, setMediaAssetId] = useState<string | null>(
-    lesson?.type === "VIDEO_UPLOAD" ? (lesson.media_asset_id ?? null) : null,
-  );
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  function payload(): LessonInput {
-    const base: LessonInput = { section_id: sectionId, type, title: title.trim() };
-    if (type === "YOUTUBE") base.youtube_url = youtubeUrl.trim();
-    if (type === "TEXT") base.body = body;
-    if (type === "PDF" || type === "AUDIO") base.url = url.trim();
-    if (type === "VIDEO_UPLOAD" && mediaAssetId) base.media_asset_id = mediaAssetId;
-    base.is_preview = isPreview;
-    return base;
-  }
-
-  async function submit() {
-    setBusy(true);
-    setError(null);
-    try {
-      if (editing && lesson) {
-        await updateLesson(courseId, lesson.id, payload());
-      } else {
-        await addLesson(courseId, payload());
-      }
-      onSaved();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("alerts.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  const valid =
-    title.trim() !== "" &&
-    // QUIZ needs nothing but a title — its questions are authored in the builder afterwards.
-    (type === "QUIZ" ||
-      (type === "YOUTUBE" && youtubeUrl.trim() !== "") ||
-      (type === "TEXT" && body.trim() !== "") ||
-      ((type === "PDF" || type === "AUDIO") && url.trim() !== "") ||
-      (type === "VIDEO_UPLOAD" && mediaAssetId != null));
+  const {
+    editing,
+    title,
+    setTitle,
+    type,
+    setType,
+    isPreview,
+    setIsPreview,
+    youtubeUrl,
+    setYoutubeUrl,
+    body,
+    setBody,
+    url,
+    setUrl,
+    savedAssetId,
+    setMediaAssetId,
+    valid,
+    busy,
+    error,
+    submit,
+  } = useLessonForm({ courseId, sectionId, lesson, onSaved });
 
   return (
     <Modal
@@ -104,7 +65,7 @@ export function LessonModal({
         className="space-y-5"
         onSubmit={(e) => {
           e.preventDefault();
-          if (valid) void submit();
+          void submit();
         }}
       >
         {error && <AlertBanner variant="error" message={error} />}
@@ -174,7 +135,7 @@ export function LessonModal({
             <MediaUpload
               kind="VIDEO"
               accept="video/*"
-              assetId={lesson?.type === "VIDEO_UPLOAD" ? (lesson.media_asset_id ?? null) : null}
+              assetId={savedAssetId}
               acceptProcessing
               onChange={setMediaAssetId}
             />
