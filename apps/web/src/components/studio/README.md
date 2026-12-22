@@ -12,6 +12,8 @@ capabilities include `lms.only`. It is asked in these places and nowhere else:
 - `app/(app)/lms/home.tsx`: the studio overview or the old LMS dashboard at `/lms`.
 - `app/(app)/lms/courses/screen.tsx` and `[id]/screen.tsx`: the studio's course pages or the school's.
 - `app/(app)/lms/site/screen.tsx` and `payments/screen.tsx`: the studio's pages or the school's.
+- `screen.tsx` and `[id]/screen.tsx` under `lms/books`, `lms/quizzes`, `lms/blog` and `lms/bookings`:
+  the same choice. A book has a page of its own only in the studio.
 - `components/auth-provider.tsx`: the studio writes digits as 0-9 in Arabic too. Format numbers and
   dates through `lib/money.ts` or `numeralLocale()` and they follow.
 
@@ -37,6 +39,10 @@ does not.
 | `dialog.tsx` | `StudioDialog`: the project's `Modal` (a bottom sheet on a phone) in the studio's look. |
 | `save-bar.tsx` | `StudioSaveBar`: the bar that stays at the foot of a page with something to save. |
 | `leave-guard.tsx` | `LeaveGuard`: asks before unsaved edits are left (a link in the panel, closing the tab). |
+| `editor-bar.tsx` | `StudioEditorBar`: the bar at the foot of an editor page, with one line of state and the buttons. |
+| `unsaved.tsx` | `useUnsavedPage` (an editor page) and `useUnsavedDialog` (a form in a window): ask before unsaved work is lost. |
+| `list-states.tsx` | What a list shows without rows: `StudioListFailed`, `StudioListLoading`, `StudioNoMatch`. Also `StudioFact` and `STUDIO_CELL`. |
+| `menu.tsx`, `copy-link.tsx` | `StudioMenu`: the three dots of a row. `StudioCopyLink`: a public address, copied. |
 | `plan-notices.tsx`, `plan-screen.tsx` | The plan and storage warnings; the `/lms/plan` page. |
 | `overview/` | The home: `overview-screen.tsx`, `sales-chart.tsx`. |
 | `courses/` | The library (`courses-screen.tsx`), the editor (`course-editor-screen.tsx`) and the lesson dialog. `fields.tsx` there holds the form controls: `StudioField`, `StudioSwitch`, `StudioLines`, `StudioDisclosure`. |
@@ -45,8 +51,12 @@ does not.
 | `codes/` | `/lms/codes`: `codes-screen.tsx`, `create-codes-dialog.tsx`. |
 | `site/` | "Customise my site" (`site-screen.tsx`), its controls (`site-fields.tsx`) and the preview (`site-preview.tsx`). |
 | `payments/` | The receiving accounts: `payments-screen.tsx` and its dialog. |
+| `books/` | `/lms/books`: `books-screen.tsx`; `/lms/books/[id]`: `book-editor-screen.tsx`, `book-files.tsx`. |
+| `quizzes/` | `/lms/quizzes`: `quizzes-screen.tsx`; `[id]`: `quiz-results-screen.tsx`; and `quiz-builder-dialog.tsx`, the one quiz window (the course editor opens it too). |
+| `blog/` | `/lms/blog`: `blog-screen.tsx`; `[id]`: `post-editor-screen.tsx`, with the writing surface in `rich-text.tsx`. |
+| `bookings/` | `/lms/bookings`: `bookings-screen.tsx` (the requests), `forms-view.tsx`, `request-dialog.tsx`, `form-dialog.tsx`. |
 | `format.ts` | `formatBytes`, `firstName`. |
-| `testing.ts` | Fixtures for tests only. |
+| `testing.ts`, `testing-ui.tsx` | Fixtures and `renderInStudio()`, for tests only. |
 
 Import from `@/components/studio` (the barrel), except the shell and the gate.
 
@@ -99,7 +109,8 @@ export function LearnersScreen() {
 - A new sidebar entry is ONE object in `STUDIO_NAV` (`nav.ts`) and its `studio.nav.<key>` label.
   Give it the same `permission` and `capability` the server enforces for the page.
 - The rules and the calls of a page a school also has live in a hook in `components/courses/`
-  (`use-course-orders.ts`, `use-order-review.ts`, `use-course-learners.ts`, `use-access-codes.ts`)
+  (`use-course-orders.ts`, `use-order-review.ts`, `use-course-learners.ts`, `use-access-codes.ts`,
+  `use-books.ts`, `use-quizzes.ts`, `use-quiz-builder.ts`, `use-blog.ts`, `use-bookings.ts`)
   that both pages use. A studio screen draws; it does not call the API itself.
 - Need the plan, storage, site address or a waiting count? `useStudioData()`. After changing one of
   them (a receipt decided, an upload finished) call its `refresh()`, or from outside React
@@ -126,12 +137,9 @@ export function LearnersScreen() {
 
 ## Pages not redrawn yet
 
-Books, the quiz builder (also opened from the course editor), quizzes, blog and bookings
-still render their old screens inside the new frame. They pick
-up the studio's colours through the shared kit tokens (`--primary`, `--border`, the violet scale)
-remapped in `studio-look.css`, and their page banner (`data-slot="lms-page-header"`) is drawn plain
-there. Redraw them one at a time with the kit above; when the last one is
-done, the "shared kit" half of `studio-look.css` can be deleted.
+None: every page in the studio's sidebar is drawn with this kit. The "shared kit" half of
+`studio-look.css` still remaps the shared tokens (`--primary`, `--border`, the violet scale) for the
+pieces the studio borrows (the help drawer, toasts); it can be deleted when those have their own look.
 
 A page with two drawings has one brain: what it loads, stores and refuses is a hook both views use
 (`components/courses/use-courses-list.ts`, `use-course-editor.ts`, `use-lesson-form.ts`,
