@@ -36,7 +36,7 @@
 | A08 الأكواد | مثبت | `Lms/AccessCodeRedemptionTest` (١٧)، `AccessCodeDeskTest` | — |
 | A09 الفيديو | **جزئي** | `Lms/TranscodeReliabilityTest` (٢٢، منها FFmpeg حقيقي لملف بلا صوت)، `MediaUploadTest`، `StorageSweepTest` (٢٢). ملف قصير رُفع وشُغّل في Chrome | ملف طويل حقيقي، التحويل مفعّلاً، مخزن سحابي، عامل systemd، Safari، شبكة بطيئة. كلها تحتاج الخادم |
 | A10 التقدم والشهادة | مثبت | `Lms/MyCoursesTest`، `QuizCertificateTest` (الشهادة بعد إتمام كل الدروس)، التقدم يُكتب على الخادم | العودة من جهاز آخر لم تُجرَّب في متصفحين |
-| A11 الحدود وانتهاء الفترة والتعليق | مثبت | `Lms/CourseSiteStandingTest` (٢٣)، `StorageAccountingTest` (١٧)، `Modules/ModuleBillingLifecycleTest` | التنبيهات تظهر داخل اللوحة فقط: لا بريد ولا واتساب يُرسل |
+| A11 الحدود وانتهاء الفترة والتعليق | مثبت | `Lms/CourseSiteStandingTest` (٢٣)، `StorageAccountingTest` (١٧)، `Modules/ModuleBillingLifecycleTest` | التنبيهات داخل اللوحة، وبريد للمدرب قبل الانتهاء وبعده (`Lms/LmsMailTest`). لم يُجرَّب بخادم بريد حقيقي. الواتساب مؤجل |
 | A12 الاستعادة والتعطل | **جزئي** | `Lms/LearnerPasswordResetTest`، عنوان مكرر في `TrainerSignupTest`، `LmsSiteUrlTest`، `CustomDomainsTest`. استعادة القاعدة جُرّبت محلياً اليوم | استعادة على الخادم الحي، واستعادة ملفات الفيديو (النسخة الاحتياطية للقاعدة لا تحملها). سكربت نسخ قاعدة التطبيق ليس في مجلد `deploy` بالمستودع: يُتحقق منه على الخادم |
 | A13 عميل إدارة وعميل يجمع المنتجين | مثبت للفصل، والجمع **مرفوض بقرار** | `Modules/ModuleEntitlementTest` («never the course platform»)، `Lms/LmsWorkspaceTest`، «keeps a school its management features when its course platform is paused» | عميل يجمع المنتجين غير متاح من المنتج. قرار أحمد: ليس الآن |
 
@@ -62,7 +62,7 @@
 
 - أوقات الطلبات تظهر أبكر من الواقع (ساعتان محلياً، ساعة على الخادم الحي). مشكلة المنصة كلها في تخزين الأوقات، وليست من هذا الفرع. قرار أحمد يوم ٢٢ ديسمبر: تُصلح بعد إغلاق الكورسات.
 - `teachers.lesson40_minor` بنوع `integer`. من إدارة الأكاديميات، ويُفشل اختباراً واحداً في `Rls`.
-- لا إشعار خارج اللوحة (بريد أو واتساب) عند اقتراب انتهاء الفترة أو وصول طلب.
+- البريد مبني (جلسة بريد الإشعارات في [سجل التنفيذ](PROGRESS.md)) ولا يصل صندوقاً حقيقياً حتى يُضبط خادم البريد على الخادم الحي. إشعارات الواتساب مؤجلة بقرار أحمد.
 - بوابة البطاقات، الكوبونات، التطبيقات: خارج V1 كما في تقرير الجاهزية.
 
 ## التراجع

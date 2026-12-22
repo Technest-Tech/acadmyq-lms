@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Console\Commands\SendLmsPlanMail;
 use App\Console\Commands\SweepLmsStorage;
 use App\Jobs\AccountsDailyJob;
 use App\Jobs\AutoDeductUnreportedSessionsJob;
@@ -222,6 +223,15 @@ Schedule::job(new PurgeExpiredRecordingsJob)->dailyAt('03:30')->name('purge-expi
 Schedule::command('lms:storage-sweep --nightly')->dailyAt('04:10')->name('lms-storage-sweep')->withoutOverlapping()->runInBackground()
     ->onSuccess(fn () => JobRuns::ok(SweepLmsStorage::class))
     ->onFailure(fn () => JobRuns::failed(SweepLmsStorage::class, 'The command exited with an error — see the schedule log.'));
+
+/*
+| Course-platform plan emails (docs/lms/v1 — notifications). Once a morning, tell each trainer whose
+| trial or paid period is about to end, or ended in the last days. Each message goes once per period
+| (remembered in the cache), so a second run the same day, or a late one, sends nothing twice.
+*/
+Schedule::command('lms:plan-mail')->dailyAt('09:00')->timezone('Africa/Cairo')->name('lms-plan-mail')->withoutOverlapping()
+    ->onSuccess(fn () => JobRuns::ok(SendLmsPlanMail::class))
+    ->onFailure(fn () => JobRuns::failed(SendLmsPlanMail::class, 'The command exited with an error — see the schedule log.'));
 
 /*
 | Custom-domain DNS checks (docs/custom-domains). Every ten minutes, look at the client domains that

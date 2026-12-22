@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Models\Learner;
+use App\Services\Lms\LmsMail;
 use App\Services\Lms\SiteStanding;
 use App\Support\Lms\BookingForms;
 use Illuminate\Http\JsonResponse;
@@ -134,6 +135,18 @@ final class BookingController extends Controller
             'academy_id' => $academyId,
             'form_id' => $form->id,
             'status' => 'NEW',
+        ]);
+
+        app(LmsMail::class)->owner($academyId, 'owner_booking', ['buyer' => $columns['full_name']], [
+            'path' => '/lms/bookings',
+            'facts' => [
+                ['form', $columns['form_title']],
+                ['buyer', $columns['full_name']],
+                ['phone', $columns['phone']],
+                ['email', (string) $columns['email']],
+                ['item', (string) $columns['course_title']],
+            ],
+            'note' => $columns['message'],
         ]);
 
         return response()->json(['ok' => true], 201);

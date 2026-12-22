@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Console\Commands\SendLmsPlanMail;
 use App\Console\Commands\SweepLmsStorage;
 use App\Jobs\AccountsDailyJob;
 use App\Jobs\AutoDeductUnreportedSessionsJob;
@@ -63,6 +64,7 @@ final class SystemHealth
         'type2-lesson-reminders' => LessonReminderJob::class,
         'purge-expired-recordings' => PurgeExpiredRecordingsJob::class,
         'lms-storage-sweep' => SweepLmsStorage::class,
+        'lms-plan-mail' => SendLmsPlanMail::class,
     ];
 
     /** The cron runs every minute: five silent minutes is a dead cron, not a slow one. */

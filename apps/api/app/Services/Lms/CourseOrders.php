@@ -183,7 +183,9 @@ final class CourseOrders
 
         $order = $this->find($id);
 
-        $this->notifyStaff($academyId, self::STAFF_ORDER_PLACED, $order, $this->item($order));
+        $item = $this->item($order);
+        $this->notifyStaff($academyId, self::STAFF_ORDER_PLACED, $order, $item);
+        $this->mailLearner($academyId, $order, $item, 'ORDER_PLACED');
 
         return $order;
     }
@@ -855,6 +857,30 @@ final class CourseOrders
                 'created_at' => now(),
             ],
         );
+
+        // The same news by email, to the owner: the page above is only seen by someone who opens it.
+        app(LmsMail::class)->owner(
+            $academyId,
+            $type === self::STAFF_RECEIPT_UPLOADED ? 'owner_receipt_uploaded' : 'owner_order_placed',
+            [
+                'order' => (string) $order->order_number,
+                'item' => $item['title'],
+                'buyer' => (string) ($order->buyer_name ?: $order->buyer_email),
+            ],
+            [
+                'path' => '/lms/sales',
+                'facts' => [
+                    ['order', (string) $order->order_number],
+                    ['item', $item['title']],
+                    ['buyer', (string) $order->buyer_name],
+                    ['email', (string) $order->buyer_email],
+                    ['phone', (string) $order->buyer_phone],
+                ],
+                'localized' => fn (string $locale): array => [
+                    'facts' => [['amount', LmsMail::money((int) $order->price_minor, (string) $order->currency, $locale)]],
+                ],
+            ],
+        );
     }
 
     /**
@@ -901,6 +927,60 @@ final class CourseOrders
             ], JSON_UNESCAPED_UNICODE),
             'created_at' => now(),
         ]);
+
+        $this->mailLearner($academyId, $order, $item, $type, $reason);
+    }
+
+    /**
+     * The step an order has reached, by email to its buyer: placed (with where to send the money),
+     * receipt received, approved, rejected with the reason, refunded.
+     *
+     * @param  array{type: string, id: string, title: string, slug: string}  $item
+     */
+    private function mailLearner(string $academyId, object $order, array $item, string $type, ?string $reason = null): void
+    {
+        $isProduct = $item['type'] === 'PRODUCT';
+        $template = match ($type) {
+            'ORDER_PLACED' => 'order_placed',
+            'RECEIPT_RECEIVED' => 'receipt_received',
+            'ORDER_APPROVED' => $isProduct ? 'product_approved' : 'order_approved',
+            'ORDER_REJECTED' => 'order_rejected',
+            'ORDER_REFUNDED' => 'order_refunded',
+            default => null,
+        };
+        if ($template === null) {
+            return;
+        }
+
+        $facts = [
+            ['order', (string) $order->order_number],
+            ['item', $item['title']],
+            ['amount', LmsMail::money((int) $order->price_minor, (string) $order->currency)],
+        ];
+        if ($type === 'ORDER_PLACED' && $order->payment_method_id !== null) {
+            $method = DB::table('lms_payment_methods')->where('id', $order->payment_method_id)
+                ->first(['label', 'account_name', 'account_number', 'bank_name']);
+            if ($method !== null) {
+                $facts[] = ['method', trim((string) $method->label.' '.(string) $method->bank_name)];
+                $facts[] = ['account', (string) $method->account_number];
+                $facts[] = ['holder', (string) $method->account_name];
+            }
+        }
+
+        // Approved: straight to what was bought. Every other step: the order's own page.
+        $path = match (true) {
+            $type !== 'ORDER_APPROVED' || $item['slug'] === '' => '/orders/'.rawurlencode((string) $order->order_number),
+            $isProduct => '/b/'.$item['slug'],
+            default => '/watch/'.$item['slug'],
+        };
+
+        app(LmsMail::class)->learner(
+            $academyId,
+            (string) $order->buyer_email,
+            $template,
+            ['order' => (string) $order->order_number, 'item' => $item['title']],
+            ['facts' => $facts, 'note' => $reason, 'path' => $path],
+        );
     }
 
     /** ISO-8601 UTC (or null) — the timestamp shape both clients expect. */

@@ -74,6 +74,7 @@ const KNOWN_TASKS = new Set([
   "purge-expired-recordings",
   "verify-custom-domains",
   "lms-storage-sweep",
+  "lms-plan-mail",
 ]);
 
 /** Where on the client page each problem gets fixed. */

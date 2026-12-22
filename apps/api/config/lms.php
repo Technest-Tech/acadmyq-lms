@@ -42,6 +42,31 @@ return [
     |
     */
 
+    /*
+    |--------------------------------------------------------------------------
+    | Email to learners and trainers (docs/lms/v1 — notifications)
+    |--------------------------------------------------------------------------
+    |
+    | What a course site says by email: to a learner about their account, their
+    | order and their certificate; to the trainer about a new order, a receipt
+    | waiting for them, a booking request and the end of their plan.
+    |
+    | `mailer` names one of config/mail.php's mailers. Empty means the default
+    | one, which is `log` until an SMTP account is set: messages are then
+    | written to the log, and nothing reaches an inbox. `from_address` is the
+    | address they leave from; the NAME is always the trainer's site, so a
+    | learner sees who they bought from.
+    |
+    */
+
+    'mail' => [
+        'enabled' => filter_var(env('LMS_MAIL', true), FILTER_VALIDATE_BOOL),
+        'mailer' => env('LMS_MAILER') ?: null,
+        'from_address' => env('LMS_MAIL_FROM_ADDRESS') ?: null,
+        // The language of a message when the reader's is not known: a learner has no saved one.
+        'locale' => in_array(env('LMS_MAIL_LOCALE', 'ar'), ['ar', 'en'], true) ? env('LMS_MAIL_LOCALE', 'ar') : 'ar',
+    ],
+
     'site' => [
         // The root the learner site hangs off. May carry a PORT for local development
         // (`localhost:3000`) — the web middleware compares hostnames only, so the port is used for

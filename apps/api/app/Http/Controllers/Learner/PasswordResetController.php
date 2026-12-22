@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Models\Learner;
+use App\Services\Lms\LmsMail;
 use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\Lms\Refusal;
 use App\Support\LmsSite;
@@ -112,17 +113,11 @@ final class PasswordResetController extends Controller
             ]);
         }
 
-        // EMAIL: the mailer is `log` in this deployment, so the link lands in the API log rather
-        // than an inbox. That is deliberate and visible — wiring a real SMTP/API mailer is a config
-        // change, not a code change, and nothing here needs to move when it happens.
-        if ($channel === 'EMAIL') {
-            logger()->info('Learner password reset link', [
-                'academy_id' => $academyId,
-                'learner_id' => (string) $learner->getKey(),
-                'email' => $learner->email,
-                'link' => $link,
-            ]);
-        }
+        // The inbox always gets the link, in the site's own name: the learner asked by typing that
+        // address, and a WhatsApp message only arrives where the trainer has a number connected.
+        // Where the mailer is still `log` (local, or a server with no SMTP yet) the whole message
+        // lands in the API log.
+        app(LmsMail::class)->learner($academyId, (string) $learner->email, 'password_reset', ['minutes' => self::TTL_MINUTES], ['url' => $link]);
 
         return response()->json(['ok' => true, 'channel' => $channel], 202);
     }

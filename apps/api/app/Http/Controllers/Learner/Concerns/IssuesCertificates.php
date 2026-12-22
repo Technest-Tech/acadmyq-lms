@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Learner\Concerns;
 
+use App\Services\Lms\LmsMail;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -43,7 +44,7 @@ trait IssuesCertificates
             return $existing;
         }
 
-        DB::table('course_certificates')->insertOrIgnore([
+        $issued = DB::table('course_certificates')->insertOrIgnore([
             'id' => (string) Str::uuid(),
             'academy_id' => $academyId,
             'learner_id' => $learnerId,
@@ -51,10 +52,27 @@ trait IssuesCertificates
             'serial' => $this->makeSerial(),
         ]);
 
-        return DB::table('course_certificates')
+        $certificate = DB::table('course_certificates')
             ->where('learner_id', $learnerId)
             ->where('course_id', $courseId)
             ->first();
+
+        // Told once, by the request that really issued it — not by every later visit to the course.
+        if ($issued > 0 && $certificate !== null) {
+            $learner = DB::table('learners')->where('id', $learnerId)->first(['full_name', 'email']);
+            $course = DB::table('courses')->where('id', $courseId)->first(['title', 'slug']);
+            if ($learner !== null && $course !== null) {
+                app(LmsMail::class)->learner(
+                    $academyId,
+                    (string) $learner->email,
+                    'certificate',
+                    ['name' => (string) $learner->full_name, 'item' => (string) $course->title],
+                    ['path' => '/certificate/'.$course->slug, 'facts' => [['serial', (string) $certificate->serial]]],
+                );
+            }
+        }
+
+        return $certificate;
     }
 
     /** A readable, unambiguous verification code, e.g. C-7KLM-3QPR-9TVX (no 0/O/1/I). */

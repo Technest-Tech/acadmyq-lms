@@ -5758,7 +5758,8 @@
       "whatsapp-group-alerts": "تنبيهات واتساب وتذكيرات الحصص",
       "purge-expired-recordings": "حذف التسجيلات المنتهية",
       "verify-custom-domains": "فحص نطاقات العملاء الخاصة",
-      "lms-storage-sweep": "تنظيف مساحة وسائط الدورات"
+      "lms-storage-sweep": "تنظيف مساحة وسائط الدورات",
+      "lms-plan-mail": "بريد انتهاء خطة منصة الدورات"
     },
     "failed": {
       "title": "المهام الفاشلة",

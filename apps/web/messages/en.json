@@ -5758,7 +5758,8 @@
       "whatsapp-group-alerts": "WhatsApp alerts and lesson reminders",
       "purge-expired-recordings": "Delete expired recordings",
       "verify-custom-domains": "Check clients' own domains",
-      "lms-storage-sweep": "Clean up course media storage"
+      "lms-storage-sweep": "Clean up course media storage",
+      "lms-plan-mail": "Course platform plan-ending emails"
     },
     "failed": {
       "title": "Failed jobs",

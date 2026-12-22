@@ -8,12 +8,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Models\Learner;
 use App\Services\Lms\Capacity;
+use App\Services\Lms\LmsMail;
 use App\Services\Lms\SiteStanding;
 use App\Support\Lms\Refusal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\TransientToken;
 
 /**
  * Learner auth on the LMS public site (docs/lms/02). Bearer-token auth (Sanctum), NOT the staff SPA
@@ -69,6 +71,8 @@ final class AuthController extends Controller
             'last_login_at' => now(),
         ]);
 
+        app(LmsMail::class)->learner($academyId, (string) $learner->email, 'welcome', ['name' => (string) $learner->full_name], ['path' => '/courses']);
+
         return response()->json($this->authPayload($learner), 201);
     }
 
@@ -121,7 +125,7 @@ final class AuthController extends Controller
     public function logout(Request $request): JsonResponse
     {
         $token = $request->user('learner')?->currentAccessToken();
-        if ($token !== null && ! $token instanceof \Laravel\Sanctum\TransientToken) {
+        if ($token !== null && ! $token instanceof TransientToken) {
             $token->delete();
         }
 
