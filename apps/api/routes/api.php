@@ -83,6 +83,7 @@ use App\Http\Controllers\Learner\BlogController as LearnerBlogController;
 use App\Http\Controllers\Learner\BookingController as LearnerBookingController;
 use App\Http\Controllers\Learner\CatalogController as LearnerCatalogController;
 use App\Http\Controllers\Learner\CheckoutController as LearnerCheckoutController;
+use App\Http\Controllers\Learner\MyCoursesController as LearnerMyCoursesController;
 use App\Http\Controllers\Learner\NotificationController as LearnerNotificationController;
 use App\Http\Controllers\Learner\PasswordResetController as LearnerPasswordResetController;
 use App\Http\Controllers\Learner\PlayerController as LearnerPlayerController;
@@ -486,6 +487,8 @@ Route::middleware(['throttle:learn-read', 'resolve.academy', 'site.open'])->pref
         Route::get('/me', [LearnerAuthController::class, 'me']);
         Route::post('/auth/logout', [LearnerAuthController::class, 'logout']);
         Route::post('/redeem', [LearnerRedemptionController::class, 'redeem']);
+        // What this learner can open, and the codes of theirs still waiting on a course.
+        Route::get('/my-courses', [LearnerMyCoursesController::class, 'index']);
         // Free courses skip the code entirely — one click enrolls the signed-in learner.
         Route::post('/courses/{slug}/enroll', [LearnerRedemptionController::class, 'enrollFree'])->where('slug', '[a-z0-9-]+');
         Route::get('/courses/{slug}/content', [LearnerPlayerController::class, 'content'])->where('slug', '[a-z0-9-]+');

@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Learner;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
+use App\Services\Lms\CodeCourses;
 use App\Services\Lms\CourseSale;
 use App\Services\Lms\SiteStanding;
 use App\Support\Lms\Refusal;
@@ -98,20 +99,9 @@ final class RedemptionController extends Controller
             Refusal::field('code', 'code_expired', 'That code has expired.');
         }
 
-        // A course whose owner switched codes OFF (docs/lms/10 §1) stops honouring them, even for a
-        // code that was minted while they were on — otherwise the switch would be decorative. The
-        // code's other courses still unlock, so a mixed batch degrades instead of failing whole.
-        $covered = DB::table('access_code_courses as acc')
-            ->join('courses as c', 'c.id', '=', 'acc.course_id')
-            ->where('acc.code_id', $code->id)
-            ->where('c.academy_id', $academyId)
-            ->where('c.code_enabled', true)
-            ->whereNull('c.deleted_at')
-            ->orderBy('c.title')
-            ->get([
-                'c.id', 'c.title', 'c.slug', 'c.status',
-                DB::raw(CourseSale::hasReadyLessonSql('c.id').' as has_ready_lesson'),
-            ]);
+        // A course that stopped taking codes is not among them; the code's other courses still
+        // unlock, so a mixed batch degrades instead of failing whole.
+        $covered = CodeCourses::covered($academyId)->where('acc.code_id', $code->id)->get();
 
         if ($covered->isEmpty()) {
             Refusal::field('code', 'code_no_courses', 'This code no longer unlocks any course. Please buy the course instead.');
@@ -121,9 +111,7 @@ final class RedemptionController extends Controller
             Refusal::field('code', 'code_used_up', 'That code has been fully used.');
         }
 
-        // Open = what the site itself offers by code right now: published, with something to open.
-        // A draft, an archived course, an empty one, one whose only video is not ready: not open.
-        $isOpen = fn (object $c): bool => (string) $c->status === 'PUBLISHED' && (bool) $c->has_ready_lesson;
+        $isOpen = CodeCourses::isOpen(...);
 
         $mine = DB::table('enrollments')
             ->where('academy_id', $academyId)
