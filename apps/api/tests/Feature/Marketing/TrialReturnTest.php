@@ -26,7 +26,9 @@ beforeEach(function () {
         'mail.mailers.trial.host' => 'smtp.example.test', 'mail.mailers.trial.username' => 'test',
         'mail.mailers.trial.password' => 'test', 'mail.mailers.trial.from.address' => 'trial@example.test',
     ]);
-    RateLimiter::for('demo-requests', fn () => []);
+    RateLimiter::for('self-trial', fn () => []);
+    RateLimiter::for('self-trial-code', fn () => []);
+    config(['billing.web_trial_codes_per_hour' => 100]);
     Queue::fake();
     $this->mails = [];
     Mail::shouldReceive('mailer')->with('trial')->andReturnSelf();

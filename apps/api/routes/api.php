@@ -346,9 +346,9 @@ if (app()->environment('showcase')) {
 }
 
 Route::get('/public/self-trial', [SelfTrialController::class, 'status'])->middleware('throttle:60,1');
-Route::post('/public/self-trial/start', [SelfTrialController::class, 'start'])->middleware('throttle:demo-requests');
-Route::post('/public/self-trial/back', [SelfTrialController::class, 'back'])->middleware('throttle:demo-requests');
-Route::post('/public/self-trial/verify', [SelfTrialController::class, 'verify'])->middleware('throttle:8,1');
+Route::post('/public/self-trial/start', [SelfTrialController::class, 'start'])->middleware('throttle:self-trial');
+Route::post('/public/self-trial/back', [SelfTrialController::class, 'back'])->middleware('throttle:self-trial');
+Route::post('/public/self-trial/verify', [SelfTrialController::class, 'verify'])->middleware('throttle:self-trial-code');
 Route::post('/public/self-trial/progress', [SelfTrialController::class, 'progress'])->middleware('throttle:40,1');
 Route::get('/public/demo-slots', [DemoSlotController::class, 'available'])->middleware('throttle:60,1');
 // The visitor's own booking, by the private link they were given.

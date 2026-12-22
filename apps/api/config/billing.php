@@ -14,6 +14,9 @@ return [
     // Off until the platform decides to open it; it also needs the trial door above.
     'web_course_signup' => (bool) env('WEB_COURSE_SIGNUP', false),
 
+    // Codes one visitor (IP) may have sent in an hour, over both products (App\Support\EmailProof).
+    'web_trial_codes_per_hour' => 6,
+
     // Default free-trial length for a new academy subscription (days). The FREE plan is sold as
     // a 5-day, full-feature trial; on expiry the subscription pauses (and per
     // 'trial_expiry_suspends' the academy is suspended) until it converts to BASIC/PRO.

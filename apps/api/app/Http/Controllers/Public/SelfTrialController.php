@@ -9,6 +9,7 @@ use App\Demo\WebTrials;
 use App\Http\Controllers\Controller;
 use App\Jobs\BuildTrialAcademyJob;
 use App\Services\Lms\TrainerSignup;
+use App\Support\EmailProof;
 use App\Support\Subdomain;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -87,41 +88,36 @@ final class SelfTrialController extends Controller
     {
         abort_unless(WebTrials::enabled(), 404);
         $input = $request->validate(['nonce' => ['required', 'string', 'size:48', 'alpha_num'], 'code' => ['required', 'digits:6']]);
-        $ref = 'trial-code:'.$input['nonce'];
-        $entry = Cache::get($ref);
-        if ($entry) {
-            Cache::add($ref.':tries', 0, 600);
-            abort_if(Cache::increment($ref.':tries') > 5, 429);
-        }
-        if (! $entry || ! hash_equals($entry[1], hash('sha256', (string) $input['code']))) {
+        $nonce = $input['nonce'];
+        $data = EmailProof::check($nonce, (string) $input['code']);
+        abort_if($data === null, 429);
+        if ($data === false) {
             throw ValidationException::withMessages(['code' => 'Invalid or expired code.']);
         }
-        [$key,,$data] = $entry;
-        Cache::forget('trial-send:'.$key); // The wait between codes is for codes nobody typed.
         if (($data['intent'] ?? null) === TrainerSignup::INTENT) {
-            return $this->enterCourses($ref, $data);
+            return $this->enterCourses($nonce, $data);
         }
         $email = $this->address($data['email']);
-        $limit = 'trial-reserved:'.$key;
+        $limit = 'trial-reserved:'.EmailProof::key($email);
         $new = isset($data['academy']);
 
         $lead = WebTrials::latest($email);
         $status = $lead === null ? 'NONE' : WebTrials::state($lead)['status'];
         if ($status === 'BUILDING' || $status === 'READY') {
-            Cache::forget($ref);
+            EmailProof::spend($nonce);
 
             return $this->answer(['ticket' => WebTrials::ticket((string) $lead->trial_academy_id, WebTrials::PAGE_TTL), 'existing' => true]);
         }
         if (! $new || ($lead?->recent && $status === 'EXPIRED')) {
-            Cache::forget($ref);
+            EmailProof::spend($nonce);
 
             return $this->answer(['status' => $status === 'EXPIRED' ? 'EXPIRED' : 'NONE']);
         }
         if ($status === 'FAILED') {
             Cache::forget($limit); // Nothing was built, so the address is free to try again.
         }
-        abort_unless(Cache::add($limit, $input['nonce'], now()->addDays(30)), 409);
-        Cache::forget($ref);
+        abort_unless(Cache::add($limit, true, now()->addDays(30)), 409);
+        EmailProof::spend($nonce);
         try {
             $id = (string) Str::uuid();
             $academyId = WebTrials::platform(function () use ($id, $data, $email, $trials) {
@@ -174,7 +170,7 @@ final class SelfTrialController extends Controller
         if (TrainerSignup::addressTaken($data['subdomain'])) {
             throw ValidationException::withMessages(['subdomain' => 'taken']);
         }
-        // Kept with the code for ten minutes, so never as typed.
+        // Kept with the code for ten minutes (sealed, {@see EmailProof}), and even there never as typed.
         $data['password'] = Hash::make($data['password']);
 
         return $this->sendCode($data);
@@ -186,7 +182,7 @@ final class SelfTrialController extends Controller
      *
      * @param  array<string, mixed>  $data
      */
-    private function enterCourses(string $ref, array $data): JsonResponse
+    private function enterCourses(string $nonce, array $data): JsonResponse
     {
         abort_unless(TrainerSignup::enabled(), 404);
         $email = $this->address($data['email']);
@@ -197,7 +193,7 @@ final class SelfTrialController extends Controller
 
             return response()->json(['message' => 'Trial setup unavailable.'], 503);
         }
-        Cache::forget($ref);
+        EmailProof::spend($nonce);
         if ($found['status'] !== 'READY') {
             return $this->answer(['status' => $found['status']]);
         }
@@ -211,19 +207,16 @@ final class SelfTrialController extends Controller
     /** @param array<string, mixed> $data what the code will unlock, kept until it is typed */
     private function sendCode(array $data): JsonResponse
     {
-        $key = hash('sha256', $this->address($data['email']));
-        abort_unless(Cache::add('trial-send:'.$key, true, 90), 429);
-        $nonce = Str::random(48);
-        $code = (string) random_int(100000, 999999);
-        Cache::put('trial-code:'.$nonce, [$key, hash('sha256', $code), $data], 600);
+        $proof = EmailProof::open($data['email'], $data, (string) request()->ip());
+        abort_if($proof === null, 429);
+        ['nonce' => $nonce, 'code' => $code] = $proof;
         try {
             $sent = Mail::mailer('trial')->raw("رمز تأكيد حساب Acadmyq التجريبي / Trial verification code\n".$code."\nصالح لمدة عشر دقائق. Valid for 10 minutes.", fn ($m) => $m->to($data['email'])->subject('Acadmyq · رمز التحقق'));
             if (! $sent) {
                 throw new \RuntimeException('Trial email was not accepted.');
             }
         } catch (\Throwable $e) {
-            Cache::forget('trial-code:'.$nonce);
-            Cache::forget('trial-send:'.$key);
+            EmailProof::drop($nonce, $data['email'], (string) request()->ip());
             // SMTP errors may include the address or authentication exchange.
             logger()->warning('Trial email delivery failed', ['exception' => $e::class]);
 

@@ -65,6 +65,13 @@ class AppServiceProvider extends ServiceProvider
         // whatever the sender types, so keying on it would rate-limit nobody.
         RateLimiter::for('demo-requests', fn (Request $request) => Limit::perHour(6)->by((string) $request->ip()));
 
+        // The public site's own-trial form. Its codes are counted where they are sent (EmailProof), so
+        // these two only slow a script down: a visitor correcting an address, or sharing the contact
+        // form's hour, is never locked out. Named, because every unnamed `throttle:n,1` of a visitor
+        // adds to one counter, and the polling of an open page would use up the tries of a code.
+        RateLimiter::for('self-trial', fn (Request $request) => Limit::perMinute(20)->by('ask|'.$request->ip()));
+        RateLimiter::for('self-trial-code', fn (Request $request) => Limit::perMinute(8)->by('code|'.$request->ip()));
+
         // Per-key throttle for the external WhatsApp API (docs/whatsapp-api). Keyed by the resolved
         // API-key id (set on the request by AuthenticateWhatsAppApiKey) so one client's volume can't
         // starve another's; falls back to the client IP before the key is resolved.
