@@ -70,7 +70,7 @@ describe("the live preview", () => {
     open();
     await user.clear(await nameField());
     await user.type(await nameField(), "Omar Lens");
-    expect(within(card()).getByText("Omar Lens")).toBeInTheDocument();
+    expect(within(card()).getByText("Omar Lens", { selector: "strong" })).toBeInTheDocument();
     // Nothing written yet: the ready headline the site itself shows, with the name just typed.
     expect(card()).toHaveTextContent("Learn with Omar Lens");
 
@@ -86,6 +86,26 @@ describe("the live preview", () => {
     fireEvent.change(screen.getByLabelText(L.f.logo), { target: { value: "https://cdn.example/me.png" } });
     expect(within(card()).getByRole("img", { name: L.f.logo })).toHaveAttribute("src", "https://cdn.example/me.png");
     expect(api.saveLmsSiteProfile).not.toHaveBeenCalled();
+  });
+
+  it("stands on the ground the site gives its banner: the photo fills it only in the photo style", async () => {
+    const styled = (hero_style: "gradient" | "image" | "plain", image_url: string) => {
+      const content = blankContent("Noor");
+      serve({ ...content, brand: { ...content.brand, hero_style }, hero: { ...content.hero, image_url } });
+    };
+    const cases = [
+      ["gradient", "", "tint"],
+      ["plain", "", "plain"],
+      ["image", "", "tint"],
+      ["image", "https://cdn.example/me.png", "photo"],
+      ["gradient", "https://cdn.example/me.png", "tint"],
+    ] as const;
+    for (const [style, image, banner] of cases) {
+      styled(style, image);
+      const view = open();
+      expect(await screen.findByTestId("site-card")).toHaveAttribute("data-banner", banner);
+      view.unmount();
+    }
   });
 
   it("shows the academy's own name while the site has none, and the real address to copy and open", async () => {

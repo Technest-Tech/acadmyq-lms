@@ -6,7 +6,8 @@ import { useState } from "react";
 import { shareableUrl, useCopyLink } from "@/components/courses/course-link";
 import { PreviewPane, PreviewToolbar, type PreviewDevice } from "@/components/courses/site-builder";
 import { previewPages } from "@/components/courses/use-site-editor";
-import { brandVars } from "@/components/learn/theme";
+import { splitHeadline } from "@/components/learn/new/headline";
+import { newLookVars } from "@/components/learn/new/theme";
 import type { LearnSiteContent } from "@/lib/learn-api";
 import { cn } from "@/lib/utils";
 import { StudioButton } from "../button";
@@ -17,8 +18,9 @@ const pictureUrl = (url: string | undefined) => (/^https?:\/\//i.test((url ?? ""
 
 /**
  * The top of the trainer's site in small, as they type it: their name, logo, colour, words and
- * picture, on the ground their banner style gives it. What is empty shows the ready text the site
- * itself shows there. The colours are the site's, not the studio's.
+ * picture, on the ground their banner style gives it (LearnHero in components/learn/new). What is
+ * empty shows the ready text the site itself shows there. The colours are the site's, not the
+ * studio's.
  */
 export function SiteCard({ draft, fallbackName }: { draft: LearnSiteContent; fallbackName: string }) {
   const t = useTranslations("learn.hero");
@@ -30,7 +32,10 @@ export function SiteCard({ draft, fallbackName }: { draft: LearnSiteContent; fal
   // The site's own order: the compact mark when there is one (components/learn/site-chrome.tsx).
   const logo = pictureUrl(brand.logo_mark_url) ?? pictureUrl(brand.logo_url);
   const picture = pictureUrl(hero.image_url);
-  const light = brand.hero_style === "plain";
+  // As on the site: the photo fills the banner only in the `image` style; otherwise it sits beside
+  // the words, here under them. The `image` style without a photo is the tinted one.
+  const onPhoto = brand.hero_style === "image" && picture !== null;
+  const { lead, accent } = splitHeadline(hero.title.trim() || t("title", { name }));
   const button =
     hero.cta_label?.trim() ||
     { browse: tSite("ctaBrowse"), redeem: tSite("ctaRedeem"), contact: tSite("ctaContact"), booking: tSite("ctaBooking") }[hero.primary_cta];
@@ -39,29 +44,22 @@ export function SiteCard({ draft, fallbackName }: { draft: LearnSiteContent; fal
     <div
       data-testid="site-card"
       data-color={brand.color}
-      style={brandVars(brand.color)}
+      data-banner={onPhoto ? "photo" : brand.hero_style === "plain" ? "plain" : "tint"}
+      style={newLookVars(brand.color)}
       className={cn(
         "border-studio-rule relative isolate grid min-h-[196px] grid-cols-1 content-center justify-items-start gap-2 overflow-hidden rounded-xl border px-[18px] py-6",
-        light ? "bg-white text-neutral-900" : "bg-neutral-950 text-white",
+        onPhoto
+          ? "bg-[#10132b] text-white"
+          : cn("text-[#10132b]", brand.hero_style === "plain" ? "bg-white" : "bg-[var(--ln-tint)]"),
       )}
     >
-      {picture !== null && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img key={picture} src={picture} alt="" className="absolute inset-0 -z-20 size-full object-cover" />
+      {onPhoto && (
+        <>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img key={picture} src={picture} alt="" className="absolute inset-0 -z-20 size-full object-cover" />
+          <span aria-hidden className="absolute inset-0 -z-10 bg-black/75" />
+        </>
       )}
-      <span
-        aria-hidden
-        className={cn(
-          "absolute inset-0 -z-10",
-          light
-            ? picture !== null
-              ? "from-white via-white/85 to-white/10 ltr:bg-gradient-to-r rtl:bg-gradient-to-l"
-              : "bg-[var(--brand-soft)]"
-            : picture !== null
-              ? "from-black/90 via-black/70 to-black/20 ltr:bg-gradient-to-r rtl:bg-gradient-to-l"
-              : "bg-gradient-to-br from-neutral-900 to-[var(--brand-deep)]",
-        )}
-      />
       <span className="flex max-w-full items-center gap-2.5">
         {logo !== null && failedLogo !== logo ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -69,20 +67,30 @@ export function SiteCard({ draft, fallbackName }: { draft: LearnSiteContent; fal
         ) : (
           <span
             aria-hidden
-            className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--brand)] font-bold text-[var(--primary-foreground)]"
+            className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-[var(--ln-brand)] font-bold text-[var(--ln-on-brand)]"
           >
             {(Array.from(name)[0] ?? "").toUpperCase()}
           </span>
         )}
         <strong className="min-w-0 text-[15px] leading-[1.5] [overflow-wrap:anywhere]">{name}</strong>
       </span>
-      <p dir="auto" className="mt-1 line-clamp-3 text-lg leading-[1.5] font-bold [overflow-wrap:anywhere]">
-        {hero.title.trim() || t("title", { name })}
+      <p dir="auto" className="mt-1 line-clamp-3 font-studio text-xl leading-[1.45] font-extrabold [overflow-wrap:anywhere]">
+        {lead}
+        {accent && (
+          <>
+            {" "}
+            <span className={onPhoto ? "text-[var(--ln-accent-on-photo)]" : "text-[var(--ln-accent)]"}>{accent}</span>
+          </>
+        )}
       </p>
-      <p dir="auto" className={cn("line-clamp-3 text-[13px] leading-[1.7] [overflow-wrap:anywhere]", light ? "text-neutral-600" : "text-white/80")}>
+      <p dir="auto" className={cn("line-clamp-3 text-[13px] leading-[1.7] [overflow-wrap:anywhere]", onPhoto ? "text-white/90" : "text-[#565c75]")}>
         {hero.subtitle.trim() || t("subtitle")}
       </p>
-      <span className="mt-2 max-w-full rounded-lg bg-[var(--brand)] px-4 py-2.5 text-sm font-bold text-[var(--primary-foreground)]">{button}</span>
+      <span className="mt-2 max-w-full rounded-lg bg-[var(--ln-brand)] px-4 py-2.5 text-sm font-bold text-[var(--ln-on-brand)]">{button}</span>
+      {picture !== null && !onPhoto && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={picture} src={picture} alt="" className="mt-3 aspect-[16/9] w-full rounded-lg object-cover" />
+      )}
     </div>
   );
 }
