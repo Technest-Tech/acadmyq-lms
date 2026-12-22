@@ -8420,7 +8420,8 @@
       "receiptStatus": {
         "PENDING": "Being reviewed",
         "APPROVED": "Accepted",
-        "REJECTED": "Not accepted"
+        "REJECTED": "Not accepted",
+        "CLOSED": "Closed with the order"
       },
       "headline": {
         "AWAITING_PAYMENT": "Send the money, then upload the receipt",

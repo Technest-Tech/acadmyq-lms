@@ -18,6 +18,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState, type FormEvent } from "react";
+import { receiptState } from "@/components/courses/order-actions";
 import { useLearn, useLearnHref } from "@/components/learn/context";
 import {
   RECEIPT_ACCEPT,
@@ -194,8 +195,7 @@ export default function OrderPage() {
             ? "PAID_BOOK"
             : "PAID";
 
-  const showUpload =
-    canUpload && (status !== "UNDER_REVIEW" || replacingReceipt);
+  const showUpload = canUpload && (status !== "UNDER_REVIEW" || replacingReceipt);
 
   async function cancel() {
     setBusy(true);
@@ -215,12 +215,7 @@ export default function OrderPage() {
     <Container className="py-10 sm:py-14">
       <div className="mx-auto max-w-3xl space-y-6">
         {/* The headline state — an icon, a sentence, and what happens next. */}
-        <div
-          className={cn(
-            "flex items-start gap-4 rounded-2xl border p-5",
-            banner.wrap,
-          )}
-        >
+        <div className={cn("flex items-start gap-4 rounded-2xl border p-5", banner.wrap)}>
           <banner.Icon className={cn("mt-0.5 size-6 shrink-0", banner.icon)} aria-hidden />
           <div className="min-w-0 flex-1">
             <h1 className="text-lg font-bold">{t(`orders.headline.${headline}`)}</h1>
@@ -360,33 +355,40 @@ export default function OrderPage() {
               {t("orders.yourReceipts")}
             </h2>
             <ul className="space-y-2">
-              {receipts.map((r) => (
-                <li
-                  key={r.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
-                >
-                  <span className="text-muted-foreground text-xs">{fmt(r.created_at, locale)}</span>
-                  <span className="flex items-center gap-2">
-                    {r.sender_reference && (
-                      <span className="text-muted-foreground font-mono text-xs">
-                        {r.sender_reference}
-                      </span>
-                    )}
-                    <span
-                      className={cn(
-                        "rounded-full px-2 py-0.5 text-xs font-semibold",
-                        r.review_status === "APPROVED"
-                          ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
-                          : r.review_status === "REJECTED"
-                            ? "bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
-                            : "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
-                      )}
-                    >
-                      {t(`orders.receiptStatus.${r.review_status}`)}
+              {receipts.map((r) => {
+                const state = receiptState(status, r);
+                return (
+                  <li
+                    key={r.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm"
+                  >
+                    <span className="text-muted-foreground text-xs">
+                      {fmt(r.created_at, locale)}
                     </span>
-                  </span>
-                </li>
-              ))}
+                    <span className="flex items-center gap-2">
+                      {r.sender_reference && (
+                        <span className="text-muted-foreground font-mono text-xs">
+                          {r.sender_reference}
+                        </span>
+                      )}
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-xs font-semibold",
+                          state === "APPROVED"
+                            ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                            : state === "REJECTED"
+                              ? "bg-rose-100 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300"
+                              : state === "CLOSED"
+                                ? "bg-muted text-muted-foreground"
+                                : "bg-amber-100 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300",
+                        )}
+                      >
+                        {t(`orders.receiptStatus.${state}`)}
+                      </span>
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
@@ -448,10 +450,7 @@ export default function OrderPage() {
   );
 }
 
-const BANNERS: Record<
-  LearnOrder["status"],
-  { Icon: typeof Clock; wrap: string; icon: string }
-> = {
+const BANNERS: Record<LearnOrder["status"], { Icon: typeof Clock; wrap: string; icon: string }> = {
   AWAITING_PAYMENT: {
     Icon: Clock,
     wrap: "border-blue-200 bg-blue-50 text-blue-900 dark:border-blue-900/50 dark:bg-blue-950/40 dark:text-blue-100",

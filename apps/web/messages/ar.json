@@ -8420,7 +8420,8 @@
       "receiptStatus": {
         "PENDING": "قيد المراجعة",
         "APPROVED": "مقبول",
-        "REJECTED": "غير مقبول"
+        "REJECTED": "غير مقبول",
+        "CLOSED": "أُغلق مع الطلب"
       },
       "headline": {
         "AWAITING_PAYMENT": "حوّل المبلغ ثم ارفع الإيصال",

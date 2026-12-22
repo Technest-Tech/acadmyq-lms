@@ -332,6 +332,19 @@ describe("what the order page says at each status", () => {
     expect(screen.queryByRole("button", { name: AR.submitReceipt })).not.toBeInTheDocument();
   });
 
+  it("cancelled before anyone decided: its receipt closed with it, it was not refused", async () => {
+    await open({
+      order: { status: "CANCELLED" },
+      receipts: [
+        receipt({ id: "r1", review_status: "REJECTED", rejection_reason: "الصورة غير واضحة" }),
+        receipt({ id: "r2", review_status: "REJECTED" }),
+      ],
+    });
+
+    expect(screen.getAllByText(AR.receiptStatus.REJECTED)).toHaveLength(1);
+    expect(screen.getByText(AR.receiptStatus.CLOSED)).toBeInTheDocument();
+  });
+
   it("reads the same in English", async () => {
     await open({ order: { status: "UNDER_REVIEW" }, receipts: [receipt()] }, "en");
 
