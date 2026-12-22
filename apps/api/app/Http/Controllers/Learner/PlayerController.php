@@ -7,7 +7,8 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\BuildsCourseOutline;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
-use App\Http\Controllers\Learner\Concerns\IssuesCertificates;
+use App\Services\Lms\CourseCompletion;
+use App\Services\Lms\Quizzes\QuizAttempts;
 use App\Support\Lms\Refusal;
 use App\Support\Lms\WatchSettings;
 use App\Support\LmsMedia;
@@ -23,7 +24,7 @@ use Illuminate\Support\Facades\DB;
  */
 final class PlayerController extends Controller
 {
-    use BuildsCourseOutline, InteractsWithLearner, IssuesCertificates;
+    use BuildsCourseOutline, InteractsWithLearner;
 
     /** GET /api/learn/courses/{slug}/content — the full player payload for an enrolled learner. */
     public function content(string $slug): JsonResponse
@@ -143,7 +144,7 @@ final class PlayerController extends Controller
         $academyId = $this->currentAcademyId();
         $learner = $this->learner();
 
-        $lesson = DB::table('lessons')->where('id', $lessonId)->first(['id', 'course_id']);
+        $lesson = DB::table('lessons')->where('id', $lessonId)->first(['id', 'course_id', 'type', 'quiz_id']);
         if ($lesson === null) {
             Refusal::because('lesson_not_found', 'Lesson not found.', 404);
         }
@@ -159,7 +160,18 @@ final class PlayerController extends Controller
             ->where('lesson_id', $lessonId)
             ->first(['status', 'position_seconds']);
 
-        $completed = (bool) ($data['completed'] ?? ($existing?->status === 'COMPLETED'));
+        $done = $existing?->status === 'COMPLETED';
+        // Passing it is what finishes a quiz lesson. What was finished stays finished, and a page cannot
+        // say either thing for the learner.
+        if ((string) $lesson->type === 'QUIZ' && array_key_exists('completed', $data)) {
+            if ($data['completed'] && ! $done && ($lesson->quiz_id === null
+                || ! QuizAttempts::hasPassed($academyId, (string) $learner->getKey(), (string) $lesson->quiz_id))) {
+                Refusal::because('quiz_not_passed', 'Pass this quiz to finish the lesson.');
+            }
+            $data['completed'] = $data['completed'] || $done;
+        }
+
+        $completed = (bool) ($data['completed'] ?? $done);
         $position = $data['position_seconds'] ?? (int) ($existing->position_seconds ?? 0);
 
         DB::table('lesson_progress')->updateOrInsert(
@@ -176,7 +188,7 @@ final class PlayerController extends Controller
 
         // Completing the final lesson (of any type) may finish the course → issue the certificate.
         $certificate = $completed
-            ? $this->maybeIssueCertificate($academyId, (string) $learner->getKey(), (string) $lesson->course_id)
+            ? CourseCompletion::issueCertificate($academyId, (string) $learner->getKey(), (string) $lesson->course_id)
             : null;
 
         return response()->json([

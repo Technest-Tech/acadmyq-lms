@@ -63,11 +63,20 @@ export function completionRatio(done: number, total: number): number {
   return total > 0 ? Math.min(1, done / total) : 0;
 }
 
+/**
+ * The lessons that count towards finishing: all of them but a quiz with no questions in it yet, which
+ * nobody can take. The server counts the same way (CourseCompletion::countsSql).
+ */
+export function countedLessons(lessons: LearnLesson[]): LearnLesson[] {
+  return lessons.filter((l) => l.type !== "QUIZ" || l.question_count !== 0);
+}
+
+/** How many of the lessons that count are done. */
 export function completedCount(
   lessons: LearnLesson[],
   progress: Record<string, LearnProgress | undefined>,
 ): number {
-  return lessons.filter((l) => progress[l.id]?.status === "COMPLETED").length;
+  return countedLessons(lessons).filter((l) => progress[l.id]?.status === "COMPLETED").length;
 }
 
 /**
@@ -78,7 +87,9 @@ export function resumeLesson(
   lessons: LearnLesson[],
   progress: Record<string, LearnProgress | undefined>,
 ): LearnLesson | undefined {
-  return lessons.find((l) => progress[l.id]?.status !== "COMPLETED") ?? lessons[0];
+  return (
+    countedLessons(lessons).find((l) => progress[l.id]?.status !== "COMPLETED") ?? lessons[0]
+  );
 }
 
 /** "August 2026" — the "last updated" line every course marketplace carries. */

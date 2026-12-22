@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Learner\Concerns;
 
+use App\Services\Lms\Quizzes\QuizPaper;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -38,10 +39,7 @@ trait BuildsCourseOutline
         // How many questions hang off each lesson (a QUIZ lesson's, or another lesson's optional
         // ones) — so the player knows to render them without a request per lesson.
         $quizIds = $lessons->pluck('quiz_id')->filter()->map('strval')->unique()->all();
-        $questionCounts = $quizIds === []
-            ? []
-            : DB::table('quiz_questions')->whereIn('quiz_id', $quizIds)
-                ->groupBy('quiz_id')->selectRaw('quiz_id, count(*) as n')->pluck('n', 'quiz_id')->all();
+        $questionCounts = QuizPaper::questionCounts($quizIds);
 
         $bySection = [];
         foreach ($lessons as $l) {

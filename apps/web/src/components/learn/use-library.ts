@@ -16,7 +16,7 @@ import {
   type LearnProductCard,
   type LearnWaitingCode,
 } from "@/lib/learn-api";
-import { completedCount, lessonsOf, resumeLesson } from "@/lib/learn-format";
+import { completedCount, countedLessons, lessonsOf, resumeLesson } from "@/lib/learn-format";
 
 export interface CourseProgress {
   done: number;
@@ -33,10 +33,11 @@ export async function courseProgress(academy: string, slug: string): Promise<Cou
   const data = await learnPlayer(academy, slug);
   const lessons = lessonsOf(data.sections);
   const done = completedCount(lessons, data.progress);
+  const total = countedLessons(lessons).length;
   return {
     done,
-    total: lessons.length,
-    next: done < lessons.length ? resumeLesson(lessons, data.progress) : undefined,
+    total,
+    next: done < total ? resumeLesson(lessons, data.progress) : undefined,
   };
 }
 

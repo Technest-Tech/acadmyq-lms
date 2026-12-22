@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CodeCourses;
+use App\Services\Lms\CourseCompletion;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
@@ -49,7 +50,7 @@ final class MyCoursesController extends Controller
             ->get([
                 'c.id', 'c.title', 'c.slug', 'c.subtitle', 'c.cover_image_path', 'c.status',
                 'e.enrolled_at', 'cert.issued_at as certificate_issued_at',
-                DB::raw('(select count(*) from lessons l where l.course_id = c.id) as lesson_count'),
+                DB::raw('(select count(*) from lessons l where l.course_id = c.id and '.CourseCompletion::countsSql('l').') as lesson_count'),
                 DB::raw('(select coalesce(sum(l.duration_seconds), 0) from lessons l where l.course_id = c.id) as duration_seconds'),
                 DB::raw('(select max(p.updated_at) from lesson_progress p where p.course_id = c.id and p.learner_id = e.learner_id) as last_studied_at'),
             ])

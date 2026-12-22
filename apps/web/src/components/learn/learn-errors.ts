@@ -76,6 +76,9 @@ const BY_CODE = {
   media_failed: "player.failed",
   quiz_attempts_used: "errors.quizAttemptsUsed",
   quiz_changed: "errors.quizChanged",
+  quiz_attempt_closed: "errors.quizAttemptClosed",
+  quiz_not_passed: "errors.quizNotPassed",
+  quiz_empty: "quiz.empty",
 } as const;
 
 export type LearnErrorCode = keyof typeof BY_CODE;

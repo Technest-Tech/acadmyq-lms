@@ -370,9 +370,18 @@ it('counts every kind of lesson that needs no upload, and an uploaded file once 
     ];
     foreach ($kinds as $name => $payload) {
         $course = readyCourse(['price_minor' => 0, 'title' => "Course {$name}"], []);
-        $this->postJson("/api/courses/{$course['id']}/lessons", [
+        $lesson = $this->postJson("/api/courses/{$course['id']}/lessons", [
             'section_id' => $course['section'], 'title' => $name,
-        ] + $payload)->assertCreated();
+        ] + $payload)->assertCreated()->json('lessonId');
+        if ($name === 'quiz') {
+            // An empty quiz has nothing to open yet: it counts from its first question.
+            $this->postJson("/api/courses/{$course['id']}/publish", ['status' => 'PUBLISHED'])
+                ->assertStatus(422)->assertJsonPath('code', 'course_content_not_ready');
+            $quiz = $this->postJson("/api/courses/{$course['id']}/lessons/{$lesson}/questions")->json('quizId');
+            $this->putJson("/api/courses/{$course['id']}/quizzes/{$quiz}", ['questions' => [
+                ['prompt' => '1+1?', 'type' => 'SINGLE', 'options' => [['text' => '2', 'is_correct' => true], ['text' => '3']]],
+            ]])->assertOk();
+        }
 
         $this->postJson("/api/courses/{$course['id']}/publish", ['status' => 'PUBLISHED'])->assertOk();
         $this->getJson("/api/courses/{$course['id']}")->assertJsonPath('course.sale_blocker', null);

@@ -126,12 +126,13 @@ it('lets an enrolled learner answer a lesson\'s questions, graded server-side', 
     expect($lessons->firstWhere('id', $this->videoLessonId)['question_count'])->toBe(1);
     expect($lessons->firstWhere('id', $this->plainLessonId)['question_count'])->toBe(0);
 
-    $quiz = $this->withHeaders($auth)->getJson("/api/learn/lessons/{$this->videoLessonId}/quiz")->assertOk();
-    $question = $quiz->json('questions.0');
+    $quiz = $this->withHeaders($auth)->postJson("/api/learn/lessons/{$this->videoLessonId}/quiz/start")->assertOk();
+    $question = $quiz->json('attempt.questions.0');
     expect(array_key_exists('is_correct', $question['options'][0]))->toBeFalse();
     $right = collect($question['options'])->firstWhere('text', 'Atom')['id'];
 
     $res = $this->withHeaders($auth)->postJson("/api/learn/lessons/{$this->videoLessonId}/quiz/submit", [
+        'attempt_id' => $quiz->json('attempt.id'),
         'answers' => [['question_id' => $question['id'], 'selected_option_ids' => [$right]]],
     ])->assertOk();
     expect($res->json('score'))->toBe(100);

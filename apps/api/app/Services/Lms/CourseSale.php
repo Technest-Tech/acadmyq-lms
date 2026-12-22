@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Lms;
 
+use App\Services\Lms\Quizzes\QuizPaper;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -83,13 +84,13 @@ final class CourseSale
      * Can lesson `$l` be opened right now? A SQL condition over one `lessons` row.
      *
      * It follows what each type is saved with (LessonController::buildTypePayload) and what the
-     * player needs to show it (BuildsCourseOutline). Only a lesson that plays an UPLOADED file can
-     * be saved before it can be opened:
+     * player needs to show it (BuildsCourseOutline). A lesson that plays an UPLOADED file, and a
+     * quiz, can be saved before they can be opened:
      *  - VIDEO_UPLOAD plays an uploaded file — ready only once that file is READY (not while it is
      *    still processing, not after it failed, not if the file is gone);
      *  - AUDIO is either an uploaded file (same rule) or a link (ready as saved);
-     *  - YOUTUBE, TEXT, PDF, QUIZ carry their content on the row or in the quiz — ready as saved,
-     *    exactly as they counted before.
+     *  - QUIZ is ready once it has a question ({@see QuizPaper::readySql()});
+     *  - YOUTUBE, TEXT, PDF carry their content on the row — ready as saved.
      *
      * The one definition: every check and filter is built from it, so the catalogue, the editor,
      * checkout and a code can never disagree about the same lesson.
@@ -105,6 +106,7 @@ final class CourseSale
             ." when 'VIDEO_UPLOAD' then {$uploadReady}"
             ." when 'AUDIO' then case when {$l}.media_asset_id is not null then {$uploadReady}"
             ." else {$l}.attachment_path is not null end"
+            ." when 'QUIZ' then ".QuizPaper::readySql("{$l}.quiz_id")
             .' else true end)';
     }
 

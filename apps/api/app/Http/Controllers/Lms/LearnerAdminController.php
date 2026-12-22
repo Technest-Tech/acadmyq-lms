@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Lms;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
 use App\Services\Lms\Capacity;
+use App\Services\Lms\CourseCompletion;
 use App\Services\Lms\LearnerDevices;
 use App\Support\Audit;
 use App\Support\Lms\WatchSettings;
@@ -31,7 +32,7 @@ final class LearnerAdminController extends Controller
      * they were last in.
      *
      * `lessons_done` of `lessons_total` is over their active enrolments: lessons COMPLETED out of the
-     * lessons there are now, the count the certificate goes by.
+     * lessons that count now, as the certificate counts them ({@see CourseCompletion::countsSql()}).
      */
     public function index(): JsonResponse
     {
@@ -46,10 +47,11 @@ final class LearnerAdminController extends Controller
                 DB::raw("(select count(*) from product_entitlements pe where pe.academy_id = l.academy_id and pe.learner_id = l.id and pe.status = 'ACTIVE') as product_count"),
                 DB::raw("(select count(*) from enrollments e
                     join lessons le on le.course_id = e.course_id and le.academy_id = e.academy_id
-                    where e.academy_id = l.academy_id and e.learner_id = l.id and e.status = 'ACTIVE') as lessons_total"),
+                    where e.academy_id = l.academy_id and e.learner_id = l.id and e.status = 'ACTIVE' and ".CourseCompletion::countsSql('le').') as lessons_total'),
                 DB::raw("(select count(*) from enrollments e
                     join lesson_progress lp on lp.course_id = e.course_id and lp.learner_id = e.learner_id and lp.academy_id = e.academy_id
-                    where e.academy_id = l.academy_id and e.learner_id = l.id and e.status = 'ACTIVE' and lp.status = 'COMPLETED') as lessons_done"),
+                    join lessons le on le.id = lp.lesson_id
+                    where e.academy_id = l.academy_id and e.learner_id = l.id and e.status = 'ACTIVE' and lp.status = 'COMPLETED' and ".CourseCompletion::countsSql('le').') as lessons_done'),
                 DB::raw("(select json_agg(c.title order by e.enrolled_at, c.title) from enrollments e join courses c on c.id = e.course_id
                     where e.academy_id = l.academy_id and e.learner_id = l.id and e.status = 'ACTIVE') as course_titles"),
             ])
@@ -89,9 +91,11 @@ final class LearnerAdminController extends Controller
             ->orderByDesc('e.enrolled_at')
             ->get([
                 'e.course_id', 'c.title', 'e.status', 'e.enrolled_at',
-                DB::raw('(select count(*) from lessons le where le.academy_id = e.academy_id and le.course_id = e.course_id) as lessons_total'),
-                DB::raw("(select count(*) from lesson_progress lp where lp.academy_id = e.academy_id and lp.learner_id = e.learner_id
-                    and lp.course_id = e.course_id and lp.status = 'COMPLETED') as lessons_done"),
+                DB::raw('(select count(*) from lessons le where le.academy_id = e.academy_id and le.course_id = e.course_id
+                    and '.CourseCompletion::countsSql('le').') as lessons_total'),
+                DB::raw("(select count(*) from lesson_progress lp join lessons le on le.id = lp.lesson_id
+                    where lp.academy_id = e.academy_id and lp.learner_id = e.learner_id
+                    and lp.course_id = e.course_id and lp.status = 'COMPLETED' and ".CourseCompletion::countsSql('le').') as lessons_done'),
             ])
             ->map(fn (object $e): array => [
                 'course_id' => (string) $e->course_id,

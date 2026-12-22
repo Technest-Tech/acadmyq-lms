@@ -8121,8 +8121,9 @@ export function uploadFileToTarget(
 }
 
 // ── LMS quizzes (builder, docs/lms/04) ───────────────────────────────────────
-// A quiz belongs to a course and is attached to a QUIZ lesson (lessons.quiz_id). The builder edits
-// the whole quiz at once (replace-all save). Correct-answer flags are visible to staff here — the
+// A quiz belongs to a course and is attached to a QUIZ lesson (lessons.quiz_id). The builder sends the
+// whole quiz at once: a question or an answer that keeps its `id` is changed in place, one that is
+// left out is retired, and nothing a learner answered is lost. Correct-answer flags are visible to staff here — the
 // learner endpoints never return them; grading is server-side.
 
 export type QuestionType = "SINGLE" | "MULTIPLE" | "TRUE_FALSE";

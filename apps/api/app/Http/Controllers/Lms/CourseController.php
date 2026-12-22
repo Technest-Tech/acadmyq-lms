@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
 use App\Services\Lms\Capacity;
 use App\Services\Lms\CourseSale;
+use App\Services\Lms\Quizzes\QuizPaper;
 use App\Support\Audit;
 use App\Support\DataTable;
 use App\Support\LmsMedia;
@@ -180,10 +181,7 @@ final class CourseController extends Controller
             ]);
 
         $quizIds = $lessons->pluck('quiz_id')->filter()->map('strval')->unique()->all();
-        $questionCounts = $quizIds === []
-            ? []
-            : DB::table('quiz_questions')->whereIn('quiz_id', $quizIds)
-                ->groupBy('quiz_id')->selectRaw('quiz_id, count(*) as n')->pluck('n', 'quiz_id')->all();
+        $questionCounts = QuizPaper::questionCounts($quizIds);
 
         // Where each uploaded file stands, so the editor can show a video that is still being
         // processed (or that failed) without the trainer having kept the upload screen open.

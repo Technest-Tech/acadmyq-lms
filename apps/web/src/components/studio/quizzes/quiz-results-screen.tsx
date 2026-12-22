@@ -182,7 +182,7 @@ function Questions({ data: { questions, summary } }: { data: QuizResults }) {
   const t = useTranslations("studio.quizzes");
   const tBuilder = useTranslations("studio.quizzes.builder");
   const tQuizzes = useTranslations("courses.quizzes");
-  // Saving a quiz writes its questions anew, and answers given before that belong to the old ones.
+  // A question added later was not on the papers from before it.
   const rewritten = questions.some((q) => q.attempts < summary.attempts);
 
   return (

@@ -684,31 +684,56 @@ export function learnPreviewPlayback(
 
 export type LearnQuestionType = "SINGLE" | "MULTIPLE" | "TRUE_FALSE";
 
+// NB: no is_correct anywhere below — grading is server-side.
+export interface LearnQuizQuestion {
+  id: string;
+  prompt: string;
+  type: LearnQuestionType;
+  points: number;
+  options: Array<{ id: string; text: string }>;
+}
+
+/** What a learner answered to one question. */
+export interface LearnQuizAnswer {
+  selected_option_ids: string[];
+}
+
+/** A paper that is being written: its questions as they were when it was opened, and what is kept so far. */
+export interface LearnQuizAttempt {
+  id: string;
+  started_at: string;
+  questions: LearnQuizQuestion[];
+  /** By question id. */
+  answers: Record<string, LearnQuizAnswer>;
+}
+
 export interface LearnQuizPayload {
   quiz: {
     id: string;
     title: string | null;
     pass_mark: number;
+    question_count: number;
     max_attempts: number | null;
     attempts_used: number;
+    /** Null when there is no limit. */
+    attempts_left: number | null;
     passed: boolean;
     best_score: number | null;
+    /** Whether the server would open a paper now (or go on with the open one). */
+    can_start: boolean;
   };
-  // NB: no is_correct — grading is server-side.
-  questions: Array<{
-    id: string;
-    prompt: string;
-    type: LearnQuestionType;
-    points: number;
-    options: Array<{ id: string; text: string }>;
-  }>;
+  /** The paper this learner has open, on whichever device they opened it. */
+  attempt: LearnQuizAttempt | null;
 }
 
 export interface LearnQuizResult {
+  attempt_id: string;
   score: number;
   passed: boolean;
   attempts_used: number;
+  attempts_left: number | null;
   max_attempts: number | null;
+  can_start: boolean;
   certificate: { serial: string } | null;
 }
 
@@ -723,14 +748,38 @@ export function learnQuiz(academy: string, lessonId: string): Promise<LearnQuizP
   return learnFetch(academy, `/lessons/${lessonId}/quiz`);
 }
 
+/** Opens a paper, or goes on with the one that is open. */
+export function learnStartQuiz(
+  academy: string,
+  lessonId: string,
+): Promise<{ attempt: LearnQuizAttempt }> {
+  return learnFetch(academy, `/lessons/${lessonId}/quiz/start`, { method: "POST" });
+}
+
+export type LearnQuizAnswerInput = { question_id: string } & LearnQuizAnswer;
+
+/** Keeps what has been answered so far. */
+export function learnSaveQuizAnswers(
+  academy: string,
+  lessonId: string,
+  attemptId: string,
+  answers: LearnQuizAnswerInput[],
+): Promise<{ ok: boolean }> {
+  return learnFetch(academy, `/lessons/${lessonId}/quiz/answers`, {
+    method: "PUT",
+    body: JSON.stringify({ attempt_id: attemptId, answers }),
+  });
+}
+
 export function learnSubmitQuiz(
   academy: string,
   lessonId: string,
-  answers: Array<{ question_id: string; selected_option_ids: string[] }>,
+  attemptId: string,
+  answers: LearnQuizAnswerInput[],
 ): Promise<LearnQuizResult> {
   return learnFetch(academy, `/lessons/${lessonId}/quiz/submit`, {
     method: "POST",
-    body: JSON.stringify({ answers }),
+    body: JSON.stringify({ attempt_id: attemptId, answers }),
   });
 }
 

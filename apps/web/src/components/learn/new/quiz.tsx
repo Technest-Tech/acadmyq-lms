@@ -5,11 +5,13 @@ import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { LearnButton, LearnChip, LearnNote, LearnSkeleton } from "@/components/learn/new/ui";
 import { showQuizNotice, useQuiz, type QuizProps } from "@/components/learn/use-quiz";
+import type { LearnQuizPayload } from "@/lib/learn-api";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 /**
- * A quiz in the new look: one question after another down the page, each answer a full-width row.
+ * A quiz in the new look: what it is before it starts, then one question after another down the page,
+ * each answer a full-width row.
  * `solid` when sending the answers is what the page is for (a quiz lesson); the optional questions
  * under a video leave the solid button to the lesson.
  */
@@ -17,7 +19,7 @@ export function LearnQuiz({ solid = false, ...props }: QuizProps & { solid?: boo
   const t = useTranslations("learn");
   const locale = useLocale();
   const quiz = useQuiz(props);
-  const { data, result, attemptsLeft } = quiz;
+  const { data, attempt, result, attemptsLeft } = quiz;
 
   if (data === null) {
     if (quiz.error === null) {
@@ -50,7 +52,13 @@ export function LearnQuiz({ solid = false, ...props }: QuizProps & { solid?: boo
         }
       >
         {quiz.canRetry && (
-          <LearnButton kind="outline" size="md" icon={RotateCw} onClick={quiz.load}>
+          <LearnButton
+            kind="outline"
+            size="md"
+            icon={RotateCw}
+            loading={quiz.busy}
+            onClick={quiz.start}
+          >
             {t("quiz.retry")}
           </LearnButton>
         )}
@@ -58,14 +66,8 @@ export function LearnQuiz({ solid = false, ...props }: QuizProps & { solid?: boo
     );
   }
 
-  if (data.quiz.passed) {
-    return (
-      <Outcome ok title={t("quiz.alreadyPassed", { score: data.quiz.best_score ?? 0 })}>
-        <LearnButton kind="outline" size="md" onClick={quiz.load}>
-          {t("quiz.retake")}
-        </LearnButton>
-      </Outcome>
-    );
+  if (attempt === null) {
+    return <Standing quiz={quiz} data={data} solid={solid} />;
   }
 
   return (
@@ -80,19 +82,10 @@ export function LearnQuiz({ solid = false, ...props }: QuizProps & { solid?: boo
           <LearnNote>{quiz.notice}</LearnNote>
         </div>
       )}
-      <div className="flex flex-wrap gap-2">
-        <LearnChip>{t("quiz.passMark", { mark: data.quiz.pass_mark })}</LearnChip>
-        {attemptsLeft !== null && (
-          <LearnChip tone={attemptsLeft > 0 ? "neutral" : "bad"}>
-            {attemptsLeft > 0
-              ? t("new.quiz.attemptsLeft", { count: attemptsLeft })
-              : t("new.quiz.noAttempts")}
-          </LearnChip>
-        )}
-      </div>
+      <Facts data={data} attemptsLeft={attemptsLeft} />
 
       <ol className="mt-6 space-y-9">
-        {data.questions.map((question, i) => (
+        {attempt.questions.map((question, i) => (
           <li key={question.id}>
             <fieldset className="min-w-0">
               <legend className="mb-3 flex w-full items-start gap-3 text-lg leading-[1.65] font-bold">
@@ -158,6 +151,92 @@ export function LearnQuiz({ solid = false, ...props }: QuizProps & { solid?: boo
         {t("quiz.submit")}
       </LearnButton>
     </form>
+  );
+}
+
+function Facts({
+  data,
+  attemptsLeft,
+  className,
+}: {
+  data: LearnQuizPayload;
+  attemptsLeft: number | null;
+  className?: string;
+}) {
+  const t = useTranslations("learn");
+  return (
+    <div className={cn("flex flex-wrap gap-2", className)}>
+      <LearnChip>{t("quiz.questions", { count: data.quiz.question_count })}</LearnChip>
+      <LearnChip>{t("quiz.passMark", { mark: data.quiz.pass_mark })}</LearnChip>
+      {attemptsLeft !== null && (
+        <LearnChip tone={attemptsLeft > 0 ? "neutral" : "bad"}>
+          {attemptsLeft > 0
+            ? t("new.quiz.attemptsLeft", { count: attemptsLeft })
+            : t("new.quiz.noAttempts")}
+        </LearnChip>
+      )}
+    </div>
+  );
+}
+
+/** No paper is open: passed already, no tries left, nothing to answer yet, or the way in. */
+function Standing({
+  quiz,
+  data,
+  solid,
+}: {
+  quiz: ReturnType<typeof useQuiz>;
+  data: LearnQuizPayload;
+  solid: boolean;
+}) {
+  const t = useTranslations("learn");
+  const { can_start, passed, best_score, question_count, pass_mark } = data.quiz;
+  const failed = quiz.error && (
+    <LearnNote tone="bad" className="mt-5">
+      {quiz.error}
+    </LearnNote>
+  );
+
+  if (passed) {
+    return (
+      <>
+        <Outcome ok title={t("quiz.alreadyPassed", { score: best_score ?? 0 })}>
+          {can_start && (
+            <LearnButton kind="outline" size="md" loading={quiz.busy} onClick={quiz.start}>
+              {t("quiz.retake")}
+            </LearnButton>
+          )}
+        </Outcome>
+        {failed}
+      </>
+    );
+  }
+  if (question_count === 0) {
+    return <LearnNote>{t("quiz.empty")}</LearnNote>;
+  }
+  if (!can_start) {
+    return (
+      <Outcome
+        ok={false}
+        title={t("new.quiz.noAttempts")}
+        text={t("quiz.usedUp", { score: best_score ?? 0, mark: pass_mark })}
+      />
+    );
+  }
+  return (
+    <div className="border-learn-rule rounded-learn border px-5 py-6 sm:px-7">
+      <Facts data={data} attemptsLeft={quiz.attemptsLeft} />
+      <p className="text-learn-muted mt-4 leading-relaxed">{t("quiz.startHint")}</p>
+      {failed}
+      <LearnButton
+        kind={solid ? "solid" : "outline"}
+        loading={quiz.busy}
+        onClick={quiz.start}
+        className="mt-5 w-full sm:w-auto sm:min-w-56"
+      >
+        {t("quiz.start")}
+      </LearnButton>
+    </div>
   );
 }
 

@@ -17,7 +17,7 @@ import {
   type LearnProgress,
   type LearnQuizResult,
 } from "@/lib/learn-api";
-import { completedCount, lessonsOf, resumeLesson } from "@/lib/learn-format";
+import { completedCount, countedLessons, lessonsOf, resumeLesson } from "@/lib/learn-format";
 
 type PlayerData = Awaited<ReturnType<typeof learnPlayer>>;
 
@@ -113,7 +113,8 @@ export function usePlayer(slug: string, { onMove }: { onMove?: () => void } = {}
   const previousLesson = index > 0 ? lessons[index - 1] : undefined;
   const nextLesson = index >= 0 ? lessons[index + 1] : undefined;
   const done = useMemo(() => completedCount(lessons, progress), [lessons, progress]);
-  const pct = lessons.length > 0 ? Math.round((done / lessons.length) * 100) : 0;
+  const total = useMemo(() => countedLessons(lessons).length, [lessons]);
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   const currentDone = current ? progress[current.id]?.status === "COMPLETED" : false;
 
   /** Writes one lesson's progress through, keeping the local map in step with the server's answer. */
@@ -251,9 +252,11 @@ export function usePlayer(slug: string, { onMove }: { onMove?: () => void } = {}
     previousLesson,
     nextLesson,
     done,
+    /** How many lessons count towards finishing. */
+    total,
     pct,
     currentDone,
-    finished: lessons.length > 0 && done === lessons.length,
+    finished: total > 0 && done === total,
     certificate,
     isMedia: current ? MEDIA_TYPES.has(current.type) : false,
     setCompleted,

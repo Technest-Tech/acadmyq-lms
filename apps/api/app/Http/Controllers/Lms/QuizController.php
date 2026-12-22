@@ -6,21 +6,20 @@ namespace App\Http\Controllers\Lms;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
+use App\Services\Lms\Quizzes\QuizPaper;
+use App\Services\Lms\Quizzes\QuizQuestions;
 use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Quiz authoring — the builder side of phase 4 (docs/lms/04 §quizzes, LMS module, entitled:lms).
- * A quiz belongs to a course and is attached to a QUIZ lesson via `lessons.quiz_id`. Questions +
- * options are edited as a whole (replace-all save) — a quiz is small and form-shaped, so this is
- * simpler and race-free vs. per-row CRUD. `course.manage` writes, `course.read` reads; RLS scopes
- * every row to the academy.
+ * A quiz belongs to a course and is attached to a QUIZ lesson via `lessons.quiz_id`. Its questions are
+ * sent as a whole list and saved in place ({@see QuizQuestions}). `course.manage` writes, `course.read`
+ * reads; RLS scopes every row to the academy.
  *
  * Correct-answer flags (`quiz_options.is_correct`) ARE returned here (staff builder) but NEVER by the
  * learner endpoints — grading is server-side only.
@@ -28,8 +27,6 @@ use Illuminate\Validation\ValidationException;
 final class QuizController extends Controller
 {
     use InteractsWithLms;
-
-    private const TYPES = ['SINGLE', 'MULTIPLE', 'TRUE_FALSE'];
 
     /** Most recent attempts returned by results(); the summary counts are always over the full set. */
     private const RESULTS_LIMIT = 200;
@@ -55,8 +52,8 @@ final class QuizController extends Controller
             ->get([
                 'q.id', 'q.title', 'q.pass_mark', 'q.max_attempts', 'q.created_at',
                 'c.id as course_id', 'c.title as course_title', 'c.status as course_status',
-                DB::raw('(select count(*) from quiz_questions qq where qq.quiz_id = q.id) as question_count'),
-                DB::raw('(select coalesce(sum(qq.points), 0) from quiz_questions qq where qq.quiz_id = q.id) as total_points'),
+                DB::raw('(select count(*) from quiz_questions qq where qq.quiz_id = q.id and qq.archived_at is null) as question_count'),
+                DB::raw('(select coalesce(sum(qq.points), 0) from quiz_questions qq where qq.quiz_id = q.id and qq.archived_at is null) as total_points'),
                 DB::raw('(select l.id from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_id'),
                 DB::raw('(select l.title from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_title'),
                 DB::raw('(select l.type from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_type'),
@@ -187,7 +184,7 @@ final class QuizController extends Controller
         $academyId = $this->currentAcademyId();
         $this->findCourse($courseId);
 
-        $data = $request->validate($this->metaRules(creating: true));
+        $data = $request->validate($this->metaRules());
 
         $quizId = (string) Str::uuid();
         DB::table('quizzes')->insert([
@@ -212,31 +209,22 @@ final class QuizController extends Controller
         $this->currentAcademyId();
         $quiz = $this->findQuiz($courseId, $id);
 
-        return response()->json($this->present($quiz, includeAnswers: true));
+        return response()->json($this->present($quiz));
     }
 
     /**
-     * PUT /api/courses/{course}/quizzes/{id} — save the quiz meta AND replace its questions/options.
-     * The whole quiz is sent; questions/options are wiped and reinserted inside one transaction.
+     * PUT /api/courses/{course}/quizzes/{id} — save the quiz meta, and its questions when they are sent
+     * ({@see QuizQuestions}: what learners already answered is never touched).
      */
     public function update(Request $request, string $courseId, string $id): JsonResponse
     {
         Gate::authorize('course.manage');
         $academyId = $this->currentAcademyId();
-        $quiz = $this->findQuiz($courseId, $id);
+        $this->findQuiz($courseId, $id);
 
-        $data = $request->validate($this->metaRules(creating: false) + [
-            'questions' => ['sometimes', 'array'],
-            'questions.*.prompt' => ['required', 'string', 'max:2000'],
-            'questions.*.type' => ['required', Rule::in(self::TYPES)],
-            'questions.*.points' => ['sometimes', 'integer', 'min:1', 'max:100'],
-            'questions.*.options' => ['required', 'array', 'min:2', 'max:10'],
-            'questions.*.options.*.text' => ['required', 'string', 'max:1000'],
-            'questions.*.options.*.is_correct' => ['sometimes', 'boolean'],
-        ]);
-
+        $data = $request->validate($this->metaRules() + QuizQuestions::rules());
         if (array_key_exists('questions', $data)) {
-            $this->validateQuestions($data['questions']);
+            QuizQuestions::check($data['questions']);
         }
 
         $meta = [];
@@ -251,35 +239,8 @@ final class QuizController extends Controller
                 DB::table('quizzes')->where('id', $id)->update($meta + ['updated_at' => now()]);
             }
 
-            if (! array_key_exists('questions', $data)) {
-                return;
-            }
-
-            // Replace-all: cascade delete removes old options with their questions.
-            DB::table('quiz_questions')->where('quiz_id', $id)->delete();
-
-            foreach (array_values($data['questions']) as $qPos => $q) {
-                $questionId = (string) Str::uuid();
-                DB::table('quiz_questions')->insert([
-                    'id' => $questionId,
-                    'academy_id' => $academyId,
-                    'quiz_id' => $id,
-                    'prompt' => trim((string) $q['prompt']),
-                    'type' => $q['type'],
-                    'points' => (int) ($q['points'] ?? 1),
-                    'position' => $qPos,
-                ]);
-
-                foreach (array_values($q['options']) as $oPos => $opt) {
-                    DB::table('quiz_options')->insert([
-                        'id' => (string) Str::uuid(),
-                        'academy_id' => $academyId,
-                        'question_id' => $questionId,
-                        'text' => trim((string) $opt['text']),
-                        'is_correct' => (bool) ($opt['is_correct'] ?? false),
-                        'position' => $oPos,
-                    ]);
-                }
+            if (array_key_exists('questions', $data)) {
+                QuizQuestions::save($academyId, $id, $data['questions']);
             }
         });
 
@@ -306,123 +267,49 @@ final class QuizController extends Controller
     // ── internals ────────────────────────────────────────────────────────────
 
     /** @return array<string, list<mixed>> */
-    private function metaRules(bool $creating): array
+    private function metaRules(): array
     {
-        $opt = $creating ? 'sometimes' : 'sometimes';
-
         return [
-            'title' => [$opt, 'nullable', 'string', 'max:255'],
-            'pass_mark' => [$opt, 'integer', 'min:0', 'max:100'],
-            'max_attempts' => [$opt, 'nullable', 'integer', 'min:1', 'max:100'],
+            'title' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'pass_mark' => ['sometimes', 'integer', 'min:0', 'max:100'],
+            'max_attempts' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100'],
         ];
     }
 
-    /** Per-type correctness rules (server is the only judge of a valid quiz). */
-    private function validateQuestions(array $questions): void
-    {
-        foreach ($questions as $i => $q) {
-            $options = $q['options'] ?? [];
-            $correct = count(array_filter($options, fn ($o): bool => (bool) ($o['is_correct'] ?? false)));
-            $type = $q['type'] ?? '';
-
-            if (in_array($type, ['SINGLE', 'TRUE_FALSE'], true) && $correct !== 1) {
-                throw ValidationException::withMessages([
-                    "questions.{$i}.options" => ['Pick exactly one correct answer.'],
-                ]);
-            }
-            if ($type === 'MULTIPLE' && $correct < 1) {
-                throw ValidationException::withMessages([
-                    "questions.{$i}.options" => ['Mark at least one correct answer.'],
-                ]);
-            }
-            if ($type === 'TRUE_FALSE' && count($options) !== 2) {
-                throw ValidationException::withMessages([
-                    "questions.{$i}.options" => ['A true/false question needs exactly two options.'],
-                ]);
-            }
-        }
-    }
-
     /**
-     * Per-question correct-rate over every submitted attempt. The correctness rule is deliberately
-     * identical to Learner\QuizController::grade() — exact match between the chosen options (minus
-     * anything no longer on the question) and the correct set — so these rates reconcile with the
-     * scores staff see next to them. An attempt that skipped a question writes no answer row and
-     * counts as wrong, exactly as grading treats it, so the denominator is every submitted attempt
-     * made since the question was written.
+     * How often each question the quiz asks now was answered right, over the handed-in papers that had
+     * it. It reads the mark each answer was given at the time, so these rates agree with the scores
+     * beside them whatever was changed in the quiz since.
      *
      * @return list<array<string,mixed>>
      */
     private function questionStats(string $academyId, string $quizId): array
     {
-        $questions = DB::table('quiz_questions')->where('academy_id', $academyId)->where('quiz_id', $quizId)
-            ->orderBy('position')->orderBy('created_at')
-            ->get(['id', 'prompt', 'type', 'points']);
-        if ($questions->isEmpty()) {
-            return [];
-        }
-
-        $options = DB::table('quiz_options')->where('academy_id', $academyId)
-            ->whereIn('question_id', $questions->pluck('id'))
-            ->get(['id', 'question_id', 'is_correct']);
-
-        $correctByQ = [];
-        $validByQ = [];
-        foreach ($options as $o) {
-            $validByQ[(string) $o->question_id][] = (string) $o->id;
-            if ((bool) $o->is_correct) {
-                $correctByQ[(string) $o->question_id][] = (string) $o->id;
-            }
-        }
-
-        // Saving a quiz writes its questions anew, so an attempt from before that never saw them: it
-        // is not a wrong answer. `started_at` is the attempt's own insert time on the database's
-        // clock, the same one `created_at` is written with (`submitted_at` is the web server's).
-        $attemptsByQ = DB::table('quiz_questions as qq')
-            ->join('quiz_attempts as qa', 'qa.quiz_id', '=', 'qq.quiz_id')
-            ->where('qq.academy_id', $academyId)
-            ->where('qq.quiz_id', $quizId)
-            ->whereNotNull('qa.submitted_at')
-            ->whereColumn('qa.started_at', '>=', 'qq.created_at')
-            ->groupBy('qq.id')
-            ->get(['qq.id', DB::raw('count(*) as attempts')])
-            ->pluck('attempts', 'id');
-
-        $answers = DB::table('quiz_answers as qan')
+        $marks = DB::table('quiz_answers as qan')
             ->join('quiz_attempts as qa', 'qa.id', '=', 'qan.attempt_id')
             ->where('qan.academy_id', $academyId)
+            ->where('qa.academy_id', $academyId)
             ->where('qa.quiz_id', $quizId)
             ->whereNotNull('qa.submitted_at')
-            ->get(['qan.question_id', 'qan.selected_option_ids']);
+            ->groupBy('qan.question_id')
+            ->selectRaw('qan.question_id, count(*) as attempts, count(*) filter (where qan.is_correct) as correct')
+            ->get()
+            ->keyBy('question_id');
 
-        $correctCount = [];
-        foreach ($answers as $a) {
-            $qid = (string) $a->question_id;
-            $decoded = json_decode((string) $a->selected_option_ids, true);
-            $selected = is_array($decoded) ? array_map('strval', $decoded) : [];
-            $selected = array_values(array_intersect($selected, $validByQ[$qid] ?? []));
-            $correct = $correctByQ[$qid] ?? [];
-            sort($correct);
-            sort($selected);
-            if ($correct !== [] && $correct === $selected) {
-                $correctCount[$qid] = ($correctCount[$qid] ?? 0) + 1;
-            }
-        }
-
-        return $questions->map(function (object $q) use ($correctCount, $attemptsByQ): array {
-            $got = $correctCount[(string) $q->id] ?? 0;
-            $attempts = (int) ($attemptsByQ[(string) $q->id] ?? 0);
+        return array_map(function (array $q) use ($marks): array {
+            $attempts = (int) ($marks[$q['id']]->attempts ?? 0);
+            $correct = (int) ($marks[$q['id']]->correct ?? 0);
 
             return [
-                'id' => (string) $q->id,
-                'prompt' => (string) $q->prompt,
-                'type' => (string) $q->type,
-                'points' => (int) $q->points,
-                'correct_count' => $got,
+                'id' => $q['id'],
+                'prompt' => $q['prompt'],
+                'type' => $q['type'],
+                'points' => $q['points'],
+                'correct_count' => $correct,
                 'attempts' => $attempts,
-                'correct_rate' => $attempts > 0 ? (int) round(100 * $got / $attempts) : null,
+                'correct_rate' => $attempts > 0 ? (int) round(100 * $correct / $attempts) : null,
             ];
-        })->all();
+        }, QuizPaper::questions($academyId, $quizId));
     }
 
     /** Load a quiz in this course (RLS scopes it) or 404. */
@@ -438,28 +325,9 @@ final class QuizController extends Controller
         return $quiz;
     }
 
-    /** @return array<string,mixed> */
-    private function present(object $quiz, bool $includeAnswers): array
+    /** The builder's payload: every question, right answers included. @return array<string,mixed> */
+    private function present(object $quiz): array
     {
-        $questions = DB::table('quiz_questions')->where('academy_id', $quiz->academy_id)->where('quiz_id', $quiz->id)
-            ->orderBy('position')->orderBy('created_at')
-            ->get(['id', 'prompt', 'type', 'points', 'position']);
-
-        $options = DB::table('quiz_options')
-            ->where('academy_id', $quiz->academy_id)
-            ->whereIn('question_id', $questions->pluck('id'))
-            ->orderBy('position')
-            ->get(['id', 'question_id', 'text', 'is_correct', 'position']);
-
-        $byQuestion = [];
-        foreach ($options as $o) {
-            $row = ['id' => (string) $o->id, 'text' => (string) $o->text];
-            if ($includeAnswers) {
-                $row['is_correct'] = (bool) $o->is_correct;
-            }
-            $byQuestion[(string) $o->question_id][] = $row;
-        }
-
         return [
             'quiz' => [
                 'id' => (string) $quiz->id,
@@ -468,13 +336,11 @@ final class QuizController extends Controller
                 'pass_mark' => (int) $quiz->pass_mark,
                 'max_attempts' => $quiz->max_attempts !== null ? (int) $quiz->max_attempts : null,
             ],
-            'questions' => $questions->map(fn (object $q): array => [
-                'id' => (string) $q->id,
-                'prompt' => (string) $q->prompt,
-                'type' => (string) $q->type,
-                'points' => (int) $q->points,
-                'options' => $byQuestion[(string) $q->id] ?? [],
-            ])->all(),
+            'questions' => array_map(fn (array $q): array => [
+                'options' => array_map(fn (array $o): array => [
+                    'id' => $o['id'], 'text' => $o['text'], 'is_correct' => $o['correct'],
+                ], $q['options']),
+            ] + $q, QuizPaper::questions((string) $quiz->academy_id, (string) $quiz->id)),
         ];
     }
 }

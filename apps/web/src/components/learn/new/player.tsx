@@ -41,6 +41,7 @@ import {
   usePlayer,
   type Player,
 } from "@/components/learn/use-player";
+import { countedLessons } from "@/lib/learn-format";
 import type { LearnLesson, LearnSection } from "@/lib/learn-api";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -283,7 +284,7 @@ function OpenPlayer({ player, course }: { player: Player; course: NonNullable<Pl
       >
         {lessons.length > 1 && (
           <ToLessons>
-            {`${t("new.player.lessons")} ${formatNumber(done, locale)}/${formatNumber(lessons.length, locale)}`}
+            {`${t("new.player.lessons")} ${formatNumber(done, locale)}/${formatNumber(player.total, locale)}`}
           </ToLessons>
         )}
       </PlayerBar>
@@ -301,7 +302,7 @@ function OpenPlayer({ player, course }: { player: Player; course: NonNullable<Pl
             >
               <LearnProgress value={player.pct} className="mt-2" />
               <p className="text-learn-muted mt-1 text-sm">
-                {t("player.progress", { done, total: lessons.length })}
+                {t("player.progress", { done, total: player.total })}
               </p>
             </LessonList>
           )
@@ -521,7 +522,7 @@ function LessonList({
       <div className="p-2">
         {sections.map((section, i) => {
           const open = !closed.has(section.id);
-          const doneHere = isDone ? section.lessons.filter(isDone).length : null;
+          const doneHere = isDone ? countedLessons(section.lessons).filter(isDone).length : null;
           return (
             <section key={section.id}>
               {sections.length > 1 && (
@@ -538,7 +539,7 @@ function LessonList({
                     <span className="text-learn-muted block text-sm">
                       {doneHere === null
                         ? t("catalog.lessons", { count: section.lessons.length })
-                        : t("player.progress", { done: doneHere, total: section.lessons.length })}
+                        : t("player.progress", { done: doneHere, total: countedLessons(section.lessons).length })}
                     </span>
                   </span>
                   <ChevronDown

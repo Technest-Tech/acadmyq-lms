@@ -26,8 +26,10 @@ export function QuizRunner({ solid, ...props }: QuizProps & { solid?: boolean })
 
 function ClassicQuiz(props: QuizProps) {
   const t = useTranslations("learn.quiz");
-  const { data, error, notice, load, result, selected, choose, submit, attemptsLeft, ...quiz } =
-    useQuiz(props);
+  const { data, attempt, error, notice, start, result, selected, choose, submit, ...quiz } = useQuiz({
+    ...props,
+    autoStart: true,
+  });
 
   if (error && !data) {
     return <div className="rounded-xl border border-dashed p-4 text-sm text-red-600">{error}</div>;
@@ -55,7 +57,7 @@ function ClassicQuiz(props: QuizProps) {
         {quiz.canRetry && (
           <button
             type="button"
-            onClick={load}
+            onClick={start}
             className="border-input hover:bg-muted rounded-lg border px-4 py-2 text-sm"
           >
             {t("retry")}
@@ -65,19 +67,31 @@ function ClassicQuiz(props: QuizProps) {
     );
   }
 
-  // ── already passed on a previous attempt ──
-  if (data.quiz.passed) {
+  // ── no paper is open: passed on a previous attempt, no tries left, or nothing to answer yet ──
+  if (attempt === null) {
+    const { passed, best_score, question_count, pass_mark, can_start } = data.quiz;
     return (
       <div className="space-y-3 rounded-xl border p-6 text-center">
-        <CheckCircle2 className="mx-auto size-10 text-emerald-500" />
-        <p className="font-medium">{t("alreadyPassed", { score: data.quiz.best_score ?? 0 })}</p>
-        <button
-          type="button"
-          onClick={load}
-          className="border-input hover:bg-muted rounded-lg border px-4 py-2 text-sm"
-        >
-          {t("retake")}
-        </button>
+        {passed && <CheckCircle2 className="mx-auto size-10 text-emerald-500" />}
+        <p className="font-medium">
+          {passed
+            ? t("alreadyPassed", { score: best_score ?? 0 })
+            : question_count === 0
+              ? t("empty")
+              : can_start
+                ? t("questions", { count: question_count })
+                : t("usedUp", { score: best_score ?? 0, mark: pass_mark })}
+        </p>
+        {error && <p className="text-sm text-red-600">{error}</p>}
+        {can_start && (
+          <button
+            type="button"
+            onClick={start}
+            className="border-input hover:bg-muted rounded-lg border px-4 py-2 text-sm"
+          >
+            {t(passed ? "retake" : "start")}
+          </button>
+        )}
       </div>
     );
   }
@@ -95,10 +109,10 @@ function ClassicQuiz(props: QuizProps) {
       )}
       <div className="text-muted-foreground flex items-center justify-between text-xs">
         <span>{t("passMark", { mark: data.quiz.pass_mark })}</span>
-        {attemptsLeft !== null && <span>{t("attemptsLeft", { n: attemptsLeft })}</span>}
+        {quiz.attemptsLeft !== null && <span>{t("attemptsLeft", { n: quiz.attemptsLeft })}</span>}
       </div>
 
-      {data.questions.map((q, i) => (
+      {attempt.questions.map((q, i) => (
         <div key={q.id} className="space-y-2 rounded-xl border p-4">
           <p className="text-sm font-medium">
             {i + 1}. {q.prompt}

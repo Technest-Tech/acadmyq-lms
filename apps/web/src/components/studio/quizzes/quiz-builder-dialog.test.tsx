@@ -96,6 +96,24 @@ describe("writing a quiz", () => {
     });
   });
 
+  it("sends each saved question and answer back as itself, and a new one without an id", async () => {
+    const user = await open();
+    await user.type(question(0).getByLabelText(B.prompt), " Really?");
+    await user.click(question(1).getByRole("button", { name: n(B.removeOption, 3) }));
+    await user.click(question(1).getByRole("button", { name: Q.addOption }));
+    await user.type(question(1).getByRole("textbox", { name: n(B.option, 3) }), "7");
+    await user.click(save());
+
+    const sent = vi.mocked(api.saveQuiz).mock.calls[0]![2].questions;
+    expect(sent.map((q) => q.id)).toEqual(["x1", "x2"]);
+    expect(sent[0]!.options.map((o) => o.id)).toEqual(["o1", "o2"]);
+    expect(sent[1]!.options.map((o) => [o.id, o.text])).toEqual([
+      ["o3", "2"],
+      ["o4", "5"],
+      [undefined, "7"],
+    ]);
+  });
+
   it("starts true and false in Arabic for an Arabic trainer: the learner reads the words as saved", async () => {
     const user = userEvent.setup();
     renderInStudio(

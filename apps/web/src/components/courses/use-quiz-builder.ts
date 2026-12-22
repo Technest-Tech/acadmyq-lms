@@ -15,8 +15,8 @@ import { movedItem } from "./use-course-editor";
  * One quiz being written: its pass mark, its attempt limit and its questions, saved as a whole. The
  * school's builder (quiz-builder.tsx) and the studio's (studio/quizzes) are two drawings of this.
  *
- * A save REPLACES every question (the API wipes and reinserts them), so a quiz that could not be read
- * can never be saved.
+ * A save sends every question. One that came with an `id` goes back with it and is changed in place;
+ * one that is missing is taken out of the quiz, so a quiz that could not be read can never be saved.
  */
 
 /** The API's own limits (QuizController). */
@@ -32,11 +32,14 @@ export const QUIZ_LIMITS = {
 /** `key` is the screen's own: it keeps a question's fields together while questions change places. */
 export interface DraftOption {
   key: number;
+  /** The server's, once it is saved. */
+  id?: string;
   text: string;
   is_correct: boolean;
 }
 export interface DraftQuestion {
   key: number;
+  id?: string;
   prompt: string;
   type: QuestionType;
   /** As typed: a number field that is being rewritten is empty for a moment. */
@@ -112,11 +115,13 @@ export function useQuizBuilder({
         setQuestions(
           d.questions.map((q) => ({
             key: ++keys.current,
+            id: q.id,
             prompt: q.prompt,
             type: q.type,
             points: String(q.points),
             options: q.options.map((o) => ({
               key: ++keys.current,
+              id: o.id,
               text: o.text,
               is_correct: o.is_correct,
             })),
@@ -163,7 +168,7 @@ export function useQuizBuilder({
     patch(i, { type, options });
   }
 
-  function setOption(i: number, oi: number, next: Partial<Omit<DraftOption, "key">>) {
+  function setOption(i: number, oi: number, next: Partial<Omit<DraftOption, "key" | "id">>) {
     const q = questions[i];
     if (!q) return;
     let options = q.options.map((o, idx) => (idx === oi ? { ...o, ...next } : o));
@@ -197,10 +202,15 @@ export function useQuizBuilder({
     setError(null);
     try {
       const payload: QuizQuestionInput[] = questions.map((q) => ({
+        id: q.id,
         prompt: q.prompt.trim(),
         type: q.type,
         points: Number(q.points),
-        options: q.options.map((o) => ({ text: o.text.trim(), is_correct: o.is_correct })),
+        options: q.options.map((o) => ({
+          id: o.id,
+          text: o.text.trim(),
+          is_correct: o.is_correct,
+        })),
       }));
       const id = quizId ?? (await ensureQuizId?.());
       if (!id) throw new Error(t("saveFailed"));

@@ -7832,7 +7832,9 @@
       "receiptWrongType": "That file type is not accepted. Upload a photo (JPG, PNG, WEBP or HEIC) or a PDF.",
       "receiptMissing": "Choose the receipt photo or PDF first, then press \"Send the receipt\".",
       "quizAttemptsUsed": "You have used every attempt at this quiz. Contact the academy if you need another.",
-      "quizChanged": "The trainer updated this quiz while you were answering, and this try was not counted. It is opening again with the new questions."
+      "quizChanged": "The trainer updated this quiz while you were answering, and this try was not counted. It is opening again with the new questions.",
+      "quizAttemptClosed": "This attempt was already handed in, maybe from another device. This is where you stand now.",
+      "quizNotPassed": "This lesson is completed by passing the quiz."
     },
     "new": {
       "heroLine": "{lessons, plural, one {# lesson} other {# lessons}} in {courses, plural, one {# course} other {# courses}}, to watch whenever you like.",
@@ -8160,7 +8162,13 @@
       "retry": "Try again",
       "alreadyPassed": "You passed this quiz ({score}%).",
       "retake": "Retake quiz",
-      "error": "Something went wrong. Please try again."
+      "error": "Something went wrong. Please try again.",
+      "start": "Start the quiz",
+      "startHint": "Your answers are kept as you go. You can stop and go on from any device.",
+      "questions": "{count, plural, one {One question} other {# questions}}",
+      "empty": "This quiz has no questions yet.",
+      "usedUp": "Your best score is {score}%, and the pass mark is {mark}%. Contact the trainer if you need another attempt.",
+      "resumed": "You already had this quiz open. Your earlier answers are here as you left them."
     },
     "certificate": {
       "heading": "Certificate of completion",
@@ -15496,7 +15504,7 @@
       "noQuestionsYetHint": "Learners cannot start it until you add the first question.",
       "noAnswers": "No answers yet",
       "correct": "{of} correct",
-      "rewritten": "The questions changed after earlier attempts, so this breakdown covers only answers given since the last edit. Learners' scores have not changed.",
+      "rewritten": "Some questions were added after earlier attempts, so each question's rate covers only those who were given it.",
       "noAttemptsHint": "Each learner's score appears here as soon as they submit the quiz.",
       "builder": {
         "save": "Save questions",
@@ -15537,7 +15545,7 @@
           "passMark": "Enter the pass mark as a whole number from 0 to 100.",
           "maxAttempts": "Enter the attempts as a whole number from 1 to 100, or leave it empty."
         },
-        "answered": "{count, plural, one {This quiz was submitted once} other {This quiz was submitted # times}}. Scores stay as they are, and the question breakdown starts again after you save.",
+        "answered": "{count, plural, one {This quiz was submitted once} other {This quiz was submitted # times}}. Scores and answers stay as they are, and the change is seen by those who start the quiz after you save.",
         "removeWarning": "All the questions and the results of those who answered them are deleted, and this cannot be undone. The lesson itself stays."
       }
     },

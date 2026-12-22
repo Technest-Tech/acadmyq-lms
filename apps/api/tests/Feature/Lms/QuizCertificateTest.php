@@ -78,13 +78,16 @@ function enrolledLearner(string $email): array
     return $auth;
 }
 
-/** GET the quiz, choose options by their text per prompt, submit. @param array<string,list<string>> $pick */
+/** Open a paper, choose options by their text per prompt, hand it in. @param array<string,list<string>> $pick */
 function takeQuiz(array $auth, string $lessonId, array $pick): TestResponse
 {
     $t = test();
-    $quiz = $t->withHeaders($auth)->getJson("/api/learn/lessons/{$lessonId}/quiz")->assertOk();
+    $started = $t->withHeaders($auth)->postJson("/api/learn/lessons/{$lessonId}/quiz/start");
+    if ($started->status() !== 200) {
+        return $started;
+    }
     $answers = [];
-    foreach ($quiz->json('questions') as $q) {
+    foreach ($started->json('attempt.questions') as $q) {
         $want = $pick[$q['prompt']] ?? [];
         $selected = [];
         foreach ($q['options'] as $opt) {
@@ -95,7 +98,9 @@ function takeQuiz(array $auth, string $lessonId, array $pick): TestResponse
         $answers[] = ['question_id' => $q['id'], 'selected_option_ids' => $selected];
     }
 
-    return $t->withHeaders($auth)->postJson("/api/learn/lessons/{$lessonId}/quiz/submit", ['answers' => $answers]);
+    return $t->withHeaders($auth)->postJson("/api/learn/lessons/{$lessonId}/quiz/submit", [
+        'attempt_id' => $started->json('attempt.id'), 'answers' => $answers,
+    ]);
 }
 
 // ── builder validation ───────────────────────────────────────────────────────
@@ -113,9 +118,10 @@ it('rejects a SINGLE question without exactly one correct option', function () {
 // ── the learner NEVER sees which option is correct ───────────────────────────
 it('serves the quiz to an enrolled learner without the correct-answer flags', function () {
     $auth = enrolledLearner('a@example.com');
+    $this->withHeaders($auth)->postJson("/api/learn/lessons/{$this->quizLessonId}/quiz/start")->assertOk();
     $quiz = $this->withHeaders($auth)->getJson("/api/learn/lessons/{$this->quizLessonId}/quiz")->assertOk();
 
-    $options = collect($quiz->json('questions'))->flatMap(fn ($q) => $q['options']);
+    $options = collect($quiz->json('attempt.questions'))->flatMap(fn ($q) => $q['options']);
     expect($options)->not->toBeEmpty();
     $options->each(fn ($o) => expect(array_key_exists('is_correct', $o))->toBeFalse());
     expect($quiz->json('quiz.pass_mark'))->toBe(60);
@@ -169,8 +175,10 @@ it('enforces max_attempts', function () {
 // ── the trainer saves the quiz while a learner has it open ───────────────────
 it('refuses answers to questions the trainer has replaced, and uses up no attempt', function () {
     $auth = enrolledLearner('midway@example.com');
-    $opened = $this->withHeaders($auth)->getJson("/api/learn/lessons/{$this->quizLessonId}/quiz")->assertOk();
-    $answers = collect($opened->json('questions'))
+    // A page from before attempts had a beginning: it sends answers with no attempt behind them.
+    $this->asAcademy($this->academy);
+    $answers = DB::table('quiz_questions')->where('quiz_id', $this->quizId)->orderBy('position')->get(['id'])
+        ->map(fn (object $q): array => ['id' => $q->id, 'options' => DB::table('quiz_options')->where('question_id', $q->id)->get(['id'])->map(fn (object $o): array => (array) $o)->all()])
         ->map(fn (array $q): array => ['question_id' => $q['id'], 'selected_option_ids' => [$q['options'][0]['id']]])
         ->all();
 
@@ -279,11 +287,6 @@ it('counts a question over the attempts made since it was written, not over olde
     takeQuiz(enrolledLearner('before@example.com'), $this->quizLessonId,
         ['2+2?' => ['4'], 'Pick the primes' => ['2', '3']])->assertOk();
     app()['auth']->forgetGuards();
-    // The test runs in one transaction, where now() stands still: the attempt is an hour old.
-    $this->asAcademy($this->academy);
-    DB::table('quiz_attempts')->where('academy_id', $this->academy)->where('quiz_id', $this->quizId)
-        ->update(['started_at' => DB::raw("now() - interval '1 hour'")]);
-
     Sanctum::actingAs($this->owner);
     $this->putJson("/api/courses/{$this->courseId}/quizzes/{$this->quizId}", ['questions' => [
         ['prompt' => '3+3?', 'type' => 'SINGLE', 'options' => [

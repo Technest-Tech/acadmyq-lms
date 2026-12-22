@@ -300,26 +300,37 @@ describe("the player, what the new look adds", () => {
         id: "q",
         title: null,
         pass_mark: 60,
+        question_count: 1,
         max_attempts: null,
         attempts_used: 0,
+        attempts_left: null,
         passed: false,
         best_score: null,
+        can_start: true,
       },
-      questions: [
-        {
-          id: "q1",
-          prompt: "سؤال",
-          type: "SINGLE",
-          points: 1,
-          options: [{ id: "a", text: "نعم" }],
-        },
-      ],
+      attempt: {
+        id: "try",
+        started_at: "2026-12-22T10:00:00Z",
+        questions: [
+          {
+            id: "q1",
+            prompt: "سؤال",
+            type: "SINGLE",
+            points: 1,
+            options: [{ id: "a", text: "نعم" }],
+          },
+        ],
+        answers: {},
+      },
     });
     api.learnSubmitQuiz.mockResolvedValue({
+      attempt_id: "try",
       score: 100,
       passed: true,
       attempts_used: 1,
+      attempts_left: null,
       max_attempts: null,
+      can_start: true,
       certificate: null,
     });
     showNew();

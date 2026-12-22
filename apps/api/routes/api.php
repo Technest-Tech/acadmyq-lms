@@ -503,6 +503,8 @@ Route::middleware(['throttle:learn-read', 'resolve.academy', 'site.open'])->pref
         Route::get('/courses/{slug}/certificate', [LearnerPlayerController::class, 'certificate'])->where('slug', '[a-z0-9-]+');
         Route::get('/lessons/{id}/playback', [LearnerPlayerController::class, 'playback']);
         Route::get('/lessons/{id}/quiz', [LearnerQuizController::class, 'show']);
+        Route::post('/lessons/{id}/quiz/start', [LearnerQuizController::class, 'start']);
+        Route::put('/lessons/{id}/quiz/answers', [LearnerQuizController::class, 'save']);
         Route::post('/lessons/{id}/quiz/submit', [LearnerQuizController::class, 'submit']);
         Route::post('/lessons/{id}/progress', [LearnerPlayerController::class, 'progress']);
 

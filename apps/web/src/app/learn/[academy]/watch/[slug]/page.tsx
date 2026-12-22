@@ -31,7 +31,7 @@ import { SiteLogo } from "@/components/learn/site-chrome";
 import { useLessonNotes, usePlayer } from "@/components/learn/use-player";
 import { Button } from "@/components/ui/button";
 import type { LearnLesson, LearnProgress, LearnQuizResult, LearnSection } from "@/lib/learn-api";
-import { sumDuration } from "@/lib/learn-format";
+import { countedLessons, sumDuration } from "@/lib/learn-format";
 import { cn } from "@/lib/utils";
 import { LessonContent } from "../../lesson-content";
 import { QuizRunner } from "../../quiz-runner";
@@ -83,6 +83,7 @@ function ClassicPlayer() {
     previousLesson,
     nextLesson,
     done,
+    total,
     pct,
     currentDone,
     finished,
@@ -170,7 +171,7 @@ function ClassicPlayer() {
       onPick={goTo}
       onToggle={setCompleted}
       done={done}
-      total={lessons.length}
+      total={total}
     />
   );
 
@@ -191,7 +192,7 @@ function ClassicPlayer() {
             <span className="hidden items-center gap-2.5 sm:flex">
               <ProgressRing value={pct} size={34} stroke={3} />
               <span className="text-muted-foreground text-xs tabular-nums">
-                {t("player.progress", { done, total: lessons.length })}
+                {t("player.progress", { done, total })}
               </span>
             </span>
 
@@ -592,7 +593,7 @@ function Curriculum({
 
       {sections.map((section, index) => {
         const open = !collapsed.has(section.id);
-        const sectionDone = section.lessons.filter(
+        const sectionDone = countedLessons(section.lessons).filter(
           (l) => progress[l.id]?.status === "COMPLETED",
         ).length;
         const duration = sumDuration(section.lessons);
@@ -626,7 +627,7 @@ function Curriculum({
                 <span className="text-muted-foreground mt-0.5 block text-xs tabular-nums">
                   {t("player.sectionProgress", {
                     done: sectionDone,
-                    total: section.lessons.length,
+                    total: countedLessons(section.lessons).length,
                   })}
                   {duration > 0 && ` · ${format(duration)}`}
                 </span>
