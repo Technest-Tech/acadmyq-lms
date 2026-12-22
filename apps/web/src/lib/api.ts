@@ -7602,6 +7602,8 @@ export interface CourseRow {
   published_at: string | null;
   created_at: string;
   lesson_count: number;
+  /** Learners with active access. Sent with the course list; absent from the editor's own read. */
+  learner_count?: number;
   /**
    * Whether any of those lessons can be opened right now (a video still processing, or one that
    * failed, is a lesson and cannot). Sent with the course list; optional for an older API.

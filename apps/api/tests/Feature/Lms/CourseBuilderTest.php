@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Database\Seeders\DemoAcademySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\CreatesAuthUsers;
 use Tests\Concerns\CreatesTenantData;
@@ -171,4 +172,30 @@ it('sets and updates a course price in minor units', function () {
 
     // A negative price is rejected.
     $this->patchJson("/api/courses/{$courseId}", ['price_minor' => -5])->assertStatus(422);
+});
+
+// ── the list says how many learners have each course ─────────────────────────
+it('counts the learners who can open each course now, and nobody else', function () {
+    Sanctum::actingAs($this->owner);
+    $busy = $this->postJson('/api/courses', ['title' => 'Busy'])->assertCreated()->json('courseId');
+    $quiet = $this->postJson('/api/courses', ['title' => 'Quiet'])->assertCreated()->json('courseId');
+
+    $this->asAcademy($this->academy);
+    foreach (['ACTIVE', 'ACTIVE', 'REVOKED'] as $i => $status) {
+        $learner = (string) Str::uuid();
+        DB::table('learners')->insert([
+            'id' => $learner, 'academy_id' => $this->academy, 'email' => "l{$i}@example.com",
+            'password' => 'not-a-real-hash', 'full_name' => "Learner {$i}",
+        ]);
+        DB::table('enrollments')->insert([
+            'academy_id' => $this->academy, 'learner_id' => $learner, 'course_id' => $busy, 'status' => $status,
+        ]);
+    }
+    $this->clearTenantContext();
+
+    $rows = collect($this->getJson('/api/courses')->assertOk()->json('rows'))->keyBy('id');
+
+    // An access that was taken back is not a learner of the course any more.
+    expect($rows[$busy]['learner_count'])->toBe(2)
+        ->and($rows[$quiet]['learner_count'])->toBe(0);
 });

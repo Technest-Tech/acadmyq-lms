@@ -50,6 +50,7 @@ final class CourseController extends Controller
         Gate::authorize('course.read');
 
         $query = DB::table('courses as c')
+            ->where('c.academy_id', $this->currentAcademyId())
             ->whereNull('c.deleted_at')
             ->select([
                 'c.id', 'c.title', 'c.slug', 'c.subtitle', 'c.status',
@@ -59,6 +60,9 @@ final class CourseController extends Controller
                 // How many lessons there are, and whether any can be opened yet, are two facts
                 // (CourseSale): a video still being processed is a lesson, and nothing to sell.
                 DB::raw(CourseSale::hasReadyLessonSql('c.id').' as has_ready_lesson'),
+                // Who has it now: active access only, the same count the dashboard gives a course.
+                DB::raw('(select count(*) from enrollments e where e.course_id = c.id'
+                    ." and e.academy_id = c.academy_id and e.status = 'ACTIVE') as learner_count"),
             ]);
 
         $result = DataTable::paginate($query, $request, [
@@ -490,6 +494,9 @@ final class CourseController extends Controller
         }
         if (property_exists($c, 'lesson_count')) {
             $c->lesson_count = (int) $c->lesson_count;
+        }
+        if (property_exists($c, 'learner_count')) {
+            $c->learner_count = (int) $c->learner_count;
         }
         if (property_exists($c, 'has_ready_lesson')) {
             $c->has_ready_lesson = (bool) $c->has_ready_lesson;

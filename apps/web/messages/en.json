@@ -14926,6 +14926,114 @@
     "common": {
       "close": "Close"
     },
+    "courses": {
+      "status": "Course status",
+      "edit": "Edit",
+      "editNamed": "Edit {title}",
+      "openNamed": "Open {title}",
+      "editCourse": "Edit course",
+      "editTitle": "Edit course",
+      "menu": "Options for {title}",
+      "name": "Course name",
+      "description": "Course description",
+      "createHint": "The course page opens next, where you add its cover and lessons.",
+      "loadFailed": "Could not load your courses.",
+      "courseFailed": "Could not load this course. Check your connection and try again.",
+      "retry": "Try again",
+      "onlyFirst": "Showing the latest {shown} of {total} courses. Search by name to reach the rest.",
+      "blocked": {
+        "NO_LESSONS": "Not on sale: it has no lessons.",
+        "NO_READY_LESSON": "Not on sale: no lesson is ready to watch yet.",
+        "NO_PAYMENT_ROUTE": "Not on sale: no active payment method and no access codes."
+      },
+      "empty": {
+        "title": "Create your first course",
+        "hint": "Start with its name, then add a cover, lessons and a price, and publish it on your site when it is ready.",
+        "search": "No courses with this name",
+        "DRAFT": "No drafts right now",
+        "PUBLISHED": "No published courses yet",
+        "ARCHIVED": "The archive is empty",
+        "showAll": "Show all courses"
+      },
+      "standing": {
+        "missing": "This is still missing before it can go on sale.",
+        "live": "Published on your site and available. Send its link to your learners.",
+        "offSale": "Published on your site, but nobody can get it right now.",
+        "nothingMissing": "Complete and ready to publish.",
+        "asSaved": "This is based on the last saved version. Save your edits to update it."
+      },
+      "content": {
+        "title": "Course content",
+        "empty": "No lessons yet",
+        "emptyHint": "A course is made of sections, each with its own lessons. Add the first lesson and we create a section for it that you can rename.",
+        "addFirst": "Add the first lesson",
+        "firstSection": "Section one",
+        "addLessonTo": "Add lesson to {section}",
+        "newSection": "New section",
+        "newSectionPlaceholder": "e.g. The basics",
+        "renameSection": "Rename section",
+        "moveUp": "Move {title} up",
+        "moveDown": "Move {title} down",
+        "moved": "{title} moved to position {position} of {total}",
+        "options": "Options for {title}",
+        "deleteNamed": "Delete {title}",
+        "showAll": "Show all lessons ({count})",
+        "fixVideo": "Fix the problem"
+      },
+      "sales": {
+        "none": "Subtitle, level, category and what the buyer will learn. All optional.",
+        "filled": "{count, plural, one {# of 6 fields filled in} other {# of 6 fields filled in}}",
+        "remove": "Remove line {n}"
+      },
+      "cover": {
+        "title": "Course cover",
+        "alt": "Course cover",
+        "choose": "Choose an image from your device",
+        "replace": "Change image"
+      },
+      "price": {
+        "title": "Course price",
+        "label": "Price ({currency})",
+        "hint": "Type 0 if the course is free."
+      },
+      "channels": {
+        "title": "How a learner gets the course",
+        "checkout": "Buying on your site",
+        "checkoutHint": "Shows the buy button. The buyer transfers the amount and uploads the receipt.",
+        "noMethods": "No payment method is active yet, so the buy button does not show.",
+        "codeHint": "For someone who paid you outside the site: you send a code that opens the course.",
+        "noneWarning": "With both off, nobody can buy or open the course."
+      },
+      "manage": {
+        "title": "Archive and delete",
+        "summary": "Hide the course from your site, or delete it."
+      },
+      "bar": {
+        "needsName": "Write the course name first.",
+        "coverUploading": "The cover is uploading. You can save when it finishes.",
+        "unsaved": "You have unsaved edits",
+        "saveDraft": "Save as draft",
+        "publish": "Publish course"
+      },
+      "leave": {
+        "title": "Leave without saving?",
+        "body": "You have edits that are not saved. They are lost if you leave now.",
+        "confirm": "Leave without saving"
+      },
+      "lesson": {
+        "inSection": "In section: {section}",
+        "titlePlaceholder": "e.g. Course introduction",
+        "dropVideo": "Choose a video file or drop it here",
+        "keepOpen": "The video is uploading. Keep this window open until it finishes.",
+        "urlHint": "A link to a file that anyone can open.",
+        "quizNext": "Save the lesson, then add its questions from the lesson list.",
+        "preview": "Free preview lesson",
+        "previewHint": "Any visitor to your site can watch it before buying.",
+        "uploadWarning": "The video is still uploading. Closing this window now stops the upload and loses what was sent.",
+        "stopUpload": "Stop upload and close",
+        "keepUploading": "Keep uploading"
+      }
+    },
     "shell": {
       "name": "Trainer studio",
       "home": "Studio home",

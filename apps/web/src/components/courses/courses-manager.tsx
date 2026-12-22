@@ -18,8 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
-import { useAuth } from "@/components/auth-provider";
+import { useState } from "react";
 import { CourseLink } from "@/components/courses/course-link";
 import { CourseStatusBadge } from "@/components/courses/course-status-badge";
 import { Field, inputClass, PriceField, textareaClass } from "@/components/courses/form-bits";
@@ -46,19 +45,12 @@ import {
 import { Modal } from "@/components/ui/modal";
 import {
   COURSE_STATUSES,
-  createCourse,
-  deleteCourse,
-  getCourseSummary,
-  listCourses,
-  setCourseStatus,
   type CourseRow,
   type CourseStatus,
-  type CourseSummary,
 } from "@/lib/api";
-import { courseError } from "./course-errors";
+import { useCoursesList, type CourseStatusFilter, type NewCourse, type StatusChangedKey } from "./use-courses-list";
 import { cn } from "@/lib/utils";
 
-type StatusFilter = "all" | CourseStatus;
 type ViewMode = "grid" | "list";
 
 /** Cover tints, picked deterministically per course so the catalogue stays visually scannable. */
@@ -79,128 +71,41 @@ function coverColor(id: string) {
 export function CoursesManager() {
   const t = useTranslations("courses");
   const locale = useLocale();
-  const { can } = useAuth();
-  const canManage = can("course.manage");
-
-  const [rows, setRows] = useState<CourseRow[]>([]);
-  const [summary, setSummary] = useState<CourseSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<StatusFilter>("all");
-  const [search, setSearch] = useState("");
   const [view, setView] = useState<ViewMode>("grid");
-  const [refreshToken, setRefreshToken] = useState(0);
+  // Reads, filters and every action live in the hook the studio's own list uses too.
+  const {
+    canManage,
+    rows,
+    summary,
+    loading,
+    filter,
+    setFilter,
+    search,
+    setSearch,
+    filtered,
+    clearFilters,
+    creating,
+    openCreate,
+    closeCreate,
+    create,
+    deleting,
+    askDelete,
+    cancelDelete,
+    confirmDelete,
+    changeStatus,
+    busy,
+    alert,
+    dismissAlert,
+  } = useCoursesList();
 
-  const [creating, setCreating] = useState(false);
-  const [deleting, setDeleting] = useState<CourseRow | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(
-    null,
-  );
-
-  function refresh() {
-    setRefreshToken((n) => n + 1);
-  }
-
-  function showAlert(variant: "success" | "error", message: string) {
-    setAlert({ variant, message });
-    if (variant === "success") setTimeout(() => setAlert(null), 4000);
-  }
-
-  // `?new=1` (the studio's "create course" button) opens the form at once. The mark is taken off the
-  // address, so a reload or the back button does not open it again.
-  useEffect(() => {
-    if (!canManage || !new URLSearchParams(window.location.search).has("new")) return;
-    setCreating(true);
-    window.history.replaceState(window.history.state, "", window.location.pathname);
-  }, [canManage]);
-
-  // Summary (unfiltered counts) — independent of the list filter.
-  useEffect(() => {
-    void getCourseSummary()
-      .then(setSummary)
-      .catch(() => {});
-  }, [refreshToken]);
-
-  // The list — refetched (server-side filtered) when filter/search change; search is debounced.
-  useEffect(() => {
-    const handle = setTimeout(() => {
-      setLoading(true);
-      void listCourses({
-        pageSize: 100,
-        search: search.trim() || undefined,
-        filter: filter === "all" ? undefined : { status: filter },
-      })
-        .then((res) => setRows(res.rows))
-        .catch(() => showAlert("error", t("alerts.failed")))
-        .finally(() => setLoading(false));
-    }, 250);
-    return () => clearTimeout(handle);
-  }, [filter, search, refreshToken, t]);
-
-  async function submitCreate(input: {
-    title: string;
-    subtitle: string;
-    description: string;
-    price_minor: number;
-    cover_media_asset_id: string | null;
-  }) {
-    setBusy(true);
-    try {
-      await createCourse({
-        title: input.title.trim(),
-        subtitle: input.subtitle.trim() || null,
-        description: input.description.trim() || null,
-        price_minor: input.price_minor,
-        cover_media_asset_id: input.cover_media_asset_id,
-      });
-      setCreating(false);
-      refresh();
-      showAlert("success", t("alerts.created"));
-    } catch {
-      showAlert("error", t("alerts.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function confirmDelete() {
-    if (!deleting) return;
-    setBusy(true);
-    try {
-      await deleteCourse(deleting.id);
-      setDeleting(null);
-      refresh();
-      showAlert("success", t("alerts.deleted"));
-    } catch {
-      showAlert("error", t("alerts.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // Lifecycle actions straight from a card's ⋯ menu — publish, unpublish, archive, restore —
-  // without a round-trip through the editor. The API rejects publishing a course with no lessons,
-  // so the menu disables Publish for empty courses and this surfaces any other failure as an alert.
-  async function changeStatus(course: CourseRow, status: CourseStatus, successKey: string) {
-    try {
-      await setCourseStatus(course.id, status);
-      refresh();
-      showAlert("success", t(successKey));
-    } catch (e) {
-      showAlert("error", courseError(e, t));
-    }
-  }
-
-  const segments: SegmentOption<StatusFilter>[] = [
+  const segments: SegmentOption<CourseStatusFilter>[] = [
     { value: "all", label: t("filter.all"), count: summary?.total },
     ...COURSE_STATUSES.map((s) => ({
-      value: s as StatusFilter,
+      value: s as CourseStatusFilter,
       label: t(`filter.${s}`),
       count: summary?.[s.toLowerCase() as "draft" | "published" | "archived"],
     })),
   ];
-
-  const filtered = search.trim() !== "" || filter !== "all";
 
   return (
     <div className="space-y-5 pb-4">
@@ -211,7 +116,7 @@ export function CoursesManager() {
         subtitle={t("subtitle")}
         actions={
           canManage && (
-            <Button size="lg" onClick={() => setCreating(true)}>
+            <Button size="lg" onClick={openCreate}>
               <Plus /> {t("new")}
             </Button>
           )
@@ -222,7 +127,7 @@ export function CoursesManager() {
         <AlertBanner
           variant={alert.variant}
           message={alert.message}
-          onDismiss={() => setAlert(null)}
+          onDismiss={dismissAlert}
         />
       )}
 
@@ -274,10 +179,7 @@ export function CoursesManager() {
               action={
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    setSearch("");
-                    setFilter("all");
-                  }}
+                  onClick={clearFilters}
                 >
                   {t("clearFilters")}
                 </Button>
@@ -291,7 +193,7 @@ export function CoursesManager() {
               description={t("emptyHint")}
               action={
                 canManage && (
-                  <Button size="lg" onClick={() => setCreating(true)}>
+                  <Button size="lg" onClick={openCreate}>
                     <Plus /> {t("new")}
                   </Button>
                 )
@@ -306,7 +208,7 @@ export function CoursesManager() {
               key={c.id}
               course={c}
               canManage={canManage}
-              onDelete={() => setDeleting(c)}
+              onDelete={() => askDelete(c)}
               onStatus={(status, key) => void changeStatus(c, status, key)}
             />
           ))}
@@ -318,7 +220,7 @@ export function CoursesManager() {
               key={c.id}
               course={c}
               canManage={canManage}
-              onDelete={() => setDeleting(c)}
+              onDelete={() => askDelete(c)}
               onStatus={(status, key) => void changeStatus(c, status, key)}
             />
           ))}
@@ -329,18 +231,18 @@ export function CoursesManager() {
         <CreateCourseModal
           busy={busy}
           currency={summary?.currency ?? "USD"}
-          onCancel={() => setCreating(false)}
-          onSubmit={submitCreate}
+          onCancel={closeCreate}
+          onSubmit={(input) => void create(input)}
         />
       )}
 
       <Modal
         open={deleting !== null}
-        onClose={() => setDeleting(null)}
+        onClose={cancelDelete}
         title={t("confirm.deleteCourse")}
         footer={
           <>
-            <Button variant="outline" onClick={() => setDeleting(null)} disabled={busy}>
+            <Button variant="outline" onClick={cancelDelete} disabled={busy}>
               {t("form.cancel")}
             </Button>
             <Button variant="destructive" onClick={confirmDelete} disabled={busy}>
@@ -385,7 +287,7 @@ function CourseCard({
   course: CourseRow;
   canManage: boolean;
   onDelete: () => void;
-  onStatus: (status: CourseStatus, successKey: string) => void;
+  onStatus: (status: CourseStatus, successKey: StatusChangedKey) => void;
 }) {
   const t = useTranslations("courses");
   const locale = useLocale();
@@ -518,7 +420,7 @@ function CourseActionsMenu({
 }: {
   course: CourseRow;
   onDelete: () => void;
-  onStatus: (status: CourseStatus, successKey: string) => void;
+  onStatus: (status: CourseStatus, successKey: StatusChangedKey) => void;
   align?: "start" | "center" | "end";
 }) {
   const t = useTranslations("courses");
@@ -587,7 +489,7 @@ function CourseRowItem({
   course: CourseRow;
   canManage: boolean;
   onDelete: () => void;
-  onStatus: (status: CourseStatus, successKey: string) => void;
+  onStatus: (status: CourseStatus, successKey: StatusChangedKey) => void;
 }) {
   const t = useTranslations("courses");
   const locale = useLocale();
@@ -717,13 +619,7 @@ function CreateCourseModal({
   busy: boolean;
   currency: string;
   onCancel: () => void;
-  onSubmit: (v: {
-    title: string;
-    subtitle: string;
-    description: string;
-    price_minor: number;
-    cover_media_asset_id: string | null;
-  }) => void;
+  onSubmit: (v: NewCourse) => void;
 }) {
   const t = useTranslations("courses");
   const [title, setTitle] = useState("");

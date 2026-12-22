@@ -86,6 +86,11 @@ export function CheckOption({
   );
 }
 
+/** What was typed in a price field, in integer minor units. Nothing, or no number, is 0: free. */
+export function priceToMinor(text: string): number {
+  return Math.max(0, Math.round((Number.parseFloat(text) || 0) * 100));
+}
+
 /**
  * The price control for a course: a Free / Paid segmented toggle, revealing a currency-prefixed
  * amount input when Paid. It owns the major↔minor conversion (money is stored in integer minor units,
@@ -110,7 +115,7 @@ export function PriceField({
   const [text, setText] = useState(defaultMinor > 0 ? String(defaultMinor / 100) : "");
 
   function emit(nextPaid: boolean, nextText: string) {
-    onChange(nextPaid ? Math.max(0, Math.round((Number.parseFloat(nextText) || 0) * 100)) : 0);
+    onChange(nextPaid ? priceToMinor(nextText) : 0);
   }
 
   function choose(nextPaid: boolean) {
