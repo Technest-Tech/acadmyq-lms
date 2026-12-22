@@ -32,7 +32,7 @@ const BY_CODE = {
   code_no_courses: "errors.codeNoCourses",
   code_course_unavailable: "redeem.notOpenYet",
   // a course
-  course_not_found: "course.notFound",
+  course_not_found: "errors.courseNotFound",
   course_not_on_sale: "course.notForSale",
   course_is_free: "errors.courseIsFree",
   course_not_free: "errors.courseNotFree",
@@ -40,14 +40,16 @@ const BY_CODE = {
   not_enrolled: "errors.notEnrolled",
   already_enrolled: "errors.alreadyEnrolled",
   // a book
-  item_not_found: "books.notFound",
+  item_not_found: "errors.itemNotFound",
+  item_not_free: "errors.itemNotFree",
+  item_not_ready: "errors.itemNotReady",
   item_not_on_sale: "errors.itemNotOnSale",
   item_is_free: "errors.itemIsFree",
   already_owned: "errors.alreadyOwned",
   // an order
   no_payment_method: "errors.noPaymentMethod",
   payment_method_unavailable: "errors.paymentMethodUnavailable",
-  order_not_found: "orders.notFound",
+  order_not_found: "errors.orderNotFound",
   order_under_review: "errors.orderUnderReview",
   order_closed: "errors.orderClosed",
   order_not_cancellable: "errors.orderNotCancellable",
@@ -59,6 +61,7 @@ const BY_CODE = {
   receipt_missing: "errors.receiptMissing",
   receipt_upload_failed: "orders.uploadFailed",
   // watching
+  lesson_not_found: "errors.lessonNotFound",
   media_processing: "player.processing",
   media_failed: "player.failed",
   quiz_attempts_used: "errors.quizAttemptsUsed",

@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\BuildsCourseOutline;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CourseSale;
+use App\Support\Lms\Refusal;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -133,7 +134,7 @@ final class CatalogController extends Controller
                 'level', 'category', 'outcomes', 'requirements', 'audience',
             ]);
         if ($course === null) {
-            abort(404, 'Course not found.');
+            Refusal::because('course_not_found', 'Course not found.', 404);
         }
 
         // Real social proof for the sales page — an actual enrolment count, never an invented one.

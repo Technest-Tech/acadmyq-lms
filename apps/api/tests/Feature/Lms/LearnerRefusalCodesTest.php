@@ -242,6 +242,32 @@ it('refuses a receipt that is too big, of the wrong type or missing, and says wh
     $send(['receipt' => UploadedFile::fake()->image('again.png')])->assertCreated();
 });
 
+// ── books and lessons ────────────────────────────────────────────────────────
+
+it('codes the refusals of a free book and of a lesson that is not there', function () {
+    $this->atDesk();
+    $book = function (string $title, int $price): array {
+        $id = $this->postJson('/api/courses/products', ['title' => $title, 'price_minor' => $price])
+            ->assertCreated()->json('productId');
+        $this->asAcademy($this->academy);
+        DB::table('digital_products')->where('academy_id', $this->academy)->where('id', $id)->update(['status' => 'PUBLISHED']);
+
+        return [$id, (string) DB::table('digital_products')->where('academy_id', $this->academy)->where('id', $id)->value('slug')];
+    };
+    [, $paid] = $book('Paid book', 5000);
+    [, $empty] = $book('Free book', 0);
+
+    $this->onSite()->postJson("/api/learn/products/{$paid}/claim")->assertStatus(422)->assertJsonPath('code', 'item_not_free');
+    $this->onSite()->postJson("/api/learn/products/{$empty}/claim")->assertStatus(422)->assertJsonPath('code', 'item_not_ready');
+    $this->onSite()->postJson('/api/learn/products/no-such-book/claim')->assertStatus(404)->assertJsonPath('code', 'item_not_found');
+
+    $this->onSite()->getJson('/api/learn/courses/no-such-course/content')->assertStatus(404)->assertJsonPath('code', 'course_not_found');
+    $this->onSite()->getJson('/api/learn/lessons/'.Str::uuid().'/playback')->assertStatus(404)->assertJsonPath('code', 'lesson_not_found');
+
+    $this->asAcademy($this->academy);
+    expect(DB::table('product_entitlements')->where('academy_id', $this->academy)->count())->toBe(0);
+});
+
 // ── buying and following the order ───────────────────────────────────────────
 
 it('codes every refusal between the checkout and the order page', function () {

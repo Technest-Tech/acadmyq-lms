@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\BuildsCourseOutline;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Http\Controllers\Learner\Concerns\IssuesCertificates;
+use App\Support\Lms\Refusal;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -35,7 +36,7 @@ final class PlayerController extends Controller
             ->whereNull('deleted_at')
             ->first(['id', 'title', 'slug', 'subtitle', 'description', 'cover_image_path']);
         if ($course === null) {
-            abort(404, 'Course not found.');
+            Refusal::because('course_not_found', 'Course not found.', 404);
         }
 
         $this->assertEnrolled((string) $course->id);
@@ -77,7 +78,7 @@ final class PlayerController extends Controller
         $lesson = DB::table('lessons')->where('id', $lessonId)
             ->first(['id', 'course_id', 'type', 'is_preview', 'media_asset_id']);
         if ($lesson === null) {
-            abort(404, 'Lesson not found.');
+            Refusal::because('lesson_not_found', 'Lesson not found.', 404);
         }
         // A free preview is open to any signed-in learner only while its course is on the site. On a
         // draft, archived or deleted course it is a lesson like any other: enrolment decides.
@@ -90,7 +91,7 @@ final class PlayerController extends Controller
             $this->assertEnrolled((string) $lesson->course_id);
         }
         if (! in_array((string) $lesson->type, ['VIDEO_UPLOAD', 'AUDIO'], true) || $lesson->media_asset_id === null) {
-            abort(404, 'This lesson has no playable media.');
+            Refusal::because('lesson_not_found', 'This lesson has no playable media.', 404);
         }
 
         $asset = DB::table('media_assets')
@@ -124,7 +125,7 @@ final class PlayerController extends Controller
 
         $lesson = DB::table('lessons')->where('id', $lessonId)->first(['id', 'course_id']);
         if ($lesson === null) {
-            abort(404, 'Lesson not found.');
+            Refusal::because('lesson_not_found', 'Lesson not found.', 404);
         }
         $this->assertEnrolled((string) $lesson->course_id);
 
@@ -176,7 +177,7 @@ final class PlayerController extends Controller
         $course = DB::table('courses')->where('slug', $slug)->whereNull('deleted_at')
             ->first(['id', 'title']);
         if ($course === null) {
-            abort(404, 'Course not found.');
+            Refusal::because('course_not_found', 'Course not found.', 404);
         }
         $this->assertEnrolled((string) $course->id);
 

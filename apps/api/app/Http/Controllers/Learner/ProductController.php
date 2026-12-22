@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\SiteStanding;
+use App\Support\Lms\Refusal;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -213,10 +214,10 @@ final class ProductController extends Controller
         $learnerId = (string) $this->learner()->getKey();
 
         if ((int) $product->price_minor !== 0) {
-            abort(422, 'This item is not free.');
+            Refusal::because('item_not_free', 'This item is not free.');
         }
         if (DB::table('digital_product_files')->where('product_id', $product->id)->doesntExist()) {
-            abort(422, 'This item has nothing to download yet.');
+            Refusal::because('item_not_ready', 'This item has nothing to download yet.');
         }
 
         DB::table('product_entitlements')->updateOrInsert(
@@ -242,7 +243,7 @@ final class ProductController extends Controller
             ->first();
 
         if ($product === null) {
-            abort(404, 'Item not found.');
+            Refusal::because('item_not_found', 'Item not found.', 404);
         }
 
         return $product;
