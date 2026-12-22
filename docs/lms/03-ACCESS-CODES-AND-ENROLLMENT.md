@@ -16,7 +16,8 @@ the granularity of "this batch, these courses, until this date".
   part avoids ambiguous chars (`0/O`, `1/I/L`). Example `SCIENCE-7F3K`.
 - **`max_redemptions`** — `null` = unlimited (a shared class code), `1` = single-use (one card = one
   student). Enforced against `redemptions_count` at redemption time under a row lock.
-- **`expires_at`** — optional hard cutoff. Past → redemption refused.
+- **`expires_at`** — optional hard cutoff. Past → redemption refused. A bare day (`2027-01-15`, what the
+  form sends) is the last day: it ends at 23:59:59 on the academy's clock. A full moment is kept as sent.
 - **`is_active`** — a kill switch the academy can flip without deleting history.
 - **`access_code_courses`** — the join listing which courses this code unlocks (one or more).
 
