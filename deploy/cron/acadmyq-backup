@@ -1,0 +1,11 @@
+# Nightly backup of the platform: database, receipts and files, course videos.
+# Install on the APP server:
+#     install -m 0755 deploy/bin/acadmyq-backup.sh  /usr/local/bin/acadmyq-backup.sh
+#     install -m 0755 deploy/bin/acadmyq-restore.sh /usr/local/bin/acadmyq-restore.sh
+#     install -m 0644 deploy/cron/acadmyq-backup    /etc/cron.d/acadmyq-backup
+# Settings in /etc/acadmyq/backup.env, encryption key in /etc/acadmyq/backup.pass (both chmod 600);
+# see the script's header. 01:20 UTC is 03:20 or 04:20 in Cairo, away from the nightly jobs.
+SHELL=/bin/sh
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+
+20 1 * * * root /usr/bin/flock -n /var/lock/acadmyq-backup.lock /usr/local/bin/acadmyq-backup.sh >> /var/log/acadmyq-backup.log 2>&1
