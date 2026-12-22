@@ -1,6 +1,15 @@
 "use client";
 
-import { AlertCircle, ArrowRight, CheckCircle2, Info, Loader2, RotateCw } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Info,
+  Loader2,
+  RotateCw,
+  Search,
+  X,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
@@ -385,3 +394,69 @@ export function LearnSkeleton({ className }: { className?: string }) {
 /** An input, a select. The label above it is not optional. */
 export const learnFieldClass =
   "border-learn-rule-strong bg-learn-ground text-learn-ink placeholder:text-learn-muted rounded-learn-control learn-focus h-12 w-full border px-4 text-[0.9375rem] transition-colors hover:border-learn-accent focus-visible:border-learn-accent disabled:opacity-60";
+
+/** The search of a list, under its page title. `label` is also what an empty one reads. */
+export function LearnSearchField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const t = useTranslations("learn");
+  return (
+    <div className="relative mt-6 max-w-2xl">
+      <Search
+        className="text-learn-muted pointer-events-none absolute start-4.5 top-1/2 size-5 -translate-y-1/2"
+        aria-hidden
+      />
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        dir="auto"
+        placeholder={label}
+        aria-label={label}
+        className={cn(learnFieldClass, "h-14 ps-13 pe-13 text-base")}
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={() => onChange("")}
+          aria-label={t("catalog.clearSearch")}
+          className="learn-focus text-learn-muted hover:text-learn-ink absolute end-2 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-lg"
+        >
+          <X className="size-5" aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** One answer of a filter: pressed or not. */
+export function LearnChoice({
+  on,
+  onPick,
+  children,
+}: {
+  on: boolean;
+  onPick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={on}
+      onClick={onPick}
+      className={cn(
+        "learn-focus learn-press min-h-10 rounded-full border px-4 py-1.5 text-[0.9375rem] font-bold",
+        on
+          ? "border-learn-accent bg-learn-tint text-learn-accent"
+          : "border-learn-rule-strong hover:border-learn-accent hover:text-learn-accent",
+      )}
+    >
+      {children}
+    </button>
+  );
+}

@@ -12,20 +12,14 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
-import { useLearn, useLearnHref } from "@/components/learn/context";
+import { useLearn, useLearnHref, useLearnLook } from "@/components/learn/context";
 import { CourseThumb, Pill } from "@/components/learn/course-bits";
-import { learnError } from "@/components/learn/learn-errors";
+import { LearnBookPage } from "@/components/learn/new/books";
 import { Container, CtaButton } from "@/components/learn/sections";
-import {
-  learnClaimProduct,
-  learnProduct,
-  learnProductAccess,
-  type LearnProductDetail,
-  type LearnProductFile,
-} from "@/lib/learn-api";
+import { bookFileFacts, useBookPage } from "@/components/learn/use-books";
+import type { LearnProductFile } from "@/lib/learn-api";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -43,65 +37,24 @@ import { cn } from "@/lib/utils";
  *   free           → Get it free (signed in) / Sign in
  *   sells_online   → Buy
  *   otherwise      → nothing for sale here; the contact page is the fallback.
+ *
+ * That order lives in `useBookPage`; this file is the classic drawing of it,
+ * components/learn/new/books.tsx the new one.
  */
 export default function BookPage() {
+  const { slug } = useParams<{ slug: string }>();
+  return useLearnLook() === "new" ? <LearnBookPage slug={slug} /> : <ClassicBook slug={slug} />;
+}
+
+function ClassicBook({ slug }: { slug: string }) {
   const t = useTranslations("learn");
   const locale = useLocale();
   const href = useLearnHref();
-  const router = useRouter();
-  const { academy, learner, openAuth, lapsed } = useLearn();
-  const params = useParams<{ slug: string }>();
-  const slug = params.slug;
+  const { learner } = useLearn();
+  const { book, problem, files, samples, owned, door, claim, claiming, buy, error } =
+    useBookPage(slug);
 
-  const [data, setData] = useState<LearnProductDetail | null>(null);
-  const [notFound, setNotFound] = useState(false);
-  const [owned, setOwned] = useState(false);
-  const [ownedFiles, setOwnedFiles] = useState<LearnProductFile[]>([]);
-  const [claiming, setClaiming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    learnProduct(academy, slug)
-      .then(setData)
-      .catch(() => setNotFound(true));
-  }, [academy, slug]);
-
-  // Ownership is a separate, authenticated question — the sales page itself is public, so it can be
-  // rendered (and cached, and shared) without knowing who is looking at it.
-  const loadAccess = useCallback(() => {
-    if (learner === null) {
-      setOwned(false);
-      setOwnedFiles([]);
-      return;
-    }
-    learnProductAccess(academy, slug)
-      .then((r) => {
-        setOwned(r.owned);
-        setOwnedFiles(r.files);
-      })
-      .catch(() => {});
-  }, [academy, slug, learner]);
-
-  useEffect(loadAccess, [loadAccess]);
-
-  async function claim() {
-    if (learner === null) {
-      openAuth("register");
-      return;
-    }
-    setClaiming(true);
-    setError(null);
-    try {
-      await learnClaimProduct(academy, slug);
-      loadAccess();
-    } catch (e) {
-      setError(learnError(e, t, t("books.claimFailed")));
-    } finally {
-      setClaiming(false);
-    }
-  }
-
-  if (notFound) {
+  if (problem !== null) {
     return (
       <Container className="py-24 text-center">
         <p className="font-semibold">{t("books.notFound")}</p>
@@ -112,18 +65,13 @@ export default function BookPage() {
     );
   }
 
-  if (data === null) {
+  if (book === null) {
     return (
       <Container className="py-16">
         <div className="bg-muted h-72 animate-pulse rounded-2xl" />
       </Container>
     );
   }
-
-  const book = data.product;
-  // Once owned, every file resolves; before that, only the samples do.
-  const files: LearnProductFile[] = owned && ownedFiles.length > 0 ? ownedFiles : data.files;
-  const samples = files.filter((f) => f.is_preview);
 
   return (
     <>
@@ -211,9 +159,9 @@ export default function BookPage() {
                         {t("books.download")}
                       </CtaButton>
                     </>
-                  ) : lapsed ? (
+                  ) : door === "lapsed" ? (
                     <p className="text-muted-foreground text-sm">{t("errors.siteLapsed")}</p>
-                  ) : book.is_free ? (
+                  ) : door === "free" ? (
                     <CtaButton className="w-full" loading={claiming} onClick={() => void claim()}>
                       {claiming ? (
                         <Loader2 className="size-4 animate-spin" aria-hidden />
@@ -222,17 +170,8 @@ export default function BookPage() {
                       )}
                       {learner === null ? t("books.signInToGet") : t("books.getFree")}
                     </CtaButton>
-                  ) : book.sells_online ? (
-                    <CtaButton
-                      className="w-full"
-                      onClick={() => {
-                        if (learner === null) {
-                          openAuth("register");
-                          return;
-                        }
-                        router.push(href(`/checkout/book/${slug}`));
-                      }}
-                    >
+                  ) : door === "buy" ? (
+                    <CtaButton className="w-full" onClick={buy}>
                       <Lock className="size-4" aria-hidden />
                       {t("books.buy")}
                     </CtaButton>
@@ -312,13 +251,7 @@ function FileRow({ file, owned }: { file: LearnProductFile; owned: boolean }) {
   const t = useTranslations("learn.books");
   const openable = file.url !== null && (owned || file.is_preview);
 
-  // Both read off the upload itself — nobody typed them, so nobody can get them wrong.
-  const meta = [
-    file.format,
-    file.size_bytes !== null && file.size_bytes > 0
-      ? `${Math.max(1, Math.round(file.size_bytes / 1048576))} MB`
-      : null,
-  ].filter(Boolean);
+  const meta = bookFileFacts(file);
 
   const body = (
     <>

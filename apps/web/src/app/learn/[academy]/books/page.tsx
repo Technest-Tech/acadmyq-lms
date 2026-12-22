@@ -2,45 +2,26 @@
 
 import { Search } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
 import { BookGrid, BookGridSkeleton, BookShelfEmpty } from "@/components/learn/book-card";
-import { useLearn } from "@/components/learn/context";
+import { useLearnLook } from "@/components/learn/context";
+import { LearnBooks } from "@/components/learn/new/books";
 import { Container, PageHero } from "@/components/learn/sections";
-import { learnProducts, type LearnProductCard } from "@/lib/learn-api";
+import { useBooks } from "@/components/learn/use-books";
 import { cn } from "@/lib/utils";
 
 /**
- * The bookshop (docs/lms/11) — every published book, PDF and workbook this client sells.
- *
- * Filtering is client-side and deliberately so: a shop is tens of items, not thousands, and one
- * fetch means the facets can be derived from the ACTUAL catalogue (a client with only PDFs never
- * sees an "audiobook" filter) instead of being a fixed list that mostly returns nothing.
+ * The bookshop (docs/lms/11) — every published book, PDF and workbook this client sells. What it
+ * lists and how it narrows is `useBooks`; this file is the classic drawing of it,
+ * components/learn/new/books.tsx the new one.
  */
 export default function BooksPage() {
+  return useLearnLook() === "new" ? <LearnBooks /> : <ClassicBooks />;
+}
+
+function ClassicBooks() {
   const t = useTranslations("learn.books");
-  const { academy } = useLearn();
-
-  const [books, setBooks] = useState<LearnProductCard[] | null>(null);
-  const [search, setSearch] = useState("");
-  const [price, setPrice] = useState<"all" | "free" | "paid">("all");
-
-  useEffect(() => {
-    learnProducts(academy)
-      .then((r) => setBooks(r.products))
-      .catch(() => setBooks([]));
-  }, [academy]);
-
-  const shown = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    return (books ?? []).filter((b) => {
-      if (price === "free" && !b.is_free) return false;
-      if (price === "paid" && b.is_free) return false;
-      if (term === "") return true;
-      return b.title.toLowerCase().includes(term);
-    });
-  }, [books, price, search]);
-
-  const filtering = search.trim() !== "" || price !== "all";
+  const { failed, shown, search, setSearch, price, setPrice, filtering, ...list } = useBooks();
+  const books = failed ? [] : list.books;
 
   return (
     <>

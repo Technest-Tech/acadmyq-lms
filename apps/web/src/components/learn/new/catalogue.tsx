@@ -5,7 +5,6 @@ import {
   LayoutGrid,
   Play,
   Rows3,
-  Search,
   SlidersHorizontal,
   Ticket,
   X,
@@ -25,11 +24,13 @@ import {
 import { LearnClosingCta } from "@/components/learn/new/sections";
 import {
   LearnButton,
+  LearnChoice,
   LearnContainer,
   LearnEmpty,
   LearnFailed,
   LearnMoreLink,
   LearnPageHeader,
+  LearnSearchField,
   learnFieldClass,
 } from "@/components/learn/new/ui";
 import {
@@ -66,7 +67,11 @@ export function LearnCatalogue() {
       >
         {browseTools && (
           <>
-            <SearchField value={list.query} onChange={list.setQuery} />
+            <LearnSearchField
+              label={t("catalog.search")}
+              value={list.query}
+              onChange={list.setQuery}
+            />
             <dl className="mt-5 flex flex-wrap gap-x-8 gap-y-2">
               <Count
                 label={t("catalog.courseCountLabel")}
@@ -111,36 +116,6 @@ export function LearnCatalogue() {
   );
 }
 
-function SearchField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
-  const t = useTranslations("learn");
-  return (
-    <div className="relative mt-6 max-w-2xl">
-      <Search
-        className="text-learn-muted pointer-events-none absolute start-4.5 top-1/2 size-5 -translate-y-1/2"
-        aria-hidden
-      />
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        dir="auto"
-        placeholder={t("catalog.search")}
-        aria-label={t("catalog.search")}
-        className={cn(learnFieldClass, "h-14 ps-13 pe-13 text-base")}
-      />
-      {value && (
-        <button
-          type="button"
-          onClick={() => onChange("")}
-          aria-label={t("catalog.clearSearch")}
-          className="learn-focus text-learn-muted hover:text-learn-ink absolute end-2 top-1/2 flex size-10 -translate-y-1/2 items-center justify-center rounded-lg"
-        >
-          <X className="size-5" aria-hidden />
-        </button>
-      )}
-    </div>
-  );
-}
-
 function Count({ label, value }: { label: string; value: string | null }) {
   return (
     <div className="flex items-baseline gap-2">
@@ -166,17 +141,17 @@ function Toolbar({ list }: { list: Catalogue }) {
           aria-label={t("catalog.categoryLabel")}
           className="mb-5 flex flex-wrap gap-2"
         >
-          <Choice on={list.category === ""} onPick={() => list.setCategory("")}>
+          <LearnChoice on={list.category === ""} onPick={() => list.setCategory("")}>
             {t("catalog.categoryAny")}
-          </Choice>
+          </LearnChoice>
           {list.categories.map((value) => (
-            <Choice
+            <LearnChoice
               key={value}
               on={list.category === value}
               onPick={() => list.setCategory(list.category === value ? "" : value)}
             >
               <span dir="auto">{value}</span>
-            </Choice>
+            </LearnChoice>
           ))}
         </div>
       )}
@@ -288,9 +263,9 @@ function Filters({ list }: { list: Catalogue }) {
     <>
       {shows.mine && (
         <FilterGroup title={t("catalog.access")}>
-          <Choice on={list.mineOnly} onPick={() => list.setMineOnly(!list.mineOnly)}>
+          <LearnChoice on={list.mineOnly} onPick={() => list.setMineOnly(!list.mineOnly)}>
             {t("catalog.tabMine")}
-          </Choice>
+          </LearnChoice>
         </FilterGroup>
       )}
       {shows.price && (
@@ -302,39 +277,43 @@ function Filters({ list }: { list: Catalogue }) {
               ["paid", "catalog.pricePaid"],
             ] as const
           ).map(([value, label]) => (
-            <Choice key={value} on={list.price === value} onPick={() => list.setPrice(value)}>
+            <LearnChoice key={value} on={list.price === value} onPick={() => list.setPrice(value)}>
               {t(label)}
-            </Choice>
+            </LearnChoice>
           ))}
         </FilterGroup>
       )}
       {shows.length && (
         <FilterGroup title={t("catalog.duration")}>
           {(["any", "short", "medium", "long"] as const).map((value) => (
-            <Choice key={value} on={list.length === value} onPick={() => list.setLength(value)}>
+            <LearnChoice
+              key={value}
+              on={list.length === value}
+              onPick={() => list.setLength(value)}
+            >
               {t(`catalog.length.${value}`)}
-            </Choice>
+            </LearnChoice>
           ))}
         </FilterGroup>
       )}
       {/* A filter with one option filters nothing. */}
       {list.levels.length > 1 && (
         <FilterGroup title={t("catalog.levelLabel")}>
-          <Choice on={list.level === ""} onPick={() => list.setLevel("")}>
+          <LearnChoice on={list.level === ""} onPick={() => list.setLevel("")}>
             {t("catalog.levelAny")}
-          </Choice>
+          </LearnChoice>
           {list.levels.map((value) => (
-            <Choice key={value} on={list.level === value} onPick={() => list.setLevel(value)}>
+            <LearnChoice key={value} on={list.level === value} onPick={() => list.setLevel(value)}>
               {t(`catalog.level.${value}`)}
-            </Choice>
+            </LearnChoice>
           ))}
         </FilterGroup>
       )}
       {shows.preview && (
         <FilterGroup title={t("catalog.content")}>
-          <Choice on={list.previewOnly} onPick={() => list.setPreviewOnly(!list.previewOnly)}>
+          <LearnChoice on={list.previewOnly} onPick={() => list.setPreviewOnly(!list.previewOnly)}>
             {t("catalog.hasPreview")}
-          </Choice>
+          </LearnChoice>
         </FilterGroup>
       )}
     </>
@@ -350,33 +329,6 @@ function FilterGroup({ title, children }: { title: string; children: ReactNode }
       </p>
       <div className="flex flex-wrap gap-2">{children}</div>
     </div>
-  );
-}
-
-/** One answer of a filter: pressed or not. */
-function Choice({
-  on,
-  onPick,
-  children,
-}: {
-  on: boolean;
-  onPick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      onClick={onPick}
-      className={cn(
-        "learn-focus learn-press min-h-10 rounded-full border px-4 py-1.5 text-[0.9375rem] font-bold",
-        on
-          ? "border-learn-accent bg-learn-tint text-learn-accent"
-          : "border-learn-rule-strong hover:border-learn-accent hover:text-learn-accent",
-      )}
-    >
-      {children}
-    </button>
   );
 }
 

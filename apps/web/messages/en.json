@@ -7846,6 +7846,11 @@
         "haveCourse": "Already have this course? Sign in",
         "tick": "Mark complete: {title}",
         "untick": "Remove the complete mark: {title}"
+      },
+      "book": {
+        "haveIt": "Already have this book? Sign in",
+        "lockedFree": "Opens once the book is in your library",
+        "accessFailed": "We could not check whether this book is in your library."
       }
     },
     "lapsed": {
