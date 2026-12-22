@@ -5,13 +5,13 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { QuizBuilder } from "@/components/courses/quiz-builder";
 import { useCourseEditor, type CourseEditorState } from "@/components/courses/use-course-editor";
 import { COURSE_LEVELS, ensureLessonQuestions, type CourseLevel, type CourseSection, type Lesson } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { StudioButton, StudioIconButton } from "../button";
 import { StudioEmpty, StudioNote, StudioSkeleton } from "../feedback";
 import { StudioPageHeader, StudioPanel } from "../panel";
+import { StudioQuizBuilder } from "../quizzes/quiz-builder-dialog";
 import { StudioSaveBar, type SaveBarLine } from "../save-bar";
 import { useStudioData } from "../studio-data";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -356,9 +356,10 @@ function Editor({ courseId }: { courseId: string }) {
       )}
 
       {questionsOf !== null && (
-        <QuizBuilder
+        <StudioQuizBuilder
           courseId={courseId}
           quizId={questionsOf.quiz_id}
+          name={questionsOf.title}
           lessonTitle={questionsOf.type === "QUIZ" ? undefined : questionsOf.title}
           ensureQuizId={
             questionsOf.type === "QUIZ"

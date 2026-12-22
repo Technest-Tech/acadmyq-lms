@@ -1,16 +1,8 @@
 "use client";
 
-import {
-  ArrowLeft,
-  BarChart3,
-  CircleHelp,
-  ListChecks,
-  Target,
-  Users,
-} from "lucide-react";
+import { ArrowLeft, BarChart3, CircleHelp, ListChecks, Target, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import {
   EmptyState,
@@ -25,9 +17,9 @@ import {
   thClass,
   trClass,
 } from "@/components/courses/lms-ui";
+import { passRate as passRateOf, useQuizResults } from "@/components/courses/use-quizzes";
 import { AlertBanner } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
-import { getQuizResults, type QuizResults } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -52,17 +44,7 @@ export function QuizResultsScreen({ quizId }: { quizId: string }) {
   const locale = useLocale();
   const { can } = useAuth();
 
-  const [data, setData] = useState<QuizResults | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setLoading(true);
-    getQuizResults(quizId)
-      .then(setData)
-      .catch(() => setError(tc("alerts.failed")))
-      .finally(() => setLoading(false));
-  }, [quizId, tc]);
+  const { data, loading, failed, dismissFailed } = useQuizResults(quizId);
 
   if (!can("course.read")) {
     return (
@@ -75,10 +57,7 @@ export function QuizResultsScreen({ quizId }: { quizId: string }) {
   const summary = data?.summary;
   const title = data?.quiz.title?.trim() || t("untitled");
   // Pass rate is per ATTEMPT; `passed_learners` answers the different question of who ever passed.
-  const passRate =
-    summary && summary.attempts > 0
-      ? Math.round((100 * summary.passed) / summary.attempts)
-      : null;
+  const passRate = summary ? passRateOf(summary.passed, summary.attempts) : null;
 
   return (
     <div className="space-y-5 pb-4">
@@ -89,7 +68,9 @@ export function QuizResultsScreen({ quizId }: { quizId: string }) {
         <ArrowLeft className="rtl:rotate-180" /> {t("backToQuizzes")}
       </Link>
 
-      {error && <AlertBanner variant="error" message={error} onDismiss={() => setError(null)} />}
+      {failed && (
+        <AlertBanner variant="error" message={tc("alerts.failed")} onDismiss={dismissFailed} />
+      )}
 
       {loading ? (
         <Sk className="h-28 rounded-2xl" />

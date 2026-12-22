@@ -2,40 +2,14 @@
 
 import { GripVertical, ListChecks, Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
 import { Field, inputClass, selectClass } from "@/components/courses/form-bits";
 import { EmptyState, Sk } from "@/components/courses/lms-ui";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import {
-  deleteQuiz,
-  getQuiz,
-  QUESTION_TYPES,
-  saveQuiz,
-  type QuestionType,
-  type QuizQuestionInput,
-} from "@/lib/api";
+import { useQuizBuilder } from "@/components/courses/use-quiz-builder";
+import { QUESTION_TYPES, type QuestionType } from "@/lib/api";
 import { cn } from "@/lib/utils";
-
-/** Editable draft of a question (mirrors QuizQuestionInput, always with concrete option rows). */
-type Draft = {
-  prompt: string;
-  type: QuestionType;
-  points: number;
-  options: Array<{ text: string; is_correct: boolean }>;
-};
-
-const blankOptions = (type: QuestionType) =>
-  type === "TRUE_FALSE"
-    ? [
-        { text: "True", is_correct: true },
-        { text: "False", is_correct: false },
-      ]
-    : [
-        { text: "", is_correct: true },
-        { text: "", is_correct: false },
-      ];
 
 /**
  * The quiz builder (docs/lms/04). Loads a quiz by id, edits its pass mark, attempt limit and
@@ -64,58 +38,8 @@ export function QuizBuilder({
 }) {
   const t = useTranslations("courses.quiz");
   const forLesson = lessonTitle !== undefined;
-  const [loading, setLoading] = useState(quizId !== null);
-  // A save replaces every question: with the old ones unread there is nothing safe to save.
-  const [loadFailed, setLoadFailed] = useState(false);
-  const [passMark, setPassMark] = useState(60);
-  const [maxAttempts, setMaxAttempts] = useState<number | "">("");
-  const [questions, setQuestions] = useState<Draft[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (quizId === null) return;
-    void getQuiz(courseId, quizId)
-      .then((d) => {
-        setPassMark(d.quiz.pass_mark);
-        setMaxAttempts(d.quiz.max_attempts ?? "");
-        setQuestions(
-          d.questions.map((q) => ({
-            prompt: q.prompt,
-            type: q.type,
-            points: q.points,
-            options: q.options.map((o) => ({ text: o.text, is_correct: o.is_correct })),
-          })),
-        );
-      })
-      .catch(() => {
-        setLoadFailed(true);
-        setError(t("loadFailed"));
-      })
-      .finally(() => setLoading(false));
-  }, [courseId, quizId, t]);
-
-  function patch(i: number, next: Partial<Draft>) {
-    setQuestions((qs) => qs.map((q, idx) => (idx === i ? { ...q, ...next } : q)));
-  }
-  function setType(i: number, type: QuestionType) {
-    const q = questions[i];
-    if (!q) return;
-    // Switching to/from TRUE_FALSE resets the options; MULTIPLE↔SINGLE keeps them.
-    const options =
-      type === "TRUE_FALSE" || q.type === "TRUE_FALSE" ? blankOptions(type) : q.options;
-    patch(i, { type, options });
-  }
-  function setOption(i: number, oi: number, next: Partial<{ text: string; is_correct: boolean }>) {
-    const q = questions[i];
-    if (!q) return;
-    let options = q.options.map((o, idx) => (idx === oi ? { ...o, ...next } : o));
-    // Radio semantics for single-answer questions: only one option stays correct.
-    if (next.is_correct === true && q.type !== "MULTIPLE") {
-      options = options.map((o, idx) => ({ ...o, is_correct: idx === oi }));
-    }
-    patch(i, { options });
-  }
+  const quiz = useQuizBuilder({ courseId, quizId, ensureQuizId, onSaved });
+  const { loading, loadFailed, busy, error, questions, totalPoints, addQuestion } = quiz;
 
   const valid =
     questions.length > 0 &&
@@ -128,54 +52,6 @@ export function QuizBuilder({
           ? q.options.some((o) => o.is_correct)
           : q.options.filter((o) => o.is_correct).length === 1),
     );
-
-  const totalPoints = questions.reduce((n, q) => n + q.points, 0);
-
-  async function submit() {
-    setBusy(true);
-    setError(null);
-    try {
-      const payload: QuizQuestionInput[] = questions.map((q) => ({
-        prompt: q.prompt.trim(),
-        type: q.type,
-        points: q.points,
-        options: q.options.map((o) => ({ text: o.text.trim(), is_correct: o.is_correct })),
-      }));
-      const id = quizId ?? (await ensureQuizId?.());
-      if (!id) throw new Error(t("saveFailed"));
-      await saveQuiz(courseId, id, {
-        pass_mark: passMark,
-        max_attempts: maxAttempts === "" ? null : Number(maxAttempts),
-        questions: payload,
-      });
-      onSaved();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("saveFailed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove() {
-    if (quizId === null) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await deleteQuiz(courseId, quizId);
-      onSaved();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : t("saveFailed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function addQuestion() {
-    setQuestions((qs) => [
-      ...qs,
-      { prompt: "", type: "SINGLE", points: 1, options: blankOptions("SINGLE") },
-    ]);
-  }
 
   return (
     <Modal
@@ -195,7 +71,7 @@ export function QuizBuilder({
               type="button"
               variant="ghost"
               className="text-destructive me-auto"
-              onClick={remove}
+              onClick={() => void quiz.remove()}
               disabled={busy || loading || loadFailed}
             >
               <Trash2 /> {t("removeAll")}
@@ -204,7 +80,11 @@ export function QuizBuilder({
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             {t("cancel")}
           </Button>
-          <Button type="button" onClick={submit} disabled={busy || loading || loadFailed || !valid}>
+          <Button
+            type="button"
+            onClick={() => void quiz.submit()}
+            disabled={busy || loading || loadFailed || !valid}
+          >
             {t("save")}
           </Button>
         </>
@@ -227,8 +107,10 @@ export function QuizBuilder({
                   type="number"
                   min={0}
                   max={100}
-                  value={passMark}
-                  onChange={(e) => setPassMark(Math.max(0, Math.min(100, Number(e.target.value))))}
+                  value={Number(quiz.passMark)}
+                  onChange={(e) =>
+                    quiz.setPassMark(String(Math.max(0, Math.min(100, Number(e.target.value)))))
+                  }
                   className={inputClass}
                 />
               </Field>
@@ -237,10 +119,8 @@ export function QuizBuilder({
                   type="number"
                   min={1}
                   placeholder={t("unlimited")}
-                  value={maxAttempts}
-                  onChange={(e) =>
-                    setMaxAttempts(e.target.value === "" ? "" : Number(e.target.value))
-                  }
+                  value={quiz.maxAttempts}
+                  onChange={(e) => quiz.setMaxAttempts(e.target.value)}
                   className={inputClass}
                 />
               </Field>
@@ -261,7 +141,7 @@ export function QuizBuilder({
             ) : (
               questions.map((q, i) => (
                 <div
-                  key={i}
+                  key={q.key}
                   className="bg-card space-y-3 rounded-xl border p-3 shadow-sm transition-shadow focus-within:shadow-md"
                 >
                   <div className="flex items-start gap-2">
@@ -271,7 +151,7 @@ export function QuizBuilder({
                     </span>
                     <input
                       value={q.prompt}
-                      onChange={(e) => patch(i, { prompt: e.target.value })}
+                      onChange={(e) => quiz.setPrompt(i, e.target.value)}
                       placeholder={t("prompt")}
                       className={cn(inputClass, "flex-1 font-medium")}
                     />
@@ -281,7 +161,7 @@ export function QuizBuilder({
                       size="icon-sm"
                       className="mt-1"
                       aria-label={t("removeQuestion")}
-                      onClick={() => setQuestions((qs) => qs.filter((_, idx) => idx !== i))}
+                      onClick={() => quiz.removeQuestion(i)}
                     >
                       <Trash2 className="text-destructive" />
                     </Button>
@@ -290,7 +170,7 @@ export function QuizBuilder({
                   <div className="flex flex-wrap items-center gap-2 ps-7">
                     <select
                       value={q.type}
-                      onChange={(e) => setType(i, e.target.value as QuestionType)}
+                      onChange={(e) => quiz.setType(i, e.target.value as QuestionType)}
                       className={cn(selectClass, "h-8 w-auto text-xs")}
                     >
                       {QUESTION_TYPES.map((ty) => (
@@ -304,8 +184,10 @@ export function QuizBuilder({
                       <input
                         type="number"
                         min={1}
-                        value={q.points}
-                        onChange={(e) => patch(i, { points: Math.max(1, Number(e.target.value)) })}
+                        value={Number(q.points)}
+                        onChange={(e) =>
+                          quiz.setPoints(i, String(Math.max(1, Number(e.target.value))))
+                        }
                         className={cn(inputClass, "h-8 w-16 text-xs")}
                       />
                     </label>
@@ -314,7 +196,7 @@ export function QuizBuilder({
                   <ul className="space-y-1.5 ps-7">
                     {q.options.map((o, oi) => (
                       <li
-                        key={oi}
+                        key={o.key}
                         className={cn(
                           "flex items-center gap-2 rounded-lg border p-1.5 transition-colors",
                           o.is_correct
@@ -326,14 +208,14 @@ export function QuizBuilder({
                           type={q.type === "MULTIPLE" ? "checkbox" : "radio"}
                           name={`correct-${i}`}
                           checked={o.is_correct}
-                          onChange={(e) => setOption(i, oi, { is_correct: e.target.checked })}
+                          onChange={(e) => quiz.setOption(i, oi, { is_correct: e.target.checked })}
                           aria-label={t("markCorrect")}
                           className="accent-primary ms-1 size-4 shrink-0 cursor-pointer"
                         />
                         <input
                           value={o.text}
                           disabled={q.type === "TRUE_FALSE"}
-                          onChange={(e) => setOption(i, oi, { text: e.target.value })}
+                          onChange={(e) => quiz.setOption(i, oi, { text: e.target.value })}
                           placeholder={t("option")}
                           className={cn(inputClass, "h-8 flex-1 border-transparent bg-transparent")}
                         />
@@ -343,9 +225,7 @@ export function QuizBuilder({
                             variant="ghost"
                             size="icon-sm"
                             aria-label={t("removeOption")}
-                            onClick={() =>
-                              patch(i, { options: q.options.filter((_, idx) => idx !== oi) })
-                            }
+                            onClick={() => quiz.removeOption(i, oi)}
                           >
                             <Trash2 className="size-3.5 opacity-60" />
                           </Button>
@@ -360,9 +240,7 @@ export function QuizBuilder({
                       variant="ghost"
                       size="sm"
                       className="ms-7"
-                      onClick={() =>
-                        patch(i, { options: [...q.options, { text: "", is_correct: false }] })
-                      }
+                      onClick={() => quiz.addOption(i)}
                     >
                       <Plus /> {t("addOption")}
                     </Button>

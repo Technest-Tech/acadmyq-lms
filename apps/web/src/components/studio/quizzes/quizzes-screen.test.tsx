@@ -1,0 +1,226 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/api";
+import enMessages from "../../../../messages/en.json";
+import { filled, renderInStudio } from "../testing-ui";
+import { StudioQuizResults } from "./quiz-results-screen";
+import { StudioQuizzesScreen } from "./quizzes-screen";
+import { quizDetailFixture, quizFixture, resultsFixture } from "./testing";
+
+const push = vi.fn();
+const router = { push: (href: string) => push(href) };
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("next/link", () => ({
+  default: ({ children, href, ...rest }: { children: React.ReactNode; href: string }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+vi.mock("@/lib/api", async (importActual) => ({
+  ...(await importActual<typeof import("@/lib/api")>()),
+  listQuizzes: vi.fn(),
+  getQuizResults: vi.fn(),
+  getQuiz: vi.fn(),
+  saveQuiz: vi.fn(),
+  deleteQuiz: vi.fn(),
+}));
+
+import * as api from "@/lib/api";
+
+const S = enMessages.studio.quizzes;
+const OLD = enMessages.courses.quizzes;
+const Q = enMessages.courses.quiz;
+const MENU = enMessages.studio.courses.menu;
+
+const QUIZ = quizFixture();
+const LESSON = quizFixture({
+  id: "q2",
+  lesson_title: "Reading",
+  lesson_type: "TEXT",
+  attempt_count: 0,
+  passed_count: 0,
+  avg_score: null,
+});
+const LOOSE = quizFixture({
+  id: "q3",
+  title: "Old quiz",
+  lesson_id: null,
+  lesson_title: null,
+  lesson_type: null,
+  question_count: 0,
+  attempt_count: 0,
+  passed_count: 0,
+});
+
+const table = async () => within(await screen.findByTestId("studio-quizzes-table"));
+const row = async (name: string) =>
+  within(
+    (await table())
+      .getAllByRole("row")
+      .find((r) => within(r).queryByRole("link", { name }) !== null)!,
+  );
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(api.listQuizzes).mockResolvedValue({ quizzes: [QUIZ, LESSON, LOOSE] });
+  vi.mocked(api.getQuiz).mockResolvedValue(quizDetailFixture());
+  vi.mocked(api.saveQuiz).mockResolvedValue({ ok: true });
+  vi.mocked(api.deleteQuiz).mockResolvedValue({ ok: true });
+  vi.mocked(api.getQuizResults).mockResolvedValue(resultsFixture());
+});
+
+describe("the list of quizzes", () => {
+  it("names each quiz by its lesson, with who tried it and how many passed", async () => {
+    renderInStudio(<StudioQuizzesScreen />);
+    const quiz = await row("Unit test");
+    expect(quiz.getByRole("link", { name: "Unit test" })).toHaveAttribute(
+      "href",
+      "/lms/quizzes/q1",
+    );
+    expect(quiz.getByText("75%")).toBeInTheDocument();
+    expect(quiz.getByText("average score 71%")).toBeInTheDocument();
+    // No attempts is not a 0% pass rate.
+    const reading = await row("Reading");
+    expect(reading.getByText("—")).toBeInTheDocument();
+    expect(reading.queryByText(/0%/)).toBeNull();
+    expect((await row("Old quiz")).getByText(OLD.unattached)).toBeInTheDocument();
+    expect(screen.getByText("8 attempts so far, 75% passed")).toBeInTheDocument();
+  });
+
+  it("opens the questions in place, and reads the list again once they are saved", async () => {
+    const user = userEvent.setup();
+    renderInStudio(<StudioQuizzesScreen />);
+    await user.click(
+      (await row("Reading")).getByRole("button", {
+        name: filled(S.editNamed, { title: "Reading" }),
+      }),
+    );
+    // A lesson with a few questions: the set can be removed, the lesson stays.
+    const dialog = within(
+      await screen.findByRole("dialog", { name: filled(Q.lessonTitle, { lesson: "Reading" }) }),
+    );
+    expect(await dialog.findByRole("button", { name: Q.removeAll })).toBeInTheDocument();
+    await user.type((await dialog.findAllByLabelText(S.builder.prompt))[0]!, "?");
+    await user.click(screen.getByTestId("save-quiz"));
+
+    expect(await screen.findByTestId("studio-quizzes-alert")).toHaveTextContent(
+      enMessages.courses.alerts.saved,
+    );
+    expect(api.saveQuiz).toHaveBeenCalledWith("c1", "q2", expect.anything());
+    expect(api.listQuizzes).toHaveBeenCalledTimes(2);
+  });
+
+  it("deletes only a quiz no lesson holds, and only when sure", async () => {
+    const user = userEvent.setup();
+    renderInStudio(<StudioQuizzesScreen />);
+    await user.click(
+      (await row("Unit test")).getByRole("button", { name: filled(MENU, { title: "Unit test" }) }),
+    );
+    expect(
+      within(await screen.findByRole("menu")).queryByRole("menuitem", { name: S.delete }),
+    ).toBeNull();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+
+    await user.click(
+      (await row("Old quiz")).getByRole("button", { name: filled(MENU, { title: "Old quiz" }) }),
+    );
+    await user.click(
+      within(await screen.findByRole("menu")).getByRole("menuitem", { name: S.delete }),
+    );
+    expect(await screen.findByText(S.deleteBody)).toBeInTheDocument();
+    expect(api.deleteQuiz).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId("confirm-action"));
+    await waitFor(() => expect(api.deleteQuiz).toHaveBeenCalledWith("c1", "q3"));
+  });
+
+  it("searches by quiz or course, and tells an empty list from a failed one", async () => {
+    const user = userEvent.setup();
+    const list = renderInStudio(<StudioQuizzesScreen />);
+    await table();
+    await user.type(screen.getByRole("searchbox"), "reading");
+    expect((await table()).getAllByRole("row")).toHaveLength(2);
+    await user.type(screen.getByRole("searchbox"), "zzz");
+    expect(screen.getByText(enMessages.studio.tools.noMatch)).toBeInTheDocument();
+    list.unmount();
+
+    vi.mocked(api.listQuizzes).mockRejectedValueOnce(new Error("down"));
+    renderInStudio(<StudioQuizzesScreen />);
+    const failed = await screen.findByTestId("studio-quizzes-failed");
+    expect(screen.queryByText(S.empty)).toBeNull();
+    vi.mocked(api.listQuizzes).mockResolvedValueOnce({ quizzes: [] });
+    await user.click(within(failed).getByRole("button"));
+    expect(await screen.findByText(S.empty)).toBeInTheDocument();
+  });
+
+  it("lets a reader see results and change nothing, and asks nothing for someone without the permission", async () => {
+    const reader = renderInStudio(<StudioQuizzesScreen />, { permissions: ["course.read"] });
+    await table();
+    expect(
+      screen.queryByRole("button", { name: filled(S.editNamed, { title: "Unit test" }) }),
+    ).toBeNull();
+    reader.unmount();
+    vi.clearAllMocks();
+    renderInStudio(<StudioQuizzesScreen />, { permissions: ["learner.read"] });
+    expect(screen.getByText(enMessages.courses.noAccess)).toBeInTheDocument();
+    expect(api.listQuizzes).not.toHaveBeenCalled();
+  });
+});
+
+describe("one quiz's results", () => {
+  it("shows how they did overall, per question and per attempt, in the academy's own time", async () => {
+    renderInStudio(<StudioQuizResults quizId="q1" />);
+    expect(await screen.findByRole("heading", { level: 1, name: "Unit test" })).toBeInTheDocument();
+    expect(screen.getByTestId("quiz-figures")).toHaveTextContent("75%");
+    expect(screen.getByText(/2 of 3 learners passed/)).toBeInTheDocument();
+    expect(within(screen.getByTestId("quiz-questions")).getByRole("progressbar")).toHaveAttribute(
+      "aria-valuenow",
+      "75",
+    );
+    expect(screen.queryByText(S.rewritten)).toBeNull();
+
+    const attempts = within(screen.getByTestId("quiz-attempts-table")).getAllByRole("row");
+    expect(attempts[1]).toHaveTextContent("Mona Adel");
+    expect(attempts[1]).toHaveTextContent("Dec 21, 2026");
+    expect(attempts[2]).toHaveTextContent(S.notPassed);
+    expect(screen.getByText(/Showing the 2 most recent of 4 attempts/)).toBeInTheDocument();
+  });
+
+  it("says why a question has fewer answers than the quiz has attempts", async () => {
+    vi.mocked(api.getQuizResults).mockResolvedValue(
+      resultsFixture({
+        questions: [
+          { ...resultsFixture().questions[0]!, attempts: 0, correct_count: 0, correct_rate: null },
+        ],
+      }),
+    );
+    renderInStudio(<StudioQuizResults quizId="q1" />);
+    expect(await screen.findByText(S.rewritten)).toBeInTheDocument();
+    expect(screen.getByText(S.noAnswers)).toBeInTheDocument();
+  });
+
+  it("tells a quiz that is gone from a lost connection", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getQuizResults).mockRejectedValueOnce(new Error("down"));
+    const lost = renderInStudio(<StudioQuizResults quizId="q1" />);
+    await user.click(within(await screen.findByTestId("quiz-results-failed")).getByRole("button"));
+    await screen.findByTestId("studio-quiz-results");
+    lost.unmount();
+
+    vi.mocked(api.getQuizResults).mockRejectedValueOnce(new ApiError(404, "gone"));
+    renderInStudio(<StudioQuizResults quizId="q1" />);
+    expect(await screen.findByText(S.notFound)).toBeInTheDocument();
+  });
+
+  it("edits the questions from there and reads the results again", async () => {
+    const user = userEvent.setup();
+    renderInStudio(<StudioQuizResults quizId="q1" />);
+    await user.click(await screen.findByTestId("edit-quiz"));
+    await user.type((await screen.findAllByLabelText(S.builder.prompt))[0]!, "?");
+    await user.click(screen.getByTestId("save-quiz"));
+    expect(await screen.findByTestId("quiz-results-alert")).toBeInTheDocument();
+    expect(api.getQuizResults).toHaveBeenCalledTimes(2);
+  });
+});

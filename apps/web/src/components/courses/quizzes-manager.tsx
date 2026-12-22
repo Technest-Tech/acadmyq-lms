@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import {
   EmptyState,
@@ -25,16 +24,11 @@ import {
   thClass,
   trClass,
 } from "@/components/courses/lms-ui";
+import { passRate, quizName, useQuizzesList } from "@/components/courses/use-quizzes";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { listQuizzes, type QuizRow } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
-
-/** A quiz's display name: its own title, else the lesson it hangs off, else a placeholder. */
-function quizName(q: QuizRow, untitled: string): string {
-  return q.title?.trim() || q.lesson_title?.trim() || untitled;
-}
 
 /**
  * Every quiz in the academy, across all courses (docs/lms/04 §quizzes). A quiz is otherwise only
@@ -48,40 +42,8 @@ export function QuizzesManager() {
   const { can } = useAuth();
   const canManage = can("course.manage");
 
-  const [rows, setRows] = useState<QuizRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setLoading(true);
-    listQuizzes()
-      .then((r) => setRows(r.quizzes))
-      .catch(() => setError(tc("alerts.failed")))
-      .finally(() => setLoading(false));
-  }, [tc]);
-
-  // The endpoint returns every quiz in one call, so search filters client-side.
-  const visible = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (q === "") return rows;
-    return rows.filter(
-      (r) =>
-        quizName(r, "").toLowerCase().includes(q) || r.course_title.toLowerCase().includes(q),
-    );
-  }, [rows, search]);
-
-  const stats = useMemo(() => {
-    const attempts = rows.reduce((n, r) => n + r.attempt_count, 0);
-    const passed = rows.reduce((n, r) => n + r.passed_count, 0);
-    return {
-      quizzes: rows.length,
-      questions: rows.reduce((n, r) => n + r.question_count, 0),
-      attempts,
-      // Pass rate is meaningless with no attempts — show a dash rather than a misleading 0%.
-      passRate: attempts > 0 ? `${Math.round((100 * passed) / attempts)}%` : "—",
-    };
-  }, [rows]);
+  const { rows, visible, stats, loading, failed, dismissFailed, search, setSearch } =
+    useQuizzesList();
 
   if (!can("course.read")) {
     return (
@@ -93,14 +55,11 @@ export function QuizzesManager() {
 
   return (
     <div className="space-y-5 pb-4">
-      <PageHeader
-        Icon={ListChecks}
-        color="emerald"
-        title={t("title")}
-        subtitle={t("subtitle")}
-      />
+      <PageHeader Icon={ListChecks} color="emerald" title={t("title")} subtitle={t("subtitle")} />
 
-      {error && <AlertBanner variant="error" message={error} onDismiss={() => setError(null)} />}
+      {failed && (
+        <AlertBanner variant="error" message={tc("alerts.failed")} onDismiss={dismissFailed} />
+      )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MiniStat
@@ -128,7 +87,7 @@ export function QuizzesManager() {
           Icon={BarChart3}
           color="amber"
           label={t("stats.passRate")}
-          value={loading ? null : stats.passRate}
+          value={loading ? null : stats.passRate === null ? "—" : `${stats.passRate}%`}
           locale={locale}
         />
       </div>
@@ -181,10 +140,7 @@ export function QuizzesManager() {
               </thead>
               <tbody className="divide-y">
                 {visible.map((q) => {
-                  const rate =
-                    q.attempt_count > 0
-                      ? Math.round((100 * q.passed_count) / q.attempt_count)
-                      : null;
+                  const rate = passRate(q.passed_count, q.attempt_count);
                   return (
                     <tr key={q.id} className={trClass}>
                       <td className={tdClass}>

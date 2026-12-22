@@ -29,6 +29,9 @@ vi.mock("@/lib/api", async (importActual) => ({
   reorderLessons: vi.fn(),
   addLesson: vi.fn(),
   deleteLesson: vi.fn(),
+  ensureLessonQuestions: vi.fn(),
+  getQuiz: vi.fn(),
+  saveQuiz: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -335,5 +338,39 @@ describe("reading the course", () => {
     expect(screen.getByLabelText(S.name)).toBeDisabled();
     // Back is the only button on the page.
     expect(screen.getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual([C.back]);
+  });
+});
+
+describe("a lesson's questions", () => {
+  const B = arMessages.studio.quizzes.builder;
+
+  it("writes them in the studio's builder over the course, and reads the course again once saved", async () => {
+    vi.mocked(api.ensureLessonQuestions).mockResolvedValue({ quizId: "made" });
+    vi.mocked(api.saveQuiz).mockResolvedValue({ ok: true });
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: named(S.content.options, "Lesson l1") }));
+    await user.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: C.quiz.addQuestions }));
+    await user.click(await screen.findByTestId("add-question"));
+    await user.type(screen.getByLabelText(B.prompt), "سؤال؟");
+    await user.selectOptions(screen.getByLabelText(B.type), "TRUE_FALSE");
+    const reads = vi.mocked(api.getCourse).mock.calls.length;
+    await user.click(screen.getByTestId("save-quiz"));
+
+    await waitFor(() => expect(screen.queryByTestId("studio-quiz-builder")).toBeNull());
+    expect(api.ensureLessonQuestions).toHaveBeenCalledWith("c1", "l1");
+    expect(api.saveQuiz).toHaveBeenCalledWith("c1", "made", expect.objectContaining({ questions: [expect.objectContaining({ prompt: "سؤال؟" })] }));
+    expect(vi.mocked(api.getCourse).mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it("opens an empty quiz lesson by its name, with no way to remove the quiz and leave the lesson bare", async () => {
+    serve(
+      detailFixture({}, [{ id: "s1", title: "Basics", position: 0, lessons: [lessonFixture("l1", { type: "QUIZ", quiz_id: "q1", title: "Final test" })] }]),
+    );
+    vi.mocked(api.getQuiz).mockResolvedValue({ quiz: { id: "q1", course_id: "c1", title: null, pass_mark: 60, max_attempts: null }, questions: [] });
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: C.quiz.build }));
+    expect(await screen.findByRole("dialog", { name: "Final test" })).toBeInTheDocument();
+    expect(await screen.findByTestId("add-question")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: C.quiz.removeAll })).toBeNull();
   });
 });

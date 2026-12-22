@@ -1,4 +1,4 @@
-import { QuizResultsScreen } from "@/components/courses/quiz-results";
+import { LmsQuizResultsScreen } from "./screen";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -6,5 +6,5 @@ interface PageProps {
 
 export default async function LmsQuizResultsPage({ params }: PageProps) {
   const { id } = await params;
-  return <QuizResultsScreen quizId={id} />;
+  return <LmsQuizResultsScreen quizId={id} />;
 }

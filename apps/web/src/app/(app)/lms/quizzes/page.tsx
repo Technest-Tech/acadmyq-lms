@@ -1,5 +1,5 @@
-import { QuizzesManager } from "@/components/courses/quizzes-manager";
+import { LmsQuizzesScreen } from "./screen";
 
 export default function LmsQuizzesPage() {
-  return <QuizzesManager />;
+  return <LmsQuizzesScreen />;
 }
