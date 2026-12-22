@@ -645,7 +645,8 @@
         "academy_holiday_deleted": "Holiday",
         "lms_booking_delete": "Booking",
         "lms_booking_form_delete": "Booking form",
-        "group_assessment_deleted": "Group assessment"
+        "group_assessment_deleted": "Group assessment",
+        "quiz_attempt_delete": "Quiz attempt"
       }
     },
     "detail": {
@@ -6763,7 +6764,9 @@
       "lms_limits_set": "Capacity caps changed",
       "lms_subdomain_set": "Course site changed",
       "lms_course_moderated": "Course moderated",
-      "lms_learner_moderated": "Learner moderated"
+      "lms_learner_moderated": "Learner moderated",
+      "quiz_extra_attempt": "Extra quiz attempt given",
+      "quiz_attempt_delete": "Quiz attempt deleted"
     },
     "detail": {
       "back": "Back to course platform",
@@ -7834,7 +7837,8 @@
       "quizAttemptsUsed": "You have used every attempt at this quiz. Contact the academy if you need another.",
       "quizChanged": "The trainer updated this quiz while you were answering, and this try was not counted. It is opening again with the new questions.",
       "quizAttemptClosed": "This attempt was already handed in, maybe from another device. This is where you stand now.",
-      "quizNotPassed": "This lesson is completed by passing the quiz."
+      "quizNotPassed": "This lesson is completed by passing the quiz.",
+      "quizAnswersHidden": "The answers to this quiz are not shown right now."
     },
     "new": {
       "heroLine": "{lessons, plural, one {# lesson} other {# lessons}} in {courses, plural, one {# course} other {# courses}}, to watch whenever you like.",
@@ -8168,7 +8172,27 @@
       "questions": "{count, plural, one {One question} other {# questions}}",
       "empty": "This quiz has no questions yet.",
       "usedUp": "Your best score is {score}%, and the pass mark is {mark}%. Contact the trainer if you need another attempt.",
-      "resumed": "You already had this quiz open. Your earlier answers are here as you left them."
+      "resumed": "You already had this quiz open. Your earlier answers are here as you left them.",
+      "review": {
+        "open": "See your answers",
+        "mine": "Your attempts",
+        "attempt": "Attempt {n}",
+        "passed": "Passed",
+        "notPassed": "Not passed",
+        "noPaper": "The answers were not kept",
+        "back": "Back",
+        "title": "Your answers to this quiz",
+        "rightOf": "{right} right of {total}",
+        "right": "Right",
+        "wrong": "Wrong",
+        "points": "Points: {earned} of {points}",
+        "unanswered": "You did not answer this question",
+        "chosenRight": "Your answer, right",
+        "chosenWrong": "Your answer",
+        "correct": "The right answer",
+        "explanation": "Why",
+        "openNamed": "See your answers to attempt {n}"
+      }
     },
     "certificate": {
       "heading": "Certificate of completion",
@@ -15387,6 +15411,10 @@
         "skipped": "{count, plural, one {# row changed since the preview and was left out.} other {# rows changed since the preview and were left out.}}",
         "doneHint": "The messages to choose a password are on their way. A long list can take some minutes.",
         "close": "Done"
+      },
+      "quizzes": {
+        "title": "Quizzes",
+        "openNamed": "Open the paper of {title}, {date}"
       }
     },
     "tools": {
@@ -15546,7 +15574,48 @@
           "maxAttempts": "Enter the attempts as a whole number from 1 to 100, or leave it empty."
         },
         "answered": "{count, plural, one {This quiz was submitted once} other {This quiz was submitted # times}}. Scores and answers stay as they are, and the change is seen by those who start the quiz after you save.",
-        "removeWarning": "All the questions and the results of those who answered them are deleted, and this cannot be undone. The lesson itself stays."
+        "removeWarning": "All the questions and the results of those who answered them are deleted, and this cannot be undone. The lesson itself stays.",
+        "showAnswers": {
+          "label": "When does the learner see the right answers?",
+          "AFTER_DONE": "Once they pass or run out of attempts",
+          "AFTER_ATTEMPT": "After each attempt",
+          "NEVER": "Never",
+          "hint": {
+            "AFTER_DONE": "They open their paper and see what they got wrong, with each question's explanation. Whoever has not passed and still has attempts sees nothing.",
+            "AFTER_ATTEMPT": "They see the answers before they retake the quiz. Good for practice, not for a quiz a certificate rests on.",
+            "NEVER": "They see only their score."
+          }
+        },
+        "explain": "Explain the answer",
+        "explainNamed": "Explain the answer to question {n}",
+        "explanation": "Explanation",
+        "explanationHint": "The learner sees it with the right answer."
+      },
+      "file": {
+        "failed": "Could not make the file. Try again.",
+        "cut": "The file holds only the latest 10,000 attempts."
+      },
+      "paper": {
+        "open": "Open paper",
+        "openNamed": "Open {name}'s paper",
+        "startedAt": "Started",
+        "failed": "Could not open the paper.",
+        "submittedOn": "Submitted on {date}",
+        "tries": "Attempts: {used} of {max}",
+        "triesNoLimit": "Attempts: {used}, no limit",
+        "give": "Give another attempt",
+        "given": "Another attempt was given.",
+        "giveFailed": "Could not give the attempt. Try again.",
+        "delete": "Delete attempt",
+        "deleteWarning": "This paper and its score are deleted, and the learner gets the attempt back. If it completed the lesson, the lesson stays complete, and a certificate that was issued stays. This cannot be undone.",
+        "deleteFailed": "Could not delete the attempt. Try again.",
+        "deleted": "The attempt was deleted.",
+        "notKept": "This attempt was submitted before papers were kept, so only its score is here.",
+        "unanswered": "Not answered",
+        "earned": "{earned} of {points}",
+        "chosenRight": "Their answer, right",
+        "chosenWrong": "Their answer",
+        "correct": "The right answer"
       }
     },
     "blog": {

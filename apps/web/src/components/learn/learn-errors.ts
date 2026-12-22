@@ -79,6 +79,7 @@ const BY_CODE = {
   quiz_attempt_closed: "errors.quizAttemptClosed",
   quiz_not_passed: "errors.quizNotPassed",
   quiz_empty: "quiz.empty",
+  quiz_answers_hidden: "errors.quizAnswersHidden",
 } as const;
 
 export type LearnErrorCode = keyof typeof BY_CODE;

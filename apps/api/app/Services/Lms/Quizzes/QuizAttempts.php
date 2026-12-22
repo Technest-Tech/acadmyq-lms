@@ -23,14 +23,14 @@ use Illuminate\Support\Str;
  */
 final class QuizAttempts
 {
-    /** The columns of `quizzes` this class reads. */
-    public const QUIZ = ['id', 'course_id', 'title', 'pass_mark', 'max_attempts'];
+    /** How many of a learner's own attempts their page lists. */
+    private const HISTORY = 20;
 
     /**
      * Where this learner stands with the quiz, and the paper they have open.
      *
-     * @param  object  $quiz  a row with {@see QUIZ}
-     * @return array{quiz: array<string,mixed>, attempt: ?array<string,mixed>}
+     * @param  object  $quiz  a row with {@see QuizSettings::COLUMNS}
+     * @return array{quiz: array<string,mixed>, attempt: ?array<string,mixed>, attempts: list<array<string,mixed>>}
      */
     public static function state(string $academyId, string $learnerId, object $quiz): array
     {
@@ -46,8 +46,10 @@ final class QuizAttempts
                 'question_count' => $count,
             ] + $standing + [
                 'can_start' => $open !== null || ($count > 0 && $standing['attempts_left'] !== 0),
+                'can_review' => $open === null && self::canReview($quiz, $standing),
             ],
             'attempt' => $open === null ? null : self::present($academyId, $open),
+            'attempts' => self::history($academyId, $learnerId, (string) $quiz->id),
         ];
     }
 
@@ -73,7 +75,8 @@ final class QuizAttempts
             Refusal::because('quiz_empty', 'This quiz has no questions yet.');
         }
 
-        $id = (string) Str::uuid();
+        // In the order they are made, so two attempts handed in within a second still have a newer one.
+        $id = (string) Str::uuid7();
         DB::table('quiz_attempts')->insert([
             'id' => $id,
             'academy_id' => $academyId,
@@ -132,8 +135,79 @@ final class QuizAttempts
             'max_attempts' => $standing['max_attempts'],
             'can_start' => $standing['attempts_left'] !== 0
                 && (QuizPaper::questionCounts([(string) $quiz->id])[(string) $quiz->id] ?? 0) > 0,
+            'can_review' => self::canReview($quiz, $standing),
             'certificate' => $certificate !== null ? ['serial' => (string) $certificate->serial] : null,
         ];
+    }
+
+    /**
+     * One of the learner's own papers with its right answers, if the trainer shows them by now.
+     *
+     * @return array<string,mixed>
+     */
+    public static function review(string $academyId, string $learnerId, object $quiz, string $attemptId): array
+    {
+        $attempt = DB::table('quiz_attempts')
+            ->where('academy_id', $academyId)->where('learner_id', $learnerId)->where('quiz_id', $quiz->id)
+            ->where('id', $attemptId)->whereNotNull('submitted_at')
+            ->first();
+        abort_if($attempt === null, 404, 'Attempt not found.');
+
+        // Never beside a paper that is open: it would be read into it.
+        if (self::open($academyId, $learnerId, (string) $quiz->id) !== null
+            || ! self::canReview($quiz, self::standing($academyId, $learnerId, $quiz))) {
+            Refusal::because('quiz_answers_hidden', 'The answers to this quiz are not shown.', 403);
+        }
+
+        return QuizReview::present($academyId, $attempt);
+    }
+
+    /**
+     * Give this learner one more try than the quiz allows.
+     *
+     * @return array<string,mixed> where they stand now
+     */
+    public static function giveExtra(string $academyId, string $learnerId, object $quiz): array
+    {
+        self::lock($learnerId, (string) $quiz->id);
+        DB::table('quiz_extra_attempts')->upsert(
+            [['academy_id' => $academyId, 'quiz_id' => $quiz->id, 'learner_id' => $learnerId, 'extra' => 1]],
+            ['quiz_id', 'learner_id'],
+            ['extra' => DB::raw('quiz_extra_attempts.extra + 1'), 'updated_at' => now()],
+        );
+
+        return self::standing($academyId, $learnerId, $quiz);
+    }
+
+    /**
+     * The quizzes this learner has handed a paper in for, last one first: for the trainer's window on
+     * them.
+     *
+     * @return list<array<string,mixed>>
+     */
+    public static function ofLearner(string $academyId, string $learnerId): array
+    {
+        $columns = array_map(fn (string $c): string => "q.{$c}", QuizSettings::COLUMNS);
+
+        return DB::table('quizzes as q')
+            ->join('courses as c', 'c.id', '=', 'q.course_id')
+            ->where('q.academy_id', $academyId)
+            ->whereNull('c.deleted_at')
+            ->joinSub(
+                DB::table('quiz_attempts')->where('academy_id', $academyId)->where('learner_id', $learnerId)
+                    ->whereNotNull('submitted_at')->groupBy('quiz_id')->selectRaw('quiz_id, max(submitted_at) as last_at'),
+                'a', 'a.quiz_id', '=', 'q.id',
+            )
+            ->orderByDesc('a.last_at')
+            ->get([...$columns, 'c.title as course_title',
+                DB::raw('(select l.title from lessons l where l.quiz_id = q.id order by l.created_at limit 1) as lesson_title')])
+            ->map(fn (object $quiz): array => [
+                'id' => (string) $quiz->id,
+                'title' => $quiz->title ?? $quiz->lesson_title,
+                'course_title' => (string) $quiz->course_title,
+                'attempts' => self::history($academyId, $learnerId, (string) $quiz->id),
+            ] + self::standing($academyId, $learnerId, $quiz))
+            ->all();
     }
 
     /** Has this learner ever passed it? A weaker attempt later does not take that back. */
@@ -153,15 +227,49 @@ final class QuizAttempts
         DB::select('select pg_advisory_xact_lock(hashtextextended(?, 0))', ["lms:quiz:{$quizId}:{$learnerId}"]);
     }
 
-    /** @return array{attempts_used: int, attempts_left: ?int, max_attempts: ?int, passed: bool, best_score: ?int} */
-    private static function standing(string $academyId, string $learnerId, object $quiz): array
+    /**
+     * May the right answers be seen by a learner who stands here? Read from the quiz as it is now, so the
+     * trainer can open or close them for papers already handed in.
+     *
+     * @param  array{attempts_used: int, attempts_left: ?int, passed: bool}  $standing
+     */
+    private static function canReview(object $quiz, array $standing): bool
+    {
+        return $standing['attempts_used'] > 0 && match ((string) $quiz->show_answers) {
+            'AFTER_ATTEMPT' => true,
+            'AFTER_DONE' => $standing['passed'] || $standing['attempts_left'] === 0,
+            default => false,
+        };
+    }
+
+    /** @return list<array<string,mixed>> the learner's own attempts, newest first */
+    private static function history(string $academyId, string $learnerId, string $quizId): array
+    {
+        return DB::table('quiz_attempts')
+            ->where('academy_id', $academyId)->where('learner_id', $learnerId)->where('quiz_id', $quizId)
+            ->whereNotNull('submitted_at')
+            ->orderByDesc('submitted_at')->orderByDesc('id')
+            ->limit(self::HISTORY)
+            ->get(['id', 'score', 'passed', 'submitted_at', DB::raw('paper is not null as has_paper')])
+            ->map(fn (object $a): array => QuizReview::line($a))->all();
+    }
+
+    /**
+     * What is behind this learner and what is left to them. `max_attempts` is theirs: the quiz's limit
+     * and any extra tries they were given.
+     *
+     * @return array{attempts_used: int, attempts_left: ?int, max_attempts: ?int, passed: bool, best_score: ?int}
+     */
+    public static function standing(string $academyId, string $learnerId, object $quiz): array
     {
         $done = DB::table('quiz_attempts')
             ->where('academy_id', $academyId)->where('learner_id', $learnerId)->where('quiz_id', $quiz->id)
             ->whereNotNull('submitted_at')
             ->selectRaw('count(*) as used, coalesce(bool_or(passed), false) as passed, max(score) as best')
             ->first();
-        $max = $quiz->max_attempts !== null ? (int) $quiz->max_attempts : null;
+        $max = $quiz->max_attempts === null ? null : (int) $quiz->max_attempts + (int) DB::table('quiz_extra_attempts')
+            ->where('academy_id', $academyId)->where('learner_id', $learnerId)->where('quiz_id', $quiz->id)
+            ->value('extra');
 
         return [
             'attempts_used' => (int) $done->used,

@@ -1,4 +1,4 @@
-import type { QuizDetail, QuizResults, QuizRow } from "@/lib/api";
+import type { QuizAttemptDetail, QuizDetail, QuizResults, QuizRow } from "@/lib/api";
 
 /** Fixtures for the quiz screens' own tests. Test-only; nothing in the app imports this. */
 
@@ -27,13 +27,14 @@ export function quizFixture(overrides: Partial<QuizRow> = {}): QuizRow {
 
 /** Two questions: one with a single answer, one with several. */
 export const quizDetailFixture = (): QuizDetail => ({
-  quiz: { id: "q1", course_id: "c1", title: null, pass_mark: 70, max_attempts: 3 },
+  quiz: { id: "q1", course_id: "c1", title: null, pass_mark: 70, max_attempts: 3, show_answers: "NEVER" },
   questions: [
     {
       id: "x1",
       prompt: "2 + 2?",
       type: "SINGLE",
       points: 1,
+      explanation: null,
       options: [
         { id: "o1", text: "3", is_correct: false },
         { id: "o2", text: "4", is_correct: true },
@@ -44,6 +45,7 @@ export const quizDetailFixture = (): QuizDetail => ({
       prompt: "Which are prime?",
       type: "MULTIPLE",
       points: 2,
+      explanation: "Nine is three threes.",
       options: [
         { id: "o3", text: "2", is_correct: true },
         { id: "o4", text: "5", is_correct: true },
@@ -85,6 +87,7 @@ export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResult
         started_at: "2026-12-20T21:00:00Z",
         // 01:30 on the 21st in the academy's Cairo.
         submitted_at: "2026-12-20T23:30:00Z",
+        has_paper: true,
       },
       {
         id: "a2",
@@ -95,6 +98,7 @@ export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResult
         passed: false,
         started_at: null,
         submitted_at: "2026-12-19T10:00:00Z",
+        has_paper: false,
       },
     ],
     attempts_truncated: true,
@@ -107,6 +111,53 @@ export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResult
         correct_count: 3,
         attempts: 4,
         correct_rate: 75,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+/** A paper of Mona's: one question right, one left empty. */
+export function attemptFixture(overrides: Partial<QuizAttemptDetail> = {}): QuizAttemptDetail {
+  return {
+    id: "a1",
+    quiz_id: "q1",
+    learner: { id: "p1", name: "Mona Adel", email: "mona@example.com" },
+    score: 33,
+    passed: false,
+    started_at: "2026-12-20T21:00:00Z",
+    submitted_at: "2026-12-20T23:30:00Z",
+    has_paper: true,
+    pass_mark: 60,
+    attempts_used: 3,
+    attempts_left: 0,
+    max_attempts: 3,
+    questions: [
+      {
+        id: "x1",
+        prompt: "2 + 2?",
+        type: "SINGLE",
+        points: 1,
+        points_earned: 1,
+        is_correct: true,
+        explanation: "Two pairs make four.",
+        options: [
+          { id: "o1", text: "3", correct: false, chosen: false },
+          { id: "o2", text: "4", correct: true, chosen: true },
+        ],
+      },
+      {
+        id: "x2",
+        prompt: "Which are prime?",
+        type: "MULTIPLE",
+        points: 2,
+        points_earned: 0,
+        is_correct: false,
+        explanation: null,
+        options: [
+          { id: "o3", text: "2", correct: true, chosen: false },
+          { id: "o5", text: "9", correct: false, chosen: false },
+        ],
       },
     ],
     ...overrides,

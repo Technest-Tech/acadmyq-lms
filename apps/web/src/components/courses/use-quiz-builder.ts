@@ -7,6 +7,7 @@ import {
   getQuiz,
   saveQuiz,
   type QuestionType,
+  type QuizOptions,
   type QuizQuestionInput,
 } from "@/lib/api";
 import { movedItem } from "./use-course-editor";
@@ -26,8 +27,12 @@ export const QUIZ_LIMITS = {
   points: 100,
   prompt: 2000,
   option: 1000,
+  explanation: 2000,
   options: 10,
 } as const;
+
+/** How a quiz behaves until its trainer says otherwise: the server's own defaults (QuizSettings). */
+const NEW_QUIZ: QuizOptions = { show_answers: "AFTER_DONE" };
 
 /** `key` is the screen's own: it keeps a question's fields together while questions change places. */
 export interface DraftOption {
@@ -44,6 +49,8 @@ export interface DraftQuestion {
   type: QuestionType;
   /** As typed: a number field that is being rewritten is empty for a moment. */
   points: string;
+  /** Undefined until it is read or written: only then does a save carry it. */
+  explanation?: string;
   options: DraftOption[];
 }
 
@@ -94,6 +101,9 @@ export function useQuizBuilder({
   const [attempt, setAttempt] = useState(0);
   const [passMark, setPassMark] = useState("60");
   const [maxAttempts, setMaxAttempts] = useState("");
+  /** What was changed of how the quiz behaves: a save carries only this, over what the server has. */
+  const [saved, setSaved] = useState<QuizOptions>(NEW_QUIZ);
+  const [changed, setChanged] = useState<Partial<QuizOptions>>({});
   const [questions, setQuestions] = useState<DraftQuestion[]>([]);
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -112,6 +122,7 @@ export function useQuizBuilder({
         if (!alive) return;
         setPassMark(String(d.quiz.pass_mark));
         setMaxAttempts(d.quiz.max_attempts === null ? "" : String(d.quiz.max_attempts));
+        setSaved({ show_answers: d.quiz.show_answers });
         setQuestions(
           d.questions.map((q) => ({
             key: ++keys.current,
@@ -119,6 +130,7 @@ export function useQuizBuilder({
             prompt: q.prompt,
             type: q.type,
             points: String(q.points),
+            ...(q.explanation && { explanation: q.explanation }),
             options: q.options.map((o) => ({
               key: ++keys.current,
               id: o.id,
@@ -206,6 +218,7 @@ export function useQuizBuilder({
         prompt: q.prompt.trim(),
         type: q.type,
         points: Number(q.points),
+        ...(q.explanation !== undefined && { explanation: q.explanation.trim() || null }),
         options: q.options.map((o) => ({
           id: o.id,
           text: o.text.trim(),
@@ -217,6 +230,7 @@ export function useQuizBuilder({
       await saveQuiz(courseId, id, {
         pass_mark: Number(passMark),
         max_attempts: maxAttempts === "" ? null : Number(maxAttempts),
+        ...changed,
         questions: payload,
       });
       onSaved();
@@ -260,6 +274,12 @@ export function useQuizBuilder({
       setDirty(true);
       setMaxAttempts(value);
     },
+    /** How the quiz behaves, with what was changed here. */
+    options: { ...saved, ...changed },
+    setOptions: (next: Partial<QuizOptions>) => {
+      setDirty(true);
+      setChanged((all) => ({ ...all, ...next }));
+    },
     questions,
     totalPoints: questions.reduce((n, q) => n + (Number(q.points) || 0), 0),
 
@@ -278,6 +298,7 @@ export function useQuizBuilder({
     removeQuestion: (i: number) => change((qs) => qs.filter((_, idx) => idx !== i)),
     moveQuestion: (from: number, to: number) => change((qs) => movedItem(qs, from, to) ?? qs),
     setPrompt: (i: number, prompt: string) => patch(i, { prompt }),
+    setExplanation: (i: number, explanation: string) => patch(i, { explanation }),
     setPoints: (i: number, points: string) => patch(i, { points }),
     setType,
     setOption,

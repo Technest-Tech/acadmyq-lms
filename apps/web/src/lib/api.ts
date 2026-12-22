@@ -8,7 +8,7 @@ import type {
 // The LMS public site's content shape is defined once, next to the client that reads it on the site
 // itself (docs/lms/09); the staff editor here writes exactly the same document.
 import { apiBase } from "@/lib/api-base";
-import type { LearnSiteContent } from "@/lib/learn-api";
+import type { LearnSiteContent, QuizAttemptLine, QuizPaper } from "@/lib/learn-api";
 
 /**
  * Typed HTTP client for the Laravel JSON API.
@@ -8145,7 +8145,22 @@ export interface QuizQuestionInput {
   prompt: string;
   type: QuestionType;
   points: number;
+  /** Shown to the learner with the right answers. Left out, what is saved stays. */
+  explanation?: string | null;
   options: QuizOptionInput[];
+}
+
+/** When a learner sees the right answers: never, once passed or out of tries, or after each attempt. */
+export type QuizShowAnswers = "NEVER" | "AFTER_DONE" | "AFTER_ATTEMPT";
+export const QUIZ_SHOW_ANSWERS: readonly QuizShowAnswers[] = [
+  "AFTER_DONE",
+  "AFTER_ATTEMPT",
+  "NEVER",
+];
+
+/** How a quiz behaves, beside its pass mark and its tries. A save changes only what it carries. */
+export interface QuizOptions {
+  show_answers: QuizShowAnswers;
 }
 
 export interface QuizDetail {
@@ -8155,17 +8170,18 @@ export interface QuizDetail {
     title: string | null;
     pass_mark: number;
     max_attempts: number | null;
-  };
+  } & QuizOptions;
   questions: Array<{
     id: string;
     prompt: string;
     type: QuestionType;
     points: number;
+    explanation: string | null;
     options: Array<{ id: string; text: string; is_correct: boolean }>;
   }>;
 }
 
-export interface QuizSaveInput {
+export interface QuizSaveInput extends Partial<QuizOptions> {
   title?: string | null;
   pass_mark?: number;
   max_attempts?: number | null;
@@ -8245,15 +8261,33 @@ export interface QuizRow {
   avg_score: number | null;
 }
 
-export interface QuizAttemptRow {
-  id: string;
+export interface QuizAttemptRow extends QuizAttemptLine {
   learner_id: string;
   learner_name: string;
   learner_email: string;
-  score: number | null;
-  passed: boolean;
   started_at: string | null;
-  submitted_at: string | null;
+}
+
+/** What one learner has used of a quiz's tries. `max_attempts` is theirs: extra tries are in it. */
+export interface QuizTries {
+  attempts_used: number;
+  attempts_left: number | null;
+  max_attempts: number | null;
+}
+
+export interface QuizAttemptDetail extends QuizPaper, QuizTries {
+  quiz_id: string;
+  learner: { id: string; name: string; email: string };
+}
+
+/** A quiz one learner has handed papers in for. */
+export interface LearnerQuiz extends QuizTries {
+  id: string;
+  title: string | null;
+  course_title: string;
+  passed: boolean;
+  best_score: number | null;
+  attempts: QuizAttemptLine[];
 }
 
 export interface QuizQuestionStat {
@@ -8299,6 +8333,30 @@ export function listQuizzes(): Promise<{ quizzes: QuizRow[] }> {
 
 export function getQuizResults(quizId: string): Promise<QuizResults> {
   return apiFetch(`/api/courses/quizzes/${quizId}/results`);
+}
+
+/** Every handed-in attempt, for a file: the results page holds only the latest. */
+export function listQuizAttempts(quizId: string): Promise<{
+  attempts: Array<QuizAttemptRow & { learner_phone: string | null }>;
+  truncated: boolean;
+}> {
+  return apiFetch(`/api/courses/quizzes/${quizId}/attempts`);
+}
+
+export function getQuizAttempt(attemptId: string): Promise<{ attempt: QuizAttemptDetail }> {
+  return apiFetch(`/api/courses/quizzes/attempts/${attemptId}`);
+}
+
+/** The paper goes and its try comes back; a lesson it finished, and a certificate, stay. */
+export function deleteQuizAttempt(attemptId: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/courses/quizzes/attempts/${attemptId}`, { method: "DELETE" });
+}
+
+/** One more try for this learner alone. */
+export function giveExtraAttempt(quizId: string, learnerId: string): Promise<QuizTries> {
+  return apiFetch(`/api/courses/quizzes/${quizId}/learners/${learnerId}/extra-attempt`, {
+    method: "POST",
+  });
 }
 
 // ── LMS dashboard: access codes + learners (staff side) ──────────────────────
@@ -8462,6 +8520,8 @@ export function getCourseLearner(id: string): Promise<{
   >;
   enrollments: LearnerEnrollment[];
   products: LearnerProduct[];
+  /** The quizzes they handed papers in for. Empty for someone who may not read the courses. */
+  quizzes?: LearnerQuiz[];
   /** Where they are signed in now, the newest sign-in first. */
   devices?: LearnerDevice[];
   /** How many the trainer allows; null is no limit. */

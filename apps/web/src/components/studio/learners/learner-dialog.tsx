@@ -6,13 +6,15 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useLearnerAccess, type BlockResult } from "@/components/courses/use-course-learners";
 import { useLearnerInvite } from "@/components/courses/use-learner-intake";
-import type { CourseLearnerRow, LearnerDevice } from "@/lib/api";
+import { quizName } from "@/components/courses/use-quizzes";
+import type { CourseLearnerRow, LearnerDevice, LearnerQuiz } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
 import { numeralLocale } from "@/lib/numerals";
 import { cn } from "@/lib/utils";
 import { StudioButton } from "../button";
 import { StudioDialog } from "../dialog";
 import { StudioChip, StudioMeter, StudioNote, StudioSkeleton } from "../feedback";
+import { StudioQuizPaper } from "../quizzes/paper-dialog";
 
 /**
  * One learner: how to reach them, the courses and books they hold with how far they got, and what
@@ -46,15 +48,18 @@ export function LearnerDialog({
 
   const id = row?.id ?? null;
   const access = useLearnerAccess(id, { onChanged });
-  const { learner, enrollments, products } = access;
+  const { learner, enrollments, products, quizzes } = access;
   const invite = useLearnerInvite(id);
   const [asking, setAsking] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [blockError, setBlockError] = useState<string | null>(null);
+  /** The paper being read. It takes this window's place, and gives it back when it closes. */
+  const [paper, setPaper] = useState<{ attemptId: string; name: string } | null>(null);
 
   useEffect(() => {
     setAsking(false);
     setBlockError(null);
+    setPaper(null);
   }, [id]);
 
   const busy = access.busy || blocking;
@@ -95,6 +100,21 @@ export function LearnerDialog({
     );
 
   const problem = blockError ?? access.error ?? invite.error;
+
+  if (paper !== null) {
+    return (
+      <StudioQuizPaper
+        attemptId={paper.attemptId}
+        quizName={paper.name}
+        onClose={() => setPaper(null)}
+        onChanged={access.reload}
+        onDeleted={() => {
+          setPaper(null);
+          access.reload();
+        }}
+      />
+    );
+  }
 
   return (
     <StudioDialog open={row !== null} onClose={onClose} size="lg" title={row?.full_name ?? ""} footer={footer}>
@@ -180,6 +200,13 @@ export function LearnerDialog({
                       </div>
                     )}
                   </Section>
+
+                  {quizzes.length > 0 && (
+                    <Quizzes
+                      quizzes={quizzes}
+                      onRead={(attemptId, name) => setPaper({ attemptId, name })}
+                    />
+                  )}
 
                   {products.length > 0 && (
                     <Section title={t("learners.booksTitle")}>
@@ -299,6 +326,77 @@ function Devices({
           )}
         </div>
       </div>
+    </Section>
+  );
+}
+
+/** The quizzes they handed papers in for: how it stands, and each paper to open. */
+function Quizzes({
+  quizzes,
+  onRead,
+}: {
+  quizzes: LearnerQuiz[];
+  onRead: (attemptId: string, name: string) => void;
+}) {
+  const t = useTranslations("studio.learners.quizzes");
+  const tPaper = useTranslations("studio.quizzes.paper");
+  const tResults = useTranslations("studio.quizzes");
+  const tQuizzes = useTranslations("courses.quizzes");
+  const locale = useLocale();
+  const n = (value: number) => formatNumber(value, locale);
+  const at = (iso: string) =>
+    new Intl.DateTimeFormat(numeralLocale(locale), { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+
+  return (
+    <Section title={t("title")}>
+      <ul
+        className="border-studio-rule divide-studio-rule rounded-studio-control divide-y border"
+        data-testid="studio-learner-quizzes"
+      >
+        {quizzes.map((quiz) => {
+          const name = quizName(quiz, tQuizzes("untitled"));
+          return (
+            <li key={quiz.id} className="grid grid-cols-1 gap-2 p-3">
+              <div>
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-studio-ink text-sm font-bold [overflow-wrap:anywhere]">
+                    <bdi>{name}</bdi>
+                  </span>
+                  <StudioChip tone={quiz.passed ? "ok" : "bad"}>
+                    {tResults(quiz.passed ? "passed" : "notPassed")}
+                  </StudioChip>
+                </p>
+                <p className="text-studio-muted text-[13px] leading-[1.7]">
+                  <bdi>{quiz.course_title}</bdi>
+                  {" · "}
+                  {quiz.max_attempts === null
+                    ? tPaper("triesNoLimit", { used: n(quiz.attempts_used) })
+                    : tPaper("tries", { used: n(quiz.attempts_used), max: n(quiz.max_attempts) })}
+                </p>
+              </div>
+              <ul className="grid grid-cols-1 gap-1">
+                {quiz.attempts.map((attempt) => {
+                  const when = attempt.submitted_at === null ? "—" : at(attempt.submitted_at);
+                  return (
+                    <li key={attempt.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                      <b className="text-studio-ink min-w-11 tabular-nums">{attempt.score ?? 0}%</b>
+                      <span className="text-studio-muted min-w-0 flex-1 text-[13px]">{when}</span>
+                      <StudioButton
+                        kind="quiet"
+                        size="sm"
+                        onClick={() => onRead(attempt.id, name)}
+                        aria-label={t("openNamed", { title: name, date: when })}
+                      >
+                        {tPaper("open")}
+                      </StudioButton>
+                    </li>
+                  );
+                })}
+              </ul>
+            </li>
+          );
+        })}
+      </ul>
     </Section>
   );
 }

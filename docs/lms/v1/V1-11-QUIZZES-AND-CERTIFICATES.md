@@ -19,7 +19,7 @@
 | # | الخطوة | الحالة |
 |---|---|---|
 | 1 | الأعطال وأساس المحاولة | تمت ٢٢ ديسمبر. `Services/Lms/Quizzes` (`QuizPaper`, `QuizAttempts`, `QuizQuestions`, `QuestionGrader`) و`CourseCompletion`، واختبارها `QuizAttemptTest` |
-| 2 | الطالب يرى غلطه، والمدرب يرى ورقة الطالب | لم تبدأ |
+| 2 | الطالب يرى غلطه، والمدرب يرى ورقة الطالب | تمت ٢٢ ديسمبر. `QuizReview` (الورقة مقروءة)، `QuizSettings` (كل إعداد جديد يُضاف فيه)، `Lms/QuizAttemptController`، و`components/learn/new/quiz-review.tsx` و`components/studio/quizzes/paper-dialog.tsx`، واختبارها `QuizReviewTest` |
 | 3 | الوقت والمواعيد والترتيب العشوائي | لم تبدأ |
 | 4 | أنواع أسئلة جديدة، وصور وصوت | لم تبدأ |
 | 5 | المقالي والواجبات بتصحيح يدوي | لم تبدأ |

@@ -115,6 +115,7 @@ use App\Http\Controllers\Lms\OrderController as LmsOrderController;
 use App\Http\Controllers\Lms\OverviewController as LmsOverviewController;
 use App\Http\Controllers\Lms\PaymentMethodController as LmsPaymentMethodController;
 use App\Http\Controllers\Lms\ProductController as LmsProductController;
+use App\Http\Controllers\Lms\QuizAttemptController;
 use App\Http\Controllers\Lms\QuizController;
 use App\Http\Controllers\Lms\SectionController;
 use App\Http\Controllers\Lms\SiteProfileController as LmsSiteProfileController;
@@ -506,6 +507,7 @@ Route::middleware(['throttle:learn-read', 'resolve.academy', 'site.open'])->pref
         Route::post('/lessons/{id}/quiz/start', [LearnerQuizController::class, 'start']);
         Route::put('/lessons/{id}/quiz/answers', [LearnerQuizController::class, 'save']);
         Route::post('/lessons/{id}/quiz/submit', [LearnerQuizController::class, 'submit']);
+        Route::get('/lessons/{id}/quiz/attempts/{attempt}', [LearnerQuizController::class, 'review'])->whereUuid('attempt');
         Route::post('/lessons/{id}/progress', [LearnerPlayerController::class, 'progress']);
 
         // Checkout & orders (docs/lms/10). The main way a paid course is bought: place an order,
@@ -1511,6 +1513,12 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         // precede the course-scoped routes below.
         Route::get('/courses/quizzes', [QuizController::class, 'index']);
         Route::get('/courses/quizzes/{id}/results', [QuizController::class, 'results'])->whereUuid('id');
+        // One learner's paper, and what the trainer may do about it.
+        Route::get('/courses/quizzes/{id}/attempts', [QuizAttemptController::class, 'index'])->whereUuid('id');
+        Route::get('/courses/quizzes/attempts/{id}', [QuizAttemptController::class, 'show'])->whereUuid('id');
+        Route::delete('/courses/quizzes/attempts/{id}', [QuizAttemptController::class, 'destroy'])->whereUuid('id');
+        Route::post('/courses/quizzes/{id}/learners/{learner}/extra-attempt', [QuizAttemptController::class, 'extra'])
+            ->whereUuid(['id', 'learner']);
         Route::post('/courses/{course}/quizzes', [QuizController::class, 'store']);
         Route::get('/courses/{course}/quizzes/{id}', [QuizController::class, 'show']);
         Route::put('/courses/{course}/quizzes/{id}', [QuizController::class, 'update']);

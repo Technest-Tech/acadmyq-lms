@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CircleHelp,
   Clapperboard,
+  Download,
   ListChecks,
   Lock,
   Pencil,
@@ -15,7 +16,8 @@ import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useFlash } from "@/components/courses/use-flash";
 import { passRate, quizName, useQuizResults } from "@/components/courses/use-quizzes";
-import type { QuizAttemptRow, QuizResults } from "@/lib/api";
+import { listQuizAttempts, type QuizAttemptRow, type QuizResults } from "@/lib/api";
+import { exportRowsToExcel } from "@/lib/export-excel";
 import { formatNumber } from "@/lib/money";
 import { numeralLocale } from "@/lib/numerals";
 import { StudioButton, StudioIconButton } from "../button";
@@ -24,6 +26,7 @@ import { StudioInitial, StudioList } from "../list";
 import { STUDIO_CELL } from "../list-states";
 import { StudioPageHeader, StudioPanel } from "../panel";
 import { StudioTable, StudioTd, StudioTh, StudioTr } from "../table";
+import { StudioQuizPaper } from "./paper-dialog";
 import { StudioQuizBuilder } from "./quiz-builder-dialog";
 
 /**
@@ -41,6 +44,8 @@ export function StudioQuizResults({ quizId }: { quizId: string }) {
   const { data, failed, notFound, refresh } = useQuizResults(quizId, { enabled: allowed });
   const { flash, show, dismiss } = useFlash();
   const [building, setBuilding] = useState(false);
+  /** The attempt whose paper is open. */
+  const [reading, setReading] = useState<string | null>(null);
 
   if (!allowed) return <StudioEmpty icon={Lock} title={tCourses("noAccess")} />;
   if (notFound) {
@@ -123,8 +128,28 @@ export function StudioQuizResults({ quizId }: { quizId: string }) {
       <div className="grid grid-cols-1 gap-[14px] md:gap-5">
         <Figures data={data} />
         <Questions data={data} />
-        <Attempts data={data} />
+        <Attempts
+          data={data}
+          name={name}
+          onRead={(id) => {
+            dismiss();
+            setReading(id);
+          }}
+        />
       </div>
+
+      {reading !== null && (
+        <StudioQuizPaper
+          attemptId={reading}
+          quizName={name}
+          onClose={() => setReading(null)}
+          onDeleted={() => {
+            setReading(null);
+            refresh();
+            show("success", t("paper.deleted"));
+          }}
+        />
+      )}
 
       {building && (
         <StudioQuizBuilder
@@ -246,9 +271,19 @@ function Questions({ data: { questions, summary } }: { data: QuizResults }) {
   );
 }
 
-function Attempts({ data: { attempts, attempts_truncated, summary } }: { data: QuizResults }) {
+function Attempts({
+  data: { quiz, attempts, attempts_truncated, summary },
+  name,
+  onRead,
+}: {
+  data: QuizResults;
+  /** What the quiz is called: the file is named after it. */
+  name: string;
+  onRead: (attemptId: string) => void;
+}) {
   const t = useTranslations("studio.quizzes");
   const tQuizzes = useTranslations("courses.quizzes");
+  const tSales = useTranslations("courses.sales");
   const locale = useLocale();
   const { session } = useAuth();
   const moment = new Intl.DateTimeFormat(numeralLocale(locale), {
@@ -256,6 +291,50 @@ function Attempts({ data: { attempts, attempts_truncated, summary } }: { data: Q
     timeStyle: "short",
     timeZone: session?.academy?.timezone,
   });
+  const [file, setFile] = useState<"idle" | "making" | "failed" | "cut">("idle");
+
+  /** Every attempt, not only the latest ones shown here. */
+  async function download() {
+    setFile("making");
+    try {
+      const all = await listQuizAttempts(quiz.id);
+      const at = (iso: string | null) => (iso === null ? "" : moment.format(new Date(iso)));
+      await exportRowsToExcel({
+        fileName: `quiz-results-${new Date().toISOString().slice(0, 10)}`,
+        // Excel refuses these in a sheet's name.
+        sheetName: name.replace(/[\\/?*:[\]]/g, " "),
+        rightToLeft: locale === "ar",
+        rows: all.attempts,
+        columns: [
+          { header: tQuizzes("col.learner"), value: (a) => a.learner_name, width: 28 },
+          { header: tSales("col.email"), value: (a) => a.learner_email, width: 30 },
+          { header: tSales("col.phone"), value: (a) => a.learner_phone },
+          { header: `${tQuizzes("col.score")} (%)`, value: (a) => a.score, numeric: true, width: 14 },
+          {
+            header: tQuizzes("col.outcome"),
+            value: (a) => t(a.passed ? "passed" : "notPassed"),
+            width: 14,
+          },
+          { header: t("paper.startedAt"), value: (a) => at(a.started_at) },
+          { header: tQuizzes("col.submitted"), value: (a) => at(a.submitted_at) },
+        ],
+      });
+      setFile(all.truncated ? "cut" : "idle");
+    } catch {
+      setFile("failed");
+    }
+  }
+
+  const open = (a: QuizAttemptRow) => (
+    <StudioButton
+      kind="soft"
+      size="sm"
+      onClick={() => onRead(a.id)}
+      aria-label={t("paper.openNamed", { name: a.learner_name })}
+    >
+      {t("paper.open")}
+    </StudioButton>
+  );
   const outcome = (a: QuizAttemptRow) => (
     <StudioChip tone={a.passed ? "ok" : "bad"}>
       {a.passed ? t("passed") : t("notPassed")}
@@ -279,7 +358,29 @@ function Attempts({ data: { attempts, attempts_truncated, summary } }: { data: Q
   );
 
   return (
-    <StudioPanel flush title={tQuizzes("attemptsTitle")} data-testid="quiz-attempts">
+    <StudioPanel
+      flush
+      title={tQuizzes("attemptsTitle")}
+      aside={
+        attempts.length > 0 && (
+          <StudioButton
+            size="sm"
+            icon={Download}
+            disabled={file === "making"}
+            onClick={() => void download()}
+            data-testid="quiz-attempts-export"
+          >
+            {tSales(file === "making" ? "exporting" : "export")}
+          </StudioButton>
+        )
+      }
+      data-testid="quiz-attempts"
+    >
+      {(file === "failed" || file === "cut") && (
+        <StudioNote tone={file === "failed" ? "bad" : "wait"} className="mx-4 mb-3 md:mx-6">
+          {t(`file.${file}`)}
+        </StudioNote>
+      )}
       {attempts.length === 0 ? (
         <div className="px-4 pb-4 md:px-6 md:pb-6">
           <StudioEmpty
@@ -300,6 +401,7 @@ function Attempts({ data: { attempts, attempts_truncated, summary } }: { data: Q
                   {outcome(a)}
                   <span className="text-studio-muted ms-auto text-[13px]">{when(a)}</span>
                 </div>
+                <div>{open(a)}</div>
               </li>
             ))}
           </StudioList>
@@ -314,6 +416,9 @@ function Attempts({ data: { attempts, attempts_truncated, summary } }: { data: Q
                   </StudioTh>
                   <StudioTh className={STUDIO_CELL}>{tQuizzes("col.outcome")}</StudioTh>
                   <StudioTh className={STUDIO_CELL}>{tQuizzes("col.submitted")}</StudioTh>
+                  <StudioTh className={STUDIO_CELL}>
+                    <span className="sr-only">{t("paper.open")}</span>
+                  </StudioTh>
                 </>
               }
             >
@@ -326,6 +431,9 @@ function Attempts({ data: { attempts, attempts_truncated, summary } }: { data: Q
                   <StudioTd className={STUDIO_CELL}>{outcome(a)}</StudioTd>
                   <StudioTd className={STUDIO_CELL}>
                     <span className="text-studio-muted whitespace-nowrap">{when(a)}</span>
+                  </StudioTd>
+                  <StudioTd end className={STUDIO_CELL}>
+                    {open(a)}
                   </StudioTd>
                 </StudioTr>
               ))}

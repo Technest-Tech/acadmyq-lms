@@ -307,7 +307,9 @@ describe("the player, what the new look adds", () => {
         passed: false,
         best_score: null,
         can_start: true,
+        can_review: false,
       },
+      attempts: [],
       attempt: {
         id: "try",
         started_at: "2026-12-22T10:00:00Z",

@@ -1,6 +1,12 @@
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { LearnApiError, type LearnQuizAttempt, type LearnQuizPayload } from "@/lib/learn-api";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  LearnApiError,
+  type LearnQuizAttempt,
+  type LearnQuizPayload,
+  type QuizAttemptLine,
+  type QuizPaper,
+} from "@/lib/learn-api";
 import { describeBothLooks, lookUnderTest, renderInSite } from "@/test/learn-site";
 import arMessages from "../../../../messages/ar.json";
 import { QuizRunner } from "./quiz-runner";
@@ -10,6 +16,7 @@ const api = vi.hoisted(() => ({
   learnStartQuiz: vi.fn(),
   learnSaveQuizAnswers: vi.fn(),
   learnSubmitQuiz: vi.fn(),
+  learnQuizPaper: vi.fn(),
 }));
 
 vi.mock("@/lib/learn-api", async (importOriginal) => ({
@@ -46,6 +53,7 @@ const paper = (
 const standing = (
   patch: Partial<LearnQuizPayload["quiz"]> = {},
   attempt: LearnQuizAttempt | null = null,
+  attempts: QuizAttemptLine[] = [],
 ): LearnQuizPayload => ({
   quiz: {
     id: "q",
@@ -58,9 +66,11 @@ const standing = (
     passed: false,
     best_score: null,
     can_start: true,
+    can_review: false,
     ...patch,
   },
   attempt,
+  attempts,
 });
 
 const outcome = (patch: object = {}) => ({
@@ -71,6 +81,7 @@ const outcome = (patch: object = {}) => ({
   attempts_left: null,
   max_attempts: null,
   can_start: true,
+  can_review: false,
   certificate: null,
   ...patch,
 });
@@ -210,5 +221,103 @@ describeBothLooks("the quiz a learner takes", () => {
     expect(await screen.findByText(Q.empty)).toBeInTheDocument();
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(api.learnStartQuiz).not.toHaveBeenCalled();
+  });
+});
+
+describe("the answers, once the trainer shows them", () => {
+  const R = Q.review;
+  const line = (id: string, patch: Partial<QuizAttemptLine> = {}): QuizAttemptLine => ({
+    id,
+    score: 50,
+    passed: false,
+    submitted_at: "2026-12-22T10:00:00Z",
+    has_paper: true,
+    ...patch,
+  });
+  const handedIn = (): QuizPaper => ({
+    ...line("t2"),
+    started_at: "2026-12-22T09:50:00Z",
+    pass_mark: 60,
+    questions: [
+      {
+        id: "one",
+        prompt: "كم ساقًا للعنكبوت؟",
+        type: "SINGLE",
+        points: 2,
+        points_earned: 0,
+        is_correct: false,
+        explanation: "للعنكبوت ثماني أرجل، وللحشرة ست.",
+        options: [
+          { id: "a", text: "ست", correct: false, chosen: true },
+          { id: "b", text: "ثمانٍ", correct: true, chosen: false },
+        ],
+      },
+      {
+        id: "two",
+        prompt: "العنكبوت حشرة",
+        type: "TRUE_FALSE",
+        points: 1,
+        points_earned: 0,
+        is_correct: false,
+        explanation: null,
+        options: [
+          { id: "c", text: "صح", correct: false, chosen: false },
+          { id: "d", text: "خطأ", correct: true, chosen: false },
+        ],
+      },
+    ],
+  });
+  const at = (name: string) => within(screen.getByText(name).closest("li")!);
+  const inNewLook = () =>
+    renderInSite(<QuizRunner academy="noor" lessonId="l1" />, {
+      locale: "ar",
+      value: { look: "new" },
+    });
+
+  it("lists the attempts, opens one with its marks, and comes back", async () => {
+    api.learnQuiz.mockResolvedValue(
+      standing({ attempts_used: 2, attempts_left: 0, can_start: false, can_review: true }, null, [
+        line("t2"),
+        line("t1", { has_paper: false }),
+      ]),
+    );
+    api.learnQuizPaper.mockResolvedValue({ attempt: handedIn() });
+    inNewLook();
+
+    // An attempt from before papers were kept has its score, and says why it does not open.
+    expect((await screen.findByText("المحاولة ١")).closest("li")).toHaveTextContent(R.noPaper);
+    fireEvent.click(at("المحاولة ٢").getByRole("button"));
+
+    expect(await screen.findByRole("heading", { name: R.title })).toHaveFocus();
+    expect(api.learnQuizPaper).toHaveBeenCalledWith("noor", "l1", "t2");
+    expect(screen.getByText("ست").closest("li")).toHaveTextContent(R.chosenWrong);
+    expect(screen.getByText("ثمانٍ").closest("li")).toHaveTextContent(R.correct);
+    expect(screen.getByText("للعنكبوت ثماني أرجل، وللحشرة ست.")).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(R.unanswered))).toBeInTheDocument();
+
+    press(R.back);
+    expect(await screen.findByText("المحاولة ٢")).toBeInTheDocument();
+  });
+
+  it("offers them on the result only when the server says so, and says why when it refuses", async () => {
+    api.learnQuiz.mockResolvedValue(standing({}, paper("سؤال")));
+    api.learnSubmitQuiz.mockResolvedValue(outcome({ attempt_id: "t9", can_review: true }));
+    api.learnQuizPaper.mockRejectedValue(
+      new LearnApiError(403, "Hidden.", { code: "quiz_answers_hidden" }),
+    );
+    inNewLook();
+    fireEvent.click(await screen.findByLabelText("الأول"));
+    press(Q.submit);
+    fireEvent.click(await screen.findByRole("button", { name: R.open }));
+
+    expect(await screen.findByText(ERR.quizAnswersHidden)).toBeInTheDocument();
+    expect(api.learnQuizPaper).toHaveBeenCalledWith("noor", "l1", "t9");
+  });
+
+  it("shows the attempts with no way into them while the answers are closed", async () => {
+    api.learnQuiz.mockResolvedValue(standing({ attempts_used: 1 }, null, [line("t1")]));
+    inNewLook();
+    expect(await screen.findByText("المحاولة ١")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: new RegExp(R.open) })).not.toBeInTheDocument();
   });
 });

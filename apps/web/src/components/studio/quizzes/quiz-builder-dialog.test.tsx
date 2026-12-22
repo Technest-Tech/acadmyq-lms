@@ -2,6 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
+import arMessages from "../../../../messages/ar.json";
 import enMessages from "../../../../messages/en.json";
 import { filled, renderInStudio } from "../testing-ui";
 import { StudioQuizBuilder } from "./quiz-builder-dialog";
@@ -127,7 +128,7 @@ describe("writing a quiz", () => {
       { locale: "ar" },
     );
     await user.click(screen.getByTestId("add-question"));
-    await user.selectOptions(screen.getAllByRole("combobox")[0]!, "TRUE_FALSE");
+    await user.selectOptions(screen.getByLabelText(arMessages.studio.quizzes.builder.type), "TRUE_FALSE");
     expect(screen.getByDisplayValue("صح")).toBeInTheDocument();
     expect(screen.getByDisplayValue("خطأ")).toBeInTheDocument();
   });
@@ -245,6 +246,37 @@ describe("what must not be lost", () => {
     await user.click(screen.getByTestId("confirm-remove-questions"));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(api.deleteQuiz).toHaveBeenCalledWith("c1", "q1");
+  });
+
+  it("says when learners see the right answers, and sends it only when it was changed", async () => {
+    const user = await open();
+    const when = screen.getByLabelText(B.showAnswers.label);
+    expect(when).toHaveValue("NEVER");
+    await user.type(question(0).getByLabelText(B.prompt), "?");
+    await user.selectOptions(when, "AFTER_ATTEMPT");
+    expect(when).toHaveAccessibleDescription(B.showAnswers.hint.AFTER_ATTEMPT);
+    await user.click(save());
+    expect(vi.mocked(api.saveQuiz).mock.calls[0]![2]).toMatchObject({
+      show_answers: "AFTER_ATTEMPT",
+    });
+  });
+
+  it("explains an answer, and leaves out an explanation nobody touched", async () => {
+    const user = await open();
+    expect(question(1).getByLabelText(B.explanation)).toHaveValue("Nine is three threes.");
+    await user.clear(question(1).getByLabelText(B.explanation));
+    expect(question(0).queryByLabelText(B.explanation)).toBeNull();
+    await user.click(question(0).getByRole("button", { name: n(B.explainNamed, 1) }));
+    await user.click(save());
+    let sent = vi.mocked(api.saveQuiz).mock.lastCall![2];
+    expect(sent).not.toHaveProperty("show_answers");
+    expect(sent.questions[0]).not.toHaveProperty("explanation");
+    expect(sent.questions[1]!.explanation).toBeNull();
+
+    await user.type(question(0).getByLabelText(B.explanation), "Two pairs.");
+    await user.click(save());
+    sent = vi.mocked(api.saveQuiz).mock.lastCall![2];
+    expect(sent.questions[0]!.explanation).toBe("Two pairs.");
   });
 
   it("does not offer to remove the quiz of a quiz lesson: it goes with the lesson", async () => {

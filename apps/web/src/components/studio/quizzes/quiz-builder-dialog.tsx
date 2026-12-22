@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Check, ListChecks, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Lightbulb, ListChecks, Plus, Trash2, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import {
@@ -10,7 +10,12 @@ import {
   type QuestionProblem,
   type QuizBuilderState,
 } from "@/components/courses/use-quiz-builder";
-import { QUESTION_TYPES, type QuestionType } from "@/lib/api";
+import {
+  QUESTION_TYPES,
+  QUIZ_SHOW_ANSWERS,
+  type QuestionType,
+  type QuizShowAnswers,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { StudioButton, StudioIconButton } from "../button";
 import { fieldClass, StudioField, textareaFieldClass } from "../courses/fields";
@@ -259,6 +264,26 @@ function Settings({ quiz }: { quiz: QuizBuilderState }) {
           />
         )}
       </StudioField>
+      <StudioField
+        label={t("showAnswers.label")}
+        hint={t(`showAnswers.hint.${quiz.options.show_answers}`)}
+        className="sm:col-span-2"
+      >
+        {(field) => (
+          <select
+            {...field}
+            value={quiz.options.show_answers}
+            onChange={(e) => quiz.setOptions({ show_answers: e.target.value as QuizShowAnswers })}
+            className={fieldClass}
+          >
+            {QUIZ_SHOW_ANSWERS.map((when) => (
+              <option key={when} value={when}>
+                {t(`showAnswers.${when}`)}
+              </option>
+            ))}
+          </select>
+        )}
+      </StudioField>
       {quiz.settingsProblem !== null && (
         <p role="alert" className="text-studio-bad text-[13px] font-bold sm:col-span-2">
           {t(`settings.${quiz.settingsProblem}`)}
@@ -287,6 +312,7 @@ function Question({
   const n = index + 1;
   const last = quiz.questions.length - 1;
   const card = useRef<HTMLLIElement>(null);
+  const [explaining, setExplaining] = useState(q.explanation !== undefined);
   /** Which way it was just moved: its button may be off at the end of the list, so the other takes the focus. */
   const [moved, setMoved] = useState<"up" | "down" | null>(null);
   useEffect(() => {
@@ -450,6 +476,33 @@ function Question({
           </StudioButton>
         )}
       </fieldset>
+
+      {explaining ? (
+        <StudioField label={t("explanation")} hint={t("explanationHint")}>
+          {(field) => (
+            <textarea
+              {...field}
+              rows={2}
+              autoFocus={q.explanation === undefined}
+              maxLength={QUIZ_LIMITS.explanation}
+              value={q.explanation ?? ""}
+              onChange={(e) => quiz.setExplanation(index, e.target.value)}
+              className={textareaFieldClass}
+            />
+          )}
+        </StudioField>
+      ) : (
+        <StudioButton
+          kind="quiet"
+          size="sm"
+          icon={Lightbulb}
+          onClick={() => setExplaining(true)}
+          aria-label={t("explainNamed", { n })}
+          className="justify-self-start"
+        >
+          {t("explain")}
+        </StudioButton>
+      )}
 
       {problems.length > 0 && (
         <ul

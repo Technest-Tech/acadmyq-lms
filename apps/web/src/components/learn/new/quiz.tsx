@@ -1,9 +1,10 @@
 "use client";
 
-import { CheckCircle2, RotateCw, XCircle } from "lucide-react";
+import { CheckCircle2, ListChecks, RotateCw, XCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { LearnButton, LearnChip, LearnNote, LearnSkeleton } from "@/components/learn/new/ui";
+import { LearnQuizAttempts, LearnQuizReview } from "@/components/learn/new/quiz-review";
 import { showQuizNotice, useQuiz, type QuizProps } from "@/components/learn/use-quiz";
 import type { LearnQuizPayload } from "@/lib/learn-api";
 import { formatNumber } from "@/lib/money";
@@ -42,6 +43,10 @@ export function LearnQuiz({ solid = false, ...props }: QuizProps & { solid?: boo
     );
   }
 
+  if (quiz.review !== null) {
+    return <LearnQuizReview paper={quiz.review} onBack={quiz.closeReview} />;
+  }
+
   if (result !== null) {
     return (
       <Outcome
@@ -56,18 +61,41 @@ export function LearnQuiz({ solid = false, ...props }: QuizProps & { solid?: boo
             kind="outline"
             size="md"
             icon={RotateCw}
-            loading={quiz.busy}
+            disabled={quiz.busy}
             onClick={quiz.start}
           >
             {t("quiz.retry")}
           </LearnButton>
         )}
+        {result.can_review && (
+          <LearnButton
+            kind="outline"
+            size="md"
+            icon={ListChecks}
+            disabled={quiz.busy}
+            onClick={() => quiz.openReview(result.attempt_id)}
+          >
+            {t("quiz.review.open")}
+          </LearnButton>
+        )}
+        {quiz.error && <LearnNote tone="bad">{quiz.error}</LearnNote>}
       </Outcome>
     );
   }
 
   if (attempt === null) {
-    return <Standing quiz={quiz} data={data} solid={solid} />;
+    return (
+      <>
+        <Standing quiz={quiz} data={data} solid={solid} />
+        <LearnQuizAttempts
+          attempts={data.attempts}
+          used={data.quiz.attempts_used}
+          canReview={data.quiz.can_review}
+          busy={quiz.busy}
+          onReview={quiz.openReview}
+        />
+      </>
+    );
   }
 
   return (
@@ -266,7 +294,9 @@ function Outcome({
       />
       <p className="font-learn mt-3 text-xl font-bold">{title}</p>
       {text && <p className="mt-1.5 leading-relaxed">{text}</p>}
-      {children && <div className="mt-5 flex justify-center">{children}</div>}
+      {children && (
+        <div className="mt-5 flex flex-wrap justify-center gap-3 empty:hidden">{children}</div>
+      )}
     </div>
   );
 }

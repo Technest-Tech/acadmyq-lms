@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\Quizzes\QuizAttempts;
+use App\Services\Lms\Quizzes\QuizSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -51,6 +52,12 @@ final class QuizController extends Controller
         return response()->json(QuizAttempts::submit(...$sitting, ...$this->answers($request)));
     }
 
+    /** GET /api/learn/lessons/{id}/quiz/attempts/{attempt} — one of their papers, with its right answers. */
+    public function review(string $lessonId, string $attemptId): JsonResponse
+    {
+        return response()->json(['attempt' => QuizAttempts::review(...$this->sitting($lessonId), attemptId: $attemptId)]);
+    }
+
     // ── internals ────────────────────────────────────────────────────────────
 
     /** @return array{0: ?string, 1: list<array<string,mixed>>} the attempt, and answers to its questions */
@@ -85,7 +92,7 @@ final class QuizController extends Controller
         }
         $this->assertEnrolled((string) $lesson->course_id);
 
-        $quiz = DB::table('quizzes')->where('academy_id', $academyId)->where('id', $lesson->quiz_id)->first(QuizAttempts::QUIZ);
+        $quiz = DB::table('quizzes')->where('academy_id', $academyId)->where('id', $lesson->quiz_id)->first(QuizSettings::COLUMNS);
         if ($quiz === null) {
             abort(404, 'Quiz not found.');
         }

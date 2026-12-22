@@ -8,6 +8,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
 use App\Services\Lms\Quizzes\QuizPaper;
 use App\Services\Lms\Quizzes\QuizQuestions;
+use App\Services\Lms\Quizzes\QuizReview;
+use App\Services\Lms\Quizzes\QuizSettings;
 use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -131,21 +133,17 @@ final class QuizController extends Controller
             ->where('qa.academy_id', $academyId)
             ->where('qa.quiz_id', $id)
             ->whereNotNull('qa.submitted_at')
-            ->orderByDesc('qa.submitted_at')
+            ->orderByDesc('qa.submitted_at')->orderByDesc('qa.id')
             ->limit(self::RESULTS_LIMIT)
             ->get([
                 'qa.id', 'qa.score', 'qa.passed', 'qa.started_at', 'qa.submitted_at',
-                'l.id as learner_id', 'l.full_name', 'l.email',
+                'l.id as learner_id', 'l.full_name', 'l.email', DB::raw('qa.paper is not null as has_paper'),
             ])
-            ->map(fn (object $a): array => [
-                'id' => (string) $a->id,
+            ->map(fn (object $a): array => QuizReview::line($a) + [
                 'learner_id' => (string) $a->learner_id,
                 'learner_name' => (string) $a->full_name,
                 'learner_email' => (string) $a->email,
-                'score' => $a->score !== null ? (int) $a->score : null,
-                'passed' => (bool) $a->passed,
                 'started_at' => $this->iso($a->started_at),
-                'submitted_at' => $this->iso($a->submitted_at),
             ]);
 
         $attemptCount = (int) ($summary->attempts ?? 0);
@@ -184,17 +182,14 @@ final class QuizController extends Controller
         $academyId = $this->currentAcademyId();
         $this->findCourse($courseId);
 
-        $data = $request->validate($this->metaRules());
+        $data = $request->validate(QuizSettings::rules());
 
         $quizId = (string) Str::uuid();
         DB::table('quizzes')->insert([
             'id' => $quizId,
             'academy_id' => $academyId,
             'course_id' => $courseId,
-            'title' => $data['title'] ?? null,
-            'pass_mark' => $data['pass_mark'] ?? 60,
-            'max_attempts' => $data['max_attempts'] ?? null,
-        ]);
+        ] + QuizSettings::columns($data) + ['pass_mark' => 60]);
 
         Audit::log('quiz.create', 'quiz', $quizId, $academyId, $this->ctx()->userId, $this->ctx()->role,
             after: ['course_id' => $courseId]);
@@ -222,17 +217,12 @@ final class QuizController extends Controller
         $academyId = $this->currentAcademyId();
         $this->findQuiz($courseId, $id);
 
-        $data = $request->validate($this->metaRules() + QuizQuestions::rules());
+        $data = $request->validate(QuizSettings::rules() + QuizQuestions::rules());
         if (array_key_exists('questions', $data)) {
             QuizQuestions::check($data['questions']);
         }
 
-        $meta = [];
-        foreach (['title', 'pass_mark', 'max_attempts'] as $field) {
-            if (array_key_exists($field, $data)) {
-                $meta[$field] = $data[$field];
-            }
-        }
+        $meta = QuizSettings::columns($data);
 
         DB::transaction(function () use ($academyId, $id, $meta, $data): void {
             if ($meta !== []) {
@@ -265,16 +255,6 @@ final class QuizController extends Controller
     }
 
     // ── internals ────────────────────────────────────────────────────────────
-
-    /** @return array<string, list<mixed>> */
-    private function metaRules(): array
-    {
-        return [
-            'title' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'pass_mark' => ['sometimes', 'integer', 'min:0', 'max:100'],
-            'max_attempts' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:100'],
-        ];
-    }
 
     /**
      * How often each question the quiz asks now was answered right, over the handed-in papers that had
@@ -329,13 +309,7 @@ final class QuizController extends Controller
     private function present(object $quiz): array
     {
         return [
-            'quiz' => [
-                'id' => (string) $quiz->id,
-                'course_id' => (string) $quiz->course_id,
-                'title' => $quiz->title,
-                'pass_mark' => (int) $quiz->pass_mark,
-                'max_attempts' => $quiz->max_attempts !== null ? (int) $quiz->max_attempts : null,
-            ],
+            'quiz' => QuizSettings::present($quiz),
             'questions' => array_map(fn (array $q): array => [
                 'options' => array_map(fn (array $o): array => [
                     'id' => $o['id'], 'text' => $o['text'], 'is_correct' => $o['correct'],

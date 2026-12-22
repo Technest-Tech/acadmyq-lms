@@ -721,9 +721,42 @@ export interface LearnQuizPayload {
     best_score: number | null;
     /** Whether the server would open a paper now (or go on with the open one). */
     can_start: boolean;
+    /** Whether the trainer lets them see the right answers by now. */
+    can_review: boolean;
   };
   /** The paper this learner has open, on whichever device they opened it. */
   attempt: LearnQuizAttempt | null;
+  /** The papers they handed in, newest first. */
+  attempts: QuizAttemptLine[];
+}
+
+/** One handed-in attempt in a list, for the learner and for the trainer. */
+export interface QuizAttemptLine {
+  id: string;
+  score: number | null;
+  passed: boolean;
+  submitted_at: string | null;
+  /** False for one from before papers were kept: it has a score and nothing to open. */
+  has_paper: boolean;
+}
+
+/** One question of a handed-in paper, as it was asked, answered and marked. */
+export interface QuizPaperQuestion {
+  id: string;
+  prompt: string;
+  type: LearnQuestionType;
+  points: number;
+  points_earned: number;
+  is_correct: boolean;
+  explanation: string | null;
+  options: Array<{ id: string; text: string; correct: boolean; chosen: boolean }>;
+}
+
+/** A handed-in paper with its right answers. */
+export interface QuizPaper extends QuizAttemptLine {
+  started_at: string;
+  pass_mark: number | null;
+  questions: QuizPaperQuestion[];
 }
 
 export interface LearnQuizResult {
@@ -734,6 +767,7 @@ export interface LearnQuizResult {
   attempts_left: number | null;
   max_attempts: number | null;
   can_start: boolean;
+  can_review: boolean;
   certificate: { serial: string } | null;
 }
 
@@ -781,6 +815,15 @@ export function learnSubmitQuiz(
     method: "POST",
     body: JSON.stringify({ attempt_id: attemptId, answers }),
   });
+}
+
+/** One of their own handed-in papers, with the right answers. */
+export function learnQuizPaper(
+  academy: string,
+  lessonId: string,
+  attemptId: string,
+): Promise<{ attempt: QuizPaper }> {
+  return learnFetch(academy, `/lessons/${lessonId}/quiz/attempts/${attemptId}`);
 }
 
 export function learnCertificate(academy: string, slug: string): Promise<LearnCertificate> {

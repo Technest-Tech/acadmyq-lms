@@ -13,6 +13,7 @@ import {
   type LearnerDevice,
   type LearnerEnrollment,
   type LearnerProduct,
+  type LearnerQuiz,
 } from "@/lib/api";
 import { exportRowsToExcel } from "@/lib/export-excel";
 import { courseError } from "./course-errors";
@@ -147,6 +148,7 @@ export function useLearnerAccess(learnerId: string | null, { onChanged }: { onCh
   const [learner, setLearner] = useState<Awaited<ReturnType<typeof getCourseLearner>>["learner"] | null>(null);
   const [enrollments, setEnrollments] = useState<LearnerEnrollment[]>([]);
   const [products, setProducts] = useState<LearnerProduct[]>([]);
+  const [quizzes, setQuizzes] = useState<LearnerQuiz[]>([]);
   /** Null until read, and from a server that does not send them. */
   const [devices, setDevices] = useState<{ list: LearnerDevice[]; limit: number | null } | null>(null);
   const [devicesReset, setDevicesReset] = useState(false);
@@ -160,6 +162,7 @@ export function useLearnerAccess(learnerId: string | null, { onChanged }: { onCh
     setLearner(null);
     setEnrollments([]);
     setProducts([]);
+    setQuizzes([]);
     setDevices(null);
     setDevicesReset(false);
     setError(null);
@@ -175,6 +178,7 @@ export function useLearnerAccess(learnerId: string | null, { onChanged }: { onCh
         setLearner(r.learner);
         setEnrollments(r.enrollments);
         setProducts(r.products ?? []);
+        setQuizzes(r.quizzes ?? []);
         setDevices(r.devices ? { list: r.devices, limit: r.max_devices ?? null } : null);
         setLoadFailed(false);
       })
@@ -207,6 +211,7 @@ export function useLearnerAccess(learnerId: string | null, { onChanged }: { onCh
     learner,
     enrollments,
     products,
+    quizzes,
     devices,
     /** They were signed out everywhere from this window, just now. */
     devicesReset,

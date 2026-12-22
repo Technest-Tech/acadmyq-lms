@@ -374,7 +374,7 @@ describe("a lesson's questions", () => {
     serve(
       detailFixture({}, [{ id: "s1", title: "Basics", position: 0, lessons: [lessonFixture("l1", { type: "QUIZ", quiz_id: "q1", title: "Final test" })] }]),
     );
-    vi.mocked(api.getQuiz).mockResolvedValue({ quiz: { id: "q1", course_id: "c1", title: null, pass_mark: 60, max_attempts: null }, questions: [] });
+    vi.mocked(api.getQuiz).mockResolvedValue({ quiz: { id: "q1", course_id: "c1", title: null, pass_mark: 60, max_attempts: null, show_answers: "NEVER" }, questions: [] });
     const user = await open();
     await user.click(screen.getByRole("button", { name: C.quiz.build }));
     expect(await screen.findByRole("dialog", { name: "Final test" })).toBeInTheDocument();

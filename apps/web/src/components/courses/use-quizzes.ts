@@ -4,8 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ApiError,
   deleteQuiz,
+  deleteQuizAttempt,
+  getQuizAttempt,
   getQuizResults,
+  giveExtraAttempt,
   listQuizzes,
+  type QuizAttemptDetail,
   type QuizResults,
   type QuizRow,
 } from "@/lib/api";
@@ -140,4 +144,54 @@ export function useQuizResults(quizId: string, { enabled = true }: { enabled?: b
   }, [quizId, enabled, refreshToken]);
 
   return { data, loading, failed, notFound, dismissFailed: () => setFailed(false), refresh };
+}
+
+/** One learner's handed-in paper, and what the trainer may do about it. */
+export function useQuizAttempt(attemptId: string) {
+  const [data, setData] = useState<QuizAttemptDetail | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [token, setToken] = useState(0);
+
+  useEffect(() => {
+    let alive = true;
+    setData(null);
+    setFailed(false);
+    getQuizAttempt(attemptId)
+      .then((r) => alive && setData(r.attempt))
+      .catch(() => alive && setFailed(true));
+    return () => {
+      alive = false;
+    };
+  }, [attemptId, token]);
+
+  /** Resolves to whether it was done. */
+  async function run(act: () => Promise<void>): Promise<boolean> {
+    setBusy(true);
+    try {
+      await act();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return {
+    data,
+    failed,
+    busy,
+    reload: () => setToken((n) => n + 1),
+    giveExtra: () =>
+      run(async () => {
+        if (data === null) return;
+        const tries = await giveExtraAttempt(data.quiz_id, data.learner.id);
+        setData((d) => d && { ...d, ...tries });
+      }),
+    remove: () =>
+      run(async () => {
+        await deleteQuizAttempt(attemptId);
+      }),
+  };
 }

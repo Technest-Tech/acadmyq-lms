@@ -9,6 +9,7 @@ use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
 use App\Services\Lms\Capacity;
 use App\Services\Lms\CourseCompletion;
 use App\Services\Lms\LearnerDevices;
+use App\Services\Lms\Quizzes\QuizAttempts;
 use App\Support\Audit;
 use App\Support\Lms\WatchSettings;
 use Illuminate\Http\JsonResponse;
@@ -133,6 +134,8 @@ final class LearnerAdminController extends Controller
             ],
             'enrollments' => $enrollments,
             'products' => $products,
+            // The papers are the courses' business: whoever may not read the courses does not see them.
+            'quizzes' => Gate::allows('course.read') ? QuizAttempts::ofLearner($academyId, $id) : [],
             'devices' => app(LearnerDevices::class)->of($id),
             'max_devices' => WatchSettings::of($academyId)['max_devices'],
         ]);

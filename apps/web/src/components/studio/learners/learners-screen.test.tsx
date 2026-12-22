@@ -10,6 +10,7 @@ import { StudioDataContext, type StudioData } from "../studio-data";
 import { dashboardFixture, newAccountSetup, STUDIO_CAPABILITIES, TRAINER_PERMISSIONS } from "../testing";
 import { StudioLearnersScreen } from "./learners-screen";
 import { learnerDetailFixture, learnerRowFixture } from "./testing";
+import { attemptFixture } from "../quizzes/testing";
 
 // The studio's learners: who signed up, how far they got, and access taken back, returned or
 // blocked by the person who may, with the plan's seats counted the way the server counts them.
@@ -30,6 +31,8 @@ vi.mock("@/lib/api", async (importActual) => ({
   setEnrollmentStatus: vi.fn(),
   setProductAccess: vi.fn(),
   resetLearnerDevices: vi.fn(),
+  getQuizAttempt: vi.fn(),
+  deleteQuizAttempt: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -294,5 +297,50 @@ describe("a learner's devices", () => {
 
     expect(await within(dialog).findByTestId("studio-learner-devices")).toHaveTextContent("Allowed: No limit");
     expect(within(dialog).queryByTestId("studio-learner-devices-reset")).toBeNull();
+  });
+});
+
+describe("a learner's quizzes", () => {
+  const quiz = {
+    id: "q1",
+    title: null,
+    lesson_title: "Unit test",
+    course_title: "Tajweed basics",
+    passed: false,
+    best_score: 33,
+    attempts_used: 1,
+    attempts_left: 2,
+    max_attempts: 3,
+    attempts: [{ id: "a1", score: 33, passed: false, submitted_at: "2026-12-20T10:00:00Z", has_paper: true }],
+  };
+
+  it("lists them, opens a paper in the window's place, and comes back to the learner", async () => {
+    vi.mocked(api.getCourseLearner)
+      .mockResolvedValueOnce(learnerDetailFixture({ quizzes: [quiz] }))
+      .mockResolvedValue(learnerDetailFixture({ quizzes: [] }));
+    vi.mocked(api.getQuizAttempt).mockResolvedValue({ attempt: attemptFixture() });
+    vi.mocked(api.deleteQuizAttempt).mockResolvedValue({ ok: true });
+    wrap();
+    const { user, dialog } = await open();
+
+    const quizzes = await within(dialog).findByTestId("studio-learner-quizzes");
+    expect(quizzes).toHaveTextContent("Unit test");
+    expect(quizzes).toHaveTextContent("Attempts: 1 of 3");
+    await user.click(within(quizzes).getByRole("button"));
+    await screen.findByTestId("quiz-paper");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+
+    await user.click(screen.getByTestId("delete-attempt"));
+    await user.click(screen.getByTestId("confirm-delete-attempt"));
+    await screen.findByTestId("studio-learner");
+    await waitFor(() => expect(screen.queryByTestId("studio-learner-quizzes")).toBeNull());
+    expect(api.deleteQuizAttempt).toHaveBeenCalledWith("a1");
+  });
+
+  it("says nothing of quizzes to someone with none", async () => {
+    wrap();
+    const { dialog } = await open();
+    await within(dialog).findByText("Workbook");
+    expect(within(dialog).queryByTestId("studio-learner-quizzes")).toBeNull();
   });
 });

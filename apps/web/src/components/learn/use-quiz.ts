@@ -6,12 +6,14 @@ import { learnError } from "@/components/learn/learn-errors";
 import {
   learnErrorCode,
   learnQuiz,
+  learnQuizPaper,
   learnSaveQuizAnswers,
   learnStartQuiz,
   learnSubmitQuiz,
   type LearnQuizAnswer,
   type LearnQuizPayload,
   type LearnQuizResult,
+  type QuizPaper,
 } from "@/lib/learn-api";
 
 export interface QuizProps {
@@ -48,6 +50,8 @@ export function useQuiz({
   const [result, setResult] = useState<LearnQuizResult | null>(null);
   /** Said above the questions: why they are not the ones that were there, or that these are half done. */
   const [notice, setNotice] = useState<string | null>(null);
+  /** A handed-in paper they are reading. */
+  const [review, setReview] = useState<QuizPaper | null>(null);
 
   /** The answers not kept yet, by question, and the paper they belong to. */
   const unsaved = useRef<Answers>({});
@@ -69,6 +73,7 @@ export function useQuiz({
   const load = useCallback(async () => {
     setNotice(null);
     setResult(null);
+    setReview(null);
     setError(null);
     setData(null);
     try {
@@ -96,6 +101,20 @@ export function useQuiz({
       const { attempt } = await learnStartQuiz(academy, lessonId);
       setResult(null);
       open({ ...data, attempt });
+    } catch (e) {
+      setError(learnError(e, tLearn, t("error")));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Opens one of their handed-in papers, with the right answers. */
+  async function openReview(id: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      setReview((await learnQuizPaper(academy, lessonId, id)).attempt);
     } catch (e) {
       setError(learnError(e, tLearn, t("error")));
     } finally {
@@ -217,6 +236,9 @@ export function useQuiz({
     canSubmit: !busy && answeredAll,
     /** Tries left with the open paper among them; null when there is no limit. */
     attemptsLeft: data?.quiz.attempts_left ?? null,
+    review,
+    openReview: (id: string) => void openReview(id),
+    closeReview: () => setReview(null),
     canRetry: result !== null && !result.passed && result.can_start,
   };
 }

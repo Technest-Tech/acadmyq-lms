@@ -26,6 +26,7 @@ final class QuizQuestions
             'questions.*.prompt' => ['required', 'string', 'max:2000'],
             'questions.*.type' => ['required', 'in:'.implode(',', QuestionGrader::TYPES)],
             'questions.*.points' => ['sometimes', 'integer', 'min:1', 'max:100'],
+            'questions.*.explanation' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'questions.*.options' => ['required', 'array', 'min:2', 'max:10'],
             'questions.*.options.*.id' => ['sometimes', 'nullable', 'uuid', 'distinct'],
             'questions.*.options.*.text' => ['required', 'string', 'max:1000'],
@@ -73,6 +74,10 @@ final class QuizQuestions
                 'position' => $i,
                 'archived_at' => null,
             ];
+            // Left out by a page that does not have the field: what is there stays.
+            if (array_key_exists('explanation', $question)) {
+                $row['explanation'] = trim((string) $question['explanation']) ?: null;
+            }
             if ($id !== null) {
                 DB::table('quiz_questions')->where('academy_id', $academyId)->where('id', $id)->update($row + ['updated_at' => now()]);
             } else {

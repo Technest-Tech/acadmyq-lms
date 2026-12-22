@@ -6,7 +6,7 @@ import enMessages from "../../../../messages/en.json";
 import { filled, renderInStudio } from "../testing-ui";
 import { StudioQuizResults } from "./quiz-results-screen";
 import { StudioQuizzesScreen } from "./quizzes-screen";
-import { quizDetailFixture, quizFixture, resultsFixture } from "./testing";
+import { attemptFixture, quizDetailFixture, quizFixture, resultsFixture } from "./testing";
 
 const push = vi.fn();
 const router = { push: (href: string) => push(href) };
@@ -25,9 +25,15 @@ vi.mock("@/lib/api", async (importActual) => ({
   getQuiz: vi.fn(),
   saveQuiz: vi.fn(),
   deleteQuiz: vi.fn(),
+  getQuizAttempt: vi.fn(),
+  deleteQuizAttempt: vi.fn(),
+  giveExtraAttempt: vi.fn(),
+  listQuizAttempts: vi.fn(),
 }));
+vi.mock("@/lib/export-excel", () => ({ exportRowsToExcel: vi.fn() }));
 
 import * as api from "@/lib/api";
+import * as excel from "@/lib/export-excel";
 
 const S = enMessages.studio.quizzes;
 const OLD = enMessages.courses.quizzes;
@@ -69,6 +75,13 @@ beforeEach(() => {
   vi.mocked(api.saveQuiz).mockResolvedValue({ ok: true });
   vi.mocked(api.deleteQuiz).mockResolvedValue({ ok: true });
   vi.mocked(api.getQuizResults).mockResolvedValue(resultsFixture());
+  vi.mocked(api.getQuizAttempt).mockResolvedValue({ attempt: attemptFixture() });
+  vi.mocked(api.deleteQuizAttempt).mockResolvedValue({ ok: true });
+  vi.mocked(api.giveExtraAttempt).mockResolvedValue({
+    attempts_used: 3,
+    attempts_left: 1,
+    max_attempts: 4,
+  });
 });
 
 describe("the list of quizzes", () => {
@@ -222,5 +235,100 @@ describe("one quiz's results", () => {
     await user.click(screen.getByTestId("save-quiz"));
     expect(await screen.findByTestId("quiz-results-alert")).toBeInTheDocument();
     expect(api.getQuizResults).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("one learner's paper", () => {
+  const P = S.paper;
+  async function read(permissions?: string[]) {
+    const user = userEvent.setup();
+    renderInStudio(<StudioQuizResults quizId="q1" />, permissions && { permissions });
+    const attempts = within(await screen.findByTestId("quiz-attempts-table"));
+    await user.click(
+      attempts.getByRole("button", { name: filled(P.openNamed, { name: "Mona Adel" }) }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Mona Adel" });
+    await within(dialog).findByTestId("quiz-paper");
+    return { user, dialog: within(dialog) };
+  }
+
+  it("shows what they answered, what was right, and what it earned", async () => {
+    const { dialog } = await read();
+    expect(api.getQuizAttempt).toHaveBeenCalledWith("a1");
+    expect(dialog.getByText("4").closest("li")).toHaveTextContent(P.chosenRight);
+    expect(dialog.getByText("2").closest("li")).toHaveTextContent(P.correct);
+    expect(dialog.getByText(new RegExp(P.unanswered))).toBeInTheDocument();
+    expect(dialog.getByText("Two pairs make four.")).toBeInTheDocument();
+    expect(dialog.getByText("0 of 2")).toBeInTheDocument();
+    expect(dialog.getByText("Attempts: 3 of 3")).toBeInTheDocument();
+  });
+
+  it("gives them one more try and says what they have now", async () => {
+    const { user, dialog } = await read();
+    await user.click(dialog.getByTestId("give-extra-attempt"));
+    expect(api.giveExtraAttempt).toHaveBeenCalledWith("q1", "p1");
+    expect(await dialog.findByText(P.given)).toBeInTheDocument();
+    expect(dialog.getByText(/Attempts: 3 of 4/)).toBeInTheDocument();
+  });
+
+  it("deletes the attempt only when sure, then reads the results again", async () => {
+    const { user, dialog } = await read();
+    await user.click(dialog.getByTestId("delete-attempt"));
+    expect(dialog.getByText(P.deleteWarning)).toBeInTheDocument();
+    expect(api.deleteQuizAttempt).not.toHaveBeenCalled();
+    await user.click(dialog.getByTestId("confirm-delete-attempt"));
+
+    expect(await screen.findByTestId("quiz-results-alert")).toHaveTextContent(P.deleted);
+    expect(api.deleteQuizAttempt).toHaveBeenCalledWith("a1");
+    expect(api.getQuizResults).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers no extra try where there is no limit, and says when a paper was not kept", async () => {
+    vi.mocked(api.getQuizAttempt).mockResolvedValue({
+      attempt: attemptFixture({
+        has_paper: false,
+        questions: [],
+        max_attempts: null,
+        attempts_left: null,
+      }),
+    });
+    const { dialog } = await read();
+    expect(dialog.getByText(P.notKept)).toBeInTheDocument();
+    expect(dialog.queryByTestId("give-extra-attempt")).toBeNull();
+    expect(dialog.getByTestId("delete-attempt")).toBeInTheDocument();
+  });
+
+  it("lets a reader read it and change nothing", async () => {
+    const { dialog } = await read(["course.read"]);
+    expect(dialog.queryByTestId("delete-attempt")).toBeNull();
+    expect(dialog.queryByTestId("give-extra-attempt")).toBeNull();
+  });
+
+  it("puts every attempt in the file, not only the ones on the page", async () => {
+    const [mona] = resultsFixture().attempts;
+    vi.mocked(api.listQuizAttempts).mockResolvedValue({
+      attempts: Array.from({ length: 4 }, (_, i) => ({
+        ...mona!,
+        id: `a${i}`,
+        learner_phone: "+20 100 000 0001",
+      })),
+      truncated: true,
+    });
+    const user = userEvent.setup();
+    renderInStudio(<StudioQuizResults quizId="q1" />);
+    await user.click(await screen.findByTestId("quiz-attempts-export"));
+
+    expect(await screen.findByText(S.file.cut)).toBeInTheDocument();
+    const sheet = vi.mocked(excel.exportRowsToExcel).mock.lastCall![0];
+    expect(sheet.rows).toHaveLength(4);
+    expect(sheet.columns.map((c) => c.value(sheet.rows[0]!))).toEqual([
+      "Mona Adel",
+      "mona@example.com",
+      "+20 100 000 0001",
+      100,
+      S.passed,
+      "Dec 20, 2026, 11:00 PM",
+      "Dec 21, 2026, 1:30 AM",
+    ]);
   });
 });

@@ -12,8 +12,8 @@ use Illuminate\Support\Facades\DB;
  * It holds everything marking and review need, right answers included, so it NEVER leaves the server
  * as it is: {@see forLearner()} is what may be sent.
  *
- * Shape: `{pass_mark, questions: [{id, prompt, type, points, options: [{id, text, correct}]}]}`, in the
- * order it was shown.
+ * Shape: `{pass_mark, questions: [{id, prompt, type, points, explanation, options: [{id, text, correct}]}]}`,
+ * in the order it was shown.
  */
 final class QuizPaper
 {
@@ -49,7 +49,7 @@ final class QuizPaper
     /**
      * The quiz's questions as they stand now, with their options.
      *
-     * @return list<array{id: string, prompt: string, type: string, points: int, options: list<array{id: string, text: string, correct: bool}>}>
+     * @return list<array{id: string, prompt: string, type: string, points: int, explanation: ?string, options: list<array{id: string, text: string, correct: bool}>}>
      */
     public static function questions(string $academyId, string $quizId): array
     {
@@ -58,7 +58,7 @@ final class QuizPaper
             ->where('quiz_id', $quizId)
             ->whereNull('archived_at')
             ->orderBy('position')->orderBy('created_at')
-            ->get(['id', 'prompt', 'type', 'points']);
+            ->get(['id', 'prompt', 'type', 'points', 'explanation']);
 
         $options = DB::table('quiz_options')
             ->where('academy_id', $academyId)
@@ -73,6 +73,7 @@ final class QuizPaper
             'prompt' => (string) $q->prompt,
             'type' => (string) $q->type,
             'points' => (int) $q->points,
+            'explanation' => $q->explanation,
             'options' => ($options[$q->id] ?? collect())->map(fn (object $o): array => [
                 'id' => (string) $o->id,
                 'text' => (string) $o->text,
