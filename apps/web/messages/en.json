@@ -16001,5 +16001,224 @@
       "saveFailed": "The change was not saved. Check your connection and try again.",
       "loadFailed": "The setting could not be loaded. Try again."
     }
+  },
+  "platform": {
+    "menu": "Menu",
+    "closeMenu": "Close menu",
+    "home": "Today's work",
+    "sections": "Panel sections",
+    "close": "Close",
+    "soon": "Soon",
+    "loading": "Loading…",
+    "newClient": "Add client",
+    "sectionWaiting": "{section}, {count, plural, one {{n} item} other {{n} items}}",
+    "group": {
+      "workspace": "Workspace",
+      "business": "Business",
+      "company": "Company"
+    },
+    "section": {
+      "today": "Today's work",
+      "performance": "Company performance",
+      "clients": "Clients",
+      "products": "Products",
+      "subscriptions": "Subscriptions",
+      "sales": "Sales & marketing",
+      "accounts": "Accounts",
+      "support": "Support",
+      "team": "Team & payroll",
+      "operations": "Operations & settings",
+      "assistant": "Assistant"
+    },
+    "tabs": {
+      "leads": "Leads",
+      "demos": "Demo bookings",
+      "tickets": "Support tickets",
+      "helpCentre": "Help centre",
+      "health": "System health",
+      "users": "Users",
+      "audit": "Activity log",
+      "settings": "General settings"
+    },
+    "scopeLabel": "Scope",
+    "scopeSoon": "This page shows the whole company. Choosing a scope here is coming soon.",
+    "scope": {
+      "all": "Whole company",
+      "quran": "Quran academies",
+      "centre": "Centres & training",
+      "courses": "Course platforms",
+      "whatsapp": "WhatsApp"
+    },
+    "start": {
+      "on": "Start screen",
+      "set": "Make it my start screen"
+    },
+    "source": {
+      "clients": "clients",
+      "attention": "client health",
+      "health": "system health",
+      "dues": "dues and proofs",
+      "tickets": "support tickets",
+      "leads": "leads",
+      "bookings": "demo bookings",
+      "lms": "course media",
+      "payments": "payments"
+    },
+    "account": {
+      "title": "My account"
+    },
+    "alerts": {
+      "title": "Alerts",
+      "new": "Alerts, {count, plural, one {{n} new} other {{n} new}}",
+      "none": "Nothing needs you right now",
+      "markRead": "Mark all as read"
+    },
+    "finder": {
+      "open": "Find a client, payment, ticket…",
+      "title": "Search this scope",
+      "placeholder": "Name, phone, email, domain, ticket or payment number",
+      "payment": "Payment {amount}",
+      "none": "No matches",
+      "searching": "Searching…",
+      "failed": "Part of the search did not finish. Results may be incomplete.",
+      "kind": {
+        "client": "Client",
+        "ticket": "Ticket",
+        "lead": "Sales",
+        "payment": "Payments",
+        "section": "Section"
+      }
+    },
+    "today": {
+      "hello": "Hello, {name}",
+      "incomplete": "This list is incomplete. Could not load: {parts}.",
+      "retry": "Try again",
+      "stat": {
+        "urgent": "Urgent tasks",
+        "proofs": "Payment proofs",
+        "renewals": "Renewing this week",
+        "owed": "Money owed"
+      },
+      "cash": "{month} income",
+      "cashMore": "Performance details",
+      "services": "Services",
+      "clients": "Clients",
+      "details": "Details",
+      "accounts": "{count, plural, one {{n} account} other {{n} accounts}}",
+      "waiting": "{count, plural, one {{n} needs attention} other {{n} need attention}}",
+      "status": {
+        "ACTIVE": "Active",
+        "TRIAL": "Trial",
+        "SUSPENDED": "Suspended"
+      },
+      "ask": "Sum up today's priorities"
+    },
+    "work": {
+      "list": "Work list",
+      "new": "New task",
+      "newSoon": "Adding your own tasks: coming soon",
+      "show": "Tasks to show",
+      "all": "All",
+      "urgentOnly": "Urgent",
+      "later": "Postponed",
+      "laterSoon": "Postponing a task to a later date is not built yet.",
+      "deptLabel": "Department",
+      "allDepts": "All departments",
+      "none": "No tasks in this list",
+      "more": "Show all tasks ({n})",
+      "less": "Show fewer",
+      "urgent": "Urgent",
+      "today": "Today",
+      "manage": "Manage task: {title}",
+      "manageShort": "Manage task",
+      "owner": "Client",
+      "postpone": "Postpone",
+      "assign": "Assign",
+      "systemName": "System",
+      "dept": {
+        "products": "Products",
+        "support": "Support",
+        "subscriptions": "Subscriptions",
+        "operations": "Operations",
+        "accounts": "Accounts",
+        "sales": "Sales"
+      },
+      "late": "{count, plural, one {{n} day late} other {{n} days late}}",
+      "inDays": "{count, plural, =0 {today} one {tomorrow} other {in {n} days}}",
+      "system": {
+        "database_down": "The database is not answering",
+        "scheduler_never_ran": "Recurring jobs have never run",
+        "scheduler_stopped": "Recurring jobs have stopped",
+        "roll_stale": "The nightly lesson roll is behind",
+        "queue_stuck": "Jobs are piling up unprocessed",
+        "gateway_down": "The WhatsApp gateway is not answering",
+        "task_failed": "Failed: {task}",
+        "task_late": "Did not run on time: {task}",
+        "jobs_failed": "{count, plural, one {{n} job failed} other {{n} jobs failed}} in the last 24 hours"
+      },
+      "title": {
+        "system": "System problem",
+        "lessons_stopped": "New lessons are not being created",
+        "whatsapp_disconnected": "WhatsApp disconnected",
+        "whatsapp_failing": "{count, plural, one {{n} WhatsApp message failed} other {{n} WhatsApp messages failed}}",
+        "storage_full": "Storage is full",
+        "ticket": "Support request",
+        "trial_ended": "Trial has ended",
+        "overdue_lessons": "{count, plural, one {{n} lesson not marked} other {{n} lessons not marked}}",
+        "dues_late": "Collect {amount}",
+        "proof": "Payment proof for {amount}",
+        "proofNoAmount": "Payment proof with no amount",
+        "booking": "Demo today at {time}",
+        "trial_ending": "Trial ending soon",
+        "renewal": "Renewal coming up",
+        "due_soon": "Payment due soon",
+        "lms_period_ended": "Subscription period ended",
+        "lead": "Follow up a lead",
+        "media_failed": "{count, plural, one {{n} video failed to process} other {{n} videos failed to process}}",
+        "storage_near": "Storage is nearly full",
+        "never_signed_in": "Has never signed in",
+        "inactive": "{count, plural, one {No activity for {n} day} other {No activity for {n} days}}"
+      },
+      "action": {
+        "system": "Review job",
+        "lessons_stopped": "Open tools",
+        "whatsapp_disconnected": "Reconnect",
+        "whatsapp_failing": "Review link",
+        "storage_full": "Review storage",
+        "ticket": "Open ticket",
+        "trial_ended": "View subscription",
+        "overdue_lessons": "Open file",
+        "dues_late": "Record payment",
+        "proof": "Review proof",
+        "booking": "Open booking",
+        "trial_ending": "View subscription",
+        "renewal": "View subscription",
+        "due_soon": "View account",
+        "lms_period_ended": "View subscription",
+        "lead": "Follow up",
+        "media_failed": "Review media",
+        "storage_near": "Review storage",
+        "never_signed_in": "Open file",
+        "inactive": "Open file"
+      }
+    },
+    "proof": {
+      "title": "Review payment proof",
+      "owes": "Owes {amount}",
+      "pictureAlt": "Payment proof picture",
+      "noPicture": "Could not load the picture",
+      "explain": "The amount goes to the whole account, and pays the oldest due first.",
+      "approve": "Approve payment",
+      "saving": "Saving…",
+      "cancel": "Cancel",
+      "back": "Back",
+      "reject": "Reject proof",
+      "rejectAsk": "Rejecting leaves what is owed as it is, and records no payment.",
+      "rejectConfirm": "Confirm rejection"
+    },
+    "soonPage": {
+      "team": "The company team's salaries and tasks will be here. The system holds no data for it yet.",
+      "assistant": "An assistant that answers from the panel's own data will be here. It is not connected yet."
+    }
   }
 }

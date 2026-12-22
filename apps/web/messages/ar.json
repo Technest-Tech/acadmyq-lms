@@ -16001,5 +16001,224 @@
       "saveFailed": "لم يُحفظ التغيير. تأكد من اتصالك وحاول مرة أخرى.",
       "loadFailed": "تعذّر تحميل الإعداد. حاول مرة أخرى."
     }
+  },
+  "platform": {
+    "menu": "القائمة",
+    "closeMenu": "إغلاق القائمة",
+    "home": "شغل اليوم",
+    "sections": "أقسام اللوحة",
+    "close": "إغلاق",
+    "soon": "قريبًا",
+    "loading": "جارٍ التحميل…",
+    "newClient": "إضافة عميل",
+    "sectionWaiting": "{section}، {count, plural, one {عنصر واحد} two {عنصران} few {{n} عناصر} many {{n} عنصرًا} other {{n} عنصر}}",
+    "group": {
+      "workspace": "مساحة العمل",
+      "business": "إدارة الأعمال",
+      "company": "الشركة"
+    },
+    "section": {
+      "today": "شغل اليوم",
+      "performance": "أداء الشركة",
+      "clients": "العملاء",
+      "products": "المنتجات",
+      "subscriptions": "الاشتراكات",
+      "sales": "المبيعات والتسويق",
+      "accounts": "الحسابات",
+      "support": "الدعم الفني",
+      "team": "الفريق والرواتب",
+      "operations": "التشغيل والإعدادات",
+      "assistant": "المساعد"
+    },
+    "tabs": {
+      "leads": "فرص البيع",
+      "demos": "حجوزات العروض",
+      "tickets": "تذاكر الدعم",
+      "helpCentre": "مركز المساعدة",
+      "health": "صحة النظام",
+      "users": "المستخدمون",
+      "audit": "سجل العمليات",
+      "settings": "إعدادات عامة"
+    },
+    "scopeLabel": "نطاق الإدارة",
+    "scopeSoon": "هذه الصفحة تعرض كل الشركة. اختيار النطاق هنا قريبًا.",
+    "scope": {
+      "all": "كل الشركة",
+      "quran": "أكاديميات القرآن",
+      "centre": "السناتر والتدريب",
+      "courses": "منصات الكورسات",
+      "whatsapp": "واتساب"
+    },
+    "start": {
+      "on": "شاشة البداية",
+      "set": "اعتمادها كبداية"
+    },
+    "source": {
+      "clients": "العملاء",
+      "attention": "حالة العملاء",
+      "health": "صحة النظام",
+      "dues": "المستحقات والإثباتات",
+      "tickets": "تذاكر الدعم",
+      "leads": "فرص البيع",
+      "bookings": "حجوزات العروض",
+      "lms": "وسائط الكورسات",
+      "payments": "المدفوعات"
+    },
+    "account": {
+      "title": "حسابي"
+    },
+    "alerts": {
+      "title": "التنبيهات",
+      "new": "التنبيهات، {count, plural, one {واحد جديد} two {اثنان جديدان} few {{n} جديدة} many {{n} جديدًا} other {{n} جديد}}",
+      "none": "مفيش تنبيهات حالية",
+      "markRead": "تحديد الكل كمقروء"
+    },
+    "finder": {
+      "open": "ابحث عن عميل، دفعة، تذكرة…",
+      "title": "بحث في النطاق الحالي",
+      "placeholder": "اسم، هاتف، بريد، نطاق أو رقم تذكرة أو دفعة",
+      "payment": "دفعة {amount}",
+      "none": "لا توجد نتائج مطابقة",
+      "searching": "جارٍ البحث…",
+      "failed": "جزء من البحث لم يكتمل. النتائج قد تكون ناقصة.",
+      "kind": {
+        "client": "عميل",
+        "ticket": "تذكرة",
+        "lead": "مبيعات",
+        "payment": "المدفوعات",
+        "section": "قسم"
+      }
+    },
+    "today": {
+      "hello": "أهلًا، {name}",
+      "incomplete": "القائمة ناقصة. لم نتمكن من تحميل: {parts}.",
+      "retry": "إعادة المحاولة",
+      "stat": {
+        "urgent": "مهام عاجلة",
+        "proofs": "إثباتات دفع",
+        "renewals": "تجديد خلال أسبوع",
+        "owed": "مبالغ مستحقة"
+      },
+      "cash": "تحصيل {month}",
+      "cashMore": "تفاصيل الأداء",
+      "services": "حالة الخدمات",
+      "clients": "حالة العملاء",
+      "details": "التفاصيل",
+      "accounts": "{count, plural, one {حساب واحد} two {حسابان} few {{n} حسابات} many {{n} حسابًا} other {{n} حساب}}",
+      "waiting": "{count, plural, one {{n} يحتاج متابعة} other {{n} تحتاج متابعة}}",
+      "status": {
+        "ACTIVE": "نشط",
+        "TRIAL": "تجريبي",
+        "SUSPENDED": "موقوف"
+      },
+      "ask": "لخّص لي أولويات اليوم"
+    },
+    "work": {
+      "list": "قائمة العمل",
+      "new": "مهمة جديدة",
+      "newSoon": "إضافة مهمة من عندك: قريبًا",
+      "show": "عرض المهام",
+      "all": "الكل",
+      "urgentOnly": "العاجلة",
+      "later": "المؤجلة",
+      "laterSoon": "تأجيل المهام لموعد لاحق لم يُضف بعد.",
+      "deptLabel": "القسم",
+      "allDepts": "كل الأقسام",
+      "none": "لا توجد مهام في هذه القائمة",
+      "more": "عرض كل المهام ({n})",
+      "less": "عرض أقل",
+      "urgent": "عاجل",
+      "today": "اليوم",
+      "manage": "إدارة المهمة: {title}",
+      "manageShort": "إدارة المهمة",
+      "owner": "العميل",
+      "postpone": "تأجيل لموعد",
+      "assign": "إسناد المهمة",
+      "systemName": "النظام",
+      "dept": {
+        "products": "المنتجات",
+        "support": "الدعم",
+        "subscriptions": "الاشتراكات",
+        "operations": "التشغيل",
+        "accounts": "الحسابات",
+        "sales": "المبيعات"
+      },
+      "late": "متأخر {count, plural, one {يومًا واحدًا} two {يومين} few {{n} أيام} many {{n} يومًا} other {{n} يوم}}",
+      "inDays": "{count, plural, =0 {اليوم} one {غدًا} two {بعد يومين} few {بعد {n} أيام} many {بعد {n} يومًا} other {بعد {n} يوم}}",
+      "system": {
+        "database_down": "قاعدة البيانات لا تستجيب",
+        "scheduler_never_ran": "المهام الدورية لم تعمل ولا مرة",
+        "scheduler_stopped": "المهام الدورية متوقفة",
+        "roll_stale": "إنشاء الحصص الليلي متأخر",
+        "queue_stuck": "المهام متراكمة ولا تُنفّذ",
+        "gateway_down": "بوابة واتساب لا تستجيب",
+        "task_failed": "تعثّر: {task}",
+        "task_late": "لم تعمل في موعدها: {task}",
+        "jobs_failed": "{count, plural, one {مهمة فشلت} two {مهمتان فشلتا} few {{n} مهام فشلت} many {{n} مهمة فشلت} other {{n} مهمة فشلت}} آخر 24 ساعة"
+      },
+      "title": {
+        "system": "مشكلة في النظام",
+        "lessons_stopped": "توقّف إنشاء الحصص الجديدة",
+        "whatsapp_disconnected": "انقطع اتصال واتساب",
+        "whatsapp_failing": "{count, plural, one {رسالة واتساب فشلت} two {رسالتا واتساب فشلتا} few {{n} رسائل واتساب فشلت} many {{n} رسالة واتساب فشلت} other {{n} رسالة واتساب فشلت}}",
+        "storage_full": "امتلأت مساحة التخزين",
+        "ticket": "طلب دعم",
+        "trial_ended": "انتهت الفترة التجريبية",
+        "overdue_lessons": "{count, plural, one {حصة واحدة لم تُسجَّل} two {حصتان لم تُسجَّلا} few {{n} حصص لم تُسجَّل} many {{n} حصة لم تُسجَّل} other {{n} حصة لم تُسجَّل}}",
+        "dues_late": "تحصيل {amount}",
+        "proof": "إثبات دفع بقيمة {amount}",
+        "proofNoAmount": "إثبات دفع بدون مبلغ",
+        "booking": "موعد عرض اليوم {time}",
+        "trial_ending": "التجربة تنتهي قريبًا",
+        "renewal": "موعد التجديد قريب",
+        "due_soon": "دفعة مستحقة قريبًا",
+        "lms_period_ended": "انتهت فترة الاشتراك",
+        "lead": "متابعة فرصة بيع",
+        "media_failed": "{count, plural, one {فيديو تعثّر تحويله} two {فيديوهان تعثّر تحويلهما} few {{n} فيديوهات تعثّر تحويلها} many {{n} فيديو تعثّر تحويله} other {{n} فيديو تعثّر تحويله}}",
+        "storage_near": "اقتربت المساحة من الحد",
+        "never_signed_in": "لم يسجل الدخول حتى الآن",
+        "inactive": "{count, plural, one {لا نشاط منذ يوم} two {لا نشاط منذ يومين} few {لا نشاط منذ {n} أيام} many {لا نشاط منذ {n} يومًا} other {لا نشاط منذ {n} يوم}}"
+      },
+      "action": {
+        "system": "مراجعة المهمة",
+        "lessons_stopped": "فتح الأدوات",
+        "whatsapp_disconnected": "إعادة الربط",
+        "whatsapp_failing": "مراجعة الربط",
+        "storage_full": "مراجعة السعة",
+        "ticket": "فتح التذكرة",
+        "trial_ended": "عرض الاشتراك",
+        "overdue_lessons": "فتح الملف",
+        "dues_late": "تسجيل دفعة",
+        "proof": "مراجعة الإثبات",
+        "booking": "فتح الموعد",
+        "trial_ending": "عرض الاشتراك",
+        "renewal": "عرض الاشتراك",
+        "due_soon": "عرض الحساب",
+        "lms_period_ended": "عرض الاشتراك",
+        "lead": "متابعة",
+        "media_failed": "مراجعة الوسائط",
+        "storage_near": "مراجعة السعة",
+        "never_signed_in": "فتح الملف",
+        "inactive": "فتح الملف"
+      }
+    },
+    "proof": {
+      "title": "مراجعة إثبات الدفع",
+      "owes": "المستحق {amount}",
+      "pictureAlt": "صورة إثبات الدفع",
+      "noPicture": "تعذّر تحميل الصورة",
+      "explain": "المبلغ على مستوى الحساب كله، ويُسدد أقدم مستحق أولًا.",
+      "approve": "اعتماد الدفعة",
+      "saving": "جارٍ الحفظ…",
+      "cancel": "إلغاء",
+      "back": "رجوع",
+      "reject": "رفض الإثبات",
+      "rejectAsk": "رفض الإثبات يترك المستحق كما هو، ولا تُسجَّل أي دفعة.",
+      "rejectConfirm": "تأكيد الرفض"
+    },
+    "soonPage": {
+      "team": "رواتب فريق الشركة ومهامه ستكون هنا. لا توجد بيانات له في النظام بعد.",
+      "assistant": "مساعد يجيب عن أسئلتك من بيانات اللوحة سيكون هنا. لم يُربط بعد."
+    }
   }
 }

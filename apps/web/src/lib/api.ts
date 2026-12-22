@@ -694,6 +694,8 @@ export interface ClientDirectoryEntry {
   owner_phone: string | null;
   student_count: number;
   teacher_count: number;
+  /** What kind of school a MANAGEMENT client is: a Quran academy, or a learning centre. */
+  profile?: "QURAN" | "CENTRE";
   /** Is the client using the system? The last sign-in, this month's recorded lessons. */
   last_login_at: string | null;
   lessons_this_month: number;

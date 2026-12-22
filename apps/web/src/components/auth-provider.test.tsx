@@ -131,6 +131,8 @@ describe("AuthProvider — leaving an entered academy", () => {
 
       await waitFor(() => expect(assign).toHaveBeenCalledWith("/admin/clients/acad-7"));
       expect(exitAcademy).toHaveBeenCalledTimes(1);
+      // The next page is the platform's panel: its loading screen is already in the panel's look.
+      expect(localStorage.getItem("acq.workspace")).toBe("platform");
     } finally {
       Object.defineProperty(window, "location", { configurable: true, value: original });
     }
@@ -145,6 +147,21 @@ describe("AuthProvider: which digits the workspace writes", () => {
     permissions: ["course.read"],
     capabilities,
     locale: "ar",
+  });
+
+  it("writes 0-9 for the Super Admin's own panel, and the academy's digits once inside one", async () => {
+    const admin = { ...me([]), role: "SUPER_ADMIN", permissions: ["academy.read"], capabilities: null };
+    getMe.mockResolvedValue({ ...admin, academyId: null });
+    const panel = renderApp();
+    await screen.findByTestId("sidebar");
+    expect(new Intl.NumberFormat(numeralLocale("ar")).format(27)).toBe("27");
+    panel.unmount();
+
+    getMe.mockResolvedValue({ ...admin, capabilities: [] });
+    renderApp();
+    await screen.findByTestId("sidebar");
+    expect(new Intl.NumberFormat(numeralLocale("ar")).format(27)).toBe("٢٧");
+    setLatinDigits(false);
   });
 
   it("writes 0-9 for a course platform and keeps Arabic digits for a school", async () => {

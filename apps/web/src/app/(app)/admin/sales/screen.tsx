@@ -2,7 +2,7 @@
 
 import { BellRing, Loader2, MessageCircle, Plus } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { LeadDetail } from "@/components/admin/sales/lead-detail";
 import { whatsappLink } from "@/components/admin/sales/helpers";
 import { NewLeadModal } from "@/components/admin/sales/new-lead-modal";
@@ -10,10 +10,12 @@ import { StatusChip, type ChipTone } from "@/components/admin/status-chip";
 import { Button } from "@/components/ui/button";
 import { DataTable, type ColumnDef } from "@/components/ui/data-table";
 import type { DataTableQuery } from "@/lib/api";
+import { numeralLocale } from "@/lib/numerals";
 import {
   SALES_KINDS,
   SALES_SOURCES,
   SALES_STAGES,
+  getSalesLead,
   listSalesLeads,
   type SalesCounts,
   type SalesLead,
@@ -42,7 +44,7 @@ const STAGE_TONE: Record<SalesStage, ChipTone> = {
 
 type TileKey = SalesStage | "due";
 
-export function SalesScreen() {
+export function SalesScreen({ openLead = null }: { openLead?: string | null }) {
   const t = useTranslations("adminSales");
   const locale = useLocale();
   const [counts, setCounts] = useState<SalesCounts | null>(null);
@@ -52,12 +54,24 @@ export function SalesScreen() {
   const [activeTile, setActiveTile] = useState<TileKey | null>(null);
   const [preset, setPreset] = useState<{ values: Record<string, string>; token: number }>({ values: {}, token: 0 });
 
+  // Opened on one lead by a link. One that is gone (deleted since) leaves the page as it is.
+  useEffect(() => {
+    if (openLead === null) return;
+    let alive = true;
+    getSalesLead(openLead)
+      .then(({ lead }) => alive && setSelected(lead))
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [openLead]);
+
   const dateFmt = useMemo(
-    () => new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" }),
+    () => new Intl.DateTimeFormat(numeralLocale(locale === "ar" ? "ar-EG" : "en-GB"), { day: "numeric", month: "short", timeZone: "UTC" }),
     [locale],
   );
   const dateTimeFmt = useMemo(
-    () => new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }),
+    () => new Intl.DateTimeFormat(numeralLocale(locale === "ar" ? "ar-EG" : "en-GB"), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }),
     [locale],
   );
 

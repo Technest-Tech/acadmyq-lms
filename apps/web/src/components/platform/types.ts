@@ -1,0 +1,18 @@
+/** The API shapes the platform's panel is built from, in one place. */
+export type {
+  AttentionCode,
+  AttentionItem,
+  ClientAttention,
+  ClientDirectoryEntry,
+  DemoBooking,
+  DuesPayload,
+  FinanceLedgerRow,
+  FinanceService,
+  HealthProblem,
+  LmsUsageRow,
+  OpenDue,
+  PaymentProof,
+  SystemHealth,
+} from "@/lib/api";
+export type { SalesKind, SalesLead } from "@/lib/sales-api";
+export type { SupportRequestRow } from "@/lib/support-api";

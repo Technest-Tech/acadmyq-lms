@@ -1,13 +1,13 @@
 import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import arMessages from "../../../../messages/ar.json";
+import arMessages from "../../../../../messages/ar.json";
 import { formatMoney, formatNumber } from "@/lib/money";
 import { makeSession, withAuth } from "@/test/auth";
 import { AdminDashboardScreen } from "./screen";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }),
-  usePathname: () => "/admin",
+  usePathname: () => "/admin/performance",
 }));
 
 const api = {
@@ -107,12 +107,12 @@ beforeEach(() => {
   api.getDues.mockReset().mockResolvedValue(dues);
 });
 
-describe("AdminDashboardScreen — the platform overview in the modern look", () => {
-  it("opens on the banner, four numbers, the clients ring, the income chart and the worklists", async () => {
+describe("AdminDashboardScreen: the company's performance", () => {
+  it("opens on its name, four numbers, the clients ring, the income chart and the worklists", async () => {
     renderAs(["academy.read", "academy.create", "academy_billing.manage", "platform.manage"]);
 
-    expect(await screen.findByTestId("admin-hero")).toHaveTextContent("Ahmed");
-    expect(screen.getByTestId("hero-new-client")).toHaveTextContent(m.hero.newClient);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(arMessages.platform.section.performance);
+    expect(screen.getByTestId("new-client")).toHaveTextContent(arMessages.platform.newClient);
 
     expect(await screen.findAllByTestId("kpi-card")).toHaveLength(4);
     expect(await screen.findByText(egp(1_250_000))).toBeInTheDocument();
@@ -134,7 +134,7 @@ describe("AdminDashboardScreen — the platform overview in the modern look", ()
 
     expect(await screen.findAllByTestId("kpi-card")).toHaveLength(4);
     expect(screen.queryByTestId("income-trend")).toBeNull();
-    expect(screen.queryByTestId("hero-new-client")).toBeNull();
+    expect(screen.queryByTestId("new-client")).toBeNull();
     expect(api.getFinanceOverview).not.toHaveBeenCalled();
   });
 

@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShell } from "@/components/app-shell";
 import { makeSession, withAuth } from "@/test/auth";
@@ -35,6 +36,10 @@ beforeEach(() => {
   vi.mocked(api.getBookingSummary).mockResolvedValue({ stats: { new: 0 } } as never);
   vi.mocked(api.getNotificationsSummary).mockResolvedValue({ total: 0 } as never);
 });
+
+vi.mock("@/components/platform/platform-shell", () => ({
+  PlatformShell: ({ children }: { children: ReactNode }) => <div data-testid="platform-shell">{children}</div>,
+}));
 
 const School = () => <div data-testid="school-shell">school</div>;
 
@@ -81,7 +86,6 @@ describe("StudioGate: everyone else keeps the shell they have", () => {
     ["a school that also sells courses", makeSession("ACADEMY_OWNER", { capabilities: ["invoicing", "payroll", "lms"] })],
     ["a video-only academy", makeSession("ACADEMY_OWNER", { capabilities: ["video.conferencing", "video.only"] })],
     ["a teacher", makeSession("TEACHER")],
-    ["the platform Super Admin", makeSession("SUPER_ADMIN")],
     ["a Super Admin inside a school", makeSession("SUPER_ADMIN", { academyId: "academy-1", capabilities: ["invoicing"] })],
     ["nobody (signed out)", null],
   ];
@@ -120,5 +124,33 @@ describe("StudioGate: everyone else keeps the shell they have", () => {
     expect({ ...document.documentElement.dataset }).toEqual(look);
     expect(document.documentElement.dataset.palette).toBeUndefined();
     expect(gated.queryByTestId("studio-shell")).toBeNull();
+  });
+});
+
+describe("StudioGate: the Super Admin's own panel (docs/superadmin-v2)", () => {
+  it("gives a Super Admin outside any academy the platform's panel, around the page", async () => {
+    renderGate(makeSession("SUPER_ADMIN"));
+
+    expect(await screen.findByTestId("platform-shell")).toHaveTextContent("page");
+    expect(screen.queryByTestId("school-shell")).toBeNull();
+  });
+
+  it.each([
+    ["a Super Admin inside an academy", makeSession("SUPER_ADMIN", { academyId: "academy-9", capabilities: [] })],
+    ["an academy's owner", makeSession("ACADEMY_OWNER")],
+    ["a teacher", makeSession("TEACHER")],
+  ])("keeps %s in the academy's own shell", (_who, session) => {
+    renderGate(session);
+
+    expect(screen.getByTestId("school-shell")).toBeInTheDocument();
+    expect(screen.queryByTestId("platform-shell")).toBeNull();
+  });
+
+  it("leaves the loading screen and the bounce to the login page to the school's shell", () => {
+    renderGate(makeSession("SUPER_ADMIN"), { loading: true }).unmount();
+    renderGate(null);
+
+    expect(screen.getByTestId("school-shell")).toBeInTheDocument();
+    expect(screen.queryByTestId("platform-shell")).toBeNull();
   });
 });

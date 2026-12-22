@@ -11,15 +11,12 @@ import {
   Layers,
   MessageCircle,
   PieChart,
-  Plus,
-  RefreshCw,
   School,
   Video,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { TONE_AVATAR, TONE_ICON, auditTone, humanizeAction } from "@/components/audit/audit-action-style";
@@ -38,9 +35,8 @@ import {
   type CentreTone,
   type RingSlice,
 } from "@/components/dashboard/centre-kit";
-import { PlatformHeroArt } from "@/components/platform-art";
+import { PageHead } from "@/components/platform/page-head";
 import { AlertBanner } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import { accountHref } from "@/components/finance/account-format";
 import {
   getAdminDashboard,
@@ -86,23 +82,20 @@ interface UpcomingItem {
 }
 
 /**
- * The platform Super Admin's home, in the modern look the rest of the panel wears (app-shell
- * `platformView`): the same design as a modern academy's dashboard, in its navy and gold. A banner
- * with the platform drawing and the two things the owner starts from (a new client, Accounts), four
- * numbers (clients, students, recurring revenue, what is owed), the clients by status as a ring
- * beside six months of income, then the worklists: payments and trials coming up, payment proofs
- * to review, the latest activity and who holds which module. Every money figure is the accounts
- * book's (Accounts → Dues), the same numbers the Accounts section shows.
+ * «أداء الشركة»: until that section is rebuilt it shows the numbers the panel's home used to open on, under
+ * the new page head. Four numbers (clients, students, recurring revenue, what is owed), the clients by
+ * status as a ring beside six months of income, then the worklists: payments and trials coming up,
+ * payment proofs to review, the latest activity and who holds which module. Every money figure is the
+ * accounts book's (Accounts → Dues), the same numbers the Accounts section shows.
  * Gated by academy.read (the server Gate is the real control; UX only).
  */
 export function AdminDashboardScreen() {
   const t = useTranslations("adminDashboard");
   const tm = useTranslations("adminDashboard.modern");
   const tc = useTranslations("clients");
-  const tDash = useTranslations("dashboard");
+  const tPlatform = useTranslations("platform");
   const locale = useLocale();
-  const router = useRouter();
-  const { session, can } = useAuth();
+  const { can } = useAuth();
   const readsFinance = can("platform.manage");
 
   const [data, setData] = useState<AdminDashboard | null>(null);
@@ -110,11 +103,9 @@ export function AdminDashboardScreen() {
   const [dues, setDues] = useState<DuesPayload | null>(null);
   const [financeDone, setFinanceDone] = useState(false);
   const [error, setError] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(() => {
     setError(false);
-    setRefreshing(true);
     // The income chart is the Finance book's: if that read fails the card says so and the rest stands.
     void Promise.allSettled([
       getAdminDashboard()
@@ -127,7 +118,7 @@ export function AdminDashboardScreen() {
             .finally(() => setFinanceDone(true))
         : Promise.resolve(),
       readsFinance ? getDues().then(setDues).catch(() => setDues(null)) : Promise.resolve(),
-    ]).finally(() => setRefreshing(false));
+    ]);
   }, [readsFinance]);
 
   useEffect(() => {
@@ -197,14 +188,6 @@ export function AdminDashboardScreen() {
   const monthChange = previous > 0 ? Math.round(((latest - previous) / previous) * 100) : null;
   const hasIncome = series.some((p) => p.value > 0);
 
-  const greeting = (() => {
-    const h = new Date().getHours();
-    if (h < 12) return tDash("greeting.morning");
-    if (h < 17) return tDash("greeting.afternoon");
-    return tDash("greeting.evening");
-  })();
-  const firstName = session?.user.fullName?.split(" ")[0] ?? "";
-
   const whenEnds = (item: UpcomingItem) =>
     item.days_left < 0
       ? tm("ends.overdueBy", { count: -item.days_left, n: formatNumber(-item.days_left, locale) })
@@ -217,42 +200,7 @@ export function AdminDashboardScreen() {
 
   return (
     <div className="space-y-4 sm:space-y-5" data-testid="admin-dashboard">
-      {/* ── The opening banner ── */}
-      <section className="centre-hero relative overflow-hidden rounded-[1.25rem] px-5 py-5 sm:px-8 sm:py-7" data-testid="admin-hero">
-        <PlatformHeroArt className="pointer-events-none absolute end-4 bottom-0 hidden h-[92%] max-w-[46%] lg:block" />
-        <div className="relative max-w-xl">
-          <h1 className="text-2xl leading-tight font-extrabold tracking-tight break-words sm:text-[2rem]">
-            {tm("hero.greeting", { greeting, name: firstName })} <span aria-hidden>👋</span>
-          </h1>
-          <p className="centre-hero__sub mt-1.5 text-sm sm:text-base">{tm("hero.subtitle")}</p>
-          <div className="mt-4 flex flex-wrap items-center gap-2.5 sm:mt-5">
-            {can("academy.create") && (
-              <Button size="lg" className="px-5" onClick={() => router.push("/admin/clients/new")} data-testid="hero-new-client">
-                <Plus className="size-5" aria-hidden />
-                {tm("hero.newClient")}
-              </Button>
-            )}
-            {readsFinance && (
-              <Link
-                href="/admin/accounts"
-                className="bg-card text-foreground hover:bg-muted focus-visible:ring-ring/50 inline-flex h-11 items-center gap-2 rounded-xl px-5 text-sm font-semibold shadow-sm transition-colors outline-none focus-visible:ring-2"
-              >
-                <CreditCard className="size-5" aria-hidden />
-                {tm("hero.billing")}
-              </Link>
-            )}
-            <button
-              type="button"
-              onClick={load}
-              disabled={refreshing}
-              aria-label={t("refresh")}
-              className="bg-card text-foreground hover:bg-muted focus-visible:ring-ring/50 inline-flex size-11 items-center justify-center rounded-xl shadow-sm transition-colors outline-none focus-visible:ring-2 disabled:opacity-60"
-            >
-              <RefreshCw className={cn("size-5", refreshing && "animate-spin")} aria-hidden />
-            </button>
-          </div>
-        </div>
-      </section>
+      <PageHead title={tPlatform("section.performance")} sub={tPlatform("scope.all")} start="performance" newClient />
 
       {error && <AlertBanner variant="error" message={t("loadError")} />}
 

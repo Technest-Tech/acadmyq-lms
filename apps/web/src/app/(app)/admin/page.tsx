@@ -1,5 +1,5 @@
-import { AdminDashboardScreen } from "./screen";
+import { TodayScreen } from "@/components/platform/today-screen";
 
-export default function AdminDashboardPage() {
-  return <AdminDashboardScreen />;
+export default function TodayPage() {
+  return <TodayScreen />;
 }

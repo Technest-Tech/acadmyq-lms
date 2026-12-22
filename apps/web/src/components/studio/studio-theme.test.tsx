@@ -9,6 +9,7 @@ import { STUDIO_CAPABILITIES, TRAINER_PERMISSIONS } from "./testing";
 // a trainer who picks dark gets dark; and the school app goes on following the device.
 
 vi.mock("./studio-shell", () => ({ StudioShell: () => <div data-testid="studio" /> }));
+vi.mock("@/components/platform/platform-shell", () => ({ PlatformShell: () => <div data-testid="platform" /> }));
 
 const root = document.documentElement;
 const runInitScript = () => new Function(THEME_INIT_SCRIPT)();
@@ -37,6 +38,16 @@ describe("the studio's theme on a device set to dark", () => {
     open(trainer());
     await screen.findByTestId("studio");
     expect(root).toHaveClass("dark");
+  });
+
+  it("opens the Super Admin's panel light too, from the first frame", async () => {
+    localStorage.setItem("acq.workspace", "platform");
+    runInitScript();
+    expect(root).not.toHaveClass("dark");
+
+    open(makeSession("SUPER_ADMIN"));
+    await screen.findByTestId("platform");
+    await waitFor(() => expect(root).not.toHaveClass("dark"));
   });
 
   it("leaves the school app following the device, even after a studio was open here", async () => {
