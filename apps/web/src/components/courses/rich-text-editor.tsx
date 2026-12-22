@@ -1,65 +1,18 @@
 "use client";
 
-import Image from "@tiptap/extension-image";
-import Youtube from "@tiptap/extension-youtube";
-import { Placeholder } from "@tiptap/extensions";
-import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
-import StarterKit from "@tiptap/starter-kit";
-import {
-  Bold,
-  Code2,
-  Heading2,
-  Heading3,
-  ImagePlus,
-  Italic,
-  Link2,
-  Link2Off,
-  List,
-  ListOrdered,
-  Loader2,
-  Minus,
-  Quote,
-  Redo2,
-  SquarePlay,
-  Strikethrough,
-  Underline as UnderlineIcon,
-  Undo2,
-  type LucideIcon,
-} from "lucide-react";
+import { EditorContent, type Editor } from "@tiptap/react";
+import { Loader2, type LucideIcon } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { Field, inputClass } from "@/components/courses/form-bits";
+import { useRichText, useRichTextTools } from "@/components/courses/use-rich-text";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import { confirmMediaUploaded, requestMediaUpload, uploadFileToTarget } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /**
- * An uploaded image remembers its media-asset id. The API stores the id and re-signs the URL on
- * every read (docs/lms/12 §3), so the `src` in the editor is only ever for display — a local object
- * URL right after upload, a fresh signed URL after a reload.
- */
-const BlogImage = Image.extend({
-  addAttributes() {
-    return {
-      ...this.parent?.(),
-      mediaId: {
-        default: null,
-        parseHTML: (el: HTMLElement) => el.getAttribute("data-media-id"),
-        renderHTML: (attrs: { mediaId?: string | null }) =>
-          attrs.mediaId ? { "data-media-id": attrs.mediaId } : {},
-      },
-    };
-  },
-});
-
-/**
- * The blog's writing surface (docs/lms/12): Tiptap with the StarterKit plus images and YouTube.
- *
- * Deliberately a SMALL toolbar — headings, emphasis, lists, quote, code, link, image, video. A
- * course creator writing an article needs those; font pickers and colour wheels are how a blog ends
- * up looking like a ransom note. Every block carries `dir="auto"` (`textDirection`), so an Arabic
- * paragraph and an English one sit correctly in the same post.
+ * The school's writing surface for a blog post. What it can write is `useRichText`, shared with the
+ * studio's editor.
  *
  * Uncontrolled: `initialHtml` seeds it once and `onChange` reports every edit. The parent remounts
  * it (via `key`) to load a different post.
@@ -75,34 +28,13 @@ export function RichTextEditor({
   disabled?: boolean;
   placeholder?: string;
 }) {
-  const editor = useEditor({
-    // Next renders this on the server first; Tiptap must wait for the browser.
-    immediatelyRender: false,
-    editable: !disabled,
-    textDirection: "auto",
-    extensions: [
-      StarterKit.configure({
-        // The post title is the page's H1; the body's outline starts at H2.
-        heading: { levels: [2, 3] },
-        link: {
-          openOnClick: false,
-          autolink: true,
-          defaultProtocol: "https",
-          HTMLAttributes: { target: "_blank", rel: "noopener noreferrer" },
-        },
-      }),
-      BlogImage,
-      Youtube.configure({ nocookie: true, modestBranding: true, rel: 0 }),
-      Placeholder.configure({ placeholder: placeholder ?? "" }),
-    ],
-    content: initialHtml,
-    onUpdate: ({ editor: e }) => onChange(e.getHTML()),
-    editorProps: {
-      attributes: {
-        class:
-          "blog-prose prose prose-neutral dark:prose-invert max-w-none min-h-[22rem] px-4 py-5 sm:px-6 focus:outline-none",
-      },
-    },
+  const editor = useRichText({
+    initialHtml,
+    onChange,
+    disabled,
+    placeholder,
+    className:
+      "blog-prose prose prose-neutral dark:prose-invert max-w-none min-h-[22rem] px-4 py-5 sm:px-6 focus:outline-none",
   });
 
   return (
@@ -118,166 +50,31 @@ export function RichTextEditor({
 function Toolbar({ editor }: { editor: Editor }) {
   const t = useTranslations("blog.editor");
   const fileRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState<number | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<"link" | "youtube" | null>(null);
-
-  // Tiptap 3 does not re-render on every transaction; subscribe to exactly what the buttons show.
-  const state = useEditorState({
-    editor,
-    selector: ({ editor: e }) => ({
-      bold: e.isActive("bold"),
-      italic: e.isActive("italic"),
-      underline: e.isActive("underline"),
-      strike: e.isActive("strike"),
-      h2: e.isActive("heading", { level: 2 }),
-      h3: e.isActive("heading", { level: 3 }),
-      bullet: e.isActive("bulletList"),
-      ordered: e.isActive("orderedList"),
-      quote: e.isActive("blockquote"),
-      code: e.isActive("codeBlock"),
-      link: e.isActive("link"),
-      href: (e.getAttributes("link").href as string | undefined) ?? "",
-      canUndo: e.can().undo(),
-      canRedo: e.can().redo(),
-    }),
-  });
-
-  /** Upload through the LMS media pipeline (reserve → PUT → confirm), then drop it in. */
-  async function insertImage(file: File) {
-    setUploadError(null);
-    setUploading(0);
-    try {
-      const { mediaAssetId, upload } = await requestMediaUpload({
-        filename: file.name,
-        content_type: file.type || "image/jpeg",
-        kind: "IMAGE",
-        size_bytes: file.size,
-      });
-      await uploadFileToTarget(upload, file, setUploading);
-      await confirmMediaUploaded(mediaAssetId);
-      editor
-        .chain()
-        .focus()
-        .insertContent({
-          type: "image",
-          attrs: { src: URL.createObjectURL(file), alt: "", mediaId: mediaAssetId },
-        })
-        .run();
-    } catch (e) {
-      setUploadError(e instanceof Error ? e.message : t("uploadFailed"));
-    } finally {
-      setUploading(null);
-    }
-  }
-
-  const chain = () => editor.chain().focus();
+  const { groups, uploading, uploadError, insertImage, dialog, closeDialog, href, ...apply } =
+    useRichTextTools(editor, { pickImage: () => fileRef.current?.click() });
 
   return (
     <div className="bg-muted/40 sticky top-0 z-10 border-b backdrop-blur">
       <div className="no-scrollbar flex items-center gap-0.5 overflow-x-auto px-2 py-1.5">
-        <ToolButton
-          Icon={Undo2}
-          label={t("undo")}
-          disabled={!state.canUndo}
-          onClick={() => chain().undo().run()}
-        />
-        <ToolButton
-          Icon={Redo2}
-          label={t("redo")}
-          disabled={!state.canRedo}
-          onClick={() => chain().redo().run()}
-        />
-        <Divider />
-        <ToolButton
-          Icon={Heading2}
-          label={t("heading2")}
-          active={state.h2}
-          onClick={() => chain().toggleHeading({ level: 2 }).run()}
-        />
-        <ToolButton
-          Icon={Heading3}
-          label={t("heading3")}
-          active={state.h3}
-          onClick={() => chain().toggleHeading({ level: 3 }).run()}
-        />
-        <Divider />
-        <ToolButton
-          Icon={Bold}
-          label={t("bold")}
-          active={state.bold}
-          onClick={() => chain().toggleBold().run()}
-        />
-        <ToolButton
-          Icon={Italic}
-          label={t("italic")}
-          active={state.italic}
-          onClick={() => chain().toggleItalic().run()}
-        />
-        <ToolButton
-          Icon={UnderlineIcon}
-          label={t("underline")}
-          active={state.underline}
-          onClick={() => chain().toggleUnderline().run()}
-        />
-        <ToolButton
-          Icon={Strikethrough}
-          label={t("strike")}
-          active={state.strike}
-          onClick={() => chain().toggleStrike().run()}
-        />
-        <Divider />
-        <ToolButton
-          Icon={List}
-          label={t("bulletList")}
-          active={state.bullet}
-          onClick={() => chain().toggleBulletList().run()}
-        />
-        <ToolButton
-          Icon={ListOrdered}
-          label={t("orderedList")}
-          active={state.ordered}
-          onClick={() => chain().toggleOrderedList().run()}
-        />
-        <ToolButton
-          Icon={Quote}
-          label={t("quote")}
-          active={state.quote}
-          onClick={() => chain().toggleBlockquote().run()}
-        />
-        <ToolButton
-          Icon={Code2}
-          label={t("codeBlock")}
-          active={state.code}
-          onClick={() => chain().toggleCodeBlock().run()}
-        />
-        <ToolButton
-          Icon={Minus}
-          label={t("divider")}
-          onClick={() => chain().setHorizontalRule().run()}
-        />
-        <Divider />
-        <ToolButton
-          Icon={Link2}
-          label={t("link")}
-          active={state.link}
-          onClick={() => setDialog("link")}
-        />
-        {state.link && (
-          <ToolButton
-            Icon={Link2Off}
-            label={t("unlink")}
-            onClick={() => chain().extendMarkRange("link").unsetLink().run()}
-          />
-        )}
-        <ToolButton
-          Icon={uploading !== null ? Loader2 : ImagePlus}
-          label={t("image")}
-          disabled={uploading !== null}
-          spin={uploading !== null}
-          onClick={() => fileRef.current?.click()}
-        />
-        <ToolButton Icon={SquarePlay} label={t("youtube")} onClick={() => setDialog("youtube")} />
+        {groups.map((tools, i) => (
+          <Fragment key={tools[0]!.id}>
+            {i > 0 && <Divider />}
+            {tools.map(({ id, Icon, active, disabled, run }) => {
+              const spin = id === "image" && uploading !== null;
+              return (
+                <ToolButton
+                  key={id}
+                  Icon={spin ? Loader2 : Icon}
+                  label={t(id)}
+                  active={active}
+                  disabled={disabled}
+                  spin={spin}
+                  onClick={run}
+                />
+              );
+            })}
+          </Fragment>
+        ))}
 
         {uploading !== null && (
           <span className="text-muted-foreground ms-1 shrink-0 text-xs tabular-nums">
@@ -309,16 +106,9 @@ function Toolbar({ editor }: { editor: Editor }) {
           title={t("linkTitle")}
           label={t("linkUrl")}
           placeholder="https://"
-          initial={state.href}
-          onClose={() => setDialog(null)}
-          onSubmit={(url) => {
-            if (url === "") {
-              chain().extendMarkRange("link").unsetLink().run();
-            } else {
-              chain().extendMarkRange("link").setLink({ href: url }).run();
-            }
-            return true;
-          }}
+          initial={href}
+          onClose={closeDialog}
+          onSubmit={apply.applyLink}
         />
       )}
 
@@ -328,10 +118,10 @@ function Toolbar({ editor }: { editor: Editor }) {
           label={t("youtubeUrl")}
           placeholder="https://www.youtube.com/watch?v=…"
           invalidMessage={t("youtubeInvalid")}
-          onClose={() => setDialog(null)}
+          onClose={closeDialog}
           // `setYoutubeVideo` refuses anything that is not a YouTube URL — the dialog stays open and
           // says so rather than silently inserting nothing.
-          onSubmit={(url) => url !== "" && chain().setYoutubeVideo({ src: url }).run()}
+          onSubmit={apply.applyYoutube}
         />
       )}
     </div>

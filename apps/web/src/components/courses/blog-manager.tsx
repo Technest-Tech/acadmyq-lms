@@ -15,8 +15,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useState } from "react";
-import { useAuth } from "@/components/auth-provider";
+import { useState } from "react";
 import { CourseStatusBadge } from "@/components/courses/course-status-badge";
 import { Field, inputClass } from "@/components/courses/form-bits";
 import {
@@ -27,6 +26,12 @@ import {
   Sk,
   type SegmentOption,
 } from "@/components/courses/lms-ui";
+import {
+  blogUrl as blogUrlOf,
+  postUrl,
+  useBlogList,
+  type PostStatusFilter,
+} from "@/components/courses/use-blog";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -37,24 +42,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Modal } from "@/components/ui/modal";
-import {
-  createBlogPost,
-  deleteBlogPost,
-  getBlogSummary,
-  listBlogPosts,
-  setBlogPostStatus,
-  type BlogPostRow,
-  type BlogPostStatus,
-  type BlogSummary,
-} from "@/lib/api";
+import type { BlogPostRow, BlogPostStatus } from "@/lib/api";
 import { formatRelativeTime } from "@/lib/time";
-
-type StatusFilter = "all" | BlogPostStatus;
-
-/** The public address of one post, or null while the client has no site handle yet. */
-export function postUrl(siteUrl: string | null, slug: string): string | null {
-  return siteUrl === null ? null : `${siteUrl.replace(/\/+$/, "")}/blog/${slug}`;
-}
 
 /**
  * The Blog page of the LMS workspace (docs/lms/12) — every article, newest edit first.
@@ -67,99 +56,38 @@ export function BlogManager() {
   const t = useTranslations("blog");
   const locale = useLocale();
   const router = useRouter();
-  const { can } = useAuth();
-  const canManage = can("course.manage");
+  const {
+    canManage,
+    rows,
+    summary,
+    loading,
+    filter,
+    setFilter,
+    search,
+    setSearch,
+    filtered,
+    clearFilters,
+    creating,
+    openCreate,
+    closeCreate,
+    create,
+    deleting,
+    askDelete,
+    cancelDelete,
+    confirmDelete,
+    changeStatus,
+    busy,
+    alert,
+    dismissAlert,
+  } = useBlogList({ onCreated: (postId) => router.push(`/lms/blog/${postId}`) });
 
-  const [rows, setRows] = useState<BlogPostRow[]>([]);
-  const [summary, setSummary] = useState<BlogSummary | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<StatusFilter>("all");
-  const [search, setSearch] = useState("");
-  const [refreshToken, setRefreshToken] = useState(0);
-
-  const [creating, setCreating] = useState(false);
-  const [deleting, setDeleting] = useState<BlogPostRow | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(
-    null,
-  );
-
-  const refresh = useCallback(() => setRefreshToken((n) => n + 1), []);
-
-  const showAlert = useCallback((variant: "success" | "error", message: string) => {
-    setAlert({ variant, message });
-    if (variant === "success") setTimeout(() => setAlert(null), 4000);
-  }, []);
-
-  useEffect(() => {
-    void getBlogSummary()
-      .then(setSummary)
-      .catch(() => {});
-  }, [refreshToken]);
-
-  useEffect(() => {
-    const handle = setTimeout(() => {
-      setLoading(true);
-      void listBlogPosts({
-        pageSize: 100,
-        search: search.trim() || undefined,
-        filter: filter === "all" ? undefined : { status: filter },
-      })
-        .then((res) => setRows(res.rows))
-        .catch(() => showAlert("error", t("alerts.failed")))
-        .finally(() => setLoading(false));
-    }, 250);
-    return () => clearTimeout(handle);
-  }, [filter, search, refreshToken, t, showAlert]);
-
-  async function submitCreate(title: string) {
-    setBusy(true);
-    try {
-      const { postId } = await createBlogPost(title.trim());
-      // Straight into the editor: a post is nothing until it has a body.
-      router.push(`/lms/blog/${postId}`);
-    } catch (e) {
-      showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
-      setBusy(false);
-    }
-  }
-
-  async function confirmDelete() {
-    if (!deleting) return;
-    setBusy(true);
-    try {
-      await deleteBlogPost(deleting.id);
-      setDeleting(null);
-      refresh();
-      showAlert("success", t("alerts.deleted"));
-    } catch {
-      showAlert("error", t("alerts.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function changeStatus(post: BlogPostRow, status: BlogPostStatus) {
-    try {
-      await setBlogPostStatus(post.id, status);
-      refresh();
-      showAlert("success", t(status === "PUBLISHED" ? "alerts.published" : "alerts.unpublished"));
-    } catch (e) {
-      showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
-    }
-  }
-
-  const segments: SegmentOption<StatusFilter>[] = [
+  const segments: SegmentOption<PostStatusFilter>[] = [
     { value: "all", label: t("filter.all"), count: summary?.total },
     { value: "PUBLISHED", label: t("filter.PUBLISHED"), count: summary?.published },
     { value: "DRAFT", label: t("filter.DRAFT"), count: summary?.draft },
   ];
 
-  const filtered = search.trim() !== "" || filter !== "all";
-  const blogUrl =
-    summary?.site_url && summary.published > 0
-      ? `${summary.site_url.replace(/\/+$/, "")}/blog`
-      : null;
+  const blogUrl = summary && summary.published > 0 ? blogUrlOf(summary.site_url) : null;
 
   return (
     <div className="space-y-5 pb-4">
@@ -181,7 +109,7 @@ export function BlogManager() {
               </a>
             )}
             {canManage && (
-              <Button size="lg" onClick={() => setCreating(true)}>
+              <Button size="lg" onClick={openCreate}>
                 <Plus /> {t("new")}
               </Button>
             )}
@@ -190,11 +118,7 @@ export function BlogManager() {
       />
 
       {alert && (
-        <AlertBanner
-          variant={alert.variant}
-          message={alert.message}
-          onDismiss={() => setAlert(null)}
-        />
+        <AlertBanner variant={alert.variant} message={alert.message} onDismiss={dismissAlert} />
       )}
 
       <div className="flex flex-wrap items-center gap-3">
@@ -228,13 +152,7 @@ export function BlogManager() {
               title={t("noResults")}
               description={t("noResultsHint")}
               action={
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setSearch("");
-                    setFilter("all");
-                  }}
-                >
+                <Button variant="outline" onClick={clearFilters}>
                   {t("clearFilters")}
                 </Button>
               }
@@ -247,7 +165,7 @@ export function BlogManager() {
               description={t("emptyHint")}
               action={
                 canManage && (
-                  <Button size="lg" onClick={() => setCreating(true)}>
+                  <Button size="lg" onClick={openCreate}>
                     <Plus /> {t("new")}
                   </Button>
                 )
@@ -266,7 +184,7 @@ export function BlogManager() {
               publicUrl={
                 post.status === "PUBLISHED" ? postUrl(summary?.site_url ?? null, post.slug) : null
               }
-              onDelete={() => setDeleting(post)}
+              onDelete={() => askDelete(post)}
               onStatus={(status) => void changeStatus(post, status)}
             />
           ))}
@@ -276,18 +194,18 @@ export function BlogManager() {
       {creating && (
         <CreatePostModal
           busy={busy}
-          onCancel={() => setCreating(false)}
-          onSubmit={(title) => void submitCreate(title)}
+          onCancel={closeCreate}
+          onSubmit={(title) => void create(title)}
         />
       )}
 
       <Modal
         open={deleting !== null}
-        onClose={() => setDeleting(null)}
+        onClose={cancelDelete}
         title={t("confirm.deleteTitle")}
         footer={
           <>
-            <Button variant="outline" onClick={() => setDeleting(null)} disabled={busy}>
+            <Button variant="outline" onClick={cancelDelete} disabled={busy}>
               {t("form.cancel")}
             </Button>
             <Button variant="destructive" onClick={confirmDelete} disabled={busy}>

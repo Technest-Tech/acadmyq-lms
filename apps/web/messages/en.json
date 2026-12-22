@@ -15334,6 +15334,50 @@
         "removeWarning": "All the questions and the results of those who answered them are deleted, and this cannot be undone. The lesson itself stays."
       }
     },
+    "blog": {
+      "create": "Write a post",
+      "createHint": "The post's page opens next, to write it and add its cover.",
+      "publish": "Publish post",
+      "tabs": "Post status",
+      "search": "Search posts",
+      "searchPlaceholder": "Post title",
+      "post": "Post",
+      "statusLabel": "Status",
+      "when": "Last change",
+      "status": {
+        "PUBLISHED": "Published",
+        "DRAFT": "Draft"
+      },
+      "failed": "Could not load the posts.",
+      "empty": "Write your first post",
+      "emptyHint": "Tips, a short lesson or news. A published post appears on your site, under Blog.",
+      "emptyTab": {
+        "PUBLISHED": "No published posts yet",
+        "DRAFT": "No drafts now"
+      },
+      "onlyFirst": "Showing the latest {shown} of {total}. Search by title to reach the rest.",
+      "deleteBody": "It disappears from your site, its link stops working, and this cannot be undone.",
+      "needsBody": "Write the post before publishing it.",
+      "liveNeedsBody": "The post is published, so it cannot be empty. Write something, or move it back to draft first.",
+      "tooLong": "The post is longer than one post can be. Split it into two posts.",
+      "needsTitle": "Enter the post's title first.",
+      "needsSlug": "Enter the end of the post's link first.",
+      "back": "Back to posts",
+      "editTitle": "Edit post",
+      "notFound": "We could not find this post",
+      "notFoundHint": "It may have been deleted, or the link is wrong.",
+      "postFailed": "Could not load the post. Check your connection and try again.",
+      "title": "Post title",
+      "titlePlaceholder": "Example: five habits that help you study",
+      "body": "Post text",
+      "toolbar": "Text tools",
+      "linkRemoveHint": "Leave it empty to remove the link.",
+      "author": "Writer's name",
+      "slug": "End of the post's link",
+      "slugHint": "Small English letters, numbers and dashes only.",
+      "slugWarning": "The post is published. After you save, the old link stops working for anyone who has it.",
+      "linkTitle": "Post link"
+    },
     "codes": {
       "create": "Create codes",
       "tabs": "Code status",

@@ -16,47 +16,18 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useAuth } from "@/components/auth-provider";
-import { postUrl } from "@/components/courses/blog-manager";
+import { useEffect, useState } from "react";
 import { CourseStatusBadge } from "@/components/courses/course-status-badge";
 import { Field, inputClass, textareaClass } from "@/components/courses/form-bits";
 import { EmptyState, Panel, Sk } from "@/components/courses/lms-ui";
 import { MediaUpload } from "@/components/courses/media-upload";
 import { RichTextEditor } from "@/components/courses/rich-text-editor";
+import { foldSlug, postUrl, useBlogPost, useSaveShortcut } from "@/components/courses/use-blog";
+import { useFlash } from "@/components/courses/use-flash";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import {
-  deleteBlogPost,
-  getBlogPost,
-  setBlogPostStatus,
-  updateBlogPost,
-  type BlogPostDetail,
-  type BlogPostInput,
-  type BlogPostStatus,
-} from "@/lib/api";
 import { formatRelativeTime } from "@/lib/time";
-
-interface Draft {
-  title: string;
-  excerpt: string;
-  author_name: string;
-  slug: string;
-  content_html: string;
-  /** A freshly uploaded cover, not yet saved. `undefined` = untouched. */
-  cover_media_asset_id?: string | null;
-}
-
-function draftOf(post: BlogPostDetail): Draft {
-  return {
-    title: post.title,
-    excerpt: post.excerpt ?? "",
-    author_name: post.author_name ?? "",
-    slug: post.slug,
-    content_html: post.content_html,
-  };
-}
 
 /**
  * Writing one blog post (docs/lms/12). The body takes the main column; everything about the post
@@ -70,110 +41,34 @@ export function BlogPostEditor({ postId }: { postId: string }) {
   const t = useTranslations("blog");
   const locale = useLocale();
   const router = useRouter();
-  const { can } = useAuth();
-  const canManage = can("course.manage");
   const BackIcon = locale === "ar" ? ArrowRight : ArrowLeft;
 
-  const [post, setPost] = useState<BlogPostDetail | null>(null);
-  const [siteUrl, setSiteUrl] = useState<string | null>(null);
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [coverBusy, setCoverBusy] = useState(false);
-  const [notFound, setNotFound] = useState(false);
+  const { flash: alert, show: showAlert, dismiss: dismissAlert } = useFlash(3000);
+  const {
+    canManage,
+    post,
+    siteUrl,
+    draft,
+    patch,
+    dirty,
+    saving,
+    coverBusy,
+    setCoverBusy,
+    notFound,
+    loadFailed,
+    save,
+    changeStatus,
+    remove,
+  } = useBlogPost(postId, { say: showAlert });
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(
-    null,
-  );
 
-  const showAlert = useCallback((variant: "success" | "error", message: string) => {
-    setAlert({ variant, message });
-    if (variant === "success") setTimeout(() => setAlert(null), 3000);
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    void getBlogPost(postId)
-      .then((res) => {
-        if (!alive) return;
-        setPost(res.post);
-        setSiteUrl(res.site_url);
-        setDraft(draftOf(res.post));
-      })
-      .catch(() => alive && setNotFound(true));
-    return () => {
-      alive = false;
-    };
-  }, [postId]);
-
-  // Counts edits, so a save can tell whether anything was typed after it left.
-  const edits = useRef(0);
-  function patch(next: Partial<Draft>) {
-    setDraft((d) => (d === null ? d : { ...d, ...next }));
-    edits.current += 1;
-    setDirty(true);
-  }
-
-  // Latest draft for the keyboard shortcut and the publish path, without re-binding listeners.
-  const draftRef = useRef(draft);
-  useEffect(() => {
-    draftRef.current = draft;
+  const saveAndSay = () =>
+    void save().then((ok) => {
+      if (ok) showAlert("success", t("alerts.saved"));
+    });
+  useSaveShortcut(() => {
+    if (canManage) saveAndSay();
   });
-
-  const save = useCallback(async (): Promise<boolean> => {
-    const d = draftRef.current;
-    if (d === null || post === null) return false;
-    const version = edits.current;
-    setSaving(true);
-    try {
-      const input: BlogPostInput = {
-        title: d.title.trim(),
-        excerpt: d.excerpt.trim() || null,
-        author_name: d.author_name.trim() || null,
-        content_html: d.content_html,
-        ...(d.slug !== post.slug ? { slug: d.slug } : {}),
-        // Only a cover that actually landed — the uploader reports null mid-pick and on failure,
-        // and a present-but-null key means "remove the cover" to the API.
-        ...(typeof d.cover_media_asset_id === "string"
-          ? { cover_media_asset_id: d.cover_media_asset_id }
-          : {}),
-      };
-      const res = await updateBlogPost(post.id, input);
-      setPost((p) => (p === null ? p : { ...p, ...res.post, excerpt: input.excerpt ?? null }));
-      // The server may have adjusted the slug (taken → suffixed); show what it actually saved.
-      setDraft((cur) =>
-        cur === null
-          ? cur
-          : {
-              ...cur,
-              slug: cur.slug === d.slug ? res.post.slug : cur.slug,
-              cover_media_asset_id:
-                cur.cover_media_asset_id === d.cover_media_asset_id
-                  ? undefined
-                  : cur.cover_media_asset_id,
-            },
-      );
-      if (edits.current === version) setDirty(false);
-      return true;
-    } catch (e) {
-      showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
-      return false;
-    } finally {
-      setSaving(false);
-    }
-  }, [post, showAlert, t]);
-
-  // Ctrl/⌘+S saves; the browser's "Save page" dialog is never what a writer meant.
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        if (canManage) void save().then((ok) => ok && showAlert("success", t("alerts.saved")));
-      }
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [canManage, save, showAlert, t]);
 
   // Unsaved work survives an accidental tab close.
   useEffect(() => {
@@ -185,35 +80,7 @@ export function BlogPostEditor({ postId }: { postId: string }) {
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [dirty]);
 
-  async function changeStatus(status: BlogPostStatus) {
-    if (post === null) return;
-    if (dirty && !(await save())) return;
-    setSaving(true);
-    try {
-      const res = await setBlogPostStatus(post.id, status);
-      setPost((p) => (p === null ? p : { ...p, ...res.post }));
-      showAlert("success", t(status === "PUBLISHED" ? "alerts.published" : "alerts.unpublished"));
-    } catch (e) {
-      showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function remove() {
-    if (post === null) return;
-    setSaving(true);
-    try {
-      await deleteBlogPost(post.id);
-      setDirty(false);
-      router.push("/lms/blog");
-    } catch {
-      showAlert("error", t("alerts.failed"));
-      setSaving(false);
-    }
-  }
-
-  if (notFound) {
+  if (notFound || loadFailed) {
     return (
       <div className="bg-card rounded-2xl shadow-sm ring-1 ring-foreground/[0.06]">
         <EmptyState
@@ -293,9 +160,7 @@ export function BlogPostEditor({ postId }: { postId: string }) {
                 variant="outline"
                 size="sm"
                 disabled={!dirty || busy || draft.title.trim() === ""}
-                onClick={() =>
-                  void save().then((ok) => ok && showAlert("success", t("alerts.saved")))
-                }
+                onClick={saveAndSay}
               >
                 <Save /> {t("editor.save")}
               </Button>
@@ -323,11 +188,7 @@ export function BlogPostEditor({ postId }: { postId: string }) {
       </div>
 
       {alert && (
-        <AlertBanner
-          variant={alert.variant}
-          message={alert.message}
-          onDismiss={() => setAlert(null)}
-        />
+        <AlertBanner variant={alert.variant} message={alert.message} onDismiss={dismissAlert} />
       )}
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_340px] xl:items-start">
@@ -403,16 +264,7 @@ export function BlogPostEditor({ postId }: { postId: string }) {
                   value={draft.slug}
                   dir="ltr"
                   disabled={!canManage}
-                  onChange={(e) =>
-                    patch({
-                      // The address is ASCII-dash by contract (the API's regex); fold as you type
-                      // so Save never fails on a space.
-                      slug: e.target.value
-                        .toLowerCase()
-                        .replace(/\s+/g, "-")
-                        .replace(/[^a-z0-9-]/g, ""),
-                    })
-                  }
+                  onChange={(e) => patch({ slug: foldSlug(e.target.value) })}
                 />
               </Field>
 
@@ -444,7 +296,15 @@ export function BlogPostEditor({ postId }: { postId: string }) {
             <Button variant="outline" onClick={() => setConfirmDelete(false)} disabled={saving}>
               {t("form.cancel")}
             </Button>
-            <Button variant="destructive" onClick={() => void remove()} disabled={saving}>
+            <Button
+              variant="destructive"
+              onClick={() =>
+                void remove().then((gone) => {
+                  if (gone) router.push("/lms/blog");
+                })
+              }
+              disabled={saving}
+            >
               {t("delete")}
             </Button>
           </>
