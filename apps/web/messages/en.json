@@ -7793,7 +7793,17 @@
       "retry": "Try again",
       "more": "More",
       "teacher": "Who teaches this course",
-      "locked": "Opens once you have the course"
+      "locked": "Opens once you have the course",
+      "bank": "Bank",
+      "checkout": {
+        "signIn": "Sign in to complete your purchase",
+        "backToCourse": "Back to the course",
+        "backToBook": "Back to the book",
+        "summary": "What you are buying",
+        "buyer": "The order is made out to",
+        "next": "What happens next",
+        "step3Book": "Upload the transfer receipt; the book opens for download once it's confirmed."
+      }
     },
     "lapsed": {
       "banner": "This site is not taking new sign-ups or orders right now. Already have courses here? Sign in and keep learning."

@@ -2,35 +2,27 @@
 
 import {
   ArrowRight,
-  Building2,
   Check,
   CheckCircle2,
   Copy,
   Download,
-  Landmark,
   Loader2,
   Lock,
   PlayCircle,
-  Smartphone,
-  Wallet,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
 import { CourseThumb } from "@/components/learn/course-bits";
-import { learnError } from "@/components/learn/learn-errors";
-import { useLearn, useLearnHref } from "@/components/learn/context";
+import { useLearnHref, useLearnLook } from "@/components/learn/context";
+import { LearnCheckoutPage } from "@/components/learn/new/checkout";
 import { Container, CtaButton } from "@/components/learn/sections";
 import {
-  learnBookCheckout,
-  learnCheckout,
-  learnPlaceBookOrder,
-  learnPlaceOrder,
-  type LearnCheckout,
-  type LearnPaymentMethod,
-  type LearnPaymentMethodType,
-} from "@/lib/learn-api";
+  METHOD_ICON,
+  useCheckout,
+  useCopyText,
+  useMethodName,
+} from "@/components/learn/use-checkout";
+import type { LearnPaymentMethod } from "@/lib/learn-api";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -46,81 +38,40 @@ import { cn } from "@/lib/utils";
  * the money and closes the tab has to be able to come back and finish. Placing the order is the
  * commitment point; the receipt is a follow-up that can happen minutes or hours later.
  *
- * ONE screen serves both a course and a book (docs/lms/11). Everything a buyer does here is the
- * same for either — it is the same order, the same receipt, the same queue — so `kind` only picks
- * which endpoint to call and where "you already own this" sends them. Keeping two copies of this
- * flow would guarantee they drift on exactly the details (consent, resumability) that matter.
+ * What the page knows and does is `useCheckout`; this file is the classic drawing of it,
+ * components/learn/new/checkout.tsx the course platform's.
  */
 
-const METHOD_ICON: Record<LearnPaymentMethodType, typeof Wallet> = {
-  INSTAPAY: Smartphone,
-  VODAFONE_CASH: Wallet,
-  BANK_TRANSFER: Landmark,
-  OTHER: Building2,
-};
-
 export function CheckoutScreen({ kind }: { kind: "course" | "book" }) {
+  return useLearnLook() === "new" ? (
+    <LearnCheckoutPage kind={kind} />
+  ) : (
+    <ClassicCheckout kind={kind} />
+  );
+}
+
+function ClassicCheckout({ kind }: { kind: "course" | "book" }) {
   const t = useTranslations("learn");
   const locale = useLocale();
-  const router = useRouter();
   const href = useLearnHref();
-  const { academy, learner, loading: authLoading, openAuth } = useLearn();
-  const params = useParams<{ slug: string }>();
-  const slug = params.slug;
-  const isBook = kind === "book";
+  const {
+    isBook,
+    waitingForLearner,
+    data,
+    error,
+    methods,
+    methodId,
+    setMethodId,
+    terms,
+    setTerms,
+    placing,
+    place,
+    canPlace,
+    itemHref,
+    ownedHref,
+  } = useCheckout(kind);
 
-  const [data, setData] = useState<LearnCheckout | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [methodId, setMethodId] = useState<string | null>(null);
-  const [terms, setTerms] = useState(false);
-  const [placing, setPlacing] = useState(false);
-
-  // Where the item lives on the site, and where "you already own this" should go.
-  const itemHref = href(isBook ? `/b/${slug}` : `/c/${slug}`);
-  const ownedHref = href(isBook ? `/b/${slug}` : `/watch/${slug}`);
-
-  // You buy as somebody. An anonymous visitor gets the sign-in modal, not a broken screen.
-  useEffect(() => {
-    if (!authLoading && learner === null) openAuth("login");
-  }, [authLoading, learner, openAuth]);
-
-  useEffect(() => {
-    if (learner === null) return;
-    const load = isBook
-      ? learnBookCheckout(academy, slug).then(
-          // The two payloads differ in exactly two key names; normalising here keeps the whole
-          // screen below written against one shape.
-          (d): LearnCheckout => ({ ...d, already_enrolled: d.already_owned, course: d.product }),
-        )
-      : learnCheckout(academy, slug);
-
-    load
-      .then((d) => {
-        setData(d);
-        setMethodId(d.open_order?.payment_method_id ?? d.payment_methods?.[0]?.id ?? null);
-      })
-      .catch((e) => setError(learnError(e, t, t("checkout.failed"))));
-  }, [academy, slug, learner, isBook, t]);
-
-  async function place() {
-    if (!terms || !data) return;
-    setPlacing(true);
-    setError(null);
-    try {
-      const body = { payment_method_id: methodId, accept_terms: true } as const;
-      const r = isBook
-        ? await learnPlaceBookOrder(academy, slug, body)
-        : await learnPlaceOrder(academy, slug, body);
-      router.push(href(`/orders/${r.order.order_number}`));
-    } catch (e) {
-      // The course went off sale while this page was open, the account was removed, the site
-      // lapsed: each is said in the site's language, with what to do next.
-      setError(learnError(e, t, t("checkout.failed")));
-      setPlacing(false);
-    }
-  }
-
-  if (authLoading || (learner === null && !error)) {
+  if (waitingForLearner) {
     return (
       <Container className="py-24 text-center">
         <Loader2 className="text-muted-foreground mx-auto size-6 animate-spin" />
@@ -169,7 +120,6 @@ export function CheckoutScreen({ kind }: { kind: "course" | "book" }) {
     );
   }
 
-  const methods = data.payment_methods ?? [];
   const currency = data.currency ?? "EGP";
   const open = data.open_order;
 
@@ -273,11 +223,7 @@ export function CheckoutScreen({ kind }: { kind: "course" | "book" }) {
 
               {error && <p className="text-destructive text-sm">{error}</p>}
 
-              <CtaButton
-                onClick={place}
-                disabled={placing || !terms || methods.length === 0}
-                className="w-full sm:w-auto"
-              >
+              <CtaButton onClick={place} disabled={!canPlace} className="w-full sm:w-auto">
                 {placing ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden />
                 ) : (
@@ -337,18 +283,8 @@ function MethodOption({
 }) {
   const t = useTranslations("learn");
   const Icon = METHOD_ICON[method.type];
-  const [copied, setCopied] = useState(false);
-
-  const copy = async () => {
-    if (!method.account_number) return;
-    try {
-      await navigator.clipboard.writeText(method.account_number);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
-    } catch {
-      /* clipboard blocked — the number is on screen and selectable anyway */
-    }
-  };
+  const { copied, copy } = useCopyText(method.account_number);
+  const name = useMethodName()(method);
 
   return (
     <div
@@ -368,7 +304,7 @@ function MethodOption({
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-2 font-semibold">
             <Icon className="size-4" aria-hidden />
-            {method.label || t(`checkout.method.${method.type}`)}
+            {name}
           </span>
           {method.account_name && (
             <span className="text-muted-foreground mt-1 block text-xs">
