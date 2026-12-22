@@ -34,7 +34,7 @@ final class PlayerController extends Controller
             ->where('slug', $slug)
             ->whereIn('status', ['PUBLISHED', 'ARCHIVED'])
             ->whereNull('deleted_at')
-            ->first(['id', 'title', 'slug', 'subtitle', 'description', 'cover_image_path']);
+            ->first(['id', 'title', 'slug', 'subtitle', 'description', 'cover_image_path', 'status']);
         if ($course === null) {
             Refusal::because('course_not_found', 'Course not found.', 404);
         }
@@ -60,6 +60,8 @@ final class PlayerController extends Controller
                 'subtitle' => $course->subtitle,
                 'description' => $course->description,
                 'cover_image_path' => LmsMedia::coverUrl($course->cover_image_path),
+                // Archived since: it still plays here, and has no sales page to go back to.
+                'on_site' => (string) $course->status === 'PUBLISHED',
             ],
             'sections' => $this->outline((string) $course->id, includeContent: true),
             'progress' => $progress,

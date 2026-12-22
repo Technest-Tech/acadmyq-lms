@@ -101,7 +101,8 @@ it('keeps a course the trainer archived, and leaves out one whose access was tak
 
     // It is off the catalogue, and still opens in the player.
     shelfAs($token, 'GET', '/api/learn/courses')->assertOk()->assertJsonMissing(['slug' => $kept['slug']]);
-    shelfAs($token, 'GET', "/api/learn/courses/{$kept['slug']}/content")->assertOk();
+    shelfAs($token, 'GET', "/api/learn/courses/{$kept['slug']}/content")->assertOk()
+        ->assertJsonPath('course.on_site', false);
 
     shelfAs($token, 'GET', '/api/learn/my-courses')->assertOk()
         ->assertJsonCount(1, 'courses')
