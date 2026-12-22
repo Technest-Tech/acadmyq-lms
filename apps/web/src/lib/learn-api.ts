@@ -769,6 +769,12 @@ export function learnOrder(
   course: LearnCheckout["course"] | null;
   /** The same row as `course`, plus which catalogue it came from. */
   item?: (LearnCheckout["course"] & { item_type: "COURSE" | "PRODUCT" }) | null;
+  /**
+   * Whether the item is open for this learner right now, whatever the order's status says: a paid
+   * order whose access the office took away is false, a refund that kept access is true. Optional
+   * because during a rolling deploy the web can be a version ahead of the API.
+   */
+  has_access?: boolean;
   receipts: LearnOrderReceipt[];
   payment_methods: LearnPaymentMethod[];
   /**
@@ -1008,6 +1014,12 @@ export function learnNotifications(
 ): Promise<{ notifications: LearnNotification[]; unread: number }> {
   return learnFetch(academy, "/notifications");
 }
+
+/**
+ * Fired on `window` once the learner's notices have been marked read (the "My orders" page does it),
+ * so the count in the header clears without waiting for a reload.
+ */
+export const LEARN_NOTIFICATIONS_READ_EVENT = "learn:notifications-read";
 
 export function learnMarkNotificationsRead(academy: string): Promise<{ ok: boolean }> {
   return learnFetch(academy, "/notifications/read", { method: "POST" });

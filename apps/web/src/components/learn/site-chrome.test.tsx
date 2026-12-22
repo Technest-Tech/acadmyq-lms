@@ -1,13 +1,29 @@
-import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import {
   SiteFooter,
+  SiteHeader,
   SiteWhatsappButton,
   useRequestCodeHref,
   whatsappHref,
 } from "@/components/learn/site-chrome";
+import { LEARN_NOTIFICATIONS_READ_EVENT } from "@/lib/learn-api";
 import { renderInSite } from "@/test/learn-site";
 import enMessages from "../../../messages/en.json";
+
+const notifications = vi.hoisted(() => ({ learnNotifications: vi.fn() }));
+
+vi.mock("@/lib/learn-api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/learn-api")>()),
+  ...notifications,
+}));
+
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/learn/noor",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+  useParams: () => ({ academy: "noor" }),
+  useSearchParams: () => new URLSearchParams(),
+}));
 
 /**
  * The chrome every LMS client shares (docs/lms/09). Two contracts are load-bearing here:
@@ -154,5 +170,29 @@ describe("SiteFooter", () => {
   it("hides the blog link from a client with no published posts", () => {
     renderInSite(<SiteFooter />);
     expect(screen.queryByRole("link", { name: enMessages.learn.nav.blog })).toBeNull();
+  });
+});
+
+describe("an order that moved", () => {
+  const LEARNER = { id: "l1", full_name: "Mona Ahmed", email: "mona@example.com", phone: null };
+  const NEW = enMessages.learn.orders.noticesTitle;
+
+  it("is marked on the account button before the menu is opened, and clears once read", async () => {
+    notifications.learnNotifications.mockResolvedValue({ notifications: [], unread: 2 });
+    renderInSite(<SiteHeader />, { value: { learner: LEARNER } });
+
+    expect(await screen.findByRole("button", { name: new RegExp(NEW) })).toBeInTheDocument();
+
+    // "My orders" fires this once the notices were shown and marked read.
+    act(() => void window.dispatchEvent(new Event(LEARN_NOTIFICATIONS_READ_EVENT)));
+    expect(screen.queryByText(NEW)).not.toBeInTheDocument();
+  });
+
+  it("marks nothing when there is no news", async () => {
+    notifications.learnNotifications.mockResolvedValue({ notifications: [], unread: 0 });
+    renderInSite(<SiteHeader />, { value: { learner: LEARNER } });
+
+    await vi.waitFor(() => expect(notifications.learnNotifications).toHaveBeenCalled());
+    expect(screen.queryByText(NEW)).not.toBeInTheDocument();
   });
 });

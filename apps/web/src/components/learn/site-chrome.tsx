@@ -28,7 +28,7 @@ import {
   WhatsappIcon,
 } from "@/components/learn/social-icons";
 import { LocaleSwitcher } from "@/components/locale-switcher";
-import { learnNotifications } from "@/lib/learn-api";
+import { LEARN_NOTIFICATIONS_READ_EVENT, learnNotifications } from "@/lib/learn-api";
 import { cn } from "@/lib/utils";
 
 /**
@@ -351,6 +351,13 @@ function AccountMenu({ onLogout }: { onLogout: () => void }) {
       .catch(() => undefined);
   }, [academy, learner]);
 
+  // "My orders" shows the notices and marks them read: the count here clears with them.
+  useEffect(() => {
+    const clear = () => setUnread(0);
+    window.addEventListener(LEARN_NOTIFICATIONS_READ_EVENT, clear);
+    return () => window.removeEventListener(LEARN_NOTIFICATIONS_READ_EVENT, clear);
+  }, []);
+
   if (!learner) return null;
   const first = learner.full_name.trim().split(/\s+/)[0] ?? "";
 
@@ -360,8 +367,14 @@ function AccountMenu({ onLogout }: { onLogout: () => void }) {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="border-border bg-card hover:border-primary/40 hover:bg-muted inline-flex h-10 items-center gap-2 rounded-xl border px-2 text-sm font-semibold shadow-sm transition-colors"
+        className="border-border bg-card hover:border-primary/40 hover:bg-muted relative inline-flex h-10 items-center gap-2 rounded-xl border px-2 text-sm font-semibold shadow-sm transition-colors"
       >
+        {/* An order moved: seen without opening the menu, where the count itself is. */}
+        {unread > 0 && (
+          <span className="bg-primary ring-card absolute -end-1 -top-1 size-3 rounded-full ring-2">
+            <span className="sr-only">{t("orders.noticesTitle")}</span>
+          </span>
+        )}
         <span
           className="text-primary flex size-6 items-center justify-center rounded-lg bg-[var(--brand-soft)] text-[11px] font-extrabold"
           aria-hidden

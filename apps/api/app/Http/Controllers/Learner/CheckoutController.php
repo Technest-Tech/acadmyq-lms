@@ -250,10 +250,16 @@ final class CheckoutController extends Controller
         ]);
     }
 
-    /** GET /api/learn/orders/{number} — one order + how to pay it + what has been submitted. */
+    /**
+     * GET /api/learn/orders/{number} — one order + how to pay it + what has been submitted.
+     *
+     * `has_access` is whether the learner holds the item right now. The status does not say: a
+     * refund can leave the course open (another source, or the office's choice), and the office can
+     * remove access from a paid order. The page offers "open the course" on this, not on the status.
+     */
     public function showOrder(string $number): JsonResponse
     {
-        $this->currentAcademyId();
+        $academyId = $this->currentAcademyId();
         $order = $this->ownOrder($number);
 
         $isProduct = (string) ($order->item_type ?? 'COURSE') === 'PRODUCT';
@@ -286,8 +292,16 @@ final class CheckoutController extends Controller
         // Set only for an order left beside another by an older build: the order to go to instead.
         $replacement = $this->orders->replacedBy($order);
 
+        $hasAccess = DB::table($isProduct ? 'product_entitlements' : 'enrollments')
+            ->where('academy_id', $academyId)
+            ->where('learner_id', $order->learner_id)
+            ->where($isProduct ? 'product_id' : 'course_id', $isProduct ? $order->product_id : $order->course_id)
+            ->where('status', 'ACTIVE')
+            ->exists();
+
         return response()->json([
             'order' => $this->orderDto($order),
+            'has_access' => $hasAccess,
             'continue_with' => $replacement === null ? null : [
                 'order_number' => (string) $replacement->order_number,
                 'status' => (string) $replacement->status,

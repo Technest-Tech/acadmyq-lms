@@ -10,6 +10,7 @@ import {
   Loader2,
   PlayCircle,
   Receipt,
+  RefreshCw,
   Upload,
   XCircle,
 } from "lucide-react";
@@ -18,8 +19,15 @@ import { useParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState, type FormEvent } from "react";
 import { useLearn, useLearnHref } from "@/components/learn/context";
+import {
+  RECEIPT_ACCEPT,
+  RECEIPT_MAX_MB,
+  learnError,
+  receiptProblem,
+} from "@/components/learn/learn-errors";
 import { Container, CtaButton } from "@/components/learn/sections";
 import {
+  LearnApiError,
   learnCancelOrder,
   learnChooseMethod,
   learnOrder,
@@ -42,7 +50,19 @@ import { OrderStatusPill } from "../status-pill";
  * the upload box still open so a corrected receipt is one step away.
  *
  * The status drives everything. There is no separate "success page" and "failure page": an order has
- * a state, and this page renders it.
+ * a state, and this page renders it. At every state it answers the same four questions (V1-08), so
+ * that nobody has to call the academy to ask: what happened, what happens next, whose turn it is,
+ * and the one thing the learner can do now.
+ *
+ *   AWAITING_PAYMENT  the learner's turn   send the money, upload the receipt
+ *   UNDER_REVIEW      the academy's turn   wait; refresh; a wrong receipt can be replaced
+ *   REJECTED          the learner's turn   read the academy's reason, upload a correct receipt
+ *   PAID              nobody's             open the course (or the book); contact the academy if
+ *                                          it stopped the access afterwards
+ *   REFUNDED          nobody's             open it if access was kept, else the item's page
+ *   CANCELLED         nobody's             order again from the item's page
+ *
+ * An order overtaken by another for the same item says that instead, and leads to the other one.
  */
 export default function OrderPage() {
   const t = useTranslations("learn");
@@ -58,10 +78,19 @@ export default function OrderPage() {
   const [methods, setMethods] = useState<LearnPaymentMethod[]>([]);
   /** Another order for the same item that this one should give way to (see `learnOrder`). */
   const [continueWith, setContinueWith] = useState<LearnOrderPointer | null>(null);
+  /** Whether the item is open for this learner right now. Undefined from an API that does not say. */
+  const [access, setAccess] = useState<boolean | undefined>(undefined);
+  const [isBook, setIsBook] = useState(false);
   const [missing, setMissing] = useState(false);
+  /** The order could not be READ (a dropped connection, a server error): not the same as missing. */
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  /** Cancelling is two steps: someone who already sent the money must not lose the order to a slip. */
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  /** Under review, the upload box is put away until the learner says the receipt was the wrong one. */
+  const [replacingReceipt, setReplacingReceipt] = useState(false);
 
   useEffect(() => {
     if (!authLoading && learner === null) openAuth("login");
@@ -76,9 +105,17 @@ export default function OrderPage() {
         setReceipts(r.receipts);
         setMethods(r.payment_methods);
         setContinueWith(r.continue_with ?? null);
+        setAccess(r.has_access);
+        setIsBook((r.item?.item_type ?? r.order.item_type) === "PRODUCT");
+        setLoadError(null);
+        setConfirmingCancel(false);
+        setReplacingReceipt(false);
       })
-      .catch(() => setMissing(true));
-  }, [academy, number, learner, reloadToken]);
+      .catch((e) => {
+        if (e instanceof LearnApiError && e.status === 404) setMissing(true);
+        else setLoadError(learnError(e, t));
+      });
+  }, [academy, number, learner, reloadToken, t]);
 
   // An approval creates the enrollment, so /me has to be re-read for the player link to work.
   useEffect(() => {
@@ -96,6 +133,24 @@ export default function OrderPage() {
     );
   }
 
+  if (loadError && !order) {
+    return (
+      <Container className="py-24 text-center">
+        <p className="text-destructive text-sm">{loadError}</p>
+        <CtaButton
+          variant="outline"
+          className="mt-6"
+          onClick={() => {
+            setLoadError(null);
+            setReloadToken((n) => n + 1);
+          }}
+        >
+          {t("orders.retry")}
+        </CtaButton>
+      </Container>
+    );
+  }
+
   if (!order || learner === null) {
     return (
       <Container className="py-24 text-center">
@@ -104,18 +159,53 @@ export default function OrderPage() {
     );
   }
 
-  const unfinished = ["AWAITING_PAYMENT", "UNDER_REVIEW", "REJECTED"].includes(order.status);
+  const status = order.status;
+  const unfinished = ["AWAITING_PAYMENT", "UNDER_REVIEW", "REJECTED"].includes(status);
   // An order another one has overtaken takes no more receipts: the money belongs on the other one.
   const canUpload = unfinished && !continueWith;
-  const banner = BANNERS[order.status];
+  const banner = continueWith && unfinished ? BANNERS.UNDER_REVIEW : BANNERS[status];
+
+  // An API that does not say (a rolling deploy) is read the way the page always read it: a paid
+  // order opens the item, a refunded one does not.
+  const hasAccess = access ?? status === "PAID";
+  const slug = course?.slug ?? order.item_slug ?? order.course_slug ?? null;
+  /** Where the item is USED: the player for a course, the book's own page (its downloads) for a book. */
+  const openHref = slug === null ? null : href(isBook ? `/b/${slug}` : `/watch/${slug}`);
+  /** Where the item is SOLD: the page a new order starts from. */
+  const itemHref = slug === null ? null : href(isBook ? `/b/${slug}` : `/c/${slug}`);
+
+  // An order another one has overtaken is not the one to pay, whatever its own status says.
+  const overtaken = unfinished ? continueWith : null;
+  // No account to pay into (the last one was switched off, or the site lapsed): the page must not
+  // tell the learner to send money to "the account below" when there is none.
+  const noAccount = status === "AWAITING_PAYMENT" && methods.length === 0;
+
+  const headline = overtaken
+    ? overtaken.status === "PAID"
+      ? "ALREADY_PAID"
+      : "REPLACED"
+    : noAccount
+      ? "AWAITING_NO_ACCOUNT"
+      : status !== "PAID"
+        ? status
+        : !hasAccess
+          ? "PAID_NO_ACCESS"
+          : isBook
+            ? "PAID_BOOK"
+            : "PAID";
+
+  const showUpload =
+    canUpload && (status !== "UNDER_REVIEW" || replacingReceipt);
 
   async function cancel() {
     setBusy(true);
+    setError(null);
     try {
       await learnCancelOrder(academy, number);
       setReloadToken((n) => n + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("orders.failed"));
+      setError(learnError(e, t, t("orders.failed")));
+      setConfirmingCancel(false);
     } finally {
       setBusy(false);
     }
@@ -133,41 +223,82 @@ export default function OrderPage() {
         >
           <banner.Icon className={cn("mt-0.5 size-6 shrink-0", banner.icon)} aria-hidden />
           <div className="min-w-0 flex-1">
-            <h1 className="text-lg font-bold">{t(`orders.headline.${order.status}`)}</h1>
+            <h1 className="text-lg font-bold">{t(`orders.headline.${headline}`)}</h1>
             <p className="mt-1 text-sm leading-relaxed opacity-90">
-              {t(`orders.explain.${order.status}`)}
+              {headline === "ALREADY_PAID" || headline === "REPLACED"
+                ? t(headline === "ALREADY_PAID" ? "orders.alreadyPaid" : "orders.replaced", {
+                    number: overtaken?.order_number ?? "",
+                  })
+                : t(
+                    `orders.explain.${status === "REFUNDED" && hasAccess ? "REFUNDED_KEPT" : headline}`,
+                  )}
             </p>
-            {order.status === "REJECTED" && order.rejection_reason && (
-              <p className="bg-background/60 mt-3 rounded-lg p-3 text-sm font-medium">
-                {order.rejection_reason}
-              </p>
+            {/* The academy's own words, labelled as theirs and shown as written. */}
+            {status === "REJECTED" && !overtaken && order.rejection_reason && (
+              <div className="bg-background/60 mt-3 rounded-lg p-3 text-sm">
+                <p className="text-xs font-semibold opacity-80">{t("orders.rejectionLabel")}</p>
+                <p className="mt-1 font-medium break-words whitespace-pre-line">
+                  {order.rejection_reason}
+                </p>
+              </div>
             )}
-            {order.status === "REFUNDED" && order.refund_reason && (
-              <p className="bg-background/60 mt-3 rounded-lg p-3 text-sm">{order.refund_reason}</p>
+            {status === "REFUNDED" && order.refund_reason && (
+              <div className="bg-background/60 mt-3 rounded-lg p-3 text-sm">
+                <p className="text-xs font-semibold opacity-80">{t("orders.refundLabel")}</p>
+                <p className="mt-1 break-words whitespace-pre-line">{order.refund_reason}</p>
+              </div>
+            )}
+            {/* Whose turn it is. */}
+            {!overtaken && (
+              <p className="mt-3 text-sm font-semibold">
+                {t(
+                  `orders.who.${
+                    headline === "PAID_NO_ACCESS" || headline === "AWAITING_NO_ACCOUNT"
+                      ? headline
+                      : status
+                  }`,
+                )}
+              </p>
             )}
           </div>
         </div>
 
-        {unfinished && continueWith && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/40 dark:text-amber-100">
-            <p className="text-sm leading-relaxed">
-              {t(continueWith.status === "PAID" ? "orders.alreadyPaid" : "orders.replaced", {
-                number: continueWith.order_number,
-              })}
-            </p>
-            <Link
-              href={href(`/orders/${continueWith.order_number}`)}
-              className="text-sm font-semibold underline underline-offset-4"
-            >
-              {t("orders.openOther", { number: continueWith.order_number })}
-            </Link>
-          </div>
+        {overtaken && (
+          <CtaButton href={href(`/orders/${overtaken.order_number}`)} className="w-full sm:w-auto">
+            {t("orders.openOther", { number: overtaken.order_number })}
+          </CtaButton>
         )}
 
-        {order.status === "PAID" && course && (
-          <CtaButton href={href(`/watch/${course.slug}`)} className="w-full sm:w-auto">
+        {/* The one action of a finished order. An unfinished one acts through the upload box. */}
+        {(status === "PAID" || status === "REFUNDED") && hasAccess && openHref && (
+          <CtaButton href={openHref} className="w-full sm:w-auto">
             <PlayCircle className="size-4" aria-hidden />
-            {t("course.continue")}
+            {t(isBook ? "orders.openBook" : "orders.openCourse")}
+          </CtaButton>
+        )}
+        {headline === "PAID_NO_ACCESS" && (
+          <CtaButton href={href("/contact")} className="w-full sm:w-auto">
+            {t("orders.contact")}
+          </CtaButton>
+        )}
+        {status === "REFUNDED" && !hasAccess && itemHref && (
+          <CtaButton href={itemHref} variant="outline" className="w-full sm:w-auto">
+            {t(isBook ? "orders.backToBook" : "orders.backToCourse")}
+          </CtaButton>
+        )}
+        {status === "CANCELLED" && itemHref && (
+          <CtaButton href={itemHref} className="w-full sm:w-auto">
+            {t("orders.orderAgain")}
+          </CtaButton>
+        )}
+        {status === "UNDER_REVIEW" && !overtaken && (
+          <CtaButton
+            variant="outline"
+            className="w-full sm:w-auto"
+            onClick={() => setReloadToken((n) => n + 1)}
+          >
+            <RefreshCw className="size-4" aria-hidden />
+            {t("orders.refresh")}
           </CtaButton>
         )}
 
@@ -180,8 +311,11 @@ export default function OrderPage() {
             </div>
             <OrderStatusPill status={order.status} />
           </div>
-          <dl className="grid gap-2 border-t pt-3 text-sm sm:grid-cols-2">
-            <Fact label={t("orders.course")} value={order.course_title ?? course?.title ?? "—"} />
+          <dl className="grid grid-cols-1 gap-2 border-t pt-3 text-sm sm:grid-cols-2">
+            <Fact
+              label={t(isBook ? "orders.book" : "orders.course")}
+              value={order.course_title ?? course?.title ?? "—"}
+            />
             <Fact
               label={t("orders.amount")}
               value={formatMoney({ amount: order.price_minor, currency: order.currency }, locale)}
@@ -193,10 +327,11 @@ export default function OrderPage() {
           </dl>
         </div>
 
-        {canUpload && (
+        {showUpload && (
           <ReceiptForm
             academy={academy}
             number={number}
+            title={t(status === "REJECTED" ? "orders.uploadAgainTitle" : "orders.uploadTitle")}
             methods={methods}
             lapsed={lapsed}
             selectedMethodId={order.payment_method_id}
@@ -207,6 +342,15 @@ export default function OrderPage() {
             onUploaded={() => setReloadToken((n) => n + 1)}
             onReplaced={setContinueWith}
           />
+        )}
+        {canUpload && status === "UNDER_REVIEW" && !replacingReceipt && (
+          <button
+            type="button"
+            onClick={() => setReplacingReceipt(true)}
+            className="text-muted-foreground hover:text-foreground text-sm underline underline-offset-4"
+          >
+            {t("orders.otherReceipt")}
+          </button>
         )}
 
         {receipts.length > 0 && (
@@ -247,24 +391,58 @@ export default function OrderPage() {
           </div>
         )}
 
-        {error && <p className="text-destructive text-sm">{error}</p>}
+        {/* A refused action, or a refresh that could not reach the site: the page keeps what it had. */}
+        {(error ?? loadError) && (
+          <p className="text-destructive text-sm" role="alert">
+            {error ?? loadError}
+          </p>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
           <Link href={href("/orders")} className="text-muted-foreground text-sm hover:underline">
             {t("orders.allOrders")}
           </Link>
           {/* A rejected order can be closed too: that is the step that lets a fresh one be placed. */}
-          {unfinished && (
+          {unfinished && !confirmingCancel && (
             <button
               type="button"
-              onClick={cancel}
-              disabled={busy}
-              className="text-muted-foreground hover:text-destructive text-sm underline disabled:opacity-50"
+              onClick={() => {
+                setError(null);
+                setConfirmingCancel(true);
+              }}
+              className="text-muted-foreground hover:text-destructive text-sm underline"
             >
               {t("orders.cancel")}
             </button>
           )}
         </div>
+
+        {unfinished && confirmingCancel && (
+          <div className="bg-muted/50 space-y-3 rounded-2xl border p-4">
+            <p className="text-sm leading-relaxed">
+              {t(status === "UNDER_REVIEW" ? "orders.cancelWarnReview" : "orders.cancelWarn")}
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={cancel}
+                disabled={busy}
+                className="border-destructive/40 text-destructive hover:bg-destructive/10 inline-flex h-10 items-center gap-2 rounded-xl border px-4 text-sm font-semibold disabled:opacity-50"
+              >
+                {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
+                {t("orders.cancelYes")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmingCancel(false)}
+                disabled={busy}
+                className="hover:bg-muted inline-flex h-10 items-center rounded-xl border px-4 text-sm font-semibold disabled:opacity-50"
+              >
+                {t("orders.cancelKeep")}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </Container>
   );
@@ -322,6 +500,7 @@ function Fact({ label, value }: { label: string; value: string }) {
 function ReceiptForm({
   academy,
   number,
+  title,
   methods,
   lapsed = false,
   selectedMethodId,
@@ -331,6 +510,8 @@ function ReceiptForm({
 }: {
   academy: string;
   number: string;
+  /** "Upload your receipt", or "upload a correct one" after a refusal. */
+  title: string;
   methods: LearnPaymentMethod[];
   /**
    * The trainer's plan lapsed: the API sends no accounts, so nobody is asked to send new money, but
@@ -375,17 +556,35 @@ function ReceiptForm({
         onReplaced(other);
         return;
       }
-      setError(err instanceof Error ? err.message : t("orders.uploadFailed"));
+      // Too big, the wrong kind of file, an account that was switched off meanwhile: each has its
+      // own line. Anything else is "could not upload, try again", never the server's sentence.
+      setError(learnError(err, t, t("orders.uploadFailed")));
     } finally {
       setBusy(false);
     }
+  }
+
+  /** Checked the moment the file is picked, by the API's own rule, before any upload starts. */
+  function choose(picked: File | null) {
+    const problem = picked ? receiptProblem(picked) : null;
+    if (problem) {
+      setFile(null);
+      setError(
+        problem === "receipt_too_large"
+          ? t("errors.receiptTooLarge", { max: RECEIPT_MAX_MB })
+          : t("errors.receiptWrongType"),
+      );
+      return;
+    }
+    setError(null);
+    setFile(picked);
   }
 
   return (
     <form onSubmit={submit} className="bg-card space-y-4 rounded-2xl border p-5">
       <h2 className="flex items-center gap-2 text-sm font-bold">
         <FileUp className="size-4" aria-hidden />
-        {t("orders.uploadTitle")}
+        {title}
       </h2>
 
       {/* The academy switched its last receiving account off after this order was placed, or
@@ -416,7 +615,10 @@ function ReceiptForm({
           {methods.length > 1 && (
             <select
               value={method.id}
-              onChange={(e) => void onMethodChange(e.target.value)}
+              onChange={(e) => {
+                setError(null);
+                onMethodChange(e.target.value).catch((err) => setError(learnError(err, t)));
+              }}
               className="border-input bg-background mt-2 h-9 w-full rounded-lg border px-2 text-sm"
             >
               {methods.map((m) => (
@@ -431,19 +633,21 @@ function ReceiptForm({
 
       <label className="hover:border-primary/50 flex cursor-pointer flex-col items-center gap-2 rounded-xl border border-dashed p-6 text-center transition-colors">
         <Upload className="text-muted-foreground size-6" aria-hidden />
-        <span className="text-sm font-medium">
+        <span className="max-w-full text-sm font-medium break-all">
           {file ? file.name : t("orders.chooseFile")}
         </span>
-        <span className="text-muted-foreground text-xs">{t("orders.fileHint")}</span>
+        <span className="text-muted-foreground text-xs">
+          {t("orders.fileHint", { max: RECEIPT_MAX_MB })}
+        </span>
         <input
           type="file"
-          accept="image/*,application/pdf"
+          accept={RECEIPT_ACCEPT}
           className="hidden"
-          onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+          onChange={(e) => choose(e.target.files?.[0] ?? null)}
         />
       </label>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <label className="space-y-1.5">
           <span className="text-sm font-medium">{t("orders.senderName")}</span>
           <input
