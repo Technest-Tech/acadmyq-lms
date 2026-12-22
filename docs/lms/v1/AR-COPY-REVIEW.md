@@ -1,10 +1,237 @@
 # النصوص العربية الجديدة، للمراجعة
 
-لقطة يوم ٢٢ ديسمبر ٢٠٢٦. كل نص عربي أُضيف أو تغيّر على هذا الفرع: 16 رسالة بريد، و830 نصاً في الواجهة. النصوص المنقولة كما هي من شاشة قديمة (170) ليست هنا.
+لقطة يوم ٢٢ ديسمبر ٢٠٢٦. كل نص عربي أُضيف أو تغيّر على هذا الفرع: 16 رسالة بريد، و830 نصاً في الواجهة، ثم 191 نصاً و4 رسائل مع الخصائص الأربع (أول قسم). النصوص المنقولة كما هي من شاشة قديمة (170) ليست هنا.
 
 الملف للقراءة فقط. التصحيح يُكتب في `apps/web/messages/ar.json` (ومقابله في `en.json`)، والرسائل في `apps/api/app/Support/Lms/LmsMailCopy.php`، ثم يُحذف هذا الملف. النص بين قوسين معقوفين مثل `{count}`، أو بعد نقطتين مثل `:site`، متغير يملؤه النظام.
 
 **سؤال واحد قبل القراءة** — الواجهة تخلط بين «دورة» (الأغلب) و«كورس» (نحو ٤٤ نصاً، منها زر الشراء وصفحات الطلب). أيهما نعتمد؟
+
+## جديد: الخصائص الأربع V1-10 (191 نصاً و4 رسائل)
+
+### الرسائل (4)
+
+| الرسالة | العنوان | النص | الزر | القناة |
+|---|---|---|---|---|
+| `order_free` | «:item» مفتوح لك | **الكورس مفتوح لك الآن** غطّى الكوبون سعر «:item» كاملاً، فلا يلزمك تحويل أي مبلغ. تجده ضمن «دوراتي» وتستطيع البدء من الآن. | ابدأ المشاهدة | بريد وواتساب |
+| `account_ready` | حسابك في :site جاهز — اختر كلمة المرور | **أهلاً :name** فُتح لك حساب في :site بالبريد :email. اختر كلمة مرورك من الرابط بالأسفل ثم ادخل بها. / الرابط صالح لمدة :days أيام ويُستخدم مرة واحدة. إن انتهت مدته فاطلب رابطاً جديداً من «نسيت كلمة المرور» في صفحة الدخول. | اختر كلمة المرور | بريد وواتساب |
+| `course_opened` | فُتح لك محتوى جديد في :site | **أهلاً :name** أُضيف إلى «دوراتي» في حسابك ما هو مكتوب بالأسفل، وتستطيع البدء من الآن بنفس بريدك وكلمة مرورك. | افتح دوراتي | بريد وواتساب |
+| `owner_order_free` | تسجيل بكوبون :order — :item | **سجّل متعلم بكوبون يغطي السعر كاملاً** فُتح «:item» لـ:buyer مباشرة لأن الكوبون غطّى السعر كاملاً. لا يوجد مبلغ تنتظره ولا إيصال تراجعه. | افتح الطلبات | بريد |
+
+### موقع الطالب (20)
+
+| النص | المفتاح |
+|---|---|
+| خرج حسابك من هذا الجهاز لأنه مفتوح على أجهزة أكثر من العدد المسموح به في هذا الموقع. سجّل الدخول لتكمل من هنا، ويخرج أقدم جهاز بدلاً منه. | `learn.errors.signedOutDeviceLimit` |
+| أعادت الأكاديمية ضبط أجهزة حسابك، فخرج من كل الأجهزة. سجّل الدخول لتكمل. | `learn.errors.signedOutByTrainer` |
+| هذا الكوبون غير صحيح أو لم يعد يعمل. راجع الحروف والأرقام واكتبه كما وصلك. | `learn.errors.couponInvalid` |
+| انتهت مدة هذا الكوبون. | `learn.errors.couponExpired` |
+| هذا الكوبون لكورس آخر. | `learn.errors.couponOtherCourse` |
+| استخدمت هذا الكوبون من قبل، وهو يعمل مرة واحدة لكل طالب. | `learn.errors.couponAlreadyUsed` |
+| اكتمل عدد مرات استخدام هذا الكوبون. | `learn.errors.couponUsedUp` |
+| لديك طلب مفتوح لهذا الكورس برقم {number}. ألغِه أولًا ثم اطلب من جديد بالكوبون. | `learn.errors.couponOrderOpen` |
+| كوبون الخصم | `learn.coupon.label` |
+| تطبيق | `learn.coupon.apply` |
+| إزالة | `learn.coupon.remove` |
+| السعر قبل الكوبون | `learn.coupon.priceBefore` |
+| الخصم | `learn.coupon.discount` |
+| الكوبون يغطي السعر كله: لا يوجد مبلغ لتحويله، والكورس يُفتح لك فورًا. | `learn.coupon.nothingToPay` |
+| فتح الكورس | `learn.coupon.open` |
+| السعر قبل الخصم | `learn.catalog.priceBefore` |
+| اختر كلمة مرورك | `learn.reset.firstTitle` |
+| حسابك جاهز. اختر كلمة مرور تدخل بها إلى دوراتك. | `learn.reset.firstSubtitle` |
+| كلمة مرورك جاهزة | `learn.reset.firstDoneTitle` |
+| سجّل الدخول ببريدك وكلمة المرور التي اخترتها. | `learn.reset.firstDoneBody` |
+
+### الاستوديو: الكوبونات (54)
+
+| النص | المفتاح |
+|---|---|
+| كوبون جديد | `studio.coupons.create` |
+| كود يكتبه المتعلّم عند الشراء فينخفض السعر. | `studio.coupons.subtitle` |
+| حالة الكوبون | `studio.coupons.tabs` |
+| تعمل الآن | `studio.coupons.tab.valid` |
+| لا تعمل | `studio.coupons.tab.over` |
+| يعمل | `studio.coupons.state.active` |
+| موقوف | `studio.coupons.state.inactive` |
+| انتهت مدته | `studio.coupons.state.expired` |
+| اكتمل استخدامه | `studio.coupons.state.used` |
+| البحث في الكوبونات | `studio.coupons.search` |
+| الكوبون أو الدورة | `studio.coupons.searchPlaceholder` |
+| الكوبون | `studio.coupons.column.code` |
+| الخصم | `studio.coupons.column.off` |
+| الدورة | `studio.coupons.column.course` |
+| مرات الاستخدام | `studio.coupons.column.uses` |
+| الحالة | `studio.coupons.column.state` |
+| إجراءات | `studio.coupons.column.actions` |
+| كل الدورات | `studio.coupons.allCourses` |
+| يعمل حتى | `studio.coupons.until` |
+| بلا تاريخ انتهاء | `studio.coupons.noEnd` |
+| {used}، بلا حد | `studio.coupons.openUses` |
+| {used} من {limit} | `studio.coupons.usedOf` |
+| نسخ الكوبون {code} | `studio.coupons.copy` |
+| خيارات الكوبون {code} | `studio.coupons.options` |
+| تعديل | `studio.coupons.edit` |
+| إيقاف | `studio.coupons.switchOff` |
+| تشغيل | `studio.coupons.switchOn` |
+| حذف | `studio.coupons.delete` |
+| تعذّر تحميل الكوبونات. | `studio.coupons.failed` |
+| لا كوبونات بعد | `studio.coupons.empty` |
+| قدّم خصمًا لحملة أو لمتابعيك: نسبة أو مبلغ، على دورة واحدة أو على كل دوراتك. | `studio.coupons.emptyHint` |
+| لا كوبونات بهذه الحالة | `studio.coupons.emptyTab` |
+| حذف هذا الكوبون؟ | `studio.coupons.confirmDelete` |
+| يُحذف نهائيًا ولا يعمل بعدها. الطلبات التي استخدمته يبقى سعرها كما هو. | `studio.coupons.deleteBody` |
+| تعديل الكوبون {code} | `studio.coupons.editTitle` |
+| الكوبون | `studio.coupons.form.code` |
+| حروف وأرقام بلا مسافات، من 3 إلى 40. لا يتغير بعد إنشائه. | `studio.coupons.form.codeHint` |
+| نوع الخصم | `studio.coupons.form.kind` |
+| نسبة | `studio.coupons.form.percent` |
+| مبلغ | `studio.coupons.form.amount` |
+| نسبة الخصم (%) | `studio.coupons.form.percentValue` |
+| من 1 إلى 100. مع 100 تُفتح الدورة فورًا بلا دفع. | `studio.coupons.form.percentHint` |
+| مبلغ الخصم ({currency}) | `studio.coupons.form.amountValue` |
+| إذا كان أكبر من سعر الدورة فُتحت فورًا بلا دفع. | `studio.coupons.form.amountHint` |
+| يعمل على | `studio.coupons.form.course` |
+| للدورات المدفوعة، لا للكتب. | `studio.coupons.form.courseHint` |
+| آخر يوم (اختياري) | `studio.coupons.form.ends` |
+| يعمل حتى نهاية هذا اليوم. | `studio.coupons.form.endsHint` |
+| أقصى عدد مرات استخدام (اختياري) | `studio.coupons.form.maxUses` |
+| اتركه فارغًا ليعمل بلا حد. | `studio.coupons.form.maxUsesHint` |
+| يستخدمه كل متعلّم مرة واحدة. الطلب الملغى لا يُحسب. | `studio.coupons.form.once` |
+| التعديل للطلبات القادمة. الطلبات السابقة يبقى سعرها كما هو. | `studio.coupons.form.ordersStay` |
+| إنشاء | `studio.coupons.form.submit` |
+| حفظ | `studio.coupons.form.save` |
+
+### الاستوديو: المتعلّمون والاستيراد (61)
+
+| النص | المفتاح |
+|---|---|
+| الكتب | `courses.learners.column.books` |
+| الدروس المكتملة | `courses.learners.column.lessonsDone` |
+| كل الدروس | `courses.learners.column.lessonsTotal` |
+| تاريخ التسجيل | `courses.learners.column.joined` |
+| أجهزته | `studio.learners.devices.title` |
+| حسابه غير مفتوح على أي جهاز الآن. | `studio.learners.devices.none` |
+| المسموح: {limit} | `studio.learners.devices.limit` |
+| جهاز غير معروف | `studio.learners.devices.unnamed` |
+| دخل منه في {date} | `studio.learners.devices.signedIn` |
+| آخر استخدام {date} | `studio.learners.devices.lastUsed` |
+| إخراجه من كل الأجهزة | `studio.learners.devices.reset` |
+| خرج حسابه من كل الأجهزة. يدخل من جديد ببريده وكلمة مروره. | `studio.learners.devices.done` |
+| إن لم يستطع الدخول، أرسل له رابطاً يختار منه كلمة مروره. | `studio.learners.inviteHint` |
+| إرسال الرابط | `studio.learners.inviteAction` |
+| أُرسل الرابط إلى <email></email>، وهو صالح لمدة 7 أيام. | `studio.learners.inviteSent` |
+| إضافة متعلّم | `studio.learners.add.title` |
+| فتح دورات لـ{name} | `studio.learners.add.giveTitle` |
+| يدخل به إلى موقعك. | `studio.learners.add.emailHint` |
+| الهاتف (اختياري) | `studio.learners.add.phone` |
+| الدورات التي تُفتح له | `studio.learners.add.courses` |
+| لا دورات عندك بعد. أضف المتعلّم الآن وافتح له الدورات لاحقاً. | `studio.learners.add.noCourses` |
+| مسودة، تظهر له بعد نشرها | `studio.learners.add.draft` |
+| تصله رسالة فيها رابط يختار منه كلمة مروره. الإضافة بيدك لا تُسجَّل طلباً ولا مبلغاً في المبيعات. | `studio.learners.add.note` |
+| تُفتح له فوراً وتصله رسالة بها. لا يُسجَّل طلب ولا مبلغ في المبيعات. | `studio.learners.add.giveNote` |
+| إضافة | `studio.learners.add.submit` |
+| فتح الدورات | `studio.learners.add.giveSubmit` |
+| أُضيف المتعلّم، وفي الطريق إلى <email></email> رابط يختار منه كلمة مروره. | `studio.learners.add.created` |
+| لصاحب <email></email> حساب في موقعك من قبل، ففُتحت له الدورات على حسابه نفسه. | `studio.learners.add.opened` |
+| فُتحت الدورات لصاحب <email></email>. | `studio.learners.add.given` |
+| لصاحب <email></email> حساب في موقعك من قبل، ولم يتغيّر فيه شيء. | `studio.learners.add.unchanged` |
+| استيراد من Excel | `studio.learners.import.open` |
+| استيراد متعلّمين من Excel | `studio.learners.import.title` |
+| اختر ملف Excel أو CSV | `studio.learners.import.format` |
+| عمود للاسم وعمود للبريد، وعمود للهاتف إن وُجد. لن يُضاف أحد قبل أن تراجع القائمة. | `studio.learners.import.formatHint` |
+| نموذج فارغ | `studio.learners.import.template` |
+| اختيار ملف | `studio.learners.import.choose` |
+| ملف آخر | `studio.learners.import.another` |
+| جارٍ قراءة الملف… | `studio.learners.import.reading` |
+| صفوف الملف | `studio.learners.import.rows` |
+| الصف {line} | `studio.learners.import.line` |
+| نفس بريد الصف {line} | `studio.learners.import.sameAs` |
+| تُفتح له الدورات التي تختارها | `studio.learners.import.existingHint` |
+| الكل | `studio.learners.import.state.all` |
+| جديد | `studio.learners.import.state.new` |
+| له حساب | `studio.learners.import.state.existing` |
+| مكرر | `studio.learners.import.state.duplicate` |
+| خطأ | `studio.learners.import.state.error` |
+| تصل كل متعلّم جديد رسالة فيها رابط يختار منه كلمة مروره. الصفوف المكررة والخطأ لا تُضاف. | `studio.learners.import.note` |
+| المقاعد الباقية في خطتك: {left}. | `studio.learners.import.seats` |
+| الدورات التي تُفتح لهم | `studio.learners.import.courses` |
+| {count, plural, one {إضافة متعلّم واحد} two {إضافة متعلّمَين} few {إضافة # متعلّمين} many {إضافة # متعلّمًا} other {إضافة # متعلّم}} | `studio.learners.import.submit` |
+| فتح الدورات | `studio.learners.import.submitCourses` |
+| جارٍ الإضافة… | `studio.learners.import.saving` |
+| انتهى الاستيراد | `studio.learners.import.doneTitle` |
+| {count, plural, =0 {لم يُضَف متعلّم جديد.} one {أُضيف متعلّم واحد.} two {أُضيف متعلّمان.} few {أُضيف # متعلّمين.} many {أُضيف # متعلّمًا.} other {أُضيف # متعلّم.}} | `studio.learners.import.created` |
+| {count, plural, one {فُتحت الدورات لمتعلّم واحد له حساب من قبل.} two {فُتحت الدورات لمتعلّمَين لهما حساب من قبل.} few {فُتحت الدورات لـ# متعلّمين لهم حساب من قبل.} many {فُتحت الدورات لـ# متعلّمًا لهم حساب من قبل.} other {فُتحت الدورات لـ# متعلّم لهم حساب من قبل.}} | `studio.learners.import.opened` |
+| {count, plural, one {متعلّم واحد له حساب ولم يتغيّر عنده شيء.} two {متعلّمان لهما حساب ولم يتغيّر عندهما شيء.} few {# متعلّمين لهم حساب ولم يتغيّر عندهم شيء.} many {# متعلّمًا لهم حساب ولم يتغيّر عندهم شيء.} other {# متعلّم لهم حساب ولم يتغيّر عندهم شيء.}} | `studio.learners.import.unchanged` |
+| {count, plural, one {صف واحد تغيّر منذ المعاينة ولم يُضَف.} two {صفان تغيّرا منذ المعاينة ولم يُضافا.} few {# صفوف تغيّرت منذ المعاينة ولم تُضَف.} many {# صفًا تغيّرت منذ المعاينة ولم تُضَف.} other {# صف تغيّرت منذ المعاينة ولم تُضَف.}} | `studio.learners.import.skipped` |
+| رسائل اختيار كلمة المرور في طريقها إليهم. قد يستغرق وصولها دقائق إن كانت القائمة طويلة. | `studio.learners.import.doneHint` |
+| تم | `studio.learners.import.close` |
+| فتح دورة له | `studio.learners.giveAction` |
+
+### الاستوديو: الأجهزة والفيديو (17)
+
+| النص | المفتاح |
+|---|---|
+| الأجهزة والفيديو | `studio.watch.title` |
+| من كم جهاز يفتح المتعلّم حسابه، واسمه فوق الفيديو. | `studio.watch.subtitle` |
+| أجهزة كل متعلّم | `studio.watch.devices` |
+| عدد الأجهزة المسموح به | `studio.watch.devicesLabel` |
+| عند الدخول من جهاز زائد يخرج أقدم جهاز، وتظهر عليه رسالة بالسبب. الدخول مرة أخرى من المتصفح نفسه لا يُحسب جهازاً جديداً. | `studio.watch.devicesHint` |
+| بلا حد | `studio.watch.noLimit` |
+| {count, plural, one {جهاز واحد} two {جهازان} few {# أجهزة} many {# جهازاً} other {# جهاز}} | `studio.watch.count` |
+| {count, plural, one {متعلّم واحد مفتوح حسابه الآن على أجهزة أكثر من ذلك. عند الحفظ يخرج من أقدمها.} two {متعلّمان مفتوح حساباهما الآن على أجهزة أكثر من ذلك. عند الحفظ يخرجان من أقدمها.} few {# متعلّمين مفتوحة حساباتهم الآن على أجهزة أكثر من ذلك. عند الحفظ يخرجون من أقدمها.} many {# متعلّماً مفتوحة حساباتهم الآن على أجهزة أكثر من ذلك. عند الحفظ يخرجون من أقدمها.} other {# متعلّم مفتوحة حساباتهم الآن على أجهزة أكثر من ذلك. عند الحفظ يخرجون من أقدمها.}} | `studio.watch.over` |
+| حفظ العدد | `studio.watch.save` |
+| حُفظ العدد. | `studio.watch.saved` |
+| اسم المتعلّم على الفيديو | `studio.watch.name` |
+| اعرض اسم المتعلّم فوق الفيديو | `studio.watch.nameSwitch` |
+| اسمه ورقم هاتفه، أو بريده إن لم يكتب رقماً، بخط شفاف يغيّر مكانه كل فترة ولا يعطّل المشغّل. | `studio.watch.nameHint` |
+| إن انتشر تسجيل للشاشة عرفت من حساب مَن خرج. الاسم لا يمنع التسجيل نفسه. | `studio.watch.nameWhy` |
+| يظهر في دروس الفيديو لمن فُتحت له الدورة. لا يظهر في المعاينة المجانية ولا في الدروس الصوتية. | `studio.watch.nameWhere` |
+| لم يُحفظ التغيير. تأكد من اتصالك وحاول مرة أخرى. | `studio.watch.saveFailed` |
+| تعذّر تحميل الإعداد. حاول مرة أخرى. | `studio.watch.loadFailed` |
+
+### الباقي: الدورات والكتب والطلبات والقائمة وسجل العمليات (39)
+
+| النص | المفتاح |
+|---|---|
+| كوبون خصم | `clients.deleted.action.course_coupon_delete` |
+| إضافة متعلم | `adminLms.action.learner_add` |
+| استيراد متعلمين | `adminLms.action.learner_import` |
+| إرسال رابط كلمة المرور لمتعلم | `adminLms.action.learner_invite` |
+| إخراج متعلم من كل أجهزته | `adminLms.action.learner_reset_devices` |
+| تغيير إعداد الأجهزة والاسم على الفيديو | `adminLms.action.course_watch_settings` |
+| إنشاء كوبون خصم | `adminLms.action.course_coupon_create` |
+| تعديل كوبون خصم | `adminLms.action.course_coupon_update` |
+| حذف كوبون خصم | `adminLms.action.course_coupon_delete` |
+| لديك كوبون بهذا الاسم من قبل. اختر اسمًا آخر. | `courses.alerts.couponCodeTaken` |
+| السعر قبل الكوبون | `courses.sales.col.listPrice` |
+| الخصم | `courses.sales.col.discount` |
+| الكوبون | `courses.sales.col.coupon` |
+| الاسم ناقص | `courses.intake.reason.name_missing` |
+| البريد ناقص | `courses.intake.reason.email_missing` |
+| البريد غير صحيح | `courses.intake.reason.email_invalid` |
+| رقم الهاتف غير صحيح | `courses.intake.reason.phone_invalid` |
+| النص أطول من المسموح | `courses.intake.reason.too_long` |
+| هذا المتعلّم محظور، ألغِ حظره أولاً | `courses.intake.reason.blocked` |
+| المتعلّمون الجدد {needed} والمقاعد الباقية في خطتك {left}، فلم يُضَف أحد. قلّل القائمة أو ارفع حد خطتك. | `courses.intake.error.full` |
+| انتهت خطتك. جدّدها لتضيف متعلّمين. | `courses.intake.error.lapsed` |
+| أُرسل رابط قبل لحظات. انتظر دقيقة ثم أعد المحاولة. | `courses.intake.error.justSent` |
+| إحدى الدورات التي اخترتها لم تعد موجودة. أغلق النافذة وافتحها من جديد. | `courses.intake.error.courseGone` |
+| تعذّرت قراءة الملف. احفظه من Excel بصيغة xlsx أو CSV ثم اختره مرة أخرى. | `courses.intake.error.unreadable` |
+| لا توجد أسماء في هذا الملف. | `courses.intake.error.empty` |
+| لم نجد عموداً فيه بريد المتعلّمين. البريد مطلوب لأن الدخول به. | `courses.intake.error.noEmail` |
+| الملف أكبر من المسموح. استورد {max} متعلّم على الأكثر في المرة الواحدة. | `courses.intake.error.tooLong` |
+| كوبونات الدورات | `permissions.groups.course_coupon` |
+| إدارة كوبونات الخصم | `permissions.items.course_coupon_manage.label` |
+| إنشاء كوبونات الخصم على الدورات وتعديلها وإيقافها | `permissions.items.course_coupon_manage.desc` |
+| السعر قبل الخصم ({currency}) | `studio.courses.price.beforeLabel` |
+| يظهر مشطوبًا بجانب السعر في موقعك. | `studio.courses.price.beforeHint` |
+| لن يظهر في موقعك، لأنه ليس أعلى من السعر الحالي. | `studio.courses.price.beforeTooLow` |
+| الأجهزة والفيديو | `studio.nav.lmsWatch` |
+| كوبونات الخصم | `studio.nav.lmsCoupons` |
+| السعر قبل الكوبون | `studio.review.listPrice` |
+| كوبون الخصم | `studio.review.coupon` |
+| {code}، خصم {amount} | `studio.review.couponOff` |
+| عند إضافة متعلّم أو فتح دورة له بيدك: رابط اختيار كلمة المرور أو رابط دوراته. | `studio.whatsapp.list.opened` |
 
 ## الرسائل (16)
 
@@ -382,7 +609,6 @@
 | {count, plural, =0 {لم يُنزَّل بعد} one {نُزِّل مرة واحدة} two {نُزِّل مرتين} few {نُزِّل # مرات} many {نُزِّل # مرة} other {نُزِّل # مرة}} | `studio.learners.downloads` |
 | إلغاء الوصول إلى {title} | `studio.learners.revokeItem` |
 | استعادة الوصول إلى {title} | `studio.learners.restoreItem` |
-| لفتح دورة أخرى له، أنشئ كود وصول وأرسله إليه. | `studio.learners.giveHint` |
 | هذا المتعلّم محظور، ولا يستطيع الدخول إلى حسابه على موقعك. | `studio.learners.blockedNote` |
 | لن يستطيع الدخول إلى حسابه على موقعك حتى تلغي الحظر. تبقى دوراته وتقدّمه محفوظة، ويمكنك إلغاء الحظر في أي وقت. | `studio.learners.blockWarning` |
 | نعم، احظره | `studio.learners.confirmBlock` |
