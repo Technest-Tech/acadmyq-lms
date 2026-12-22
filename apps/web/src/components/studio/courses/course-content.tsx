@@ -426,7 +426,7 @@ function LessonLine({
           <button
             type="button"
             onClick={onOpen}
-            className="studio-focus text-studio-ink hover:text-studio-blue block min-h-6 max-w-full rounded-[4px] text-start text-sm leading-[1.6] [overflow-wrap:anywhere]"
+            className="studio-focus text-studio-ink hover:text-studio-blue block min-h-6 max-w-full rounded-[4px] text-start text-sm leading-[1.6] max-sm:min-h-10 [overflow-wrap:anywhere]"
           >
             {lesson.title}
           </button>

@@ -100,6 +100,8 @@ export function LearnersScreen() {
 - Do not write a colour, radius or easing by hand; add a token if one is missing.
 - Do not put more than one `primary` button in a section.
 - Do not truncate money, and do not add two currencies together.
+- Write an odd breakpoint in rem (`min-[69.5rem]:`), never px, when it sits beside `sm:` or `lg:`:
+  Tailwind orders the two units apart, and the smaller breakpoint wins.
 - Do not write a `grid` without a base `grid-cols-1`; do not make a hit target under 40px; do not
   remove the focus ring.
 - Do not show a number the server did not send. An empty list says so with `StudioEmpty`.

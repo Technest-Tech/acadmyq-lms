@@ -102,10 +102,10 @@ function PublicLink({ url }: { url: string | null }) {
         <Globe className="text-studio-muted size-[18px] shrink-0" aria-hidden strokeWidth={1.85} />
         <span className="min-w-0 [overflow-wrap:anywhere]">{shareableUrl(url).replace(/^https?:\/\//, "")}</span>
       </p>
-      <StudioButton kind="soft" icon={copied ? Check : Copy} onClick={copy} className="max-sm:flex-1">
+      <StudioButton kind="soft" icon={copied ? Check : Copy} onClick={copy} className="max-sm:basis-full">
         <span aria-live="polite">{copied ? t("copied") : t("copy")}</span>
       </StudioButton>
-      <StudioButton icon={ExternalLink} href={url} external className="max-sm:flex-1">
+      <StudioButton icon={ExternalLink} href={url} external className="max-sm:basis-full">
         {t("open")}
       </StudioButton>
     </div>

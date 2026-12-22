@@ -82,7 +82,7 @@ function Library() {
                 onChange={(e) => list.setSearch(e.target.value)}
                 aria-label={t("search")}
                 placeholder={t("search")}
-                className="text-studio-ink placeholder:text-studio-muted min-w-0 flex-1 bg-transparent text-base outline-none md:text-sm"
+                className="text-studio-ink placeholder:text-studio-muted min-w-0 flex-1 h-10 bg-transparent text-base outline-none md:text-sm"
               />
             </label>
             <div className="bg-studio-surface border-studio-rule-strong rounded-studio-control hidden shrink-0 items-center gap-0.5 border p-px sm:flex">
@@ -206,7 +206,7 @@ function Grid({ list = false, children }: { list?: boolean; children: React.Reac
     <div
       className={cn(
         "grid grid-cols-1",
-        list ? "gap-3" : "gap-[14px] sm:grid-cols-2 lg:gap-5 min-[1111px]:grid-cols-3",
+        list ? "gap-3" : "gap-[14px] sm:grid-cols-2 lg:gap-5 min-[69.5rem]:grid-cols-3",
       )}
     >
       {children}
