@@ -37,6 +37,7 @@ final class BookingRequestController extends Controller
         $query = DB::table('booking_requests as r')
             ->leftJoin('booking_forms as f', 'f.id', '=', 'r.form_id')
             ->leftJoin('courses as c', 'c.id', '=', 'r.course_id')
+            ->where('r.academy_id', $this->currentAcademyId())
             ->select([
                 'r.*',
                 'f.slug as form_slug',
@@ -83,7 +84,9 @@ final class BookingRequestController extends Controller
     {
         Gate::authorize('booking.read');
 
+        $academyId = $this->currentAcademyId();
         $totals = DB::table('booking_requests')
+            ->where('academy_id', $academyId)
             ->selectRaw('count(*) as total')
             ->selectRaw("count(*) filter (where status = 'NEW') as new")
             ->selectRaw("count(*) filter (where status = 'CONTACTED') as contacted")
@@ -104,7 +107,7 @@ final class BookingRequestController extends Controller
                 'open' => (int) $totals->new + (int) $totals->contacted + (int) $totals->confirmed,
                 'this_month' => (int) $totals->this_month,
             ],
-            'forms' => DB::table('booking_forms')->count(),
+            'forms' => DB::table('booking_forms')->where('academy_id', $academyId)->count(),
         ]);
     }
 
@@ -116,6 +119,7 @@ final class BookingRequestController extends Controller
         $row = $this->findRow($id);
 
         $learner = $row->learner_id === null ? null : DB::table('learners')
+            ->where('academy_id', $this->currentAcademyId())
             ->where('id', $row->learner_id)
             ->first(['id', 'full_name', 'email', 'phone', 'status', 'created_at']);
 
@@ -148,7 +152,7 @@ final class BookingRequestController extends Controller
             'staff_note' => ['sometimes', 'nullable', 'string', 'max:2000'],
         ]);
 
-        $before = DB::table('booking_requests')->where('id', $id)->first(['status', 'staff_note']);
+        $before = DB::table('booking_requests')->where('academy_id', $academyId)->where('id', $id)->first(['status', 'staff_note']);
         if ($before === null) {
             abort(404, 'Booking request not found.');
         }
@@ -186,7 +190,7 @@ final class BookingRequestController extends Controller
         Gate::authorize('booking.manage');
 
         $academyId = $this->currentAcademyId();
-        $row = DB::table('booking_requests')->where('id', $id)->first(['full_name', 'phone', 'form_title']);
+        $row = DB::table('booking_requests')->where('academy_id', $academyId)->where('id', $id)->first(['full_name', 'phone', 'form_title']);
         if ($row === null) {
             abort(404, 'Booking request not found.');
         }
@@ -206,6 +210,7 @@ final class BookingRequestController extends Controller
         $row = DB::table('booking_requests as r')
             ->leftJoin('booking_forms as f', 'f.id', '=', 'r.form_id')
             ->leftJoin('courses as c', 'c.id', '=', 'r.course_id')
+            ->where('r.academy_id', $this->currentAcademyId())
             ->where('r.id', $id)
             ->first([
                 'r.*',

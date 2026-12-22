@@ -44,6 +44,7 @@ final class BlogPostController extends Controller
         Gate::authorize('course.read');
 
         $query = DB::table('blog_posts as p')
+            ->where('p.academy_id', $this->currentAcademyId())
             ->whereNull('p.deleted_at')
             ->select([
                 'p.id', 'p.title', 'p.slug', 'p.status', 'p.cover_image_path',
@@ -77,6 +78,7 @@ final class BlogPostController extends Controller
         Gate::authorize('course.read');
 
         $byStatus = DB::table('blog_posts')
+            ->where('academy_id', $this->currentAcademyId())
             ->whereNull('deleted_at')
             ->select('status', DB::raw('count(*) as c'))
             ->groupBy('status')
@@ -260,7 +262,8 @@ final class BlogPostController extends Controller
 
     private function findPost(string $id): object
     {
-        $post = DB::table('blog_posts')->where('id', $id)->whereNull('deleted_at')->first();
+        $post = DB::table('blog_posts')->where('academy_id', $this->currentAcademyId())
+            ->where('id', $id)->whereNull('deleted_at')->first();
         if ($post === null) {
             abort(404, 'Post not found.');
         }

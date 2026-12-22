@@ -44,6 +44,7 @@ final class ProductController extends Controller
         Gate::authorize('course.read');
 
         $query = DB::table('digital_products as p')
+            ->where('p.academy_id', $this->currentAcademyId())
             ->whereNull('p.deleted_at')
             ->select([
                 'p.id', 'p.title', 'p.slug', 'p.status',
@@ -82,7 +83,9 @@ final class ProductController extends Controller
     {
         Gate::authorize('course.read');
 
+        $academyId = $this->currentAcademyId();
         $byStatus = DB::table('digital_products')
+            ->where('academy_id', $academyId)
             ->whereNull('deleted_at')
             ->select('status', DB::raw('count(*) as c'))
             ->groupBy('status')
@@ -96,7 +99,8 @@ final class ProductController extends Controller
         return response()->json($counts + [
             'total' => array_sum($counts),
             // Sales, not just inventory: the page's second line is "how many books have I sold".
-            'owners' => (int) DB::table('product_entitlements')->where('status', 'ACTIVE')->count(),
+            'owners' => (int) DB::table('product_entitlements')->where('academy_id', $academyId)
+                ->where('status', 'ACTIVE')->count(),
             'currency' => $this->academyCurrency(),
             'accepts_payments' => $this->hasActivePaymentMethod(),
         ]);
@@ -350,7 +354,8 @@ final class ProductController extends Controller
     /** A product in the current academy (RLS scopes it) or 404. Excludes soft-deleted rows. */
     private function findProduct(string $id): object
     {
-        $product = DB::table('digital_products')->where('id', $id)->whereNull('deleted_at')->first();
+        $product = DB::table('digital_products')->where('academy_id', $this->currentAcademyId())
+            ->where('id', $id)->whereNull('deleted_at')->first();
         if ($product === null) {
             abort(404, 'Product not found.');
         }
@@ -360,7 +365,7 @@ final class ProductController extends Controller
 
     private function findFile(string $productId, string $id): object
     {
-        $file = DB::table('digital_product_files')
+        $file = DB::table('digital_product_files')->where('academy_id', $this->currentAcademyId())
             ->where('product_id', $productId)->where('id', $id)->first();
         if ($file === null) {
             abort(404, 'File not found.');
@@ -379,6 +384,7 @@ final class ProductController extends Controller
     {
         return DB::table('digital_product_files as f')
             ->leftJoin('media_assets as m', 'm.id', '=', 'f.media_asset_id')
+            ->where('f.academy_id', $this->currentAcademyId())
             ->where('f.product_id', $productId)
             ->orderBy('f.position')
             ->orderBy('f.created_at')
@@ -467,7 +473,8 @@ final class ProductController extends Controller
      */
     private function hasActivePaymentMethod(): bool
     {
-        return DB::table('lms_payment_methods')->where('is_active', true)->exists();
+        return DB::table('lms_payment_methods')->where('academy_id', $this->currentAcademyId())
+            ->where('is_active', true)->exists();
     }
 
     /**

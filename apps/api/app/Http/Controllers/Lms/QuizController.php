@@ -42,12 +42,13 @@ final class QuizController extends Controller
     public function index(): JsonResponse
     {
         Gate::authorize('course.read');
-        $this->currentAcademyId();
+        $academyId = $this->currentAcademyId();
 
         // Scalar subqueries rather than joins: `lessons.quiz_id` is not unique, so a join would
         // duplicate a quiz row per attached lesson and inflate every aggregate with it.
         $quizzes = DB::table('quizzes as q')
             ->join('courses as c', 'c.id', '=', 'q.course_id')
+            ->where('q.academy_id', $academyId)
             ->orderBy('c.title')
             ->orderBy('q.created_at')
             ->get([
@@ -94,10 +95,11 @@ final class QuizController extends Controller
     public function results(string $id): JsonResponse
     {
         Gate::authorize('course.read');
-        $this->currentAcademyId();
+        $academyId = $this->currentAcademyId();
 
         $quiz = DB::table('quizzes as q')
             ->join('courses as c', 'c.id', '=', 'q.course_id')
+            ->where('q.academy_id', $academyId)
             ->where('q.id', $id)
             ->first(['q.id', 'q.title', 'q.pass_mark', 'q.max_attempts', 'q.course_id', 'c.title as course_title']);
         if ($quiz === null) {
@@ -106,6 +108,7 @@ final class QuizController extends Controller
 
         // Unsubmitted rows are attempts in progress — they carry no score and would skew every stat.
         $summary = DB::table('quiz_attempts')
+            ->where('academy_id', $academyId)
             ->where('quiz_id', $id)
             ->whereNotNull('submitted_at')
             ->first([
@@ -120,6 +123,7 @@ final class QuizController extends Controller
 
         $attempts = DB::table('quiz_attempts as qa')
             ->join('learners as l', 'l.id', '=', 'qa.learner_id')
+            ->where('qa.academy_id', $academyId)
             ->where('qa.quiz_id', $id)
             ->whereNotNull('qa.submitted_at')
             ->orderByDesc('qa.submitted_at')
@@ -162,7 +166,7 @@ final class QuizController extends Controller
             'attempts' => $attempts,
             // The listing is capped; say so rather than let staff read a truncated list as the whole set.
             'attempts_truncated' => $attemptCount > self::RESULTS_LIMIT,
-            'questions' => $this->questionStats($id),
+            'questions' => $this->questionStats($academyId, $id),
         ]);
     }
 
@@ -338,16 +342,17 @@ final class QuizController extends Controller
      *
      * @return list<array<string,mixed>>
      */
-    private function questionStats(string $quizId): array
+    private function questionStats(string $academyId, string $quizId): array
     {
-        $questions = DB::table('quiz_questions')->where('quiz_id', $quizId)
+        $questions = DB::table('quiz_questions')->where('academy_id', $academyId)->where('quiz_id', $quizId)
             ->orderBy('position')->orderBy('created_at')
             ->get(['id', 'prompt', 'type', 'points']);
         if ($questions->isEmpty()) {
             return [];
         }
 
-        $options = DB::table('quiz_options')->whereIn('question_id', $questions->pluck('id'))
+        $options = DB::table('quiz_options')->where('academy_id', $academyId)
+            ->whereIn('question_id', $questions->pluck('id'))
             ->get(['id', 'question_id', 'is_correct']);
 
         $correctByQ = [];
@@ -359,11 +364,12 @@ final class QuizController extends Controller
             }
         }
 
-        $attempts = (int) DB::table('quiz_attempts')
+        $attempts = (int) DB::table('quiz_attempts')->where('academy_id', $academyId)
             ->where('quiz_id', $quizId)->whereNotNull('submitted_at')->count();
 
         $answers = DB::table('quiz_answers as qan')
             ->join('quiz_attempts as qa', 'qa.id', '=', 'qan.attempt_id')
+            ->where('qan.academy_id', $academyId)
             ->where('qa.quiz_id', $quizId)
             ->whereNotNull('qa.submitted_at')
             ->get(['qan.question_id', 'qan.selected_option_ids']);
@@ -401,7 +407,8 @@ final class QuizController extends Controller
     private function findQuiz(string $courseId, string $id): object
     {
         $this->findCourse($courseId);
-        $quiz = DB::table('quizzes')->where('id', $id)->where('course_id', $courseId)->first();
+        $quiz = DB::table('quizzes')->where('academy_id', $this->currentAcademyId())
+            ->where('id', $id)->where('course_id', $courseId)->first();
         if ($quiz === null) {
             abort(404, 'Quiz not found.');
         }
@@ -412,11 +419,12 @@ final class QuizController extends Controller
     /** @return array<string,mixed> */
     private function present(object $quiz, bool $includeAnswers): array
     {
-        $questions = DB::table('quiz_questions')->where('quiz_id', $quiz->id)
+        $questions = DB::table('quiz_questions')->where('academy_id', $quiz->academy_id)->where('quiz_id', $quiz->id)
             ->orderBy('position')->orderBy('created_at')
             ->get(['id', 'prompt', 'type', 'points', 'position']);
 
         $options = DB::table('quiz_options')
+            ->where('academy_id', $quiz->academy_id)
             ->whereIn('question_id', $questions->pluck('id'))
             ->orderBy('position')
             ->get(['id', 'question_id', 'text', 'is_correct', 'position']);

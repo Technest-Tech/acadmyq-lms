@@ -52,7 +52,8 @@ trait InteractsWithLms
      */
     protected function findCourse(string $courseId): object
     {
-        $course = DB::table('courses')->where('id', $courseId)->whereNull('deleted_at')->first();
+        $course = DB::table('courses')->where('academy_id', $this->currentAcademyId())
+            ->where('id', $courseId)->whereNull('deleted_at')->first();
         if ($course === null) {
             abort(404, 'Course not found.');
         }

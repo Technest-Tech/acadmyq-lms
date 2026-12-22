@@ -35,7 +35,9 @@ final class BookingFormController extends Controller
     {
         Gate::authorize('booking.read');
 
+        $academyId = $this->currentAcademyId();
         $counts = DB::table('booking_requests')
+            ->where('academy_id', $academyId)
             ->whereNotNull('form_id')
             ->groupBy('form_id')
             ->get([
@@ -48,6 +50,7 @@ final class BookingFormController extends Controller
         $siteUrl = $this->publicSiteUrl();
 
         $forms = DB::table('booking_forms')
+            ->where('academy_id', $academyId)
             ->orderBy('created_at')
             ->orderBy('id')
             ->get()
@@ -110,6 +113,7 @@ final class BookingFormController extends Controller
 
         $fresh = DB::table('booking_forms')->where('id', $id)->first();
         $counts = DB::table('booking_requests')
+            ->where('academy_id', $academyId)
             ->where('form_id', $id)
             ->first([
                 DB::raw('count(*) as total'),
@@ -216,7 +220,7 @@ final class BookingFormController extends Controller
 
     private function findForm(string $id): object
     {
-        $form = DB::table('booking_forms')->where('id', $id)->first();
+        $form = DB::table('booking_forms')->where('academy_id', $this->currentAcademyId())->where('id', $id)->first();
         if ($form === null) {
             abort(404, 'Booking form not found.');
         }
