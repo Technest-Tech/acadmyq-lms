@@ -96,7 +96,7 @@ export function clearWorkspaceTheme(): void {
 }
 
 /** The last workspace this browser opened, so a reload paints in its look before /auth/me answers. */
-const WORKSPACE_KEY = "acq.workspace";
+export const WORKSPACE_KEY = "acq.workspace";
 
 export function rememberWorkspace(look: WorkspaceLook): void {
   try {

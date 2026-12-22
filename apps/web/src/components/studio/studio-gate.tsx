@@ -1,7 +1,8 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
+import { useTheme } from "@/components/theme-provider";
 import { isStudioAccount } from "./account";
 import { StudioShell } from "./studio-shell";
 
@@ -21,8 +22,16 @@ import { StudioShell } from "./studio-shell";
  */
 export function StudioGate({ school, children }: { school: ReactNode; children: ReactNode }) {
   const { session, loading } = useAuth();
+  const { setDefaultTheme } = useTheme();
+  const studio = isStudioAccount(session);
 
-  if (loading || !isStudioAccount(session)) return <>{school}</>;
+  // The studio's approved design is light, so it does not follow a device set to dark. A theme the
+  // person picked themselves still wins, here and in the school app.
+  useEffect(() => {
+    if (!loading && session !== null) setDefaultTheme(studio ? "light" : "system");
+  }, [loading, session, studio, setDefaultTheme]);
+
+  if (loading || !studio) return <>{school}</>;
 
   return <StudioShell>{children}</StudioShell>;
 }

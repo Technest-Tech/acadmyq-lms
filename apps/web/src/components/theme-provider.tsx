@@ -7,6 +7,7 @@ import {
   useEffect,
   useState,
 } from "react";
+import { rememberedLook, WORKSPACE_KEY } from "@/lib/branding";
 
 export type Theme = "light" | "dark" | "system";
 
@@ -18,7 +19,14 @@ interface ThemeValue {
   /** What is actually on screen right now — `system` already resolved. */
   resolved: "light" | "dark";
   setTheme: (theme: Theme) => void;
+  /**
+   * What someone who never picked a theme gets. The school app follows the device; the studio was
+   * designed light, so it opens light until its trainer chooses otherwise. Never overrides a choice.
+   */
+  setDefaultTheme: (theme: DefaultTheme) => void;
 }
+
+export type DefaultTheme = "light" | "system";
 
 const ThemeContext = createContext<ThemeValue | null>(null);
 
@@ -41,10 +49,15 @@ export function useTheme(): ThemeValue {
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // Start from whatever the inline script already decided, so the first client render agrees with
   // the DOM. Server-side there is no window: fall back to `system`, which the script resolves anyway.
-  const [theme, setThemeState] = useState<Theme>(() => {
-    if (typeof window === "undefined") return "system";
+  const [chosen, setChosen] = useState<Theme | null>(() => {
+    if (typeof window === "undefined") return null;
     return readStoredTheme();
   });
+  // Same answer as the inline script's: the last workspace on this device was the studio, or not.
+  const [fallback, setDefaultTheme] = useState<DefaultTheme>(() =>
+    typeof window !== "undefined" && rememberedLook() === "studio" ? "light" : "system",
+  );
+  const theme: Theme = chosen ?? fallback;
 
   const [resolved, setResolved] = useState<"light" | "dark">(() => {
     if (typeof window === "undefined") return "light";
@@ -74,7 +87,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, [theme]);
 
   const setTheme = useCallback((next: Theme) => {
-    setThemeState(next);
+    setChosen(next);
     try {
       localStorage.setItem(THEME_STORAGE_KEY, next);
     } catch {
@@ -84,13 +97,14 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   return (
-    <ThemeContext.Provider value={{ theme, resolved, setTheme }}>
+    <ThemeContext.Provider value={{ theme, resolved, setTheme, setDefaultTheme }}>
       {children}
     </ThemeContext.Provider>
   );
 }
 
-function readStoredTheme(): Theme {
+/** What they picked on this device, or null when they never did. */
+function readStoredTheme(): Theme | null {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
     if (saved === "light" || saved === "dark" || saved === "system") {
@@ -99,7 +113,7 @@ function readStoredTheme(): Theme {
   } catch {
     // ignore unavailable storage
   }
-  return "system";
+  return null;
 }
 
 /**
@@ -110,8 +124,9 @@ export const THEME_INIT_SCRIPT = `
 (function () {
   try {
     var saved = localStorage.getItem('${THEME_STORAGE_KEY}');
+    var light = saved === null && localStorage.getItem('${WORKSPACE_KEY}') === 'studio';
     var dark = saved === 'dark' ||
-      ((saved === 'system' || saved === null) &&
+      ((saved === 'system' || saved === null) && !light &&
         window.matchMedia('(prefers-color-scheme: dark)').matches);
     document.documentElement.classList.toggle('dark', dark);
     document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
