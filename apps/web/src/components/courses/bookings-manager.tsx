@@ -23,8 +23,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { useAuth } from "@/components/auth-provider";
+import { useState, type ReactNode } from "react";
 import {
   CheckOption,
   Field,
@@ -49,6 +48,17 @@ import {
   type PillTone,
 } from "@/components/courses/lms-ui";
 import { StringList } from "@/components/courses/site-editor-bits";
+import {
+  bookingPresets,
+  bookingWhatsappHref,
+  formatPreferred,
+  requestDetail,
+  typedSlug,
+  useBookingFormDraft,
+  useBookingRequest,
+  useBookings,
+  type BookingTab,
+} from "@/components/courses/use-bookings";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -61,21 +71,10 @@ import {
 import { Modal } from "@/components/ui/modal";
 import {
   BOOKING_STATUSES,
-  createBookingForm,
-  deleteBookingForm,
-  deleteBookingRequest,
-  getBookingRequest,
-  getBookingSummary,
-  listBookingForms,
-  listBookingRequests,
-  updateBookingForm,
-  updateBookingRequest,
   type BookingForm,
   type BookingFormInput,
-  type BookingRequestDetail,
   type BookingRequestRow,
   type BookingStatus,
-  type BookingSummary,
 } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
 import { formatRelativeTime } from "@/lib/time";
@@ -98,149 +97,27 @@ const STATUS_TONE: Record<BookingStatus, PillTone> = {
   CANCELLED: "slate",
 };
 
-type View = "requests" | "forms";
-type Tab = "open" | "all" | BookingStatus;
-
-const PAGE_SIZE = 25;
+export { bookingWhatsappHref };
 
 export function BookingsManager() {
   const t = useTranslations("bookings");
   const locale = useLocale();
-  const { can } = useAuth();
-  const canManage = can("booking.manage");
-
-  const [view, setView] = useState<View>("requests");
-  const [summary, setSummary] = useState<BookingSummary | null>(null);
-  const [forms, setForms] = useState<BookingForm[] | null>(null);
-  const [siteUrl, setSiteUrl] = useState<string | null>(null);
-  const [rows, setRows] = useState<BookingRequestRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<Tab>("open");
-  const [search, setSearch] = useState("");
-  const [formId, setFormId] = useState("");
-  const [page, setPage] = useState(1);
-  const [refreshToken, setRefreshToken] = useState(0);
+  const desk = useBookings();
+  const { canManage, view, setView, summary, forms, siteUrl, rows, total, loading, alert } = desk;
+  const { tab, setTab, search, setSearch, formId, setFormId, page, setPage, pages, busy } = desk;
+  const { editing, deletingForm } = desk;
   const [openId, setOpenId] = useState<string | null>(null);
-  const [editing, setEditing] = useState<BookingForm | "new" | null>(null);
-  const [preset, setPreset] = useState<BookingFormInput | null>(null);
-  const [deletingForm, setDeletingForm] = useState<BookingForm | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(
-    null,
-  );
-
-  const refresh = useCallback(() => setRefreshToken((n) => n + 1), []);
-  const showAlert = useCallback((variant: "success" | "error", message: string) => {
-    setAlert({ variant, message });
-    if (variant === "success") setTimeout(() => setAlert(null), 3500);
-  }, []);
-  const onError = useCallback(() => showAlert("error", t("alerts.failed")), [showAlert, t]);
-
-  const query = useMemo(
-    () => ({
-      search: search.trim() || undefined,
-      filter: {
-        ...(tab === "open" ? { open: "1" } : {}),
-        ...(tab !== "open" && tab !== "all" ? { status: tab } : {}),
-        ...(formId ? { form_id: formId } : {}),
-      },
-      sort: "-created_at",
-    }),
-    [search, tab, formId],
-  );
-
-  useEffect(() => {
-    const handle = setTimeout(() => {
-      setLoading(true);
-      listBookingRequests({ ...query, page, pageSize: PAGE_SIZE })
-        .then((r) => {
-          setRows(r.rows);
-          setTotal(r.total);
-        })
-        .catch(onError)
-        .finally(() => setLoading(false));
-    }, 200);
-    return () => clearTimeout(handle);
-  }, [query, page, refreshToken, onError]);
-
-  useEffect(() => {
-    getBookingSummary()
-      .then(setSummary)
-      .catch(() => undefined);
-    listBookingForms()
-      .then((r) => {
-        setForms(r.forms);
-        setSiteUrl(r.site_url);
-      })
-      .catch(() => setForms([]));
-  }, [refreshToken]);
-
-  // A filter change invalidates the page number — page 3 of a different result set is nonsense.
-  useEffect(() => setPage(1), [query]);
 
   const s = summary?.stats;
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const filtered = search.trim() !== "" || formId !== "" || (tab !== "open" && tab !== "all");
   const noForms = forms !== null && forms.length === 0;
-
-  function startForm(input: BookingFormInput | null) {
-    setPreset(input);
-    setEditing("new");
-  }
-
-  async function saveForm(input: BookingFormInput) {
-    setBusy(true);
-    try {
-      if (editing === "new") {
-        await createBookingForm(input);
-        showAlert("success", t("alerts.created"));
-      } else if (editing) {
-        await updateBookingForm(editing.id, input);
-        showAlert("success", t("alerts.saved"));
-      }
-      setEditing(null);
-      setPreset(null);
-      refresh();
-    } catch (e) {
-      showAlert("error", e instanceof Error ? e.message : t("alerts.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function toggleForm(form: BookingForm) {
-    try {
-      await updateBookingForm(form.id, { status: form.status === "ACTIVE" ? "HIDDEN" : "ACTIVE" });
-      refresh();
-      showAlert("success", t(form.status === "ACTIVE" ? "alerts.hidden" : "alerts.shown"));
-    } catch {
-      onError();
-    }
-  }
-
-  async function confirmDeleteForm() {
-    if (!deletingForm) return;
-    setBusy(true);
-    try {
-      await deleteBookingForm(deletingForm.id);
-      if (formId === deletingForm.id) setFormId("");
-      setDeletingForm(null);
-      refresh();
-      showAlert("success", t("alerts.formDeleted"));
-    } catch {
-      onError();
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function copyLink(url: string) {
     try {
       await navigator.clipboard.writeText(url);
-      showAlert("success", t("alerts.copied"));
+      desk.showAlert("success", t("alerts.copied"));
     } catch {
-      onError();
+      desk.onError();
     }
   }
 
@@ -253,7 +130,7 @@ export function BookingsManager() {
         subtitle={t("subtitle")}
         actions={
           canManage && (
-            <Button size="lg" onClick={() => startForm(null)}>
+            <Button size="lg" onClick={() => desk.startForm(null)}>
               <Plus /> {t("forms.new")}
             </Button>
           )
@@ -302,7 +179,7 @@ export function BookingsManager() {
         <AlertBanner
           variant={alert.variant}
           message={alert.message}
-          onDismiss={() => setAlert(null)}
+          onDismiss={desk.dismissAlert}
         />
       )}
 
@@ -351,7 +228,7 @@ export function BookingsManager() {
           <Panel flush>
             <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3.5 sm:px-5">
               <div className="no-scrollbar max-w-full overflow-x-auto">
-                <SegmentedFilter<Tab>
+                <SegmentedFilter<BookingTab>
                   value={tab}
                   onChange={setTab}
                   locale={locale}
@@ -564,7 +441,7 @@ export function BookingsManager() {
                     variant="outline"
                     size="sm"
                     disabled={page <= 1}
-                    onClick={() => setPage((p) => p - 1)}
+                    onClick={() => setPage(page - 1)}
                   >
                     {t("prev")}
                   </Button>
@@ -572,7 +449,7 @@ export function BookingsManager() {
                     variant="outline"
                     size="sm"
                     disabled={page >= pages}
-                    onClick={() => setPage((p) => p + 1)}
+                    onClick={() => setPage(page + 1)}
                   >
                     {t("next")}
                   </Button>
@@ -587,16 +464,12 @@ export function BookingsManager() {
           siteUrl={siteUrl}
           canManage={canManage}
           locale={locale}
-          onCreate={startForm}
-          onEdit={(f) => setEditing(f)}
-          onToggle={(f) => void toggleForm(f)}
-          onDelete={(f) => setDeletingForm(f)}
+          onCreate={desk.startForm}
+          onEdit={desk.editForm}
+          onToggle={(f) => void desk.toggleForm(f)}
+          onDelete={desk.askDeleteForm}
           onCopy={(url) => void copyLink(url)}
-          onViewRequests={(f) => {
-            setFormId(f.id);
-            setTab("all");
-            setView("requests");
-          }}
+          onViewRequests={desk.showRequestsOf}
         />
       )}
 
@@ -605,16 +478,19 @@ export function BookingsManager() {
           requestId={openId}
           canManage={canManage}
           onClose={() => setOpenId(null)}
-          onChanged={(message) => {
-            refresh();
-            showAlert("success", message);
+          onChanged={(what) => {
+            desk.refresh();
+            desk.showAlert(
+              "success",
+              t(what === "status" ? "alerts.statusSaved" : "alerts.noteSaved"),
+            );
           }}
           onDeleted={() => {
             setOpenId(null);
-            refresh();
-            showAlert("success", t("alerts.requestDeleted"));
+            desk.refresh();
+            desk.showAlert("success", t("alerts.requestDeleted"));
           }}
-          onError={onError}
+          onError={desk.onError}
         />
       )}
 
@@ -622,27 +498,28 @@ export function BookingsManager() {
         <FormEditor
           key={editing === "new" ? "new" : editing.id}
           form={editing === "new" ? null : editing}
-          preset={preset}
+          preset={desk.preset}
           siteUrl={siteUrl}
           busy={busy}
-          onCancel={() => {
-            setEditing(null);
-            setPreset(null);
-          }}
-          onSave={(input) => void saveForm(input)}
+          onCancel={desk.closeForm}
+          onSave={(input) => void desk.saveForm(input)}
         />
       )}
 
       <Modal
         open={deletingForm !== null}
-        onClose={() => setDeletingForm(null)}
+        onClose={desk.cancelDeleteForm}
         title={t("confirm.deleteFormTitle")}
         footer={
           <>
-            <Button variant="outline" onClick={() => setDeletingForm(null)} disabled={busy}>
+            <Button variant="outline" onClick={desk.cancelDeleteForm} disabled={busy}>
               {t("cancel")}
             </Button>
-            <Button variant="destructive" onClick={() => void confirmDeleteForm()} disabled={busy}>
+            <Button
+              variant="destructive"
+              onClick={() => void desk.confirmDeleteForm()}
+              disabled={busy}
+            >
               {t("delete")}
             </Button>
           </>
@@ -661,40 +538,6 @@ export function BookingsManager() {
 }
 
 /* ─── Helpers ──────────────────────────────────────────────────────────────── */
-
-/** The one-line "what about" of a request: the course, else the client's choice. */
-function requestDetail(r: BookingRequestRow): string | null {
-  const parts = [r.course_title, r.choice].filter((v): v is string => Boolean(v));
-  return parts.length > 0 ? parts.join(" · ") : null;
-}
-
-/**
- * The visitor's preferred slot, formatted but never converted: it is a wall-clock wish in the
- * academy's own time, so it is parsed as a LOCAL date (no `Z`) and printed as such.
- */
-function formatPreferred(r: BookingRequestRow, locale: string): string {
-  if (!r.preferred_date) return "";
-  const [y, m, d] = r.preferred_date.split("-").map(Number);
-  const [hh, mm] = (r.preferred_time ?? "").split(":").map(Number);
-  const date = new Date(y ?? 1970, (m ?? 1) - 1, d ?? 1, hh || 0, mm || 0);
-  const day = date.toLocaleDateString(locale, { weekday: "short", day: "numeric", month: "short" });
-  return r.preferred_time
-    ? `${day} · ${date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" })}`
-    : day;
-}
-
-/**
- * A `wa.me` link for a number as a visitor typed it. wa.me wants the full international number in
- * digits; most visitors of these sites type a local Egyptian mobile ("010…"), which is unambiguous
- * enough to complete ("2010…"). Anything else is passed through as digits.
- */
-export function bookingWhatsappHref(phone: string, text?: string): string | null {
-  let digits = phone.replace(/\D/g, "");
-  if (digits.startsWith("00")) digits = digits.slice(2);
-  else if (/^01[0125]\d{8}$/.test(digits)) digits = `2${digits}`;
-  if (digits.length < 6) return null;
-  return `https://wa.me/${digits}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
-}
 
 function RequestWhen({ row, locale }: { row: BookingRequestRow; locale: string }) {
   return (
@@ -727,51 +570,15 @@ function RequestDrawer({
   requestId: string;
   canManage: boolean;
   onClose: () => void;
-  onChanged: (message: string) => void;
+  onChanged: (what: "status" | "note") => void;
   onDeleted: () => void;
   onError: () => void;
 }) {
   const t = useTranslations("bookings");
   const locale = useLocale();
-  const [request, setRequest] = useState<BookingRequestDetail | null>(null);
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { request, busy, note, setNote, noteDirty, setStatus, saveNote, remove } =
+    useBookingRequest(requestId, { onChanged, onDeleted, onError });
   const [confirmDelete, setConfirmDelete] = useState(false);
-
-  useEffect(() => {
-    getBookingRequest(requestId)
-      .then((r) => {
-        setRequest(r.request);
-        setNote(r.request.staff_note ?? "");
-      })
-      .catch(onError);
-  }, [requestId, onError]);
-
-  async function save(input: { status?: BookingStatus; staff_note?: string | null }) {
-    if (!request) return;
-    setBusy(true);
-    try {
-      const res = await updateBookingRequest(request.id, input);
-      setRequest({ ...request, ...res.request });
-      onChanged(input.status ? t("alerts.statusSaved") : t("alerts.noteSaved"));
-    } catch {
-      onError();
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function remove() {
-    if (!request) return;
-    setBusy(true);
-    try {
-      await deleteBookingRequest(request.id);
-      onDeleted();
-    } catch {
-      onError();
-      setBusy(false);
-    }
-  }
 
   const whatsapp = request
     ? bookingWhatsappHref(
@@ -779,7 +586,6 @@ function RequestDrawer({
         t("detail.whatsappText", { name: request.full_name, form: request.form_title }),
       )
     : null;
-  const noteDirty = request !== null && note.trim() !== (request.staff_note ?? "");
 
   return (
     <Modal
@@ -913,7 +719,7 @@ function RequestDrawer({
                     key={status}
                     type="button"
                     disabled={!canManage || busy || active}
-                    onClick={() => void save({ status })}
+                    onClick={() => void setStatus(status)}
                     className={cn(
                       "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors disabled:cursor-default",
                       active
@@ -947,11 +753,7 @@ function RequestDrawer({
           </Field>
           {canManage && (
             <div className="flex justify-end">
-              <Button
-                size="sm"
-                disabled={!noteDirty || busy}
-                onClick={() => void save({ staff_note: note.trim() || null })}
-              >
+              <Button size="sm" disabled={!noteDirty || busy} onClick={() => void saveNote()}>
                 {t("detail.saveNote")}
               </Button>
             </div>
@@ -999,34 +801,14 @@ function FormsView({
   onViewRequests: (form: BookingForm) => void;
 }) {
   const t = useTranslations("bookings");
-  const taken = new Set((forms ?? []).map((f) => f.slug));
-
-  // The two shapes every client so far has asked for, one click each. They are only starting
-  // points: the name, the questions and the copy are all editable before saving.
-  const presets: { key: "consultation" | "course"; input: BookingFormInput }[] = [
-    {
-      key: "consultation",
-      input: {
-        title: t("presets.consultation.title"),
-        // A readable address out of the box: an Arabic name would otherwise transliterate into
-        // something like /book/ahgz-astshar.
-        slug: taken.has("consultation") ? undefined : "consultation",
-        description: t("presets.consultation.description"),
-        ask_date: true,
-        ask_course: false,
-      },
-    },
-    {
-      key: "course",
-      input: {
-        title: t("presets.course.title"),
-        slug: taken.has("book-a-course") ? undefined : "book-a-course",
-        description: t("presets.course.description"),
-        ask_course: true,
-        ask_date: false,
-      },
-    },
-  ];
+  const words = (key: "consultation" | "course") => ({
+    title: t(`presets.${key}.title`),
+    description: t(`presets.${key}.description`),
+  });
+  const presets = bookingPresets(
+    { consultation: words("consultation"), course: words("course") },
+    forms ?? [],
+  );
 
   if (forms === null) {
     return (
@@ -1271,45 +1053,12 @@ function FormEditor({
   onSave: (input: BookingFormInput) => void;
 }) {
   const t = useTranslations("bookings");
-  const seed: BookingFormInput = form ?? preset ?? {};
-
-  const [title, setTitle] = useState(seed.title ?? "");
-  const [slug, setSlug] = useState(seed.slug ?? "");
-  const [description, setDescription] = useState(seed.description ?? "");
-  const [askEmail, setAskEmail] = useState(seed.ask_email ?? true);
-  const [askCourse, setAskCourse] = useState(seed.ask_course ?? false);
-  const [askDate, setAskDate] = useState(seed.ask_date ?? false);
-  const [askMessage, setAskMessage] = useState(seed.ask_message ?? true);
-  const [choiceLabel, setChoiceLabel] = useState(seed.choice_label ?? "");
-  const [choices, setChoices] = useState<string[]>(seed.choices ?? []);
-  const [showInNav, setShowInNav] = useState(seed.show_in_nav ?? true);
-  const [showOnHome, setShowOnHome] = useState(seed.show_on_home ?? true);
-  const [live, setLive] = useState((seed.status ?? "ACTIVE") === "ACTIVE");
-  const [submitLabel, setSubmitLabel] = useState(seed.submit_label ?? "");
-  const [successMessage, setSuccessMessage] = useState(seed.success_message ?? "");
-
-  const slugValid = slug === "" || /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug);
-  const ready = title.trim().length >= 2 && slugValid && !busy;
+  const { draft, patch, slugValid, ready: complete, input } = useBookingFormDraft(form, preset);
+  const { title, slug, description, choices } = draft;
+  const ready = complete && !busy;
 
   function submit() {
-    if (!ready) return;
-    onSave({
-      title: title.trim(),
-      // Blank on a new form = let the API derive one from the name.
-      ...(slug !== "" ? { slug } : {}),
-      description: description.trim() || null,
-      ask_email: askEmail,
-      ask_course: askCourse,
-      ask_date: askDate,
-      ask_message: askMessage,
-      choice_label: choiceLabel.trim() || null,
-      choices: choices.map((c) => c.trim()).filter(Boolean),
-      show_in_nav: showInNav,
-      show_on_home: showOnHome,
-      status: live ? "ACTIVE" : "HIDDEN",
-      submit_label: submitLabel.trim() || null,
-      success_message: successMessage.trim() || null,
-    });
+    if (ready) onSave(input());
   }
 
   const optional = t("editor.optional");
@@ -1347,7 +1096,7 @@ function FormEditor({
               dir="auto"
               autoFocus
               maxLength={120}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => patch({ title: e.target.value })}
               placeholder={t("presets.consultation.title")}
             />
           </Field>
@@ -1371,7 +1120,7 @@ function FormEditor({
                 value={slug}
                 maxLength={80}
                 placeholder={form ? undefined : "consultation"}
-                onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/\s+/g, "-"))}
+                onChange={(e) => patch({ slug: typedSlug(e.target.value) })}
               />
             </div>
           </Field>
@@ -1386,7 +1135,7 @@ function FormEditor({
               dir="auto"
               maxLength={2000}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => patch({ description: e.target.value })}
             />
           </Field>
         </section>
@@ -1398,26 +1147,26 @@ function FormEditor({
           </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <CheckOption
-              checked={askCourse}
-              onChange={setAskCourse}
+              checked={draft.ask_course}
+              onChange={(on) => patch({ ask_course: on })}
               label={t("editor.askCourse")}
               hint={t("editor.askCourseHint")}
             />
             <CheckOption
-              checked={askDate}
-              onChange={setAskDate}
+              checked={draft.ask_date}
+              onChange={(on) => patch({ ask_date: on })}
               label={t("editor.askDate")}
               hint={t("editor.askDateHint")}
             />
             <CheckOption
-              checked={askEmail}
-              onChange={setAskEmail}
+              checked={draft.ask_email}
+              onChange={(on) => patch({ ask_email: on })}
               label={t("editor.askEmail")}
               hint={t("editor.askEmailHint")}
             />
             <CheckOption
-              checked={askMessage}
-              onChange={setAskMessage}
+              checked={draft.ask_message}
+              onChange={(on) => patch({ ask_message: on })}
               label={t("editor.askMessage")}
               hint={t("editor.askMessageHint")}
             />
@@ -1430,16 +1179,16 @@ function FormEditor({
             >
               <input
                 className={inputClass}
-                value={choiceLabel}
+                value={draft.choice_label}
                 dir="auto"
                 maxLength={80}
                 placeholder={t("editor.choiceLabelPlaceholder")}
-                onChange={(e) => setChoiceLabel(e.target.value)}
+                onChange={(e) => patch({ choice_label: e.target.value })}
               />
             </Field>
             <StringList
               items={choices}
-              onChange={setChoices}
+              onChange={(next) => patch({ choices: next })}
               addLabel={t("editor.addChoice")}
               placeholder={t("editor.choicePlaceholder")}
               max={12}
@@ -1451,12 +1200,20 @@ function FormEditor({
         <section className="space-y-3">
           <h3 className="text-sm font-semibold">{t("editor.placement")}</h3>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <CheckOption checked={showInNav} onChange={setShowInNav} label={t("editor.inNav")} />
-            <CheckOption checked={showOnHome} onChange={setShowOnHome} label={t("editor.onHome")} />
+            <CheckOption
+              checked={draft.show_in_nav}
+              onChange={(on) => patch({ show_in_nav: on })}
+              label={t("editor.inNav")}
+            />
+            <CheckOption
+              checked={draft.show_on_home}
+              onChange={(on) => patch({ show_on_home: on })}
+              label={t("editor.onHome")}
+            />
           </div>
           <CheckOption
-            checked={live}
-            onChange={setLive}
+            checked={draft.live}
+            onChange={(on) => patch({ live: on })}
             label={t("editor.live")}
             hint={t("editor.liveHint")}
           />
@@ -1470,19 +1227,19 @@ function FormEditor({
           >
             <input
               className={inputClass}
-              value={submitLabel}
+              value={draft.submit_label}
               dir="auto"
               maxLength={60}
-              onChange={(e) => setSubmitLabel(e.target.value)}
+              onChange={(e) => patch({ submit_label: e.target.value })}
             />
           </Field>
           <Field label={t("editor.success")} hint={t("editor.successHint")} optional={optional}>
             <input
               className={inputClass}
-              value={successMessage}
+              value={draft.success_message}
               dir="auto"
               maxLength={1000}
-              onChange={(e) => setSuccessMessage(e.target.value)}
+              onChange={(e) => patch({ success_message: e.target.value })}
             />
           </Field>
         </section>
