@@ -82,6 +82,8 @@ const BRAND_PRESETS = [
   "#12836a",
   "#0f766e",
   "#1d4ed8",
+  // The colour a site opened from the public site starts with (LmsSiteProfile::SIGNUP_COLOR).
+  "#2918bc",
   "#4f46e5",
   "#7c3aed",
   "#be123c",

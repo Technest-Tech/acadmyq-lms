@@ -10,6 +10,7 @@ use App\Services\ModuleBilling;
 use App\Support\AcademyUrl;
 use App\Support\Audit;
 use App\Support\AuthContext;
+use App\Support\LmsSiteProfile;
 use App\Support\Subdomain;
 use App\Support\Tenancy;
 use Carbon\CarbonImmutable;
@@ -36,7 +37,8 @@ use Throwable;
  * The visitor chooses a name, an address and a password. Everything else is fixed here, the same
  * way the Super Admin's own "new course-platform client" form fixes it: the client type, its one
  * module on the course platform's trial length and trial caps (`lms.trial`), no price, and the owner
- * role.
+ * role. The site it serves starts in the approved colour ({@see LmsSiteProfile::SIGNUP_COLOR}), which
+ * the trainer can change.
  *
  * One email, one account. Whoever proves an email that already owns a course platform is handed
  * that one again, from any device and however many times they ask.
@@ -303,6 +305,13 @@ final class TrainerSignup
                 'trial_end' => $sub->trial_end,
                 'trial_limits' => (array) config('lms.trial.limits', []),
                 'source' => 'web_signup',
+            ]);
+
+            // The site opens in the approved look. Only the colour is written, as this client's own
+            // setting: every word and picture stays the template's until the trainer writes theirs.
+            DB::table('lms_site_profiles')->insert([
+                'academy_id' => $academyId,
+                'content' => json_encode(['brand' => ['color' => LmsSiteProfile::SIGNUP_COLOR]]),
             ]);
 
             // For the office to follow up. It names no trial account, so "delete trial" has nothing to act on.

@@ -82,6 +82,16 @@ final class LmsSiteProfile
     public const DEFAULT_COLOR = '#12836a';
 
     /**
+     * The colour a course site starts with when a trainer opens it from the public site
+     * ({@see \App\Services\Lms\TrainerSignup}): the deep indigo of the approved design direction
+     * (docs/lms/v1/design/01-skills.png, its buttons). It is written into that client's own row at
+     * sign-up, so it is theirs to change in "My site" and no other client's colour moves with it.
+     * Dark enough for white button text (about 10.7:1); the web test in learn/theme.test.ts holds
+     * it to that.
+     */
+    public const SIGNUP_COLOR = '#2918bc';
+
+    /**
      * A complete, valid document for an academy that has never opened the editor. `$academy` is the
      * academies row (name / brand_display_name / brand_logo_url), the only client-specific data that
      * exists before any configuration.

@@ -10,6 +10,7 @@ use App\Services\ModuleBilling;
 use App\Support\Audit;
 use App\Support\AuthContext;
 use App\Support\Entitlement;
+use App\Support\LmsSiteProfile;
 use Carbon\Carbon;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -166,6 +167,10 @@ it('opens one empty course platform for a trainer who proved their email, with t
     foreach (['students', 'guardians', 'teachers', 'sessions', 'invoices', 'courses', 'learners', 'report_field_definitions'] as $table) {
         expect(DB::table($table)->where('academy_id', $id)->count())->toBe(0, $table);
     }
+    // The one thing it starts with is its site's colour, and nothing else of the site is written for it.
+    $site = DB::table('lms_site_profiles')->where('academy_id', $id)->pluck('content');
+    expect($site)->toHaveCount(1);
+    expect(json_decode((string) $site[0], true))->toBe(['brand' => ['color' => LmsSiteProfile::SIGNUP_COLOR]]);
     $this->clearTenantContext();
 
     // The office sees who signed up, as a lead with no trial account to delete.
@@ -187,6 +192,48 @@ it('opens one empty course platform for a trainer who proved their email, with t
     $this->getJson('/api/courses/dashboard')->assertOk()
         ->assertJsonPath('stats.courses', 0)->assertJsonPath('stats.learners', 0)
         ->assertJsonPath('site.subdomain', 'sara-courses');
+});
+
+it('starts a course site opened from the public site in the approved indigo, as the trainer\'s own colour to change', function () {
+    // A deep indigo, not the platform's emerald: a colour the site kit can put white text on.
+    expect(LmsSiteProfile::SIGNUP_COLOR)->toMatch('/^#[0-9a-f]{6}$/')->not->toBe(LmsSiteProfile::DEFAULT_COLOR);
+
+    courseProve($this, 'start', courseForm(['brand' => ['color' => '#ff0000'], 'color' => '#ff0000']))->assertOk();
+    [$id] = workspacesOf($this, 'sara@example.com');
+
+    // What a visitor's browser is told to paint the site with: the indigo, whatever the form carried.
+    $public = $this->withHeaders(['X-Academy' => 'sara-courses'])->getJson('/api/learn/site')->assertOk()->json('site');
+    expect($public['brand']['color'])->toBe(LmsSiteProfile::SIGNUP_COLOR);
+    // Nothing else of the site was decided for the trainer: the rest is the template's own.
+    $untouched = LmsSiteProfile::defaults(['name' => 'Sara Courses']);
+    $untouched['brand']['color'] = LmsSiteProfile::SIGNUP_COLOR;
+    expect($public)->toBe($untouched);
+
+    // "My site" shows it as the saved colour, beside the platform default it replaced …
+    courseLogin($this)->assertOk();
+    $editor = $this->getJson('/api/courses/site')->assertOk()->json();
+    expect($editor['content']['brand']['color'])->toBe(LmsSiteProfile::SIGNUP_COLOR);
+    expect($editor['defaults']['brand']['color'])->toBe(LmsSiteProfile::DEFAULT_COLOR);
+
+    // … and the trainer's own choice replaces it, in the one row the account has.
+    $this->putJson('/api/courses/site', ['brand' => ['color' => '#BE123C']])->assertOk()
+        ->assertJsonPath('content.brand.color', '#be123c');
+    courseLogout($this);
+    expect($this->withHeaders(['X-Academy' => 'sara-courses'])->getJson('/api/learn/site')->json('site.brand.color'))->toBe('#be123c');
+    $this->enterAcademyAsSuperAdmin($id);
+    expect(DB::table('lms_site_profiles')->where('academy_id', $id)->count())->toBe(1);
+    $this->clearTenantContext();
+});
+
+it('leaves the colour of every other course site alone: one the office opens, or one with no colour saved, is still the platform emerald', function () {
+    $office = $this->createAcademy(modules: ['LMS'], overrides: ['client_type' => 'LMS', 'subdomain' => 'office-made', 'name' => 'Office Made']);
+    $this->clearTenantContext();
+
+    expect($this->withHeaders(['X-Academy' => 'office-made'])->getJson('/api/learn/site')->assertOk()->json('site.brand.color'))
+        ->toBe(LmsSiteProfile::DEFAULT_COLOR)->toBe('#12836a');
+    $this->enterAcademyAsSuperAdmin($office);
+    expect(DB::table('lms_site_profiles')->where('academy_id', $office)->exists())->toBeFalse();
+    $this->clearTenantContext();
 });
 
 it('takes nothing about modules, prices, roles or the trial from what the visitor sends', function () {

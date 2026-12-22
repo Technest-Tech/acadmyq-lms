@@ -122,6 +122,30 @@ describe("LmsSiteScreen (public-site builder)", () => {
     expect(await screen.findByText(L.saved)).toBeInTheDocument();
   });
 
+  it("opens a trainer's new site on the colour it was given, and offers that colour among the swatches", async () => {
+    const user = userEvent.setup();
+    // What the API returns for a course platform opened from the public site: the starting indigo
+    // saved as the client's own colour, over the platform default.
+    const fresh = profile();
+    vi.mocked(api.getLmsSiteProfile).mockResolvedValue({
+      ...fresh,
+      content: { ...fresh.content, brand: { ...fresh.content.brand, color: "#2918bc" } },
+      configured: true,
+    });
+    renderScreen();
+    await screen.findByText(L.title);
+    await user.click(railRow(L.blocks.brand.title));
+
+    const picker = await screen.findByLabelText("color");
+    expect(picker).toHaveValue("#2918bc");
+    // A trainer who tries another colour can come back to this one without typing a hex code.
+    const swatch = screen.getByRole("button", { name: "#2918bc" });
+    await user.click(screen.getByRole("button", { name: "#be123c" }));
+    expect(picker).toHaveValue("#be123c");
+    await user.click(swatch);
+    expect(picker).toHaveValue("#2918bc");
+  });
+
   it("hides a section from the rail without opening it", async () => {
     const user = userEvent.setup();
     renderScreen();
