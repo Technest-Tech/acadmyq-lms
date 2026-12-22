@@ -39,8 +39,9 @@ with its markup untouched, then write the new view here.
 - `course-card.tsx`: `LearnCourseGrid`, `LearnCourseList`, `LearnCourseCard`,
   `LearnCourseSpotlight` (the only course), `LearnPrice`, `LearnProgress`, `LearnCourseSkeletons`.
 - `art.tsx`: `LearnImage` (falls back when the address is empty or dead), `CourseCover`,
-  `LearnAvatar`, `PortraitArt`, `HeroDrawing`. A missing picture is drawn in the trainer's colour.
-  Never an empty `src`, never a stock photo.
+  `LearnAvatar`, `READY_HERO`, `readyCover`. Photographs, never drawings: a hero or a cover the
+  trainer has not uploaded is a ready photo from `public/learn`. A person is the exception: their
+  letter, never somebody else's face. Never an empty `src`.
 - `menu.tsx`: `LearnMenu` and `useDismiss` (Escape, a press outside, moving to another page).
 - Windows: `SiteModal`, a bottom sheet on phones. Painted in `app/learn-look.css`.
 
@@ -54,12 +55,17 @@ them at 4.5:1 for any colour, so:
 
 Neutrals: `learn-ink`, `learn-muted`, `learn-faint` (never text), `learn-rule`, `learn-rule-strong`,
 `learn-ground`, `learn-sunken`, and `learn-ok`, `learn-bad` with `-tint`. Corners: `rounded-learn`,
-`rounded-learn-control`. Headings use Alexandria by themselves; `font-learn` puts it elsewhere and `font-learn-text`
-is Almarai inside a heading.
+`rounded-learn-control`. One family, IBM Plex Sans Arabic (`public/learn/plex`), for headings and text.
+`.learn-night` is the dark ground at the top of the home and of a course's page: put it on the
+section and every `learn-*` colour inside follows, the brand's button included.
 `learn-focus` and `learn-press` go on everything that can be pressed.
 
 ## Rules that are easy to break
 
+- Short pages. The template's ready paragraphs (features, steps, about, the closing ask) are not
+  shown here: a block appears once the trainer has written something in it.
+- In dev, turbopack drops `sm:`/`lg:` versions of the start/end classes (`lg:end-0`, `lg:ms-auto`);
+  the production build has them. Where the layout hangs on one, write it in `learn-look.css`.
 - Keep the ids `site-header`, `site-hero`, `site-stats`, `courses`, `site-features`, `site-steps`,
   `site-about`, `site-instructors`, `site-testimonials`, `site-faq`, `site-cta`, `site-footer`,
   `booking`: the site builder scrolls to them.

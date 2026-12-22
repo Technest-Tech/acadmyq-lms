@@ -1,19 +1,11 @@
 "use client";
 
 import { ArrowUpRight, CalendarCheck2, Check, Play, Plus, Star, Ticket } from "lucide-react";
-import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useId, useState, type ReactNode } from "react";
 import { useLearn } from "@/components/learn/context";
-import {
-  CourseCover,
-  HeroDrawing,
-  HeroWave,
-  LearnAvatar,
-  LearnImage,
-  PortraitArt,
-} from "@/components/learn/new/art";
-import { headlineSize, splitHeadline } from "@/components/learn/new/headline";
+import { LearnAvatar, LearnImage, READY_HERO } from "@/components/learn/new/art";
+import { headlineSize } from "@/components/learn/new/headline";
 import { LearnButton, LearnContainer, LearnHeading, LearnSection } from "@/components/learn/new/ui";
 import {
   iconFor,
@@ -29,7 +21,6 @@ import {
 } from "@/components/learn/site-copy";
 import { splitExpertise } from "@/components/learn/storefront";
 import type { SiteHomeCta } from "@/components/learn/use-site-home";
-import type { LearnCourseCard } from "@/lib/learn-api";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -48,56 +39,46 @@ const HEADLINE = {
 } as const;
 
 /**
- * The site's opening: the trainer's headline in two tones on a pale band of their colour, one
- * strong button, and a picture on the end side.
+ * The site's opening: a photograph, the trainer's headline and one strong button.
  *
  * The three styles a trainer can pick in the builder:
- *  - `gradient`  the tinted band (the default);
- *  - `plain`     the same on white;
- *  - `image`     their photo across the whole band, darkened so the words read. Picked with no
- *                photo uploaded, it is the tinted band: there is nothing to show yet.
+ *  - `gradient`  the photo at the end side, melting into a dark ground of their colour (the default);
+ *  - `image`     the photo across the whole band, darkened so the words read;
+ *  - `plain`     the words on white, the photo in a frame beside them.
  *
- * The picture, in order: their hero photo; two of their courses; a drawing. Never a stock photo.
+ * Until they put up a photo of their own, a ready one stands in (art.tsx).
  */
-export function LearnHero({
-  cta,
-  courses,
-  pending = false,
-  onRedeem,
-}: {
-  cta: SiteHomeCta;
-  /** The published courses, newest first. */
-  courses: LearnCourseCard[];
-  /** They have not arrived yet: show the band without claiming there are none. */
-  pending?: boolean;
-  onRedeem: () => void;
-}) {
+export function LearnHero({ cta, onRedeem }: { cta: SiteHomeCta; onRedeem: () => void }) {
   const t = useTranslations("learn");
-  const { site } = useLearn();
-  const { title, subtitle, badges } = useHeroCopy();
-  const { lead, accent } = splitHeadline(title);
-  const size = headlineSize(title);
-  const image = site.hero.image_url;
-  const style =
-    site.brand.hero_style === "image" && image === "" ? "gradient" : site.brand.hero_style;
-  const onPhoto = style === "image";
-  // The template's own "Learn online" says nothing here; a line the trainer wrote does.
-  const eyebrow = site.hero.eyebrow;
+  const { site, stats } = useLearn();
+  const { title, subtitle: readySubtitle } = useHeroCopy();
+  // Nothing written: what is really here, counted, says more than a slogan.
+  const subtitle =
+    site.hero.subtitle ||
+    (stats.courses > 0 && stats.lessons > 0
+      ? t("new.heroLine", { lessons: stats.lessons, courses: stats.courses })
+      : readySubtitle);
+  const { eyebrow, badges } = site.hero;
+  const style = site.brand.hero_style;
+  const plain = style === "plain";
+  const full = style === "image";
+  const photo = (
+    <LearnImage
+      src={site.hero.image_url || READY_HERO}
+      alt=""
+      eager
+      fallback={<LearnImage src={READY_HERO} alt="" eager fallback={null} />}
+    />
+  );
 
   return (
     <section
       id="site-hero"
-      className={cn(
-        "relative isolate overflow-hidden",
-        style === "gradient" && "bg-learn-tint",
-        onPhoto && "learn-on-photo bg-learn-ink text-white",
-      )}
+      className={cn("relative isolate overflow-hidden", !plain && "learn-night")}
     >
-      {onPhoto && (
+      {full && (
         <>
-          <span className="absolute inset-0 -z-20">
-            <LearnImage src={image} alt="" eager fallback={null} />
-          </span>
+          <span className="absolute inset-0 -z-20">{photo}</span>
           {/* 75% where the words are, at every width: a white photo still leaves white text at 9:1. */}
           <span
             aria-hidden
@@ -105,74 +86,53 @@ export function LearnHero({
           />
         </>
       )}
+      {!plain && !full && <div className="learn-hero-photo">{photo}</div>}
 
       <LearnContainer
         className={cn(
-          "grid grid-cols-1 items-stretch lg:min-h-[35rem]",
-          !onPhoto && "lg:grid-cols-[1.08fr_1fr] lg:gap-12",
+          "grid grid-cols-1 items-center gap-8",
+          plain && "py-8 sm:py-12 lg:grid-cols-2 lg:gap-14 lg:py-16",
+          full && "min-h-[32rem] py-14 lg:min-h-[38rem]",
+          !plain && !full && "max-lg:-mt-10 max-lg:pb-10 lg:min-h-[38rem] lg:py-16",
         )}
       >
         <div
-          className={cn(
-            "flex min-w-0 flex-col justify-center py-12 sm:py-16",
-            onPhoto && "max-w-2xl",
-          )}
+          className={cn("relative flex min-w-0 flex-col items-start", !plain && "max-w-[34rem]")}
         >
           {eyebrow && (
-            <p
-              dir="auto"
-              className={cn(
-                "mb-3 font-bold",
-                onPhoto ? "text-learn-accent-on-photo" : "text-learn-accent",
-              )}
-            >
+            <p dir="auto" className="text-learn-accent mb-2 font-semibold break-words">
               {eyebrow}
             </p>
           )}
-
           <h1
             dir="auto"
-            className={cn("leading-[1.35] font-extrabold break-words text-balance", HEADLINE[size])}
-          >
-            {lead}
-            {accent && (
-              <>
-                {" "}
-                <span
-                  className={cn(
-                    onPhoto ? "text-learn-accent-on-photo" : "text-learn-accent",
-                    size !== "long" && "sm:block",
-                  )}
-                >
-                  {accent}
-                </span>
-              </>
+            className={cn(
+              "leading-[1.25] font-bold break-words text-balance",
+              HEADLINE[headlineSize(title)],
             )}
+          >
+            {title}
           </h1>
-
           <p
             dir="auto"
-            className={cn(
-              "mt-4 max-w-xl text-[1.0625rem] leading-[1.9] text-pretty sm:text-lg sm:leading-[1.9]",
-              onPhoto ? "text-white/90" : "text-learn-muted",
-            )}
+            className="text-learn-muted mt-4 max-w-[28rem] text-[1.0625rem] leading-[1.8] break-words text-pretty sm:text-lg sm:leading-[1.8]"
           >
             {subtitle}
           </p>
 
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="mt-7 flex w-full flex-col gap-3 sm:mt-8 sm:flex-row sm:flex-wrap sm:items-center">
             {cta.primary.href === null ? (
-              <LearnButton onClick={onRedeem} icon={Ticket}>
+              <LearnButton onClick={onRedeem} icon={Ticket} className="sm:px-8">
                 {cta.primary.label}
               </LearnButton>
             ) : (
-              <LearnButton href={cta.primary.href} arrow className="sm:px-8">
+              <LearnButton href={cta.primary.href} className="sm:px-8">
                 {cta.primary.label}
               </LearnButton>
             )}
             {cta.secondary && (
               <LearnButton
-                kind={onPhoto ? "onPhoto" : "outline"}
+                kind={full ? "onPhoto" : "outline"}
                 href={cta.secondary.href}
                 icon={cta.secondary.kind === "free" ? Play : undefined}
               >
@@ -186,10 +146,7 @@ export function LearnHero({
             <button
               type="button"
               onClick={onRedeem}
-              className={cn(
-                "learn-focus mt-3 inline-flex min-h-10 items-center gap-2 self-start rounded text-[0.9375rem] font-bold underline decoration-1 underline-offset-[6px]",
-                onPhoto ? "text-white" : "text-learn-ink hover:text-learn-accent",
-              )}
+              className="learn-focus text-learn-muted hover:text-learn-ink mt-3 inline-flex min-h-11 items-center gap-2 rounded text-[0.9375rem] underline-offset-4 hover:underline"
             >
               <Ticket className="size-4" aria-hidden />
               {t("hero.haveCode")}
@@ -201,7 +158,7 @@ export function LearnHero({
               {badges.map((badge) => (
                 <li key={badge} dir="auto" className="flex items-center gap-2">
                   <Check
-                    className={cn("size-4 shrink-0", !onPhoto && "text-learn-accent")}
+                    className="text-learn-accent size-4 shrink-0"
                     strokeWidth={3}
                     aria-hidden
                   />
@@ -212,93 +169,13 @@ export function LearnHero({
           )}
         </div>
 
-        {!onPhoto && <HeroPicture image={image} courses={courses} pending={pending} />}
+        {plain && (
+          <div className="rounded-learn relative aspect-[16/10] overflow-hidden max-lg:order-first">
+            {photo}
+          </div>
+        )}
       </LearnContainer>
     </section>
-  );
-}
-
-function HeroPicture({
-  image,
-  courses,
-  pending,
-}: {
-  image: string;
-  courses: LearnCourseCard[];
-  pending: boolean;
-}) {
-  const [front, back] = courses;
-  const drawing = (
-    <>
-      <HeroWave />
-      {!pending && <HeroDrawing />}
-    </>
-  );
-
-  if (image) {
-    // On a phone the photo opens the page, above the headline, as in the approved design.
-    return (
-      <div className="relative order-first -mx-5 h-64 sm:-mx-8 sm:h-80 lg:order-none lg:mx-0 lg:h-auto">
-        <LearnImage
-          src={image}
-          alt=""
-          eager
-          fallback={drawing}
-          className="lg:top-12 lg:h-[calc(100%-3rem)] lg:rounded-t-[1.75rem]"
-        />
-      </div>
-    );
-  }
-
-  // One course gets the whole next band to itself, so here it would be the same picture twice.
-  if (!front || !back) return <div className="relative h-72 sm:h-96 lg:h-auto">{drawing}</div>;
-
-  return (
-    <div className="relative flex items-end justify-center pt-4 sm:pt-0 lg:items-center">
-      <HeroWave />
-      <div className="relative mb-10 w-[88%] max-w-md lg:mb-0">
-        <span
-          aria-hidden
-          className="rounded-learn absolute inset-0 origin-bottom rotate-[7deg] overflow-hidden rtl:-rotate-[7deg]"
-        >
-          <CourseCover course={back} eager />
-        </span>
-        <HeroCourse course={front} />
-      </div>
-    </div>
-  );
-}
-
-/** The newest course, as the picture in front. It opens that course. */
-function HeroCourse({ course }: { course: LearnCourseCard }) {
-  const t = useTranslations("learn");
-  const { academy } = useLearn();
-
-  return (
-    <Link
-      href={`/learn/${academy}/c/${course.slug}`}
-      className="learn-focus bg-learn-ground text-learn-ink rounded-learn shadow-learn-pop group relative block overflow-hidden"
-    >
-      <span className="relative block aspect-[16/10] overflow-hidden">
-        <CourseCover course={course} eager />
-      </span>
-      <span className="flex items-center justify-between gap-4 p-4 sm:p-5">
-        <span className="min-w-0">
-          <span
-            dir="auto"
-            className="font-learn group-hover:text-learn-accent line-clamp-2 leading-snug font-bold break-words transition-colors"
-          >
-            {course.title}
-          </span>
-          <span className="text-learn-muted mt-1 block text-sm">
-            {t("catalog.lessons", { count: course.lesson_count })}
-          </span>
-        </span>
-        <span className="bg-learn-brand text-learn-on-brand flex size-11 shrink-0 items-center justify-center rounded-full">
-          <Play className="size-4 fill-current" aria-hidden />
-        </span>
-      </span>
-    </Link>
   );
 }
 
@@ -326,7 +203,7 @@ export function LearnStats() {
               </dt>
               <dd
                 dir="auto"
-                className="font-learn text-learn-accent text-[1.75rem] leading-[1.35] font-extrabold break-words sm:text-[2.25rem]"
+                className="font-learn text-[1.75rem] leading-[1.25] font-bold break-words sm:text-[2.25rem]"
               >
                 {item.value}
               </dd>
@@ -338,26 +215,31 @@ export function LearnStats() {
   );
 }
 
-// ── why here ──────────────────────────────────────────────────────────────────
+// ── why here, and how it works ────────────────────────────────────────────────
 
+/**
+ * Both of these speak only in the trainer's words. The template's ready paragraphs say the same six
+ * things about every site, so this look leaves them out and the page stays short.
+ */
 export function LearnFeatures() {
+  const { site } = useLearn();
   const copy = useFeaturesCopy();
-  if (copy === null) return null;
+  if (copy === null || site.features.items.length === 0) return null;
 
   return (
-    <LearnSection id="site-features" ground="sunken">
-      <LearnHeading title={copy.heading} hint={copy.subheading} />
-      <ul className="grid grid-cols-1 gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3 lg:gap-y-10">
+    <LearnSection id="site-features">
+      <LearnHeading title={copy.heading} hint={site.features.subheading || undefined} />
+      <ul className="grid grid-cols-1 gap-x-10 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
         {copy.items.map((item) => {
           const Icon = iconFor(item.icon);
           return (
-            <li key={item.title} className="flex gap-4">
+            <li key={item.title} className="flex min-w-0 gap-4">
               <Icon className="text-learn-accent mt-1 size-6 shrink-0" aria-hidden />
               <div className="min-w-0">
                 <h3 dir="auto" className="text-lg leading-[1.6] font-bold break-words">
                   {item.title}
                 </h3>
-                <p dir="auto" className="text-learn-muted mt-1 leading-[1.85] break-words">
+                <p dir="auto" className="text-learn-muted mt-1 leading-[1.8] break-words">
                   {item.body}
                 </p>
               </div>
@@ -369,31 +251,32 @@ export function LearnFeatures() {
   );
 }
 
-// ── how it works ──────────────────────────────────────────────────────────────
-
 export function LearnSteps() {
   const locale = useLocale();
+  const { site } = useLearn();
   const copy = useStepsCopy();
-  if (copy === null) return null;
+  if (copy === null || site.steps.items.length === 0) return null;
 
   return (
     <LearnSection id="site-steps">
       <LearnHeading title={copy.heading} />
       <ol className="grid grid-cols-1 gap-x-8 gap-y-8 md:grid-cols-3">
         {copy.items.map((item, i) => (
-          <li key={item.title} className="border-learn-accent min-w-0 border-t-2 pt-5">
+          <li key={item.title} className="flex min-w-0 gap-4">
             <span
               aria-hidden
-              className="font-learn text-learn-accent text-2xl font-extrabold tabular-nums"
+              className="bg-learn-tint text-learn-accent font-learn flex size-10 shrink-0 items-center justify-center rounded-full font-bold"
             >
               {formatNumber(i + 1, locale)}
             </span>
-            <h3 dir="auto" className="mt-2 text-lg leading-[1.6] font-bold break-words">
-              {item.title}
-            </h3>
-            <p dir="auto" className="text-learn-muted mt-1 leading-[1.85] break-words">
-              {item.body}
-            </p>
+            <div className="min-w-0 pt-1">
+              <h3 dir="auto" className="text-lg leading-[1.6] font-bold break-words">
+                {item.title}
+              </h3>
+              <p dir="auto" className="text-learn-muted mt-1 leading-[1.8] break-words">
+                {item.body}
+              </p>
+            </div>
           </li>
         ))}
       </ol>
@@ -403,17 +286,26 @@ export function LearnSteps() {
 
 // ── the trainer ───────────────────────────────────────────────────────────────
 
+/** On the home page only once the trainer has written about themselves; always on their own page. */
 export function LearnAbout({ full = false }: { full?: boolean }) {
-  const { siteName } = useLearn();
+  const { site } = useLearn();
   const copy = useAboutCopy(full);
-  if (copy === null) return null;
+  if (copy === null || (!full && site.about.body.trim() === "")) return null;
 
   return (
     <LearnSection id="site-about">
-      <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-[1fr_1.25fr] lg:gap-16">
-        <div className="rounded-learn relative aspect-[4/3] w-full overflow-hidden lg:aspect-[5/5.2]">
-          <LearnImage src={copy.image} alt="" fallback={<PortraitArt name={siteName} />} />
-        </div>
+      <div
+        className={cn(
+          "grid grid-cols-1 items-center gap-8 lg:gap-16",
+          // No ready photo here: whoever is in it would pass for the trainer.
+          copy.image ? "lg:grid-cols-[1fr_1.4fr]" : "max-w-3xl",
+        )}
+      >
+        {copy.image && (
+          <div className="rounded-learn bg-learn-sunken relative aspect-[4/3] w-full overflow-hidden lg:aspect-square">
+            <LearnImage src={copy.image} alt="" fallback={null} />
+          </div>
+        )}
 
         <div className="min-w-0">
           <LearnHeading title={copy.heading} className="mb-4 sm:mb-5" />
@@ -475,11 +367,17 @@ export function LearnPerson({ person, wide = false }: { person: LearnPersonData;
   const topics = splitExpertise(person.expertise);
 
   return (
-    <div className={cn("flex min-w-0 gap-4 sm:gap-5", wide && "sm:gap-7")}>
+    <div className={cn("flex min-w-0 gap-4 sm:gap-5", wide && "sm:gap-9")}>
       <LearnAvatar
         name={person.name}
         src={person.photo_url}
-        className={wide ? "size-20 text-2xl sm:size-32 sm:text-4xl" : "size-16 text-xl"}
+        className={
+          !wide
+            ? "size-16 text-xl"
+            : person.photo_url
+              ? "size-24 sm:size-44"
+              : "size-16 text-xl sm:size-20 sm:text-3xl"
+        }
       />
       <div className="min-w-0">
         <h3
@@ -531,13 +429,15 @@ export function LearnPerson({ person, wide = false }: { person: LearnPersonData;
 }
 
 export function LearnInstructors() {
+  const t = useTranslations("learn");
+  const { site } = useLearn();
   const copy = useInstructorsCopy();
   if (copy === null) return null;
   const alone = copy.items.length === 1;
 
   return (
     <LearnSection id="site-instructors" ground="sunken">
-      <LearnHeading title={copy.heading} />
+      <LearnHeading title={site.instructors.heading || (alone ? t("new.trainer") : copy.heading)} />
       <div className={cn("grid grid-cols-1 gap-x-12 gap-y-10", !alone && "md:grid-cols-2")}>
         {copy.items.map((person) => (
           <LearnPerson key={person.name} person={person} wide={alone} />
@@ -627,7 +527,7 @@ export function LearnFaq({
 }) {
   const copy = useFaqCopy(limit);
   const id = useId();
-  const [open, setOpen] = useState<number | null>(0);
+  const [open, setOpen] = useState<number | null>(null);
   if (copy === null) return null;
 
   return (
@@ -751,9 +651,11 @@ export function LearnBooking() {
 
 // ── the closing ask ───────────────────────────────────────────────────────────
 
+/** The trainer's own last word. With none written it would only say the headline again. */
 export function LearnClosingCta({ onPrimary }: { onPrimary?: () => void }) {
+  const { site } = useLearn();
   const cta = useClosingCta();
-  if (cta === null) return null;
+  if (cta === null || site.cta.title.trim() === "") return null;
 
   return (
     <section
@@ -762,11 +664,7 @@ export function LearnClosingCta({ onPrimary }: { onPrimary?: () => void }) {
       className="scroll-mt-20 pb-14 sm:pb-20 [.bg-learn-sunken+&]:pt-14 sm:[.bg-learn-sunken+&]:pt-20 [.bg-learn-tint+&]:pt-14 sm:[.bg-learn-tint+&]:pt-20"
     >
       <LearnContainer>
-        <div className="learn-on-brand bg-learn-brand text-learn-on-brand border-learn-brand-edge relative isolate overflow-hidden rounded-[1.75rem] border px-6 py-12 sm:px-12 sm:py-16">
-          <span
-            aria-hidden
-            className="absolute -end-24 -bottom-40 -z-10 size-80 rounded-full border-[3rem] border-current opacity-[0.08]"
-          />
+        <div className="learn-on-brand bg-learn-brand text-learn-on-brand rounded-learn px-6 py-9 sm:px-12 sm:py-12">
           <div className="flex flex-col items-start gap-7 lg:flex-row lg:items-center lg:justify-between lg:gap-12">
             <div className="min-w-0 max-w-2xl">
               <h2
@@ -775,9 +673,11 @@ export function LearnClosingCta({ onPrimary }: { onPrimary?: () => void }) {
               >
                 {cta.title}
               </h2>
-              <p dir="auto" className="mt-2 text-[1.0625rem] leading-[1.8] break-words">
-                {cta.subtitle}
-              </p>
+              {site.cta.subtitle && (
+                <p dir="auto" className="mt-2 text-[1.0625rem] leading-[1.8] break-words">
+                  {site.cta.subtitle}
+                </p>
+              )}
             </div>
             <LearnButton
               kind="onBrand"

@@ -7785,6 +7785,9 @@
       "quizAttemptsUsed": "You have used every attempt at this quiz. Contact the academy if you need another."
     },
     "new": {
+      "heroLine": "{lessons, plural, one {# lesson} other {# lessons}} in {courses, plural, one {# course} other {# courses}}, to watch whenever you like.",
+      "listComma": ", ",
+      "trainer": "Your trainer",
       "loadFailed": "We could not load this part",
       "loadFailedHint": "Check your internet connection, then try again.",
       "retry": "Try again",
@@ -15604,7 +15607,7 @@
         "line": "The line under it",
         "image": "Banner image",
         "about": "About you",
-        "aboutHint": "Shown on the home page and the About page. Leave it empty to use the ready-made text."
+        "aboutHint": "Shown on the home page and the About page. Leave it empty and the home page skips this section."
       },
       "color": {
         "other": "Another colour",

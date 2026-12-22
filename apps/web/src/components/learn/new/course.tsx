@@ -89,8 +89,8 @@ export function LearnCoursePage({ slug }: { slug: string }) {
 
   return (
     <>
-      <section className="bg-learn-tint">
-        <LearnContainer className="pt-4 pb-10 sm:pb-14 lg:pb-16">
+      <section className="learn-night">
+        <LearnContainer className="pt-3 pb-10 sm:pb-14 lg:pb-16">
           {/* With one course there is no list to go back to. */}
           {site.courses !== 1 && (
             <Link
@@ -100,7 +100,7 @@ export function LearnCoursePage({ slug }: { slug: string }) {
               {t("course.back")}
             </Link>
           )}
-          <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-[1.25fr_1fr] lg:gap-14">
+          <div className="grid grid-cols-1 items-center gap-7 lg:grid-cols-[1.35fr_1fr] lg:gap-14">
             <Cover page={page} course={course} />
             <Summary page={page} course={course} />
           </div>
@@ -147,7 +147,7 @@ export function LearnCoursePage({ slug }: { slug: string }) {
 function Cover({ page, course }: { page: CoursePage; course: Course }) {
   const t = useTranslations("learn");
   const [first] = page.previews;
-  const frame = "rounded-learn relative block aspect-[16/10] w-full overflow-hidden";
+  const frame = "rounded-learn relative block aspect-[16/9] w-full overflow-hidden";
 
   if (!first) {
     return (
@@ -167,11 +167,14 @@ function Cover({ page, course }: { page: CoursePage; course: Course }) {
         eager
         className="transition-transform duration-500 group-hover:scale-[1.02]"
       />
-      <span className="bg-learn-ground text-learn-ink absolute end-4 bottom-4 flex min-h-12 items-center gap-3 rounded-full py-1.5 ps-1.5 pe-5 font-bold sm:end-6 sm:bottom-6">
-        <span className="bg-learn-brand text-learn-on-brand flex size-9 items-center justify-center rounded-full">
-          <Play className="size-4 fill-current" aria-hidden />
+      {/* The one free thing on the page, in the middle of the picture where a player's button is. */}
+      <span className="absolute inset-0 flex items-center justify-center bg-black/30 transition-colors group-hover:bg-black/20">
+        <span className="flex min-h-13 items-center gap-3 rounded-full bg-white py-1.5 ps-1.5 pe-5 font-bold text-[#17181d] sm:min-h-15 sm:pe-6 sm:text-lg">
+          <span className="bg-learn-brand text-learn-on-brand flex size-10 items-center justify-center rounded-full sm:size-12">
+            <Play className="size-4 fill-current sm:size-5" aria-hidden />
+          </span>
+          {t("course.previewCta")}
         </span>
-        {t("course.previewCta")}
       </span>
     </button>
   );
@@ -202,7 +205,7 @@ function Summary({ page, course }: { page: CoursePage; course: Course }) {
       <h1
         dir="auto"
         className={cn(
-          "leading-[1.4] font-extrabold break-words text-balance",
+          "leading-[1.35] font-bold break-words text-balance",
           course.title.length > 48
             ? "text-[1.625rem] sm:text-[2rem]"
             : "text-[2rem] sm:text-[2.5rem]",
@@ -450,7 +453,7 @@ function Contents({ page }: { page: CoursePage }) {
                 duration,
               ]
                 .filter(Boolean)
-                .join(" · ")
+                .join(t("new.listComma"))
         }
         action={
           sections.length > 1 ? (
@@ -495,7 +498,7 @@ function Contents({ page }: { page: CoursePage }) {
                       </span>
                       <span className="text-learn-muted mt-0.5 font-learn-text block text-sm font-normal">
                         {t("catalog.lessons", { count: section.lessons.length })}
-                        {length && ` · ${length}`}
+                        {length && `${t("new.listComma")}${length}`}
                       </span>
                     </span>
                     <ChevronDown
@@ -715,7 +718,7 @@ function Includes({ sections }: { sections: Unit[] }) {
   const { copied, share } = useShareLink();
 
   return (
-    <div className="bg-learn-sunken rounded-learn p-6">
+    <div className="border-learn-rule rounded-learn border p-6">
       <h2 className="text-lg font-bold">{t("course.includes")}</h2>
       <ul className="mt-4 space-y-3.5 text-[0.9375rem]">
         {rows.map((row) => (
@@ -782,10 +785,10 @@ function Preview({ page, lesson }: { page: CoursePage; lesson: LearnLesson }) {
 function Loading() {
   const t = useTranslations("learn");
   return (
-    <div role="status" className="bg-learn-tint">
+    <div role="status" className="learn-night">
       <span className="sr-only">{t("catalog.loading")}</span>
-      <LearnContainer className="grid grid-cols-1 gap-7 py-14 lg:grid-cols-[1.25fr_1fr] lg:gap-14">
-        <LearnSkeleton className="bg-learn-tint-strong aspect-[16/10] w-full" />
+      <LearnContainer className="grid grid-cols-1 gap-7 py-14 lg:grid-cols-[1.35fr_1fr] lg:gap-14">
+        <LearnSkeleton className="bg-learn-tint-strong aspect-[16/9] w-full" />
         <div>
           <LearnSkeleton className="bg-learn-tint-strong h-10 w-4/5" />
           <LearnSkeleton className="bg-learn-tint-strong mt-4 h-5 w-full" />

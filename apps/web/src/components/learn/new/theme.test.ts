@@ -5,7 +5,7 @@ import { contrast, INK, MUTED, newLookPalette, newLookVars } from "./theme";
 
 /**
  * A trainer picks one colour and it can be any colour. Whatever they pick, a learner must be able
- * to read the button, the headline's second tone and every line on a tint.
+ * to read the button and every line on a tint, on white and on the dark opening.
  */
 const COLOURS = [
   "#2918bc", // what a new site starts with
@@ -41,6 +41,14 @@ describe("the new look's colours", () => {
     expect(contrast(MUTED, p.tint)).toBeGreaterThanOrEqual(4.5);
     // Over a photo: worst case, a white picture under the scrim.
     expect(contrast(p.accentOnPhoto, "#404040")).toBeGreaterThanOrEqual(4.5);
+    // The dark opening: white, the quiet line (`--ln-muted` there) and the brand as text.
+    for (const text of ["#ffffff", "#c9cad0", p.accentOnPhoto]) {
+      expect(contrast(text, p.night)).toBeGreaterThanOrEqual(4.5);
+    }
+    // The button stands out there, and its words read, at rest and pressed.
+    expect(contrast(p.nightBrand, p.night)).toBeGreaterThanOrEqual(3);
+    expect(contrast(p.onNightBrand, p.nightBrand)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(p.onNightBrand, p.nightBrandStrong)).toBeGreaterThanOrEqual(4.5);
   });
 
   it("keep the trainer's own colour on the button, and an edge when it would vanish on white", () => {
@@ -67,5 +75,6 @@ describe("the new look's colours", () => {
     const css = readFileSync(resolve(process.cwd(), "src/app/learn-look.css"), "utf8");
     expect(css).toContain(`--ln-ink: ${INK};`);
     expect(css).toContain(`--ln-muted: ${MUTED};`);
+    expect(css).toContain("--ln-muted: #c9cad0;");
   });
 });

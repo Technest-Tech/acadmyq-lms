@@ -283,8 +283,8 @@
   --radius-learn-control: var(--ln-radius-control);
   --ease-learn: var(--ln-ease);
   --shadow-learn-pop: var(--ln-shadow-pop);
-  --font-learn-text: var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
-  --font-learn: var(--font-studio-display), var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
+  --font-learn-text: var(--ln-font);
+  --font-learn: var(--ln-font);
 }
 
 /*

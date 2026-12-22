@@ -1,12 +1,13 @@
 "use client";
 
-import { CheckCircle2, Clock } from "lucide-react";
+import { BarChart3, CheckCircle2, Clock, Play, PlayCircle, Users } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useLearn } from "@/components/learn/context";
 import { useFormatDuration } from "@/components/learn/course-bits";
 import { CourseCover } from "@/components/learn/new/art";
-import { LearnButton, LearnChip, LearnSkeleton } from "@/components/learn/new/ui";
+import { LearnButton, LearnChip, LearnSkeleton, learnButtonClass } from "@/components/learn/new/ui";
 import { useCoursePrice, useLevelLabel } from "@/components/learn/storefront";
 import type { LearnCourseCard } from "@/lib/learn-api";
 import { isRecent } from "@/lib/learn-format";
@@ -54,10 +55,13 @@ export function LearnPrice({
   );
 }
 
-/** What sits on a cover: its state at the top, its length at the bottom. */
-function CoverChips({ course, enrolled }: { course: LearnCourseCard; enrolled: boolean }) {
+/** On a cover: whose it is or that it is new, how long it runs, and what can be watched for free. */
+function CoverMarks({ course, enrolled }: { course: LearnCourseCard; enrolled: boolean }) {
   const t = useTranslations("learn");
   const duration = useFormatDuration()(course.duration_seconds);
+  const previews = course.preview_count ?? 0;
+  const mark =
+    "absolute bottom-3 flex items-center gap-1.5 rounded-md bg-black/75 px-2.5 py-1 text-[0.8125rem] leading-snug font-semibold text-white";
 
   return (
     <>
@@ -72,84 +76,141 @@ function CoverChips({ course, enrolled }: { course: LearnCourseCard; enrolled: b
           </LearnChip>
         )
       )}
+      {!enrolled && previews > 0 && !course.is_free && (
+        <span className={cn(mark, "start-3")}>
+          <Play className="size-3 fill-current" aria-hidden />
+          {t("course.previewCount", { count: previews })}
+        </span>
+      )}
       {duration && (
-        <LearnChip tone="onPhoto" icon={Clock} className="absolute end-3 bottom-3">
-          {duration}
-        </LearnChip>
+        <span className={cn(mark, "end-3")}>
+          <Clock className="size-3.5" aria-hidden />
+          <bdi>{duration}</bdi>
+        </span>
       )}
     </>
   );
 }
 
-/** "12 lessons · Design · Beginner": what it is, on one line of small text. */
+/** What it is, each fact with its sign: how many lessons, for whom, and who is already in it. */
 function CourseFacts({ course, className }: { course: LearnCourseCard; className?: string }) {
   const t = useTranslations("learn");
   const level = useLevelLabel()(course.level);
-  const facts = [
-    t("catalog.lessons", { count: course.lesson_count }),
-    course.category?.trim(),
-    level,
+  const learners = course.learner_count ?? 0;
+  const facts: [LucideIcon, string | null | false][] = [
+    [PlayCircle, t("catalog.lessons", { count: course.lesson_count })],
+    [BarChart3, level],
     // Below five it undersells the course and says nothing about it.
-    (course.learner_count ?? 0) >= 5 && t("catalog.students", { count: course.learner_count ?? 0 }),
-  ].filter((fact): fact is string => Boolean(fact));
+    [Users, learners >= 5 && t("catalog.students", { count: learners })],
+  ];
 
   return (
-    <p className={cn("text-learn-muted text-[0.9375rem] leading-relaxed break-words", className)}>
-      {facts.map((fact, i) => (
-        <span key={fact}>
-          {i > 0 && <span aria-hidden> · </span>}
-          <bdi>{fact}</bdi>
-        </span>
-      ))}
-    </p>
+    <span
+      className={cn(
+        "text-learn-muted flex flex-wrap items-center gap-x-4 gap-y-1 text-sm leading-relaxed",
+        className,
+      )}
+    >
+      {facts.map(
+        ([Icon, fact]) =>
+          fact && (
+            <span key={fact} className="flex items-center gap-1.5">
+              <Icon className="size-4 shrink-0" aria-hidden />
+              <bdi>{fact}</bdi>
+            </span>
+          ),
+      )}
+    </span>
   );
 }
 
 const cover = "transition-transform duration-500 group-hover:scale-[1.03]";
 
+/**
+ * `wide`: the cover beside the words and two columns of the grid, from 40rem up. The newest course
+ * takes it when that is what fills the last row (LearnCourseGrid).
+ */
 export function LearnCourseCard({
   course,
   progress,
+  wide = false,
 }: {
   course: LearnCourseCard;
   /** 0 to 100, where the caller knows how far the learner got. */
   progress?: number;
+  wide?: boolean;
 }) {
   const t = useTranslations("learn");
   const { isEnrolled } = useLearn();
   const enrolled = isEnrolled(course.id);
+  const category = course.category?.trim();
 
   return (
     <Link
       href={useCourseHref()(course)}
-      className="learn-focus rounded-learn group flex h-full min-w-0 flex-col"
+      className={cn(
+        "learn-focus group bg-learn-ground border-learn-rule hover:border-learn-rule-strong rounded-learn flex h-full min-w-0 flex-col overflow-hidden border transition-colors",
+        wide && "sm:flex-row",
+      )}
     >
-      <span className="rounded-learn relative block aspect-[16/10] overflow-hidden">
-        <CourseCover course={course} className={cover} />
-        <CoverChips course={course} enrolled={enrolled} />
-      </span>
-      <h3
-        dir="auto"
-        className="group-hover:text-learn-accent mt-4 line-clamp-3 text-lg leading-[1.5] font-bold break-words transition-colors"
-      >
-        {course.title}
-      </h3>
-      <CourseFacts course={course} className="mt-1" />
-      {progress !== undefined && <LearnProgress value={progress} className="mt-3" />}
-      <span className="mt-auto flex flex-wrap items-center justify-between gap-x-4 gap-y-1 pt-2.5">
-        {enrolled ? (
-          <span className="text-learn-accent font-bold">{t("course.continue")}</span>
-        ) : (
-          <>
-            <LearnPrice course={course} />
-            {(course.preview_count ?? 0) > 0 && !course.is_free && (
-              <span className="text-learn-muted text-sm">
-                {t("course.previewCount", { count: course.preview_count ?? 0 })}
-              </span>
-            )}
-          </>
+      <span
+        className={cn(
+          "bg-learn-sunken relative block aspect-[16/9] shrink-0 overflow-hidden",
+          wide && "sm:aspect-auto sm:w-[56%]",
         )}
+      >
+        <CourseCover course={course} className={cover} />
+        <CoverMarks course={course} enrolled={enrolled} />
       </span>
+
+      <div className={cn("flex min-w-0 flex-1 flex-col p-5", wide && "sm:p-7")}>
+        {category && (
+          <span dir="auto" className="text-learn-accent mb-1 text-sm font-semibold break-words">
+            {category}
+          </span>
+        )}
+        <h3
+          dir="auto"
+          className={cn(
+            "group-hover:text-learn-accent line-clamp-3 leading-[1.5] font-bold break-words transition-colors",
+            wide ? "text-lg sm:text-2xl" : "text-lg",
+          )}
+        >
+          {course.title}
+        </h3>
+        {course.subtitle && (
+          <span
+            dir="auto"
+            className={cn(
+              "text-learn-muted mt-1.5 line-clamp-2 text-[0.9375rem] leading-[1.75] break-words",
+              wide && "sm:line-clamp-3",
+            )}
+          >
+            {course.subtitle}
+          </span>
+        )}
+        <CourseFacts course={course} className="mt-3" />
+        {progress !== undefined && <LearnProgress value={progress} className="mt-3" />}
+
+        <span className="mt-auto pt-5">
+          <span className="border-learn-rule flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t pt-4">
+            {!enrolled && <LearnPrice course={course} className="text-xl" />}
+            {/* The whole card is the link; this is its button face. */}
+            <span
+              className={learnButtonClass({
+                kind: "soft",
+                size: "md",
+                className: cn(
+                  "min-h-10 px-4 group-hover:bg-learn-brand group-hover:text-learn-on-brand",
+                  enrolled && "w-full",
+                ),
+              })}
+            >
+              {t(enrolled ? "course.continue" : "catalog.view")}
+            </span>
+          </span>
+        </span>
+      </div>
     </Link>
   );
 }
@@ -225,10 +286,10 @@ export function LearnCourseSpotlight({ course }: { course: LearnCourseCard }) {
         href={href}
         tabIndex={-1}
         aria-hidden
-        className="rounded-learn group relative block aspect-[16/10] overflow-hidden"
+        className="rounded-learn group relative block aspect-[16/9] overflow-hidden"
       >
         <CourseCover course={course} className={cover} />
-        <CoverChips course={course} enrolled={enrolled} />
+        <CoverMarks course={course} enrolled={enrolled} />
       </Link>
       <div className="min-w-0">
         <h3
@@ -259,7 +320,10 @@ export function LearnCourseSpotlight({ course }: { course: LearnCourseCard }) {
   );
 }
 
-/** One course fills the band, two share it, three or more make a grid. */
+/**
+ * One course fills the band, two and four pair up, the rest make rows of three. When a row would
+ * end one short, the newest course takes the space of two.
+ */
 export function LearnCourseGrid({
   courses,
   className,
@@ -270,16 +334,19 @@ export function LearnCourseGrid({
   return (
     <ul
       className={cn(
-        "grid grid-cols-1 gap-x-7 gap-y-10 sm:grid-cols-2",
-        courses.length !== 2 && "lg:grid-cols-3",
+        "grid grid-cols-1 gap-5 sm:grid-cols-2 lg:gap-6",
+        courses.length !== 2 && courses.length !== 4 && "lg:grid-cols-3",
         className,
       )}
     >
-      {courses.map((course) => (
-        <li key={course.id} className="min-w-0">
-          <LearnCourseCard course={course} />
-        </li>
-      ))}
+      {courses.map((course, i) => {
+        const wide = i === 0 && courses.length > 4 && courses.length % 3 === 2;
+        return (
+          <li key={course.id} className={cn("min-w-0", wide && "sm:col-span-2")}>
+            <LearnCourseCard course={course} wide={wide} />
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -308,17 +375,19 @@ export function LearnCourseSkeletons({
     <div
       aria-hidden
       className={cn(
-        "grid grid-cols-1 gap-x-7 gap-y-10 sm:grid-cols-2",
+        "grid grid-cols-1 gap-5 sm:grid-cols-2 lg:gap-6",
         count !== 2 && "lg:grid-cols-3",
         className,
       )}
     >
       {Array.from({ length: count }, (_, i) => (
-        <div key={i}>
-          <LearnSkeleton className="aspect-[16/10] w-full" />
-          <LearnSkeleton className="mt-4 h-6 w-4/5" />
-          <LearnSkeleton className="mt-2.5 h-4 w-1/2" />
-          <LearnSkeleton className="mt-4 h-6 w-24" />
+        <div key={i} className="border-learn-rule rounded-learn overflow-hidden border">
+          <LearnSkeleton className="aspect-[16/9] w-full rounded-none" />
+          <div className="p-5">
+            <LearnSkeleton className="h-6 w-4/5" />
+            <LearnSkeleton className="mt-2.5 h-4 w-full" />
+            <LearnSkeleton className="mt-9 h-9 w-full" />
+          </div>
         </div>
       ))}
     </div>

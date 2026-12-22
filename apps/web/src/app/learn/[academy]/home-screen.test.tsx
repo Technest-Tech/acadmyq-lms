@@ -1,5 +1,5 @@
-import { within } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { cleanup, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import type { LearnCourseCard } from "@/lib/learn-api";
 import { describeBothLooks, renderInSite, type LearnFixture } from "@/test/learn-site";
 import arMessages from "../../../../messages/ar.json";
@@ -78,7 +78,6 @@ describeBothLooks("a site with one course", () => {
     const primary = hero.getByRole("link", { name: L.catalog.view });
     expect(primary).toHaveAttribute("href", "/learn/noor/c/course-1");
     expect(hero.queryByRole("link", { name: L.hero.browse })).toBeNull();
-    expect(catalogue.getByText(L.catalog.subtitleOne)).toBeInTheDocument();
     expect(catalogue.queryByText(L.catalog.subtitle)).toBeNull();
     expect(catalogue.queryByRole("link", { name: L.catalog.viewAll })).toBeNull();
   });
@@ -120,7 +119,16 @@ describeBothLooks("a site with a catalogue", () => {
     const { hero, catalogue } = renderHome([course(1), course(2), course(3)]);
 
     expect(hero.getByRole("link", { name: L.hero.browse })).toHaveAttribute("href", "/learn/noor/courses");
-    expect(catalogue.getByText(L.catalog.subtitle)).toBeInTheDocument();
     expect(catalogue.queryByText(L.catalog.subtitleOne)).toBeNull();
+  });
+});
+
+// The new look goes from the heading straight to the courses.
+describe("the line under the courses' heading (classic look)", () => {
+  it("asks a visitor to choose only when there is something to choose between", () => {
+    const { catalogue } = renderHome([course(1)]);
+    expect(catalogue.getByText(L.catalog.subtitleOne)).toBeInTheDocument();
+    cleanup();
+    expect(renderHome([course(1), course(2)]).catalogue.getByText(L.catalog.subtitle)).toBeInTheDocument();
   });
 });

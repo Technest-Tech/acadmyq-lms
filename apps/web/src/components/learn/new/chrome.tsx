@@ -45,16 +45,21 @@ function LanguageButton() {
 
 /** The trainer's mark and name, leading home. */
 function Brand({ size }: { size: number }) {
-  const { academy, siteName } = useLearn();
+  const { academy, siteName, site } = useLearn();
+  const hasLogo = Boolean(site.brand.logo_mark_url || site.brand.logo_url);
   return (
     <Link
       href={`/learn/${academy}`}
       className="learn-focus flex min-h-11 min-w-0 items-center gap-3 rounded-lg"
     >
-      <SiteLogo size={size} className="rounded-[0.625rem]" />
+      {/* With no logo the name is the mark, set a step larger. */}
+      {hasLogo && <SiteLogo size={size} className="rounded-learn-control" />}
       <span
         dir="auto"
-        className="font-learn line-clamp-2 min-w-0 text-[1.0625rem] leading-snug font-bold break-words"
+        className={cn(
+          "font-learn line-clamp-2 min-w-0 leading-snug font-bold break-words",
+          hasLogo ? "text-[1.125rem]" : "text-[1.375rem]",
+        )}
       >
         {siteName}
       </span>

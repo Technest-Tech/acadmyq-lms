@@ -88,22 +88,25 @@ describe("the live preview", () => {
     expect(api.saveLmsSiteProfile).not.toHaveBeenCalled();
   });
 
-  it("stands on the ground the site gives its banner: the photo fills it only in the photo style", async () => {
+  it("lays the banner out as the site does, and shows the ready photo until there is one", async () => {
     const styled = (hero_style: "gradient" | "image" | "plain", image_url: string) => {
       const content = blankContent("Noor");
       serve({ ...content, brand: { ...content.brand, hero_style }, hero: { ...content.hero, image_url } });
     };
     const cases = [
-      ["gradient", "", "tint"],
+      ["gradient", "", "beside"],
       ["plain", "", "plain"],
-      ["image", "", "tint"],
+      ["image", "", "photo"],
       ["image", "https://cdn.example/me.png", "photo"],
-      ["gradient", "https://cdn.example/me.png", "tint"],
+      ["gradient", "https://cdn.example/me.png", "beside"],
     ] as const;
     for (const [style, image, banner] of cases) {
       styled(style, image);
       const view = open();
       expect(await screen.findByTestId("site-card")).toHaveAttribute("data-banner", banner);
+      // Their photo, or the ready one the site opens with until they have one.
+      const shown = [...screen.getByTestId("site-card").querySelectorAll("img")].map((img) => img.getAttribute("src"));
+      expect(shown).toContain(image || "/learn/hero-learning.webp");
       view.unmount();
     }
   });

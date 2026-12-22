@@ -12,14 +12,78 @@
  * Light, and light only, like the classic site. Unlayered on purpose: the shared kit's tokens at
  * the end have to beat `.learn-site` in globals.css, which this file is loaded after.
  */
+@font-face {
+  font-family: "Plex Learn";
+  src: url("/learn/plex/latin400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Plex Learn";
+  src: url("/learn/plex/latin500.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Plex Learn";
+  src: url("/learn/plex/latin600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Plex Learn";
+  src: url("/learn/plex/latin700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Plex Learn";
+  src: url("/learn/plex/arabic400.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "Plex Learn";
+  src: url("/learn/plex/arabic500.woff2") format("woff2");
+  font-weight: 500;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "Plex Learn";
+  src: url("/learn/plex/arabic600.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC;
+}
+
+@font-face {
+  font-family: "Plex Learn";
+  src: url("/learn/plex/arabic700.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-08FF, U+200C-200E, U+FB50-FDFF, U+FE70-FEFC;
+}
+
 .learn-new {
-  --ln-ink: #10132b; /* headings and body text */
-  --ln-muted: #565c75; /* secondary text */
-  --ln-faint: #9aa0b8; /* decoration only, never text */
-  --ln-rule: #e4e6f0; /* hairlines */
-  --ln-rule-strong: #c9cde0; /* field and outline-button borders */
+  --ln-ink: #17181d; /* headings and body text */
+  --ln-muted: #5b5e69; /* secondary text */
+  --ln-faint: #a0a2ab; /* decoration only, never text */
+  --ln-rule: #e6e6e9; /* hairlines */
+  --ln-rule-strong: #cbccd2; /* field and outline-button borders */
   --ln-ground: #ffffff;
-  --ln-sunken: #f5f6fb; /* the footer, a quiet panel, a hover wash */
+  --ln-sunken: #f5f5f6; /* the footer, a quiet panel, a hover wash */
   --ln-focus: var(--ln-accent);
 
   --ln-ok: #0a6b4c;
@@ -27,17 +91,15 @@
   --ln-bad: #a8322a;
   --ln-bad-tint: #fdedeb;
 
-  --ln-radius: 18px; /* covers, cards, panels */
-  --ln-radius-control: 12px; /* buttons and fields */
-  --ln-radius-dialog: 24px;
+  --ln-radius: 14px; /* covers, cards, panels */
+  --ln-radius-control: 9px; /* buttons and fields */
+  --ln-radius-dialog: 20px;
   --ln-ease: cubic-bezier(0.16, 0.8, 0.2, 1);
-  --ln-shadow-pop: 0 24px 70px #10132b24; /* menus and dialogs only */
+  --ln-shadow-pop: 0 24px 70px #17181d24; /* menus and dialogs only */
 
-  /* Headings: Alexandria. Text: Almarai for Arabic, the system sans for digits and Latin. Both are
-     files in src/fonts, already declared on <html> by the root layout (components/studio/fonts.ts).
-     `--font-sans` stays as it is: the certificate is drawn in it, and one already issued must not
-     change. */
-  font-family: var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
+  /* The learner pages own this family. Staff screens and certificates keep their fonts. */
+  --ln-font: "Plex Learn", var(--font-studio-text), sans-serif;
+  font-family: var(--ln-font);
   color: var(--ln-ink);
   caret-color: var(--ln-accent);
 
@@ -75,8 +137,7 @@ html:has(.learn-new) body {
 
 /* Every page and section heading, the older screens' included. */
 .learn-new :is(h1, h2, h3) {
-  font-family:
-    var(--font-studio-display), var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--ln-font);
   letter-spacing: normal; /* the older screens tighten it, which Arabic, a joined script, cannot take */
 }
 
@@ -165,5 +226,58 @@ html:has(.learn-new) body {
     animation: none !important;
     transition: none !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* The dark ground the opening photograph stands on, at the top of the home and of a course's page.
+   It re-points the look's own colours, so everything inside (buttons, prices, notes) follows. */
+.learn-night {
+  --ln-ink: #ffffff;
+  --ln-muted: #c9cad0;
+  --ln-faint: #8b8d96;
+  --ln-rule: #ffffff26;
+  --ln-rule-strong: #ffffff59;
+  --ln-ground: var(--ln-night);
+  --ln-sunken: #ffffff14;
+  --ln-tint: #ffffff1a;
+  --ln-tint-strong: #ffffff2e;
+  --ln-accent: var(--ln-accent-on-photo);
+  --ln-brand: var(--ln-night-brand);
+  --ln-on-brand: var(--ln-night-on-brand);
+  --ln-brand-strong: var(--ln-night-brand-strong);
+  --ln-brand-edge: transparent;
+  --ln-focus: #ffffff;
+  background-color: var(--ln-night);
+  color: var(--ln-ink);
+}
+
+/* The hero's photograph melts into that ground on the side the words are on: below it on a phone;
+   from 64rem up it stands at the end side, clear of the words, and fades towards them. */
+.learn-hero-photo {
+  position: relative;
+  aspect-ratio: 16 / 11;
+  mask-image: linear-gradient(to top, transparent, #000 45%);
+}
+@media (min-width: 40rem) {
+  .learn-hero-photo {
+    aspect-ratio: 2 / 1;
+  }
+}
+@media (min-width: 64rem) {
+  .learn-hero-photo {
+    position: absolute;
+    z-index: -10;
+    aspect-ratio: auto;
+    width: 62%;
+    top: 0;
+    bottom: 0;
+    left: auto;
+    right: 0;
+    mask-image: linear-gradient(to right, transparent, #000 42%);
+  }
+  [dir="rtl"] .learn-hero-photo {
+    left: 0;
+    right: auto;
+    mask-image: linear-gradient(to left, transparent, #000 42%);
   }
 }

@@ -1,5 +1,6 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { READY_HERO, readyCover } from "@/components/learn/new/art";
 import { LearnHome } from "@/components/learn/new/home";
 import * as learnApi from "@/lib/learn-api";
 import type { LearnCourseCard } from "@/lib/learn-api";
@@ -62,12 +63,19 @@ describe("the hero", () => {
     expect(second.className).toMatch(/text-learn-ink/);
   });
 
-  it("falls back to the tinted band when the photo style has no photo", () => {
-    home([], { site: { brand: { hero_style: "image" }, hero: { image_url: "" } } });
-    const band = document.getElementById("site-hero") as HTMLElement;
-    expect(band.className).toMatch(/bg-learn-tint/);
-    expect(band.className).not.toMatch(/text-white/);
-    expect(emptySources()).toHaveLength(0);
+  it("stands every style on a ready photo until the trainer puts up their own", () => {
+    for (const hero_style of ["gradient", "image", "plain"] as const) {
+      home([], { site: { brand: { hero_style }, hero: { image_url: "" } } });
+      expect(document.querySelector("#site-hero img")).toHaveAttribute("src", READY_HERO);
+      expect(emptySources()).toHaveLength(0);
+      cleanup();
+    }
+  });
+
+  it("goes back to the ready photo when the trainer's own address is dead", () => {
+    home([], { site: { hero: { image_url: "https://cdn.test/gone.jpg" } } });
+    fireEvent.error(document.querySelector("#site-hero img") as HTMLImageElement);
+    expect(document.querySelector("#site-hero img")).toHaveAttribute("src", READY_HERO);
   });
 
   it("puts light buttons on a real photo", () => {
@@ -78,6 +86,19 @@ describe("the hero", () => {
     expect(hero.getByRole("link", { name: L.hero.startFree }).className).toMatch(/text-white/);
   });
 
+  it("counts what is really here when the trainer wrote no second line", () => {
+    const stats = { courses: 5, lessons: 29, learners: 0, certificates: 0 };
+    const hero = home(many(5), { value: { stats } });
+    expect(hero.getByText(/29 lessons in 5 courses/)).toBeInTheDocument();
+    cleanup();
+    const written = home(many(5), {
+      value: { stats },
+      site: { hero: { subtitle: "Film at night" } },
+    });
+    expect(written.getByText("Film at night")).toBeInTheDocument();
+    expect(written.queryByText(/29 lessons/)).toBeNull();
+  });
+
   it("keeps the headline as the trainer typed it", () => {
     const title = "تعلّم التصوير خطوة بخطوة حتى تصبح محترفاً";
     home([], { site: { hero: { title } } });
@@ -86,23 +107,24 @@ describe("the hero", () => {
 });
 
 describe("pictures the trainer has not uploaded", () => {
-  it("are drawn, never a broken image", () => {
+  it("are ready photos for a course, and never somebody else's face for the trainer", () => {
     home(many(3), {
       site: {
-        about: { show: true, image_url: "" },
+        about: { show: true, image_url: "", body: "I film weddings." },
         instructors: { show: true, items: [{ name: "Mona", role: "", bio: "", photo_url: "" }] },
       },
     });
     expect(emptySources()).toHaveLength(0);
-    expect(document.querySelectorAll("img")).toHaveLength(0);
-    expect(document.querySelectorAll("#courses svg text")).toHaveLength(3);
+    const covers = [...document.querySelectorAll("#courses img")].map((i) => i.getAttribute("src"));
+    expect(covers).toEqual(many(3).map((c) => readyCover(c.slug)));
+    expect(document.querySelector("#site-about img")).toBeNull();
+    expect(document.querySelector("#site-instructors img")).toBeNull();
   });
 
-  it("are drawn in place of an address that turns out to be dead", () => {
+  it("stand in for an address that turns out to be dead", () => {
     home([course(1, { cover_image_path: "https://cdn.test/gone.jpg" }), course(2)]);
-    const image = document.querySelector("#courses img") as HTMLImageElement;
-    fireEvent.error(image);
-    expect(document.querySelector("#courses img")).toBeNull();
+    fireEvent.error(document.querySelector("#courses img") as HTMLImageElement);
+    expect(document.querySelector("#courses img")).toHaveAttribute("src", readyCover("course-1"));
   });
 });
 
@@ -111,16 +133,16 @@ describe("the blocks", () => {
     home(many(2), {
       site: {
         stats: { show: true, items: [{ value: "15", label: "years" }] },
-        features: { show: true },
-        steps: { show: true },
-        about: { show: true },
+        features: { show: true, items: [{ icon: "clock", title: "Short", body: "Ten minutes." }] },
+        steps: { show: true, items: [{ title: "Pick", body: "One course." }] },
+        about: { show: true, body: "I film weddings." },
         instructors: { show: true, items: [{ name: "Mona", role: "", bio: "", photo_url: "" }] },
         testimonials: {
           show: true,
           items: [{ name: "Ali", role: "", quote: "Clear.", photo_url: "", rating: 5 }],
         },
         faq: { show: true },
-        cta: { show: true },
+        cta: { show: true, title: "Start tonight" },
       },
     });
     const wanted = [
@@ -141,13 +163,27 @@ describe("the blocks", () => {
     expect(found).toEqual(wanted);
   });
 
+  it("stay off the page until the trainer writes something in them", () => {
+    home(many(2), {
+      site: {
+        features: { show: true, items: [] },
+        steps: { show: true, items: [] },
+        about: { show: true, body: "" },
+        cta: { show: true, title: "" },
+      },
+    });
+    for (const id of ["site-features", "site-steps", "site-about", "site-cta"]) {
+      expect(document.getElementById(id)).toBeNull();
+    }
+  });
+
   it("disappear when the trainer switches them off", () => {
     home(many(2), {
       site: {
-        features: { show: false },
-        steps: { show: false },
+        features: { show: false, items: [{ icon: "clock", title: "Short", body: "Ten." }] },
+        steps: { show: false, items: [{ title: "Pick", body: "One." }] },
         faq: { show: false },
-        cta: { show: false },
+        cta: { show: false, title: "Start tonight" },
       },
     });
     for (const id of ["site-features", "site-steps", "site-faq", "site-cta"]) {
@@ -163,6 +199,41 @@ describe("the courses", () => {
       "href",
       "/learn/noor/courses",
     );
+  });
+
+  it("say what a course is before anyone opens it", () => {
+    home([
+      course(1, {
+        subtitle: "From zero",
+        category: "Languages",
+        level: "BEGINNER",
+        duration_seconds: 1800,
+        preview_count: 2,
+        learner_count: 12,
+      }),
+      course(2, { learner_count: 2 }),
+    ]);
+    const card = within(screen.getByRole("link", { name: /Course 1/ }));
+    for (const text of ["From zero", "Languages", L.catalog.level.BEGINNER, "2 free previews"]) {
+      expect(card.getByText(text)).toBeInTheDocument();
+    }
+    expect(card.getByText(/12 /)).toBeInTheDocument();
+    expect(card.getByText(L.catalog.view)).toBeInTheDocument();
+    // Two learners undersell a course, so the card keeps quiet about them.
+    expect(screen.getByRole("link", { name: /Course 2/ })).not.toHaveTextContent(
+      /2 (students|learners)/,
+    );
+  });
+
+  it("sort by subject where the trainer teaches several", () => {
+    home(many(4).map((c, i) => ({ ...c, category: i < 3 ? "Design" : "Music" })));
+    const group = within(screen.getByRole("group", { name: L.catalog.categoryLabel }));
+    fireEvent.click(group.getByRole("button", { name: "Music" }));
+    const list = within(document.getElementById("courses") as HTMLElement);
+    expect(list.getAllByRole("link")).toHaveLength(1);
+    expect(list.getByRole("link", { name: /Course 4/ })).toBeInTheDocument();
+    fireEvent.click(group.getByRole("button", { name: L.catalog.categoryAny }));
+    expect(list.getAllByRole("link")).toHaveLength(4);
   });
 
   it("say a course is not on sale instead of its price", () => {

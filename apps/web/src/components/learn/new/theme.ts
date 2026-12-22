@@ -11,8 +11,8 @@ import { brandVars, normalizeColor } from "@/components/learn/theme";
  */
 
 /** Headings and text. Also in learn-look.css as `--ln-ink`; the test holds the two together. */
-export const INK = "#10132b";
-export const MUTED = "#565c75";
+export const INK = "#17181d";
+export const MUTED = "#5b5e69";
 const WHITE = "#ffffff";
 /** Near black: with white, one of the two always clears 4.5:1 on any colour. */
 const BLACK = "#050507";
@@ -55,30 +55,17 @@ function textOn(color: string): string {
   return contrast(WHITE, color) >= READABLE ? WHITE : BLACK;
 }
 
-/** `color`, moved towards `towards` only as far as it takes to read on `ground`. */
-function legible(color: string, ground: string, towards: string): string {
+/** `color`, moved towards `towards` only as far as it takes to reach `ratio` on `ground`. */
+function legible(color: string, ground: string, towards: string, ratio = READABLE): string {
   for (let step = 0; step <= 20; step++) {
     const candidate = mix(color, towards, step / 20);
-    if (contrast(candidate, ground) >= READABLE) return candidate;
+    if (contrast(candidate, ground) >= ratio) return candidate;
   }
   return towards;
 }
 
-/** The colour across the wheel, for the small bright shapes in the drawings. Never carries text. */
-function spark(color: string): string {
-  const [r, g, b] = rgb(color).map((c) => c / 255) as Rgb;
-  const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
-  const d = max - min;
-  if (d < 0.08) return mix(color, WHITE, 0.6); // a grey has no opposite
-  const h = max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-  const hue = (h * 60 + 150) % 360;
-  // hsl(hue 85% 62%) → rgb
-  const channel = (n: number) => {
-    const k = (n + hue / 30) % 12;
-    return 255 * (0.62 - 0.323 * Math.max(-1, Math.min(k - 3, 9 - k, 1)));
-  };
-  return hex([channel(0), channel(8), channel(4)]);
-}
+/** The dark ground of the opening photograph: near black, leaning a little towards the brand. */
+const NIGHT = "#0f1013";
 
 export interface NewLookPalette {
   /** The trainer's colour, as they chose it: button faces and panels. */
@@ -95,16 +82,23 @@ export interface NewLookPalette {
   brandEdge: string;
   tint: string;
   tintStrong: string;
-  /** Drawings only, never text. */
-  artDeep: string;
-  artSoft: string;
-  artSpark: string;
+  /** Lines and washes in the older screens. Never text. */
+  soft: string;
+  /** The ground of `.learn-night`; white text on it. */
+  night: string;
+  /** The brand's button there: a dark brand colour is lifted until the button stands out (3:1). */
+  nightBrand: string;
+  onNightBrand: string;
+  nightBrandStrong: string;
 }
 
 export function newLookPalette(color: string | undefined): NewLookPalette {
   const brand = normalizeColor(color);
   const onBrand = textOn(brand);
   const tintStrong = mix(WHITE, brand, 0.18);
+  const night = mix(NIGHT, brand, 0.04);
+  const nightBrand = legible(brand, night, WHITE, 3);
+  const onNightBrand = textOn(nightBrand);
 
   return {
     brand,
@@ -115,9 +109,12 @@ export function newLookPalette(color: string | undefined): NewLookPalette {
     brandEdge: contrast(brand, WHITE) < 1.6 ? mix(brand, INK, 0.35) : "transparent",
     tint: mix(WHITE, brand, 0.1),
     tintStrong,
-    artDeep: luminance(brand) < 0.02 ? mix(brand, WHITE, 0.22) : mix(brand, INK, 0.38),
-    artSoft: mix(WHITE, brand, 0.36),
-    artSpark: spark(brand),
+    soft: mix(WHITE, brand, 0.36),
+    night,
+    nightBrand,
+    onNightBrand,
+    nightBrandStrong:
+      onNightBrand === WHITE ? mix(nightBrand, BLACK, 0.16) : mix(nightBrand, WHITE, 0.2),
   };
 }
 
@@ -139,14 +136,15 @@ export function newLookVars(color: string | undefined): CSSProperties {
     "--ln-accent-on-photo": p.accentOnPhoto,
     "--ln-tint": p.tint,
     "--ln-tint-strong": p.tintStrong,
-    "--ln-art-deep": p.artDeep,
-    "--ln-art-soft": p.artSoft,
-    "--ln-art-spark": p.artSpark,
+    "--ln-night": p.night,
+    "--ln-night-brand": p.nightBrand,
+    "--ln-night-on-brand": p.onNightBrand,
+    "--ln-night-brand-strong": p.nightBrandStrong,
     "--primary": p.accent,
     "--primary-foreground": textOn(p.accent),
     "--ring": p.accent,
-    "--gold": p.artSoft,
+    "--gold": p.soft,
     "--brand-soft": p.tint,
-    "--brand-line": p.artSoft,
+    "--brand-line": p.soft,
   } as CSSProperties;
 }
