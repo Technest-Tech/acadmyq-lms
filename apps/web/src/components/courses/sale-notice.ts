@@ -50,3 +50,32 @@ export function courseSaleNotice(
   }
   return null;
 }
+
+/** One thing between a course and being on sale. */
+export interface MissingForSale {
+  key: SaleNoticeKey | "editor.publishHint";
+  fix: "content" | "payments";
+}
+
+/**
+ * EVERY thing missing before a course that is not published can be sold, as far as the last saved
+ * version goes. `sale_blocker` names only the first reason (an empty course hides a missing payment
+ * method behind it); a trainer who fixes one should not then discover the next. The rules are the
+ * same two the publish endpoint refuses on, plus "it has a lesson". A published course has one
+ * answer, `courseSaleNotice`.
+ */
+export function missingBeforeSale(
+  course: Pick<CourseRow, "sale_blocker" | "is_free" | "sells_online" | "code_enabled">,
+  lessonCount: number,
+): MissingForSale[] {
+  const missing: MissingForSale[] = [];
+  if (lessonCount === 0) {
+    missing.push({ key: "editor.publishHint", fix: "content" });
+  } else if (course.sale_blocker === "NO_READY_LESSON") {
+    missing.push({ key: "editor.notReadyToPublish", fix: "content" });
+  }
+  if (!course.is_free && !course.sells_online && !course.code_enabled) {
+    missing.push({ key: "editor.needsSaleRoute", fix: "payments" });
+  }
+  return missing;
+}

@@ -21,7 +21,7 @@ import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { CourseStatusBadge } from "@/components/courses/course-status-badge";
 import {
@@ -50,24 +50,14 @@ import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import {
-  addSection,
-  deleteCourse,
-  deleteLesson,
-  deleteSection,
   ensureLessonQuestions,
-  getCourse,
-  setCourseStatus,
-  updateCourse,
-  updateSection,
   COURSE_LEVELS,
   type CourseDetail,
   type CourseLevel,
-  type CourseStatus,
   type Lesson,
 } from "@/lib/api";
-import { courseError } from "./course-errors";
 import { CourseLink } from "./course-link";
-import { courseSaleNotice } from "./sale-notice";
+import { useCourseEditor } from "./use-course-editor";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -82,33 +72,11 @@ export function CourseEditor({ courseId }: { courseId: string }) {
   const rtl = locale === "ar";
   const router = useRouter();
   const { can } = useAuth();
-  const canManage = can("course.manage");
+  // Loading, saving, publishing, the outline and their rules live in the hook the studio's own
+  // editor uses too; this file is only how the school draws them.
+  const editor = useCourseEditor(courseId);
+  const { canManage, data, busy, alert, showAlert, form: details, patchForm, dirty, saleNotice, canPublish } = editor;
 
-  const [data, setData] = useState<CourseDetail | null>(null);
-  const [notFound, setNotFound] = useState(false);
-  const [refreshToken, setRefreshToken] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(
-    null,
-  );
-
-  const [details, setDetails] = useState({
-    title: "",
-    subtitle: "",
-    description: "",
-    price_minor: 0,
-    // How this course may be unlocked (docs/lms/10 §1) — checkout, access codes, or both.
-    checkout_enabled: true,
-    code_enabled: true,
-    // The sales half of the course (docs/lms/09 §4). All optional: a course with none of it set
-    // renders exactly as it does today, minus the blocks nobody wrote.
-    level: "" as "" | CourseLevel,
-    category: "",
-    outcomes: [] as string[],
-    requirements: [] as string[],
-    audience: [] as string[],
-  });
-  const [detailsDirty, setDetailsDirty] = useState(false);
   const [newSection, setNewSection] = useState("");
   const [renaming, setRenaming] = useState<{ id: string; title: string } | null>(null);
   const [lessonModal, setLessonModal] = useState<{ sectionId: string; lesson?: Lesson } | null>(
@@ -118,148 +86,20 @@ export function CourseEditor({ courseId }: { courseId: string }) {
   const [quizBuilder, setQuizBuilder] = useState<{ quizId: string | null; lesson?: Lesson } | null>(
     null,
   );
-  // A newly uploaded cover, held until the details form is saved (null = leave the current one).
-  const [coverAssetId, setCoverAssetId] = useState<string | null>(null);
-  const [coverUploading, setCoverUploading] = useState(false);
-  const [confirm, setConfirm] = useState<{ message: string; run: () => Promise<void> } | null>(
-    null,
-  );
-
-  function refresh() {
-    setRefreshToken((n) => n + 1);
-  }
-  function showAlert(variant: "success" | "error", message: string) {
-    setAlert({ variant, message });
-    if (variant === "success") setTimeout(() => setAlert(null), 3500);
-  }
-
-  useEffect(() => {
-    void getCourse(courseId)
-      .then((d) => {
-        setData(d);
-        setDetails({
-          title: d.course.title,
-          subtitle: d.course.subtitle ?? "",
-          description: d.course.description ?? "",
-          price_minor: d.course.price_minor,
-          checkout_enabled: d.course.checkout_enabled ?? true,
-          code_enabled: d.course.code_enabled ?? true,
-          level: d.course.level ?? "",
-          category: d.course.category ?? "",
-          outcomes: d.course.outcomes ?? [],
-          requirements: d.course.requirements ?? [],
-          audience: d.course.audience ?? [],
-        });
-        setDetailsDirty(false);
-        setCoverAssetId(null);
-      })
-      .catch(() => setNotFound(true));
-  }, [courseId, refreshToken]);
-
-  /** Resolves to whether the save landed, so a caller can stop before navigating away. */
-  async function saveDetails(): Promise<boolean> {
-    setBusy(true);
-    try {
-      await updateCourse(courseId, {
-        title: details.title.trim(),
-        subtitle: details.subtitle.trim() || null,
-        description: details.description.trim() || null,
-        price_minor: details.price_minor,
-        checkout_enabled: details.checkout_enabled,
-        code_enabled: details.code_enabled,
-        level: details.level === "" ? null : details.level,
-        category: details.category.trim() || null,
-        // Blank rows are dropped server-side too; trimming here keeps the form honest about what
-        // it is about to save.
-        outcomes: details.outcomes.map((v) => v.trim()).filter(Boolean),
-        requirements: details.requirements.map((v) => v.trim()).filter(Boolean),
-        audience: details.audience.map((v) => v.trim()).filter(Boolean),
-        // Only sent when a new image was uploaded — omitting it leaves the existing cover alone.
-        ...(coverAssetId !== null ? { cover_media_asset_id: coverAssetId } : {}),
-      });
-      setDetailsDirty(false);
-      refresh();
-      showAlert("success", t("alerts.saved"));
-      return true;
-    } catch {
-      showAlert("error", t("alerts.failed"));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  // The way out of "this course has no way to be bought": the payment methods page. Whatever the
-  // owner typed here is saved first, so the trip there and back costs them nothing.
-  async function openPayments() {
-    if (canManage && detailsDirty) {
-      // Unsaved edits that cannot be saved right now would be lost by leaving: stay and say so.
-      if (!details.title.trim() || coverUploading) {
-        showAlert("error", t("editor.saveFirst"));
-        return;
-      }
-      if (!(await saveDetails())) return;
-    }
-    router.push("/lms/payments");
-  }
-
-  async function changeStatus(status: CourseStatus, successKey: string) {
-    setBusy(true);
-    try {
-      await setCourseStatus(courseId, status);
-      refresh();
-      showAlert("success", t(successKey));
-    } catch (e) {
-      showAlert("error", courseError(e, t));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   async function submitAddSection() {
     if (!newSection.trim()) return;
-    setBusy(true);
-    try {
-      await addSection(courseId, newSection.trim());
-      setNewSection("");
-      refresh();
-    } catch {
-      showAlert("error", t("alerts.failed"));
-    } finally {
-      setBusy(false);
-    }
+    if ((await editor.createSection(newSection)) !== null) setNewSection("");
   }
 
   async function submitRename() {
     if (!renaming || !renaming.title.trim()) return;
-    setBusy(true);
-    try {
-      await updateSection(courseId, renaming.id, renaming.title.trim());
-      setRenaming(null);
-      refresh();
-    } catch {
-      showAlert("error", t("alerts.failed"));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function runConfirm() {
-    if (!confirm) return;
-    setBusy(true);
-    try {
-      await confirm.run();
-      setConfirm(null);
-    } catch {
-      showAlert("error", t("alerts.failed"));
-    } finally {
-      setBusy(false);
-    }
+    if (await editor.renameSection(renaming.id, renaming.title)) setRenaming(null);
   }
 
   const BackIcon = rtl ? ArrowRight : ArrowLeft;
 
-  if (notFound) {
+  if (editor.notFound || (editor.loadFailed && !data)) {
     return (
       <div className="bg-card rounded-2xl shadow-sm ring-1 ring-foreground/[0.06]">
         <EmptyState
@@ -280,16 +120,11 @@ export function CourseEditor({ courseId }: { courseId: string }) {
   if (!data) return <EditorSkeleton />;
 
   const { course, sections } = data;
-  const lessonCount = sections.reduce((n, s) => n + s.lessons.length, 0);
+  const lessonCount = editor.lessonCount;
   const previewCount = sections.reduce(
     (n, s) => n + s.lessons.filter((l) => l.is_preview).length,
     0,
   );
-  const canPublish = lessonCount > 0;
-  // The server's rule (CourseSale), repeated for guidance only — the API is what refuses. A live
-  // course reports its own blocker; before publishing, a course needs a lesson that can be opened
-  // and, if priced, a door that opens.
-  const saleNotice = courseSaleNotice(course);
 
   return (
     <div className="space-y-5 pb-4">
@@ -312,7 +147,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
         <AlertBanner
           variant={alert.variant}
           message={alert.message}
-          onDismiss={() => setAlert(null)}
+          onDismiss={editor.dismissAlert}
         />
       )}
 
@@ -368,15 +203,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                           variant="ghost"
                           size="icon-sm"
                           aria-label={t("editor.deleteSection")}
-                          onClick={() =>
-                            setConfirm({
-                              message: t("confirm.deleteSection"),
-                              run: async () => {
-                                await deleteSection(courseId, section.id);
-                                refresh();
-                              },
-                            })
-                          }
+                          onClick={() => editor.askDeleteSection(section.id)}
                         >
                           <Trash2 className="text-destructive" />
                         </Button>
@@ -405,15 +232,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                                 : undefined
                               : () => setQuizBuilder({ quizId: lesson.quiz_id, lesson })
                           }
-                          onDelete={() =>
-                            setConfirm({
-                              message: t("confirm.deleteLesson"),
-                              run: async () => {
-                                await deleteLesson(courseId, lesson.id);
-                                refresh();
-                              },
-                            })
-                          }
+                          onDelete={() => editor.askDeleteLesson(lesson.id)}
                         />
                       ))}
                     </ul>
@@ -499,7 +318,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                       <Button
                         variant="outline"
                         size="sm"
-                        onClick={() => void openPayments()}
+                        onClick={() => void editor.openPayments()}
                         disabled={busy}
                       >
                         <Wallet /> {t("editor.openPayments")}
@@ -512,7 +331,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                   {course.status !== "PUBLISHED" && (
                     <Button
                       size="lg"
-                      onClick={() => changeStatus("PUBLISHED", "alerts.published")}
+                      onClick={() => void editor.changeStatus("PUBLISHED", "alerts.published")}
                       disabled={busy || !canPublish}
                     >
                       <Rocket /> {t("editor.publish")}
@@ -521,7 +340,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                   {course.status === "PUBLISHED" && (
                     <Button
                       variant="outline"
-                      onClick={() => changeStatus("DRAFT", "alerts.unpublished")}
+                      onClick={() => void editor.changeStatus("DRAFT", "alerts.unpublished")}
                       disabled={busy}
                     >
                       <Undo2 /> {t("editor.unpublish")}
@@ -530,7 +349,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                   {course.status !== "ARCHIVED" ? (
                     <Button
                       variant="outline"
-                      onClick={() => changeStatus("ARCHIVED", "alerts.archived")}
+                      onClick={() => void editor.changeStatus("ARCHIVED", "alerts.archived")}
                       disabled={busy}
                     >
                       <Archive /> {t("editor.archive")}
@@ -538,7 +357,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                   ) : (
                     <Button
                       variant="outline"
-                      onClick={() => changeStatus("DRAFT", "alerts.unpublished")}
+                      onClick={() => void editor.changeStatus("DRAFT", "alerts.unpublished")}
                       disabled={busy}
                     >
                       <Undo2 /> {t("editor.restore")}
@@ -546,15 +365,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                   )}
                   <Button
                     variant="destructive"
-                    onClick={() =>
-                      setConfirm({
-                        message: t("confirm.deleteCourse"),
-                        run: async () => {
-                          await deleteCourse(courseId);
-                          router.push("/lms/courses");
-                        },
-                      })
-                    }
+                    onClick={editor.askDeleteCourse}
                     disabled={busy}
                   >
                     <Trash2 /> {t("editor.deleteCourse")}
@@ -569,7 +380,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
             color="violet"
             title={t("editor.details")}
             action={
-              detailsDirty ? (
+              dirty ? (
                 <StatusPill tone="amber">{t("editor.unsaved")}</StatusPill>
               ) : undefined
             }
@@ -580,8 +391,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                   value={details.title}
                   disabled={!canManage}
                   onChange={(e) => {
-                    setDetails((d) => ({ ...d, title: e.target.value }));
-                    setDetailsDirty(true);
+                    patchForm({ title: e.target.value });
                   }}
                   className={inputClass}
                 />
@@ -591,8 +401,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                   value={details.subtitle}
                   disabled={!canManage}
                   onChange={(e) => {
-                    setDetails((d) => ({ ...d, subtitle: e.target.value }));
-                    setDetailsDirty(true);
+                    patchForm({ subtitle: e.target.value });
                   }}
                   className={inputClass}
                 />
@@ -602,8 +411,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                   value={details.description}
                   disabled={!canManage}
                   onChange={(e) => {
-                    setDetails((d) => ({ ...d, description: e.target.value }));
-                    setDetailsDirty(true);
+                    patchForm({ description: e.target.value });
                   }}
                   rows={5}
                   className={textareaClass}
@@ -615,22 +423,18 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                   accept="image/*"
                   hasExisting={course.cover_image_path !== null}
                   existingUrl={course.cover_image_path}
-                  onChange={(id) => {
-                    setCoverAssetId(id);
-                    if (id !== null) setDetailsDirty(true);
-                  }}
-                  onBusyChange={setCoverUploading}
+                  onChange={editor.setCover}
+                  onBusyChange={editor.setCoverUploading}
                 />
               </Field>
               <Field label={t("form.price")}>
                 <PriceField
-                  key={`price-${refreshToken}`}
+                  key={`price-${editor.formSeed}`}
                   defaultMinor={course.price_minor}
                   currency={course.currency}
                   disabled={!canManage}
                   onChange={(minor) => {
-                    setDetails((d) => ({ ...d, price_minor: minor }));
-                    setDetailsDirty(true);
+                    patchForm({ price_minor: minor });
                   }}
                   labels={{
                     free: t("price.free"),
@@ -650,8 +454,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                     checked={details.checkout_enabled}
                     disabled={!canManage}
                     onChange={(v) => {
-                      setDetails((d) => ({ ...d, checkout_enabled: v }));
-                      setDetailsDirty(true);
+                      patchForm({ checkout_enabled: v });
                     }}
                     label={t("channels.checkout")}
                     hint={
@@ -664,8 +467,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                     checked={details.code_enabled}
                     disabled={!canManage}
                     onChange={(v) => {
-                      setDetails((d) => ({ ...d, code_enabled: v }));
-                      setDetailsDirty(true);
+                      patchForm({ code_enabled: v });
                     }}
                     label={t("channels.code")}
                     hint={t("channels.codeHint")}
@@ -695,11 +497,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                       value={details.level}
                       disabled={!canManage}
                       onChange={(e) => {
-                        setDetails((d) => ({
-                          ...d,
-                          level: e.target.value as "" | CourseLevel,
-                        }));
-                        setDetailsDirty(true);
+                        patchForm({ level: e.target.value as "" | CourseLevel });
                       }}
                       className={selectClass}
                     >
@@ -720,8 +518,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                       value={details.category}
                       disabled={!canManage}
                       onChange={(e) => {
-                        setDetails((d) => ({ ...d, category: e.target.value }));
-                        setDetailsDirty(true);
+                        patchForm({ category: e.target.value });
                       }}
                       className={inputClass}
                     />
@@ -744,8 +541,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
                     <StringList
                       items={details[key]}
                       onChange={(items) => {
-                        setDetails((d) => ({ ...d, [key]: items }));
-                        setDetailsDirty(true);
+                        patchForm({ [key]: items });
                       }}
                       addLabel={t("sales.add")}
                       placeholder={t(`sales.${key}Placeholder`)}
@@ -759,8 +555,8 @@ export function CourseEditor({ courseId }: { courseId: string }) {
               {canManage && (
                 <Button
                   className="w-full"
-                  onClick={saveDetails}
-                  disabled={busy || coverUploading || !detailsDirty || !details.title.trim()}
+                  onClick={() => void editor.saveDetails()}
+                  disabled={busy || !dirty || !editor.canSave}
                 >
                   {t("form.save")}
                 </Button>
@@ -779,7 +575,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
           onClose={() => setLessonModal(null)}
           onSaved={() => {
             setLessonModal(null);
-            refresh();
+            void editor.refresh();
             showAlert("success", t("alerts.lessonAdded"));
           }}
         />
@@ -800,7 +596,7 @@ export function CourseEditor({ courseId }: { courseId: string }) {
           onSaved={() => {
             setQuizBuilder(null);
             // The outline shows each lesson's question count, so it has to re-read.
-            if (quizBuilder.lesson) refresh();
+            if (quizBuilder.lesson) void editor.refresh();
             showAlert("success", t("alerts.saved"));
           }}
         />
@@ -840,15 +636,15 @@ export function CourseEditor({ courseId }: { courseId: string }) {
 
       {/* Generic confirm modal */}
       <Modal
-        open={confirm !== null}
-        onClose={() => setConfirm(null)}
-        title={confirm?.message ?? ""}
+        open={editor.confirm !== null}
+        onClose={editor.cancelConfirm}
+        title={editor.confirm?.message ?? ""}
         footer={
           <>
-            <Button variant="outline" onClick={() => setConfirm(null)} disabled={busy}>
+            <Button variant="outline" onClick={editor.cancelConfirm} disabled={busy}>
               {t("form.cancel")}
             </Button>
-            <Button variant="destructive" onClick={runConfirm} disabled={busy}>
+            <Button variant="destructive" onClick={() => void editor.runConfirm()} disabled={busy}>
               {t("delete")}
             </Button>
           </>

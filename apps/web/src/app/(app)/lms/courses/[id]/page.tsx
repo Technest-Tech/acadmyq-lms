@@ -1,4 +1,4 @@
-import { CourseEditor } from "@/components/courses/course-editor";
+import { CourseEditorScreen } from "./screen";
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -6,5 +6,5 @@ interface PageProps {
 
 export default async function CourseEditorPage({ params }: PageProps) {
   const { id } = await params;
-  return <CourseEditor courseId={id} />;
+  return <CourseEditorScreen courseId={id} />;
 }
