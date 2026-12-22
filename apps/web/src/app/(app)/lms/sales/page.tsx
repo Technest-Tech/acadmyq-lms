@@ -1,5 +1,5 @@
-import { SalesManager } from "@/components/courses/sales-manager";
+import { LmsSalesScreen } from "./screen";
 
 export default function LmsSalesPage() {
-  return <SalesManager />;
+  return <LmsSalesScreen />;
 }

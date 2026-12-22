@@ -29,11 +29,11 @@ import { StudioButton } from "../button";
 import { StudioCount, StudioEmpty, StudioNote, StudioSkeleton } from "../feedback";
 import { firstName } from "../format";
 import { StudioInitial, StudioList, StudioListRow } from "../list";
+import { OrderDialog } from "../orders/order-dialog";
 import { StudioHeading, StudioPageHeader, StudioPanel } from "../panel";
 import { StudioPlanNotices } from "../plan-notices";
 import { StudioSegmented } from "../segmented";
 import { useStudioData } from "../studio-data";
-import { OrderReviewDialog } from "./order-review-dialog";
 import { SalesChart } from "./sales-chart";
 
 /**
@@ -157,8 +157,9 @@ export function StudioOverviewScreen() {
       </div>
 
       {seesMoney && (
-        <OrderReviewDialog
+        <OrderDialog
           orderId={reviewing}
+          linkToOrders
           onClose={() => setReviewing(null)}
           onDecided={() => {
             load(days);

@@ -52,8 +52,16 @@ export function StudioTh({ children, end = false, className }: { children?: Reac
   );
 }
 
-export function StudioTr({ children, className }: { children: ReactNode; className?: string }) {
-  return <tr className={cn("hover:bg-studio-sunken/60 transition-colors", className)}>{children}</tr>;
+/**
+ * A row. `onClick` makes the whole row a target for a mouse; it is not reachable by keyboard, so a
+ * cell still holds the real button or link that does the same thing.
+ */
+export function StudioTr({ children, onClick, className }: { children: ReactNode; onClick?: () => void; className?: string }) {
+  return (
+    <tr onClick={onClick} className={cn("hover:bg-studio-sunken/60 transition-colors", onClick && "cursor-pointer", className)}>
+      {children}
+    </tr>
+  );
 }
 
 /** A cell. `end` for numbers and money, which also never wrap. */

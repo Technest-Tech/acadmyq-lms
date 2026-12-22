@@ -17,8 +17,10 @@ export {
 export { firstName, formatBytes } from "./format";
 export { StudioInitial, StudioList, StudioListRow } from "./list";
 export { STUDIO_NAV, STUDIO_PLAN_HREF, type StudioNavItem, type StudioNavKey } from "./nav";
+export { useNextStep } from "./next-step";
 export { StudioHeading, StudioPageHeader, StudioPanel } from "./panel";
 export { StudioPlanNotices } from "./plan-notices";
 export { StudioSegmented } from "./segmented";
 export { STUDIO_REFRESH_EVENT, useStudioData, type StudioData } from "./studio-data";
 export { StudioTable, StudioTd, StudioTh, StudioTr } from "./table";
+export { StudioCheck, StudioField, studioFieldClass, StudioSearch, StudioTabs } from "./toolbar";

@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { receiptState, type ReceiptState } from "@/components/courses/order-actions";
 import { Field, inputClass, selectClass, textareaClass } from "@/components/courses/form-bits";
@@ -42,22 +42,16 @@ import {
   trClass,
   type PillTone,
 } from "@/components/courses/lms-ui";
+import { orderDate, useCourseOrders, type OrderTab } from "@/components/courses/use-course-orders";
 import { useOrderReview } from "@/components/courses/use-order-review";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import {
   fetchCourseOrderReceipt,
-  getCourseSalesSummary,
-  listCourseOrders,
-  listCourses,
   type CourseOrderReceipt,
-  type CourseOrderRow,
   type CourseOrderStatus,
-  type CourseRow,
-  type CourseSalesSummary,
 } from "@/lib/api";
-import { exportRowsToExcel, fetchAllRows } from "@/lib/export-excel";
 import { formatMoney, formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -82,117 +76,31 @@ const STATUS_TONE: Record<CourseOrderStatus, PillTone> = {
   CANCELLED: "slate",
 };
 
-type Tab = "needs_action" | "all" | "PAID" | "REJECTED" | "REFUNDED";
-
 export function SalesManager() {
   const t = useTranslations("courses");
   const locale = useLocale();
   const { can } = useAuth();
   const canManage = can("course_order.manage");
 
-  const [summary, setSummary] = useState<CourseSalesSummary | null>(null);
-  const [rows, setRows] = useState<CourseOrderRow[]>([]);
-  const [total, setTotal] = useState(0);
-  const [courses, setCourses] = useState<CourseRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<Tab>("needs_action");
-  const [search, setSearch] = useState("");
-  const [courseId, setCourseId] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [page, setPage] = useState(1);
-  const [refreshToken, setRefreshToken] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [exporting, setExporting] = useState(false);
   const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(null);
-
-  const refresh = useCallback(() => setRefreshToken((n) => n + 1), []);
   const showAlert = useCallback((variant: "success" | "error", message: string) => {
     setAlert({ variant, message });
     if (variant === "success") setTimeout(() => setAlert(null), 3500);
   }, []);
 
-  /** The list query the table and the export share, so a CSV can never disagree with the screen. */
-  const query = useMemo(
-    () => ({
-      search: search.trim() || undefined,
-      filter: {
-        ...(tab === "needs_action" ? { needs_action: "1" } : {}),
-        ...(tab !== "needs_action" && tab !== "all" ? { status: tab } : {}),
-        ...(courseId ? { course_id: courseId } : {}),
-        ...(from ? { from } : {}),
-        ...(to ? { to } : {}),
-      },
-      sort: "-created_at",
-    }),
-    [search, tab, courseId, from, to],
-  );
-
-  useEffect(() => {
-    setLoading(true);
-    listCourseOrders({ ...query, page, pageSize: 25 })
-      .then((r) => {
-        setRows(r.rows);
-        setTotal(r.total);
-      })
-      .catch(() => showAlert("error", t("alerts.failed")))
-      .finally(() => setLoading(false));
-  }, [query, page, refreshToken, showAlert, t]);
-
-  useEffect(() => {
-    getCourseSalesSummary()
-      .then(setSummary)
-      .catch(() => undefined);
-  }, [refreshToken]);
-
-  useEffect(() => {
-    listCourses({ pageSize: 100 })
-      .then((r) => setCourses(r.rows))
-      .catch(() => undefined);
-  }, []);
-
-  // A filter change invalidates the page number — page 3 of a different result set is nonsense.
-  useEffect(() => setPage(1), [query]);
-
+  const queue = useCourseOrders({
+    initialTab: "needs_action",
+    onFailed: () => showAlert("error", t("alerts.failed")),
+    onExportFailed: () => showAlert("error", t("alerts.failed")),
+    onTruncated: () => showAlert("error", t("sales.exportTruncated")),
+  });
+  const { summary, rows, total, pages, page, setPage, courses, loading, tab, setTab, refresh, exportAll, exporting } = queue;
+  const { search, courseId, from, to } = queue.filters;
+  const setSearch = (value: string) => queue.setFilter({ search: value });
   const currency = summary?.currency ?? "EGP";
 
-  async function exportAll() {
-    setExporting(true);
-    try {
-      const { rows: all, truncated } = await fetchAllRows(listCourseOrders, query);
-      await exportRowsToExcel({
-        fileName: `course-orders-${new Date().toISOString().slice(0, 10)}`,
-        sheetName: t("sales.title"),
-        rows: all,
-        rightToLeft: locale === "ar",
-        columns: [
-          { header: t("sales.col.number"), value: (r) => r.order_number, width: 16 },
-          { header: t("sales.col.date"), value: (r) => fmtDate(r.created_at, locale) },
-          {
-            header: t("sales.col.course"),
-            value: (r) => r.item_title ?? r.course_title ?? "",
-            width: 34,
-          },
-          { header: t("sales.col.buyer"), value: (r) => r.buyer_name ?? "", width: 26 },
-          { header: t("sales.col.email"), value: (r) => r.buyer_email ?? "", width: 30 },
-          { header: t("sales.col.phone"), value: (r) => r.buyer_phone ?? "" },
-          // Excel gets the real number, not a formatted string, so totals can be summed there.
-          { header: `${t("sales.col.amount")} (${currency})`, value: (r) => r.price_minor / 100 },
-          { header: t("sales.col.method"), value: (r) => (r.payment_method_type ? t(`sales.method.${r.payment_method_type}`) : "") },
-          { header: t("sales.col.status"), value: (r) => t(`sales.status.${r.status}`) },
-          { header: t("sales.col.confirmedAt"), value: (r) => fmtDate(r.confirmed_at, locale) },
-        ],
-      });
-      if (truncated) showAlert("error", t("sales.exportTruncated"));
-    } catch {
-      showAlert("error", t("alerts.failed"));
-    } finally {
-      setExporting(false);
-    }
-  }
-
   const s = summary?.stats;
-  const pages = Math.max(1, Math.ceil(total / 25));
 
   return (
     <div className="space-y-5">
@@ -203,7 +111,7 @@ export function SalesManager() {
         subtitle={t("sales.subtitle")}
         actions={
           <>
-            <Button variant="outline" size="sm" onClick={exportAll} disabled={exporting || total === 0}>
+            <Button variant="outline" size="sm" onClick={() => void exportAll()} disabled={exporting || total === 0}>
               <Download className="size-4" />
               {exporting ? t("sales.exporting") : t("sales.export")}
             </Button>
@@ -313,8 +221,8 @@ export function SalesManager() {
 
       <Panel flush>
         <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3.5 sm:px-5">
-          <SegmentedFilter<Tab>
-            value={tab}
+          <SegmentedFilter<OrderTab>
+            value={tab ?? "needs_action"}
             onChange={setTab}
             locale={locale}
             options={[
@@ -340,7 +248,7 @@ export function SalesManager() {
           </span>
           <select
             value={courseId}
-            onChange={(e) => setCourseId(e.target.value)}
+            onChange={(e) => queue.setFilter({ courseId: e.target.value })}
             className={cn(selectClass, "h-8 w-full min-w-0 text-xs sm:w-auto sm:min-w-44")}
           >
             <option value="">{t("sales.allCourses")}</option>
@@ -353,25 +261,21 @@ export function SalesManager() {
           <input
             type="date"
             value={from}
-            onChange={(e) => setFrom(e.target.value)}
+            onChange={(e) => queue.setFilter({ from: e.target.value })}
             aria-label={t("sales.from")}
             className={cn(inputClass, "h-8 w-auto min-w-0 flex-1 text-xs sm:flex-none")}
           />
           <input
             type="date"
             value={to}
-            onChange={(e) => setTo(e.target.value)}
+            onChange={(e) => queue.setFilter({ to: e.target.value })}
             aria-label={t("sales.to")}
             className={cn(inputClass, "h-8 w-auto min-w-0 flex-1 text-xs sm:flex-none")}
           />
           {(courseId || from || to) && (
             <button
               type="button"
-              onClick={() => {
-                setCourseId("");
-                setFrom("");
-                setTo("");
-              }}
+              onClick={() => queue.setFilter({ courseId: "", from: "", to: "" })}
               className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1 text-xs font-medium"
             >
               <X className="size-3.5" />
@@ -405,7 +309,7 @@ export function SalesManager() {
                     <p className="text-muted-foreground truncate text-[11px]">
                       {r.payment_method_type ? t(`sales.method.${r.payment_method_type}`) : "—"}
                       {" · "}
-                      {fmtDate(r.created_at, locale)}
+                      {orderDate(r.created_at, locale)}
                     </p>
                   </div>
                   <Button variant="outline" size="sm" onClick={() => setOpenId(r.id)}>
@@ -487,7 +391,7 @@ export function SalesManager() {
                       <StatusPill tone={STATUS_TONE[r.status]}>{t(`sales.status.${r.status}`)}</StatusPill>
                     </td>
                     <td className={cn(tdClass, "text-muted-foreground text-xs whitespace-nowrap")}>
-                      {fmtDate(r.created_at, locale)}
+                      {orderDate(r.created_at, locale)}
                     </td>
                     <td className={cn(tdClass, "text-end")}>
                       <Button variant="outline" size="sm" onClick={() => setOpenId(r.id)}>
@@ -514,10 +418,10 @@ export function SalesManager() {
               {t("sales.pageOf", { page, pages, total: formatNumber(total, locale) })}
             </p>
             <div className="flex gap-2">
-              <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+              <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
                 {t("sales.prev")}
               </Button>
-              <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage((p) => p + 1)}>
+              <Button variant="outline" size="sm" disabled={page >= pages} onClick={() => setPage(page + 1)}>
                 {t("sales.next")}
               </Button>
             </div>
@@ -742,7 +646,7 @@ export function OrderDrawer({
                 <div className="min-w-0">
                   <p className="truncate font-semibold">{order.learner.full_name}</p>
                   <p className="text-muted-foreground text-xs">
-                    {t("sales.learnerSince", { date: fmtDate(order.learner.since, locale) })}
+                    {t("sales.learnerSince", { date: orderDate(order.learner.since, locale) })}
                   </p>
                 </div>
               </div>
@@ -924,7 +828,7 @@ function ReceiptCard({
             value={formatMoney({ amount: receipt.amount_minor, currency }, locale)}
           />
         )}
-        {receipt.paid_at && <Row label={t("sales.paidAt")} value={fmtDate(receipt.paid_at, locale)} />}
+        {receipt.paid_at && <Row label={t("sales.paidAt")} value={orderDate(receipt.paid_at, locale)} />}
         {receipt.note && <Row label={t("sales.note")} value={receipt.note} />}
       </dl>
     </div>
@@ -932,11 +836,6 @@ function ReceiptCard({
 }
 
 /* ─── date helpers ──────────────────────────────────────────────────────────── */
-
-function fmtDate(iso: string | null | undefined, locale: string): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleDateString(locale, { day: "2-digit", month: "short", year: "numeric" });
-}
 
 function fmtDateTime(iso: string | null | undefined, locale: string): string {
   if (!iso) return "—";

@@ -7633,6 +7633,7 @@
         "email": "Email",
         "phone": "Phone",
         "amount": "Amount",
+        "currency": "Currency",
         "method": "Method",
         "status": "Status",
         "confirmedAt": "Confirmed",
@@ -14925,7 +14926,8 @@
   },
   "studio": {
     "common": {
-      "close": "Close"
+      "close": "Close",
+      "clearSearch": "Clear search"
     },
     "courses": {
       "status": "Course status",
@@ -15090,7 +15092,44 @@
       "readOnly": "You can view this order. Accepting or refusing it needs the manage-orders permission.",
       "checkMoney": "Check that the money reached your account before you accept the order.",
       "failed": "The decision could not be saved. Try again.",
-      "loadFailed": "Could not load the order. Close this window and try again."
+      "loadFailed": "Could not load the order. Close this window and try again.",
+      "cancelWarning": "This closes the order for good, and it can no longer be accepted. The buyer can place a new one.",
+      "confirmCancel": "Yes, cancel the order",
+      "note": "Internal note",
+      "addNote": "Add an internal note",
+      "noteHint": "Saved when you accept the order. The buyer never sees it.",
+      "history": "Order history",
+      "event": {
+        "placed": "The buyer placed the order",
+        "receipt": "The buyer uploaded a receipt",
+        "receiptRejected": "The receipt was refused",
+        "paid": "The order was accepted and marked paid",
+        "refunded": "The money was refunded",
+        "cancelled": "The order was cancelled"
+      }
+    },
+    "next": {
+      "publish": "Publish a course first, then share your site's link with your learners.",
+      "publishAction": "Open courses",
+      "payment": "Add a payment method, so a buyer knows where to send the money.",
+      "paymentAction": "Add a payment method",
+      "share": "Your site is ready. Share its link with your learners."
+    },
+    "orders": {
+      "tabs": "Order status",
+      "search": "Search orders",
+      "searchPlaceholder": "Name, order number, phone or course",
+      "allCourses": "All courses",
+      "course": "Course",
+      "item": "Course or book",
+      "open": "Open order {number} from {name}",
+      "clear": "Clear search and filters",
+      "showAll": "Show all orders",
+      "searchAll": "Search in all orders",
+      "emptyTab": "No orders with this status",
+      "emptyMatchHint": "Try another word, or clear the search and filters.",
+      "failed": "Could not load orders.",
+      "exportFailed": "The file could not be prepared. Try again."
     },
     "overview": {
       "greeting": "Welcome, {name}",
