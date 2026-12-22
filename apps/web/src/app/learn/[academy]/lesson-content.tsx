@@ -3,8 +3,16 @@
 import type Hls from "hls.js";
 import { CircleAlert, Download, FileText, Loader2, Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type RefObject,
+} from "react";
 import { useLearnLook } from "@/components/learn/context";
+import { NamedVideo } from "@/components/learn/named-video";
 import { LearnLessonFile, LearnLessonText, LearnStageNote } from "@/components/learn/new/lesson";
 import { YoutubePlayer } from "@/components/learn/youtube-player";
 import {
@@ -13,6 +21,7 @@ import {
   learnPreviewPlayback,
   type LearnLesson,
   type LearnQuizResult,
+  type LearnWatching,
 } from "@/lib/learn-api";
 import { QuizRunner } from "./quiz-runner";
 
@@ -34,6 +43,8 @@ export interface LessonPlaybackProps {
   /** Throttled (~10s) playback position, plus the media's duration. */
   onTime?: (position: number, duration: number) => void;
   onEnded?: () => void;
+  /** Whose name to draw over a video. Null when the trainer has it off; sound never carries it. */
+  watching?: LearnWatching | null;
 }
 
 /**
@@ -93,6 +104,7 @@ export function LessonContent({
   autoPlay,
   onTime,
   onEnded,
+  watching,
 }: {
   lesson: LearnLesson;
   academy: string;
@@ -157,6 +169,7 @@ export function LessonContent({
         autoPlay={autoPlay}
         onTime={onTime}
         onEnded={onEnded}
+        watching={watching}
       />
     );
   }
@@ -207,6 +220,7 @@ export function LessonContent({
         autoPlay={autoPlay}
         onTime={onTime}
         onEnded={onEnded}
+        watching={watching}
       />
     );
   }
@@ -438,14 +452,26 @@ function PlainMedia({
       />
     );
   }
+  return <LessonVideo src={src} autoPlay={autoPlay} watching={rest.watching} {...handlers} />;
+}
+
+/** The browser's own player; ours when the learner's name goes over it (see NamedVideo for why). */
+function LessonVideo({
+  ref,
+  watching,
+  ...media
+}: { ref?: RefObject<HTMLVideoElement | null>; watching?: LearnWatching | null } & Omit<
+  ComponentProps<"video">,
+  "ref"
+>) {
+  if (watching) return <NamedVideo ref={ref} watching={watching} {...media} />;
   return (
     <video
+      ref={ref}
       controls
       playsInline
-      src={src}
-      autoPlay={autoPlay}
       className="aspect-video w-full rounded-xl bg-black"
-      {...handlers}
+      {...media}
     />
   );
 }
@@ -509,14 +535,5 @@ function HlsVideo({
     };
   }, [src, onBroken]);
 
-  return (
-    <video
-      ref={ref}
-      controls
-      playsInline
-      autoPlay={autoPlay}
-      className="aspect-video w-full rounded-xl bg-black"
-      {...handlers}
-    />
-  );
+  return <LessonVideo ref={ref} autoPlay={autoPlay} watching={rest.watching} {...handlers} />;
 }

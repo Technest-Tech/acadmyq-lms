@@ -1,12 +1,12 @@
 "use client";
 
-import { Ban, Plus, Send, ShieldCheck } from "lucide-react";
+import { Ban, LogOut, Plus, Send, ShieldCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useLearnerAccess, type BlockResult } from "@/components/courses/use-course-learners";
 import { useLearnerInvite } from "@/components/courses/use-learner-intake";
-import type { CourseLearnerRow } from "@/lib/api";
+import type { CourseLearnerRow, LearnerDevice } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
 import { numeralLocale } from "@/lib/numerals";
 import { cn } from "@/lib/utils";
@@ -197,6 +197,16 @@ export function LearnerDialog({
                       </Items>
                     </Section>
                   )}
+
+                  {access.devices !== null && (
+                    <Devices
+                      devices={access.devices.list}
+                      limit={access.devices.limit}
+                      wasReset={access.devicesReset}
+                      disabled={busy}
+                      onReset={canManage ? () => void access.resetDevices() : undefined}
+                    />
+                  )}
                 </>
               )}
             </>
@@ -222,6 +232,74 @@ export function Progress({ done, total, className }: { done?: number; total?: nu
       </span>
       <StudioMeter goal value={done} max={total} label={t("progressLabel", numbers)} />
     </span>
+  );
+}
+
+/** Where they are signed in now, and signing them out of all of it at once. */
+function Devices({
+  devices,
+  limit,
+  wasReset,
+  disabled,
+  onReset,
+}: {
+  devices: LearnerDevice[];
+  limit: number | null;
+  wasReset: boolean;
+  disabled: boolean;
+  onReset?: () => void;
+}) {
+  const t = useTranslations("studio.learners.devices");
+  const tWatch = useTranslations("studio.watch");
+  const locale = useLocale();
+  const at = (iso: string) =>
+    new Intl.DateTimeFormat(numeralLocale(locale), { dateStyle: "medium", timeStyle: "short" }).format(new Date(iso));
+
+  return (
+    <Section title={t("title")}>
+      <div data-testid="studio-learner-devices" className="grid grid-cols-1 gap-3">
+        {devices.length === 0 ? (
+          <p role="status" className="text-studio-muted text-sm leading-[1.8]">
+            {t(wasReset ? "done" : "none")}
+          </p>
+        ) : (
+          <ul className="border-studio-rule divide-studio-rule rounded-studio-control divide-y border">
+            {devices.map((device) => (
+              <li key={device.id} className="p-3">
+                <p className="text-studio-ink text-sm font-bold">
+                  {device.name === null ? t("unnamed") : <bdi dir="ltr">{device.name}</bdi>}
+                </p>
+                <p className="text-studio-muted text-[13px] leading-[1.7]">
+                  {[
+                    device.signed_in_at && t("signedIn", { date: at(device.signed_in_at) }),
+                    device.last_used_at && t("lastUsed", { date: at(device.last_used_at) }),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <p className="text-studio-muted text-[13px]">
+            {t("limit", { limit: limit === null ? tWatch("noLimit") : tWatch("count", { count: limit }) })}
+          </p>
+          {onReset && devices.length > 0 && (
+            <StudioButton
+              kind="soft"
+              size="sm"
+              icon={LogOut}
+              disabled={disabled}
+              onClick={onReset}
+              data-testid="studio-learner-devices-reset"
+            >
+              {t("reset")}
+            </StudioButton>
+          )}
+        </div>
+      </div>
+    </Section>
   );
 }
 

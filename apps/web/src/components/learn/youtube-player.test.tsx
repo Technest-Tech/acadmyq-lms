@@ -121,6 +121,16 @@ describe("YoutubePlayer", () => {
     await waitFor(() => expect(iframe.style.pointerEvents).toBe("none"));
   });
 
+  it("draws the learner's name over the video when it is given one, and not on the poster", async () => {
+    installFakeApi();
+    renderPlayer({ watching: { name: "Mona Adel", contact: "mona@site.test" } });
+    expect(screen.queryByTestId("name-over-video")).toBeNull();
+
+    await userEvent.click(screen.getByRole("button", { name: L.play }));
+
+    expect(await screen.findByTestId("name-over-video")).toHaveTextContent("Mona Adelmona@site.test");
+  });
+
   it("resumes from the saved position, but not from the last few seconds", async () => {
     const player = installFakeApi(600);
     renderPlayer({ startAt: 120 });

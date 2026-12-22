@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Models\Learner;
 use App\Services\Lms\Capacity;
+use App\Services\Lms\LearnerDevices;
 use App\Services\Lms\LmsMail;
 use App\Services\Lms\SiteStanding;
 use App\Support\Lms\Refusal;
@@ -73,7 +74,7 @@ final class AuthController extends Controller
 
         app(LmsMail::class)->learner($academyId, (string) $learner->email, 'welcome', ['name' => (string) $learner->full_name], ['path' => '/courses']);
 
-        return response()->json($this->authPayload($learner), 201);
+        return response()->json($this->authPayload($learner, $request), 201);
     }
 
     /**
@@ -100,7 +101,7 @@ final class AuthController extends Controller
 
         $learner->forceFill(['last_login_at' => now()])->save();
 
-        return response()->json($this->authPayload($learner));
+        return response()->json($this->authPayload($learner, $request));
     }
 
     /** GET /api/learn/me — the signed-in learner + the course ids they are enrolled in. */
@@ -135,13 +136,11 @@ final class AuthController extends Controller
     // ── internals ────────────────────────────────────────────────────────────
 
     /** @return array{token: string, learner: array<string,mixed>} */
-    private function authPayload(Learner $learner): array
+    private function authPayload(Learner $learner, Request $request): array
     {
-        // A fresh token per login/registration; the learner site stores it and sends it as Bearer.
-        $token = $learner->createToken('learner-site')->plainTextToken;
-
         return [
-            'token' => $token,
+            // A fresh token per login/registration; the learner site stores it and sends it as Bearer.
+            'token' => app(LearnerDevices::class)->signIn($learner, $request),
             'learner' => $this->presentLearner($learner),
         ];
     }

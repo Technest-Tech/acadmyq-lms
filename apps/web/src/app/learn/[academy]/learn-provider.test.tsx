@@ -1,10 +1,10 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SiteHome } from "./home-screen";
 import { LearnProvider } from "./learn-provider";
 import { PREVIEW_CHANNEL } from "@/components/learn/preview-bridge";
-import type { LearnLook } from "@/lib/learn-api";
+import { learnLogin, learnMe, type LearnLook } from "@/lib/learn-api";
 import { siteFixture } from "@/test/learn-site";
 import enMessages from "../../../../messages/en.json";
 
@@ -92,5 +92,74 @@ describe("the site builder's live preview", () => {
     for (const id of ["site-header", "site-hero", "site-footer"]) {
       expect(document.getElementById(id)).not.toBeNull();
     }
+  });
+});
+
+describe("a learner whose session ended", () => {
+  const answer = (status: number, body: unknown) => async () => new Response(JSON.stringify(body), { status });
+  const TOKEN = "lms_token_noor";
+
+  afterEach(() => window.localStorage.clear());
+
+  it.each([
+    ["signed_out_device_limit", L.errors.signedOutDeviceLimit],
+    ["signed_out_by_trainer", L.errors.signedOutByTrainer],
+  ])("is told why, with the way back in under it (%s)", async (code, words) => {
+    window.localStorage.setItem(TOKEN, "1|old");
+    vi.stubGlobal("fetch", vi.fn(answer(401, { code, message: "Sign in to continue." })));
+    site("new");
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(words);
+    expect(within(dialog).getByRole("button", { name: L.auth.signIn })).toBeInTheDocument();
+    expect(window.localStorage.getItem(TOKEN)).toBeNull();
+  });
+
+  it("is not interrupted by a session that simply ran out", async () => {
+    window.localStorage.setItem(TOKEN, "1|old");
+    vi.stubGlobal("fetch", vi.fn(answer(401, { code: "sign_in_required", message: "Sign in." })));
+    site("new");
+
+    await waitFor(() => expect(window.localStorage.getItem(TOKEN)).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("stays signed in through a dropped connection", async () => {
+    window.localStorage.setItem(TOKEN, "1|good");
+    const fetch = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    });
+    vi.stubGlobal("fetch", fetch);
+    site("new");
+
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await act(async () => {});
+    expect(window.localStorage.getItem(TOKEN)).toBe("1|good");
+  });
+
+  it("keeps a newer sign-in when an older request comes back refused", async () => {
+    window.localStorage.setItem(TOKEN, "1|old");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        window.localStorage.setItem(TOKEN, "2|new");
+        return new Response(JSON.stringify({ code: "signed_out_device_limit" }), { status: 401 });
+      }),
+    );
+
+    await expect(learnMe("noor")).rejects.toMatchObject({ status: 401 });
+    expect(window.localStorage.getItem(TOKEN)).toBe("2|new");
+  });
+
+  it("signs in under one name per browser", async () => {
+    const fetch = vi.fn<(url: string, init: RequestInit) => Promise<Response>>(async () => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetch);
+
+    await learnLogin("noor", { email: "mona@site.test", password: "secret-pass" });
+    await learnLogin("noor", { email: "mona@site.test", password: "secret-pass" });
+
+    const [first, second] = fetch.mock.calls.map(([, init]) => JSON.parse(String(init.body)).device_key as string);
+    expect(first).toMatch(/^[0-9a-f]{32}$/);
+    expect(second).toBe(first);
   });
 });

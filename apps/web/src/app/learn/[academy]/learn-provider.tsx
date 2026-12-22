@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -27,12 +28,15 @@ import { LearnFrame } from "@/components/learn/new/frame";
 import { useSitePreview } from "@/components/learn/preview-bridge";
 import { SiteTheme } from "@/components/learn/theme";
 import { SiteModal } from "@/components/learn/site-modal";
+import { LEARN_ERROR_KEYS } from "@/components/learn/learn-errors";
 import { resolveSiteName } from "@/lib/learn-brand";
 import {
   clearLearnToken,
   getLearnToken,
   learnLogout,
   learnMe,
+  LearnApiError,
+  onLearnSessionEnd,
   type LearnLook,
   type LearnProfile,
   type LearnSiteCommerce,
@@ -110,8 +114,10 @@ export function LearnProvider({
       const me = await learnMe(academy);
       setLearner(me.learner);
       setEnrolled(new Set(me.enrolled_course_ids));
-    } catch {
-      clearLearnToken(academy);
+    } catch (e) {
+      // Only an answer ends the session. A dropped connection says nothing about it, and throwing
+      // the token away then would cost the learner one of their devices.
+      if (e instanceof LearnApiError && (e.status === 401 || e.status === 403)) clearLearnToken(academy);
       setLearner(null);
       setEnrolled(new Set());
     } finally {
@@ -123,12 +129,32 @@ export function LearnProvider({
     void refresh();
   }, [refresh]);
 
+  // The server ended this session: the account is on more devices than the trainer allows, or the
+  // trainer signed it out. Say which, with the way back in under it, wherever the learner was.
+  const leaving = useRef(false);
+  useEffect(
+    () =>
+      onLearnSessionEnd((end) => {
+        if (end.academy !== academy || leaving.current) return;
+        setLearner(null);
+        setEnrolled(new Set());
+        if (end.code === "signed_out_device_limit" || end.code === "signed_out_by_trainer") {
+          setAfterAuth(null);
+          setAuthIntent(t(LEARN_ERROR_KEYS[end.code]));
+          setAuthMode("login");
+        }
+      }),
+    [academy, t],
+  );
+
   const logout = useCallback(async () => {
+    leaving.current = true;
     try {
       await learnLogout(academy);
     } catch {
       /* best effort — the local token is cleared either way */
     }
+    leaving.current = false;
     clearLearnToken(academy);
     setLearner(null);
     setEnrolled(new Set());

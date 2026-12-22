@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Models\Learner;
+use App\Services\Lms\LearnerDevices;
 use App\Support\Lms\Refusal;
 use Closure;
 use Illuminate\Http\Request;
@@ -27,12 +28,17 @@ final class EnsureLearner
     public function handle(Request $request, Closure $next): Response
     {
         $learner = Auth::guard('learner')->user();
+        $academyId = (string) $request->attributes->get('lms_academy_id', '');
 
         if (! $learner instanceof Learner) {
-            Refusal::because('sign_in_required', 'Sign in to continue.', 401);
+            // A device we signed out is told so; anyone else is simply not signed in.
+            Refusal::because(
+                LearnerDevices::endedBecause($request->bearerToken(), $academyId) ?? 'sign_in_required',
+                'Sign in to continue.',
+                401,
+            );
         }
 
-        $academyId = (string) $request->attributes->get('lms_academy_id', '');
         if ($academyId === '' || (string) $learner->academy_id !== $academyId) {
             Refusal::because('sign_in_required', 'Sign in to continue.', 401);
         }

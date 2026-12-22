@@ -7,7 +7,9 @@ namespace App\Http\Controllers\Lms;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
 use App\Services\Lms\Capacity;
+use App\Services\Lms\LearnerDevices;
 use App\Support\Audit;
+use App\Support\Lms\WatchSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -69,7 +71,7 @@ final class LearnerAdminController extends Controller
         return response()->json(['learners' => $learners]);
     }
 
-    /** GET /api/courses/learners/{id} — one learner + their enrollments, with progress in each. */
+    /** GET /api/courses/learners/{id} — one learner, their enrollments with progress in each, and their devices. */
     public function show(string $id): JsonResponse
     {
         Gate::authorize('learner.read');
@@ -127,6 +129,8 @@ final class LearnerAdminController extends Controller
             ],
             'enrollments' => $enrollments,
             'products' => $products,
+            'devices' => app(LearnerDevices::class)->of($id),
+            'max_devices' => WatchSettings::of($academyId)['max_devices'],
         ]);
     }
 
@@ -184,6 +188,25 @@ final class LearnerAdminController extends Controller
             after: ['status' => $data['status']], before: ['status' => $learner->status]);
 
         return response()->json(['ok' => true, 'status' => $data['status']]);
+    }
+
+    /** POST /api/courses/learners/{id}/devices/reset — sign the learner out everywhere, to start again. */
+    public function resetDevices(string $id): JsonResponse
+    {
+        Gate::authorize('access_code.manage');
+
+        $academyId = $this->currentAcademyId();
+        if (DB::table('learners')->where('academy_id', $academyId)->where('id', $id)->doesntExist()) {
+            abort(404, 'Learner not found.');
+        }
+
+        $count = app(LearnerDevices::class)->endAll($id);
+        if ($count > 0) {
+            Audit::log('learner.reset_devices', 'learner', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
+                after: ['devices' => $count]);
+        }
+
+        return response()->json(['ok' => true, 'signed_out' => $count]);
     }
 
     /** POST /api/courses/learners/{id}/enrollment — revoke or restore a learner's course access. */

@@ -87,3 +87,23 @@ export function getCourseMessages(): Promise<{ enabled: boolean }> {
 export function setCourseMessages(enabled: boolean): Promise<{ enabled: boolean }> {
   return apiFetch("/api/courses/whatsapp-messages", { method: "PUT", body: JSON.stringify({ enabled }) });
 }
+
+/** Devices per learner, and the learner's name over the video. Needs `settings.manage`. */
+export interface WatchSettings {
+  /** Null: no limit. */
+  max_devices: number | null;
+  name_on_video: boolean;
+  /** Limit ("1", "2"...) → how many learners are signed in on more devices than that right now. */
+  learners_over: Record<string, number>;
+}
+
+export function getWatchSettings(): Promise<WatchSettings> {
+  return apiFetch("/api/courses/watch-settings");
+}
+
+/** Either one alone. A lower number signs learners who are over it out of their oldest devices. */
+export function setWatchSettings(
+  change: Partial<Pick<WatchSettings, "max_devices" | "name_on_video">>,
+): Promise<WatchSettings> {
+  return apiFetch("/api/courses/watch-settings", { method: "PUT", body: JSON.stringify(change) });
+}

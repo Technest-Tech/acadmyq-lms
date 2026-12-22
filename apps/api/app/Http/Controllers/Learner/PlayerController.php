@@ -9,6 +9,7 @@ use App\Http\Controllers\Learner\Concerns\BuildsCourseOutline;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Http\Controllers\Learner\Concerns\IssuesCertificates;
 use App\Support\Lms\Refusal;
+use App\Support\Lms\WatchSettings;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,7 +28,7 @@ final class PlayerController extends Controller
     /** GET /api/learn/courses/{slug}/content — the full player payload for an enrolled learner. */
     public function content(string $slug): JsonResponse
     {
-        $this->currentAcademyId();
+        $academyId = $this->currentAcademyId();
 
         // Enrolled learners keep access to a PUBLISHED or later-ARCHIVED course (never a draft).
         $course = DB::table('courses')
@@ -65,7 +66,24 @@ final class PlayerController extends Controller
             ],
             'sections' => $this->outline((string) $course->id, includeContent: true),
             'progress' => $progress,
+            'name_on_video' => $this->nameOnVideo($academyId),
         ]);
+    }
+
+    /**
+     * Who is watching, for the player to draw over the video: null unless the trainer turned it on.
+     *
+     * @return array{name: string, contact: string}|null
+     */
+    private function nameOnVideo(string $academyId): ?array
+    {
+        if (! WatchSettings::of($academyId)['name_on_video']) {
+            return null;
+        }
+        $learner = $this->learner();
+        $phone = trim((string) $learner->phone);
+
+        return ['name' => (string) $learner->full_name, 'contact' => $phone !== '' ? $phone : (string) $learner->email];
     }
 
     /**

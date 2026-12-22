@@ -19,6 +19,47 @@ export function clearLearnToken(academy: string): void {
   window.localStorage.removeItem(tokenKey(academy));
 }
 
+/**
+ * This browser's own random name, sent with a sign-in so that signing in again from here replaces
+ * the last one instead of counting as another device. It says nothing about the person. Undefined
+ * where the browser keeps no storage: then every sign-in counts by itself.
+ */
+function deviceKey(): string | undefined {
+  try {
+    const kept = window.localStorage.getItem("lms_device");
+    if (kept) return kept;
+    // Not `randomUUID`: a site opened over plain http does not have it.
+    const fresh = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("");
+    window.localStorage.setItem("lms_device", fresh);
+    return fresh;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A session that stopped being one while the page still held it. `code` is the server's reason. */
+export interface LearnSessionEnd {
+  academy: string;
+  code: string | undefined;
+}
+
+const sessionListeners = new Set<(end: LearnSessionEnd) => void>();
+
+/** Hear about it once per session, whichever request found out. Returns the way to stop listening. */
+export function onLearnSessionEnd(listener: (end: LearnSessionEnd) => void): () => void {
+  sessionListeners.add(listener);
+  return () => void sessionListeners.delete(listener);
+}
+
+/** Drop the token this request was sent with, unless a newer sign-in already replaced it. */
+function endSession(academy: string, sent: string | null, error: LearnApiError): void {
+  if (error.status !== 401 || sent === null || getLearnToken(academy) !== sent) return;
+  clearLearnToken(academy);
+  sessionListeners.forEach((listener) => listener({ academy, code: learnErrorCode(error) }));
+}
+
 export class LearnApiError extends Error {
   constructor(
     public status: number,
@@ -82,7 +123,9 @@ async function learnFetch<T>(academy: string, path: string, opts: RequestInit = 
   const body = parseBody(await res.text());
 
   if (!res.ok) {
-    throw new LearnApiError(res.status, serverMessage(body) ?? `Request failed (${res.status})`, body);
+    const error = new LearnApiError(res.status, serverMessage(body) ?? `Request failed (${res.status})`, body);
+    endSession(academy, token, error);
+    throw error;
   }
   return body as T;
 }
@@ -106,7 +149,9 @@ async function learnUpload<T>(academy: string, path: string, form: FormData): Pr
   const body = parseBody(await res.text());
 
   if (!res.ok) {
-    throw new LearnApiError(res.status, serverMessage(body) ?? `Upload failed (${res.status})`, body);
+    const error = new LearnApiError(res.status, serverMessage(body) ?? `Upload failed (${res.status})`, body);
+    endSession(academy, token, error);
+    throw error;
   }
   return body as T;
 }
@@ -465,7 +510,7 @@ export function learnRegister(
 ): Promise<{ token: string; learner: LearnProfile }> {
   return learnFetch(academy, "/auth/register", {
     method: "POST",
-    body: JSON.stringify(input),
+    body: JSON.stringify({ ...input, device_key: deviceKey() }),
   });
 }
 
@@ -475,7 +520,7 @@ export function learnLogin(
 ): Promise<{ token: string; learner: LearnProfile }> {
   return learnFetch(academy, "/auth/login", {
     method: "POST",
-    body: JSON.stringify(input),
+    body: JSON.stringify({ ...input, device_key: deviceKey() }),
   });
 }
 
@@ -566,10 +611,23 @@ export function learnEnrollFree(
   return learnFetch(academy, `/courses/${slug}/enroll`, { method: "POST" });
 }
 
+/** Who is watching, as the server words it for the layer over the video. */
+export interface LearnWatching {
+  name: string;
+  /** Their phone, else their email. */
+  contact: string;
+}
+
 export function learnPlayer(
   academy: string,
   slug: string,
-): Promise<LearnCourseDetail & { progress: Record<string, LearnProgress> }> {
+): Promise<
+  LearnCourseDetail & {
+    progress: Record<string, LearnProgress>;
+    /** Set when the trainer wants the learner's name over the video. */
+    name_on_video?: LearnWatching | null;
+  }
+> {
   return learnFetch(academy, `/courses/${slug}/content`);
 }
 

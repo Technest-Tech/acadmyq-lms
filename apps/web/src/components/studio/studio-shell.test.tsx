@@ -88,7 +88,7 @@ const OLD_COURSE_KEYS = [
 ];
 
 /** Pages made for the studio: the old shell never had them. */
-const NEW_KEYS = ["lmsWhatsapp", "lmsCoupons"];
+const NEW_KEYS = ["lmsWhatsapp", "lmsWatch", "lmsCoupons"];
 
 const navKeys = () => Array.from(document.querySelectorAll("[data-nav]")).map((el) => el.getAttribute("data-nav"));
 const navHrefs = () => Array.from(document.querySelectorAll("[data-nav]")).map((el) => el.getAttribute("href"));

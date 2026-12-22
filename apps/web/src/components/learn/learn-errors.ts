@@ -18,6 +18,8 @@ const BY_CODE = {
   // the site itself
   site_lapsed: "errors.siteLapsed",
   sign_in_required: "errors.signInRequired",
+  signed_out_device_limit: "errors.signedOutDeviceLimit",
+  signed_out_by_trainer: "errors.signedOutByTrainer",
   // an account
   learner_limit_reached: "auth.registrationFull",
   email_taken: "errors.emailTaken",

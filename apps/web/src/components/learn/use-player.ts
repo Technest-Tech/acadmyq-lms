@@ -122,8 +122,10 @@ export function usePlayer(slug: string, { onMove }: { onMove?: () => void } = {}
       try {
         const res = await learnSaveProgress(academy, lessonId, input);
         if (res.certificate) setCertificate(res.certificate.serial);
-      } catch {
-        /* keep the UI responsive; a failed save just leaves the lesson un-ticked */
+      } catch (e) {
+        // Signed out meanwhile (another device took the place): the lesson stops here, and the
+        // site's provider says why. Any other failure only leaves the lesson un-ticked.
+        if (e instanceof LearnApiError && e.status === 401) setState("auth");
       }
     },
     [academy],
@@ -266,6 +268,7 @@ export function usePlayer(slug: string, { onMove }: { onMove?: () => void } = {}
       onTime,
       onEnded,
       onComplete: load,
+      watching: data?.name_on_video ?? null,
     },
   };
 }

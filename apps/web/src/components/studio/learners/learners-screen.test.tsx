@@ -29,6 +29,7 @@ vi.mock("@/lib/api", async (importActual) => ({
   setLearnerStatus: vi.fn(),
   setEnrollmentStatus: vi.fn(),
   setProductAccess: vi.fn(),
+  resetLearnerDevices: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -255,5 +256,43 @@ describe("one learner", () => {
     expect(within(dialog).queryByRole("button", { name: /Revoke|Restore|Block/ })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: L.giveAction })).toBeNull();
     expect(within(dialog).queryByRole("button", { name: L.inviteAction })).toBeNull();
+  });
+});
+
+describe("a learner's devices", () => {
+  const phone = { id: "2", name: "iPhone, Safari", signed_in_at: "2026-12-20T10:00:00Z", last_used_at: "2026-12-21T10:00:00Z" };
+  const D = L.devices;
+
+  beforeEach(() => {
+    vi.mocked(api.listCourseLearners).mockResolvedValue({ learners: [learnerRowFixture()] });
+    vi.mocked(api.resetLearnerDevices).mockResolvedValue({ ok: true, signed_out: 2 });
+  });
+
+  it("lists them with the number allowed, and signs all of them out", async () => {
+    vi.mocked(api.getCourseLearner)
+      .mockResolvedValueOnce(learnerDetailFixture({ devices: [phone, { ...phone, id: "1", name: null, last_used_at: null }], max_devices: 2 }))
+      .mockResolvedValue(learnerDetailFixture({ devices: [], max_devices: 2 }));
+    wrap();
+    const { user, dialog } = await open();
+
+    const devices = await within(dialog).findByTestId("studio-learner-devices");
+    expect(devices).toHaveTextContent("iPhone, Safari");
+    expect(devices).toHaveTextContent(D.unnamed);
+    expect(devices).toHaveTextContent("Allowed: 2 devices");
+
+    await user.click(within(devices).getByTestId("studio-learner-devices-reset"));
+
+    expect(api.resetLearnerDevices).toHaveBeenCalledWith("l1");
+    expect(await within(dialog).findByText(D.done)).toBeInTheDocument();
+    expect(within(dialog).queryByTestId("studio-learner-devices-reset")).toBeNull();
+  });
+
+  it("shows them without the button to someone who may only look", async () => {
+    vi.mocked(api.getCourseLearner).mockResolvedValue(learnerDetailFixture({ devices: [phone], max_devices: null }));
+    wrap(["course.read", "learner.read"]);
+    const { dialog } = await open();
+
+    expect(await within(dialog).findByTestId("studio-learner-devices")).toHaveTextContent("Allowed: No limit");
+    expect(within(dialog).queryByTestId("studio-learner-devices-reset")).toBeNull();
   });
 });

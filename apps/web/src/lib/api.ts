@@ -8461,8 +8461,25 @@ export function getCourseLearner(id: string): Promise<{
   >;
   enrollments: LearnerEnrollment[];
   products: LearnerProduct[];
+  /** Where they are signed in now, the newest sign-in first. */
+  devices?: LearnerDevice[];
+  /** How many the trainer allows; null is no limit. */
+  max_devices?: number | null;
 }> {
   return apiFetch(`/api/courses/learners/${id}`);
+}
+
+export interface LearnerDevice {
+  id: string;
+  /** "iPhone, Safari"; null for a sign-in from before devices were named, or an unknown browser. */
+  name: string | null;
+  signed_in_at: string | null;
+  last_used_at: string | null;
+}
+
+/** Sign a student out everywhere. Each of those devices is told the trainer did it. */
+export function resetLearnerDevices(id: string): Promise<{ ok: boolean; signed_out: number }> {
+  return apiFetch(`/api/courses/learners/${id}/devices/reset`, { method: "POST" });
 }
 
 /** What adding one student came to: a new account, courses opened on the one they had, or nothing to do. */

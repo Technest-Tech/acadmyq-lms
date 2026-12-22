@@ -118,6 +118,7 @@ use App\Http\Controllers\Lms\ProductController as LmsProductController;
 use App\Http\Controllers\Lms\QuizController;
 use App\Http\Controllers\Lms\SectionController;
 use App\Http\Controllers\Lms\SiteProfileController as LmsSiteProfileController;
+use App\Http\Controllers\Lms\WatchSettingsController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PaymentSettingsController;
 use App\Http\Controllers\PayoutController;
@@ -1407,6 +1408,11 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::get('/courses/site', [LmsSiteProfileController::class, 'show']);
         Route::put('/courses/site', [LmsSiteProfileController::class, 'update']);
 
+        // Devices per learner, and the learner's name over the video. The owner's, like the rest of
+        // the settings.
+        Route::get('/courses/watch-settings', [WatchSettingsController::class, 'show']);
+        Route::put('/courses/watch-settings', [WatchSettingsController::class, 'update']);
+
         // The trainer's switch for order messages from their own WhatsApp number. Only for a client
         // holding the WhatsApp module; the number is paired on `/academy/whatsapp`.
         Route::middleware('entitled:whatsapp.automation')->group(function () {
@@ -1529,6 +1535,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::post('/courses/learners/{id}/invite', [LearnerIntakeController::class, 'invite'])->whereUuid('id');
         Route::get('/courses/learners/{id}', [LearnerAdminController::class, 'show']);
         Route::post('/courses/learners/{id}/status', [LearnerAdminController::class, 'setStatus']);
+        Route::post('/courses/learners/{id}/devices/reset', [LearnerAdminController::class, 'resetDevices'])->whereUuid('id');
         Route::post('/courses/learners/{id}/enrollment', [LearnerAdminController::class, 'setEnrollment']);
         Route::post('/courses/learners/{id}/product', [LearnerAdminController::class, 'setProductAccess']);
     });

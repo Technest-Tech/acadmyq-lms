@@ -5,10 +5,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getCourseLearner,
   listCourseLearners,
+  resetLearnerDevices,
   setEnrollmentStatus,
   setLearnerStatus,
   setProductAccess,
   type CourseLearnerRow,
+  type LearnerDevice,
   type LearnerEnrollment,
   type LearnerProduct,
 } from "@/lib/api";
@@ -145,6 +147,9 @@ export function useLearnerAccess(learnerId: string | null, { onChanged }: { onCh
   const [learner, setLearner] = useState<Awaited<ReturnType<typeof getCourseLearner>>["learner"] | null>(null);
   const [enrollments, setEnrollments] = useState<LearnerEnrollment[]>([]);
   const [products, setProducts] = useState<LearnerProduct[]>([]);
+  /** Null until read, and from a server that does not send them. */
+  const [devices, setDevices] = useState<{ list: LearnerDevice[]; limit: number | null } | null>(null);
+  const [devicesReset, setDevicesReset] = useState(false);
   const [loading, setLoading] = useState(learnerId !== null);
   const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -155,6 +160,8 @@ export function useLearnerAccess(learnerId: string | null, { onChanged }: { onCh
     setLearner(null);
     setEnrollments([]);
     setProducts([]);
+    setDevices(null);
+    setDevicesReset(false);
     setError(null);
   }, [learnerId]);
 
@@ -168,6 +175,7 @@ export function useLearnerAccess(learnerId: string | null, { onChanged }: { onCh
         setLearner(r.learner);
         setEnrollments(r.enrollments);
         setProducts(r.products ?? []);
+        setDevices(r.devices ? { list: r.devices, limit: r.max_devices ?? null } : null);
         setLoadFailed(false);
       })
       .catch(() => alive && setLoadFailed(true))
@@ -199,6 +207,9 @@ export function useLearnerAccess(learnerId: string | null, { onChanged }: { onCh
     learner,
     enrollments,
     products,
+    devices,
+    /** They were signed out everywhere from this window, just now. */
+    devicesReset,
     loading,
     loadFailed,
     busy,
@@ -206,6 +217,7 @@ export function useLearnerAccess(learnerId: string | null, { onChanged }: { onCh
     reload,
     toggleCourse: (e: LearnerEnrollment) =>
       change(() => setEnrollmentStatus(learnerId!, e.course_id, other(e.status))),
+    resetDevices: () => change(() => resetLearnerDevices(learnerId!).then(() => setDevicesReset(true))),
     toggleProduct: (p: LearnerProduct) => change(() => setProductAccess(learnerId!, p.product_id, other(p.status))),
   };
 }
