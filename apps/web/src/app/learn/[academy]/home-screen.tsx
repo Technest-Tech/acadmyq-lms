@@ -83,6 +83,26 @@ export function SiteHome({
           .slice(0, 3);
   }, [all, hasMore]);
 
+  // A site with one course has no catalogue to browse: the button that would lead to a list of one
+  // opens the course itself. Only the default "browse" button is re-pointed. One the client aimed
+  // at their code, their booking form or their contact page stays where they aimed it, and their
+  // own words for the button stay on it.
+  const only = all.length === 1 ? (all[0] ?? null) : null;
+  const catalogueHref = `/learn/${academy}/courses`;
+  const onlyHref =
+    only !== null && cta.primaryAction === null && cta.primaryHref === catalogueHref
+      ? `/learn/${academy}/c/${only.slug}`
+      : null;
+  const primaryHref = onlyHref ?? cta.primaryHref ?? catalogueHref;
+  const primaryLabel =
+    onlyHref !== null
+      ? site.hero.cta_label?.trim() || t("catalog.view")
+      : cta.primaryLabel;
+  // Two buttons side by side never open the same page (the one course is also the free one).
+  const secondary =
+    cta.secondary && cta.secondary.href !== primaryHref ? cta.secondary : null;
+  const empty = courses !== null && all.length === 0;
+
   return (
     <>
       <Hero
@@ -96,14 +116,14 @@ export function SiteHome({
                 {cta.primaryLabel}
               </CtaButton>
             ) : (
-              <CtaButton href={cta.primaryHref ?? `/learn/${academy}/courses`}>
-                {cta.primaryLabel}
+              <CtaButton href={primaryHref}>
+                {primaryLabel}
                 <ArrowRight className="size-4 rtl:rotate-180" aria-hidden />
               </CtaButton>
             )}
-            {cta.secondary && (
-              <CtaButton variant="onDark" href={cta.secondary.href}>
-                {cta.secondary.label}
+            {secondary && (
+              <CtaButton variant="onDark" href={secondary.href}>
+                {secondary.label}
               </CtaButton>
             )}
           </>
@@ -130,7 +150,14 @@ export function SiteHome({
         <SectionHeading
           eyebrow={t("catalog.eyebrow")}
           title={t("catalog.title")}
-          subtitle={t("catalog.subtitle")}
+          // "Browse and choose" is said to a visitor who has something to choose between.
+          subtitle={
+            empty
+              ? undefined
+              : only !== null
+                ? t("catalog.subtitleOne")
+                : t("catalog.subtitle")
+          }
         />
 
         {failed ? (
@@ -145,6 +172,17 @@ export function SiteHome({
             <p className="text-muted-foreground mx-auto mt-1.5 max-w-sm text-sm">
               {t("catalog.emptyHint")}
             </p>
+            {/* Nothing to open yet, so the one useful door is the person behind the site. */}
+            {site.pages.contact && (
+              <CtaButton
+                variant="outline"
+                size="md"
+                className="mt-6"
+                href={`/learn/${academy}/contact`}
+              >
+                {t("nav.contact")}
+              </CtaButton>
+            )}
           </div>
         ) : (
           <>

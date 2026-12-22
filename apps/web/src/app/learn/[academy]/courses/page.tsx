@@ -41,7 +41,14 @@ import { cn } from "@/lib/utils";
  * All of it runs client-side on purpose. A catalogue is tens of rows, already in memory after one
  * request; a round-trip per keystroke or per facet click would be strictly slower and would put
  * load on the API for no gain.
+ *
+ * Those tools are for finding a course among many. A trainer with one or two courses has nothing
+ * to search or sort, and around a single card they are most of the page, so they come in only
+ * once the catalogue has BROWSE_TOOLS_FROM courses (docs/lms/v1, V1-08).
  */
+
+/** Up to three courses sit on one row, all in view: search, filters, sorting and layouts start here. */
+const BROWSE_TOOLS_FROM = 4;
 
 type Sort =
   | "newest"
@@ -61,7 +68,8 @@ const HOUR = 3600;
 export default function CatalogPage() {
   const t = useTranslations("learn");
   const locale = useLocale();
-  const { academy, commerce, openRedeem, isEnrolled, learner } = useLearn();
+  const { academy, site, stats, commerce, openRedeem, isEnrolled, learner } =
+    useLearn();
 
   const [courses, setCourses] = useState<LearnCourseCard[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -115,11 +123,17 @@ export default function CatalogPage() {
     (sum, course) => sum + course.lesson_count,
     0,
   );
+  // Until the catalogue arrives, the site document's own count of published courses stands in for
+  // it: the tools neither flash on a one-course site nor turn up late on a full one.
+  const courseCount = courses !== null ? all.length : stats.courses;
+  const browseTools = courseCount >= BROWSE_TOOLS_FROM;
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
 
     const filtered = all.filter((c) => {
+      // No tools on screen means nothing the visitor could have set, or could now clear.
+      if (!browseTools) return true;
       if (mineOnly && !isEnrolled(c.id)) return false;
       if (price === "free" && !c.is_free) return false;
       if (price === "paid" && c.is_free) return false;
@@ -166,6 +180,7 @@ export default function CatalogPage() {
     });
   }, [
     all,
+    browseTools,
     query,
     price,
     length,
@@ -186,7 +201,7 @@ export default function CatalogPage() {
     (mineOnly ? 1 : 0) +
     (previewOnly ? 1 : 0);
 
-  const filtering = query.trim() !== "" || activeFilters > 0;
+  const filtering = browseTools && (query.trim() !== "" || activeFilters > 0);
 
   const clearAll = () => {
     setPrice("all");
@@ -234,7 +249,12 @@ export default function CatalogPage() {
           }}
         />
         <Container className="py-9 sm:py-14 lg:py-16">
-          <div className="grid items-end gap-10 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div
+            className={cn(
+              "grid grid-cols-1 items-end gap-10",
+              browseTools && "lg:grid-cols-[minmax(0,1fr)_360px]",
+            )}
+          >
             <div className="max-w-2xl space-y-4">
               <span className="text-primary inline-flex items-center gap-1.5 rounded-full bg-[var(--brand-soft)] px-3 py-1 text-xs font-semibold tracking-wide uppercase">
                 <Sparkles className="size-3.5" aria-hidden />
@@ -243,51 +263,60 @@ export default function CatalogPage() {
               <h1 className="text-3xl font-extrabold tracking-tight text-balance sm:text-4xl lg:text-5xl">
                 {t("catalog.title")}
               </h1>
-              <p className="text-muted-foreground text-base leading-relaxed sm:text-lg">
-                {t("catalog.subtitle")}
-              </p>
+              {/* "Browse and choose" is said to a visitor who has something to choose between. */}
+              {courseCount > 0 && (
+                <p className="text-muted-foreground text-base leading-relaxed sm:text-lg">
+                  {courseCount === 1
+                    ? t("catalog.subtitleOne")
+                    : t("catalog.subtitle")}
+                </p>
+              )}
 
-              <div className="relative pt-2">
-                <Search
-                  className="text-muted-foreground pointer-events-none absolute start-4 top-1/2 size-5 translate-y-0.5"
-                  aria-hidden
+              {browseTools && (
+                <div className="relative pt-2">
+                  <Search
+                    className="text-muted-foreground pointer-events-none absolute start-4 top-1/2 size-5 translate-y-0.5"
+                    aria-hidden
+                  />
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder={t("catalog.search")}
+                    aria-label={t("catalog.search")}
+                    className="border-input bg-card focus-visible:border-ring focus-visible:ring-ring/40 h-14 w-full rounded-2xl border ps-12 pe-11 text-sm shadow-[0_12px_35px_-24px_rgba(15,23,42,0.45)] outline-none transition-all focus-visible:ring-4"
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => setQuery("")}
+                      aria-label={t("catalog.clearSearch")}
+                      className="text-muted-foreground hover:text-foreground absolute end-3 top-1/2 -translate-y-1/2 p-1.5 transition-colors"
+                    >
+                      <X className="size-4" aria-hidden />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {browseTools && (
+              <div className="hidden grid-cols-2 gap-3 lg:grid">
+                <CatalogStat
+                  icon={<BookOpen className="size-5" aria-hidden />}
+                  value={
+                    courses === null ? "—" : formatNumber(all.length, locale)
+                  }
+                  label={t("catalog.courseCountLabel")}
                 />
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t("catalog.search")}
-                  aria-label={t("catalog.search")}
-                  className="border-input bg-card focus-visible:border-ring focus-visible:ring-ring/40 h-14 w-full rounded-2xl border ps-12 pe-11 text-sm shadow-[0_12px_35px_-24px_rgba(15,23,42,0.45)] outline-none transition-all focus-visible:ring-4"
+                <CatalogStat
+                  icon={<PlayCircle className="size-5" aria-hidden />}
+                  value={
+                    courses === null ? "—" : formatNumber(totalLessons, locale)
+                  }
+                  label={t("catalog.lessonCountLabel")}
                 />
-                {query && (
-                  <button
-                    type="button"
-                    onClick={() => setQuery("")}
-                    aria-label={t("catalog.clearSearch")}
-                    className="text-muted-foreground hover:text-foreground absolute end-3 top-1/2 -translate-y-1/2 p-1.5 transition-colors"
-                  >
-                    <X className="size-4" aria-hidden />
-                  </button>
-                )}
               </div>
-            </div>
-
-            <div className="hidden grid-cols-2 gap-3 lg:grid">
-              <CatalogStat
-                icon={<BookOpen className="size-5" aria-hidden />}
-                value={
-                  courses === null ? "—" : formatNumber(all.length, locale)
-                }
-                label={t("catalog.courseCountLabel")}
-              />
-              <CatalogStat
-                icon={<PlayCircle className="size-5" aria-hidden />}
-                value={
-                  courses === null ? "—" : formatNumber(totalLessons, locale)
-                }
-                label={t("catalog.lessonCountLabel")}
-              />
-            </div>
+            )}
           </div>
         </Container>
       </section>
@@ -318,116 +347,125 @@ export default function CatalogPage() {
       )}
 
       <Container className="py-6 sm:py-10">
-        <div className="grid gap-7 lg:grid-cols-[260px_1fr]">
-          <aside className="hidden lg:block">
-            <div className="bg-card sticky top-24 space-y-6 rounded-2xl border p-5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <h2 className="inline-flex items-center gap-2 text-sm font-bold">
-                  <SlidersHorizontal className="size-4" aria-hidden />
-                  {t("catalog.filters")}
-                </h2>
-                {activeFilters > 0 && (
-                  <button
-                    type="button"
-                    onClick={clearAll}
-                    className="text-primary text-xs font-semibold hover:underline"
-                  >
-                    {t("catalog.clearAll")}
-                  </button>
-                )}
+        <div
+          className={cn(
+            "grid grid-cols-1 gap-7",
+            browseTools && "lg:grid-cols-[260px_1fr]",
+          )}
+        >
+          {browseTools && (
+            <aside className="hidden lg:block">
+              <div className="bg-card sticky top-24 space-y-6 rounded-2xl border p-5 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <h2 className="inline-flex items-center gap-2 text-sm font-bold">
+                    <SlidersHorizontal className="size-4" aria-hidden />
+                    {t("catalog.filters")}
+                  </h2>
+                  {activeFilters > 0 && (
+                    <button
+                      type="button"
+                      onClick={clearAll}
+                      className="text-primary text-xs font-semibold hover:underline"
+                    >
+                      {t("catalog.clearAll")}
+                    </button>
+                  )}
+                </div>
+                {facets}
               </div>
-              {facets}
-            </div>
-          </aside>
+            </aside>
+          )}
 
           <div className="min-w-0">
             {/* Toolbar — result count on one side, how-to-look controls on the other. */}
-            <div className="bg-card mb-5 flex flex-wrap items-center gap-3 rounded-2xl border p-2.5 ps-4 shadow-sm">
-              <p className="text-muted-foreground text-sm">
-                {courses === null
-                  ? t("catalog.loading")
-                  : t("catalog.resultCount", { count: visible.length })}
-              </p>
+            {browseTools && (
+              <div className="bg-card mb-5 flex flex-wrap items-center gap-3 rounded-2xl border p-2.5 ps-4 shadow-sm">
+                <p className="text-muted-foreground text-sm">
+                  {courses === null
+                    ? t("catalog.loading")
+                    : t("catalog.resultCount", { count: visible.length })}
+                </p>
 
-              <div className="ms-auto flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setFiltersOpen((v) => !v)}
-                  aria-expanded={filtersOpen}
-                  className="border-input hover:border-primary/50 inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-medium transition-colors lg:hidden"
-                >
-                  <SlidersHorizontal className="size-4" aria-hidden />
-                  {t("catalog.filters")}
-                  {activeFilters > 0 && (
-                    <span className="bg-primary text-primary-foreground flex size-5 items-center justify-center rounded-full text-[10px] font-bold">
-                      {activeFilters}
-                    </span>
-                  )}
-                </button>
+                <div className="ms-auto flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setFiltersOpen((v) => !v)}
+                    aria-expanded={filtersOpen}
+                    className="border-input hover:border-primary/50 inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-medium transition-colors lg:hidden"
+                  >
+                    <SlidersHorizontal className="size-4" aria-hidden />
+                    {t("catalog.filters")}
+                    {activeFilters > 0 && (
+                      <span className="bg-primary text-primary-foreground flex size-5 items-center justify-center rounded-full text-[10px] font-bold">
+                        {activeFilters}
+                      </span>
+                    )}
+                  </button>
 
-                <label className="sr-only" htmlFor="catalog-sort">
-                  {t("catalog.sort")}
-                </label>
-                <select
-                  id="catalog-sort"
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value as Sort)}
-                  className="border-input bg-background focus-visible:border-ring h-10 rounded-xl border px-3 text-sm font-semibold outline-none"
-                >
-                  {(
-                    [
-                      "newest",
-                      "popular",
-                      "longest",
-                      "shortest",
-                      "priceLow",
-                      "priceHigh",
-                      "az",
-                    ] as const
-                  ).map((value) => (
-                    <option key={value} value={value}>
-                      {t(`catalog.sortBy.${value}`)}
-                    </option>
-                  ))}
-                </select>
+                  <label className="sr-only" htmlFor="catalog-sort">
+                    {t("catalog.sort")}
+                  </label>
+                  <select
+                    id="catalog-sort"
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value as Sort)}
+                    className="border-input bg-background focus-visible:border-ring h-10 rounded-xl border px-3 text-sm font-semibold outline-none"
+                  >
+                    {(
+                      [
+                        "newest",
+                        "popular",
+                        "longest",
+                        "shortest",
+                        "priceLow",
+                        "priceHigh",
+                        "az",
+                      ] as const
+                    ).map((value) => (
+                      <option key={value} value={value}>
+                        {t(`catalog.sortBy.${value}`)}
+                      </option>
+                    ))}
+                  </select>
 
-                <div className="bg-muted/70 hidden items-center gap-0.5 rounded-xl p-1 sm:flex">
-                  {(
-                    [
-                      {
-                        value: "grid",
-                        icon: LayoutGrid,
-                        label: t("catalog.gridView"),
-                      },
-                      {
-                        value: "list",
-                        icon: Rows3,
-                        label: t("catalog.listView"),
-                      },
-                    ] as const
-                  ).map(({ value, icon: Icon, label }) => (
-                    <button
-                      key={value}
-                      type="button"
-                      onClick={() => setView(value)}
-                      aria-pressed={view === value}
-                      aria-label={label}
-                      title={label}
-                      className={cn(
-                        "rounded-lg p-2 transition-colors",
-                        view === value
-                          ? "bg-background shadow-sm"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      <Icon className="size-4" aria-hidden />
-                    </button>
-                  ))}
+                  <div className="bg-muted/70 hidden items-center gap-0.5 rounded-xl p-1 sm:flex">
+                    {(
+                      [
+                        {
+                          value: "grid",
+                          icon: LayoutGrid,
+                          label: t("catalog.gridView"),
+                        },
+                        {
+                          value: "list",
+                          icon: Rows3,
+                          label: t("catalog.listView"),
+                        },
+                      ] as const
+                    ).map(({ value, icon: Icon, label }) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setView(value)}
+                        aria-pressed={view === value}
+                        aria-label={label}
+                        title={label}
+                        className={cn(
+                          "rounded-lg p-2 transition-colors",
+                          view === value
+                            ? "bg-background shadow-sm"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        <Icon className="size-4" aria-hidden />
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
-            </div>
+            )}
 
-            {filtersOpen && (
+            {browseTools && filtersOpen && (
               <div className="bg-card mb-5 space-y-6 rounded-2xl border p-5 lg:hidden">
                 {facets}
                 {activeFilters > 0 && (
@@ -442,7 +480,7 @@ export default function CatalogPage() {
               </div>
             )}
 
-            {activeFilters > 0 && (
+            {browseTools && activeFilters > 0 && (
               <div className="mb-5 flex flex-wrap items-center gap-2">
                 {price !== "all" && (
                   <FilterChip
@@ -487,7 +525,9 @@ export default function CatalogPage() {
                 {t("errors.generic")}
               </p>
             ) : courses === null ? (
-              view === "list" ? (
+              !browseTools ? (
+                <CourseGridSkeleton count={Math.max(1, courseCount)} />
+              ) : view === "list" ? (
                 <CourseListSkeleton />
               ) : (
                 <CourseGridSkeleton />
@@ -520,19 +560,32 @@ export default function CatalogPage() {
                     <p className="text-muted-foreground mx-auto mt-1.5 max-w-sm text-sm">
                       {t("catalog.emptyHint")}
                     </p>
-                    {commerce.codes && (
-                      <CtaButton
-                        variant="outline"
-                        className="mt-6"
-                        onClick={openRedeem}
-                      >
-                        <Ticket className="size-4" aria-hidden />
-                        {t("redeem.cta")}
-                      </CtaButton>
+                    {/* Nothing to open yet: the doors left are a code the visitor already
+                        holds, and the person behind the site. */}
+                    {(commerce.codes || site.pages.contact) && (
+                      <div className="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+                        {commerce.codes && (
+                          <CtaButton variant="outline" onClick={openRedeem}>
+                            <Ticket className="size-4" aria-hidden />
+                            {t("redeem.cta")}
+                          </CtaButton>
+                        )}
+                        {site.pages.contact && (
+                          <CtaButton
+                            variant="outline"
+                            href={`/learn/${academy}/contact`}
+                          >
+                            {t("nav.contact")}
+                          </CtaButton>
+                        )}
+                      </div>
                     )}
                   </>
                 )}
               </div>
+            ) : !browseTools ? (
+              // The whole width is the catalogue's: no filter column beside it.
+              <CourseGrid courses={visible} />
             ) : view === "list" ? (
               <CourseList courses={visible} />
             ) : (
@@ -542,7 +595,7 @@ export default function CatalogPage() {
               />
             )}
 
-            {courses !== null && visible.length > 0 && (
+            {browseTools && courses !== null && visible.length > 0 && (
               <p className="text-muted-foreground mt-8 text-center text-xs">
                 {t("catalog.totalLine", {
                   courses: formatNumber(all.length, locale),

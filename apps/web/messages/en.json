@@ -7849,8 +7849,9 @@
       },
       "categoryLabel": "Topic",
       "categoryAny": "All topics",
-      "emptyTitle": "No courses published yet",
-      "emptyHint": "New courses appear here the moment they are published.",
+      "emptyTitle": "No courses are available yet",
+      "emptyHint": "Courses will appear here when they are available.",
+      "subtitleOne": "One course is available now. Open it to see what it covers and how to join.",
       "noMatchesTitle": "Nothing matches that",
       "browse": "Browse all courses"
     },
@@ -8242,7 +8243,7 @@
         "body": "We build practical online courses and teach them the way we'd want to be taught: clearly, in order, and without wasting your time."
       },
       "instructors": {
-        "heading": "Your teachers"
+        "heading": "Your instructors"
       },
       "testimonials": {
         "heading": "What students say"
