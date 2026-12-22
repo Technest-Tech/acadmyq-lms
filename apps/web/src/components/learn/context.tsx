@@ -3,6 +3,7 @@
 import { createContext, useContext } from "react";
 import type { AuthMode } from "@/components/learn/auth-forms";
 import type {
+  LearnLook,
   LearnProfile,
   LearnSiteCommerce,
   LearnSiteContent,
@@ -32,6 +33,12 @@ export interface LearnContextValue {
    * this is for the few places that must say why.
    */
   lapsed: boolean;
+  /**
+   * Which drawing of the site to render. `new` is the course platform's own design
+   * (components/learn/new); every other client's site is `classic`. Pages that have both drawings
+   * ask `useLearnLook()`; the rules behind them are shared hooks either way.
+   */
+  look: LearnLook;
   /**
    * Display name, already resolved: the client's brand name → the academy's name → translated
    * neutral copy. Never the subdomain handle — see lib/learn-brand.ts for why that matters.
@@ -63,6 +70,11 @@ export function useLearn(): LearnContextValue {
   const ctx = useContext(LearnContext);
   if (ctx === null) throw new Error("useLearn must be used inside LearnProvider");
   return ctx;
+}
+
+/** The look alone, for pieces that may also render outside a site's provider (which is `classic`). */
+export function useLearnLook(): LearnLook {
+  return useContext(LearnContext)?.look ?? "classic";
 }
 
 /** Absolute path helper — every link on the site is relative to the academy's route segment. */

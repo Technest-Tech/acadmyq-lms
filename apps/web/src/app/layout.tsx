@@ -12,6 +12,7 @@ import { PATHNAME_HEADER } from "@/lib/request-headers";
 import "./globals.css";
 import "./centre-look.css";
 import "./studio-look.css";
+import "./learn-look.css";
 
 const tajawal = Tajawal({
   subsets: ["arabic", "latin"],

@@ -1,0 +1,160 @@
+/*
+ * THE LEARNER SITE'S NEW LOOK: the public site of a course platform (components/learn/new).
+ *
+ * Everything hangs off `.learn-new`, a class only SiteTheme and SiteModal add, and only when the
+ * site's payload says `look: "new"`. No other client's site, and no staff screen, matches a rule.
+ *
+ * The brand-dependent tokens (`--ln-brand`, `--ln-accent`, `--ln-tint`…) are computed from the
+ * trainer's one colour and set inline by components/learn/new/theme.ts, which keeps every pair
+ * readable. The ones below do not change with the brand. globals.css maps them all into Tailwind:
+ * `bg-learn-tint`, `text-learn-accent`, `rounded-learn`, `font-learn`.
+ *
+ * Light, and light only, like the classic site. Unlayered on purpose: the shared kit's tokens at
+ * the end have to beat `.learn-site` in globals.css, which this file is loaded after.
+ */
+.learn-new {
+  --ln-ink: #10132b; /* headings and body text */
+  --ln-muted: #565c75; /* secondary text */
+  --ln-faint: #9aa0b8; /* decoration only, never text */
+  --ln-rule: #e4e6f0; /* hairlines */
+  --ln-rule-strong: #c9cde0; /* field and outline-button borders */
+  --ln-ground: #ffffff;
+  --ln-sunken: #f5f6fb; /* the footer, a quiet panel, a hover wash */
+  --ln-focus: var(--ln-accent);
+
+  --ln-ok: #0a6b4c;
+  --ln-ok-tint: #e4f6ee;
+  --ln-bad: #a8322a;
+  --ln-bad-tint: #fdedeb;
+
+  --ln-radius: 18px; /* covers, cards, panels */
+  --ln-radius-control: 12px; /* buttons and fields */
+  --ln-radius-dialog: 24px;
+  --ln-ease: cubic-bezier(0.16, 0.8, 0.2, 1);
+  --ln-shadow-pop: 0 24px 70px #10132b24; /* menus and dialogs only */
+
+  /* Headings: Alexandria. Text: Almarai for Arabic, the system sans for digits and Latin. Both are
+     files in src/fonts, already declared on <html> by the root layout (components/studio/fonts.ts).
+     `--font-sans` stays as it is: the certificate is drawn in it, and one already issued must not
+     change. */
+  font-family: var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
+  color: var(--ln-ink);
+  caret-color: var(--ln-accent);
+
+  /* The shared kit, in this look's values: what a screen not redrawn yet is painted with. */
+  --background: var(--ln-ground);
+  --foreground: var(--ln-ink);
+  --card: var(--ln-ground);
+  --card-foreground: var(--ln-ink);
+  --popover: var(--ln-ground);
+  --popover-foreground: var(--ln-ink);
+  --secondary: var(--ln-sunken);
+  --secondary-foreground: var(--ln-ink);
+  --muted: var(--ln-sunken);
+  --muted-foreground: var(--ln-muted);
+  --accent: var(--ln-sunken);
+  --accent-foreground: var(--ln-ink);
+  --destructive: var(--ln-bad);
+  --border: var(--ln-rule);
+  --input: var(--ln-rule-strong);
+}
+
+.learn-new ::selection {
+  background: var(--ln-tint-strong);
+  color: var(--ln-ink);
+}
+
+/* Every page and section heading, the older screens' included. */
+.learn-new :is(h1, h2, h3) {
+  font-family:
+    var(--font-studio-display), var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
+  letter-spacing: normal; /* the older screens tighten it, which Arabic, a joined script, cannot take */
+}
+
+/* The trainer's own words carry `dir="auto"`, so an English title on an Arabic page reads in its own
+   direction. It still starts at the page's edge, in line with everything around it. In the base
+   layer, so a `text-center` on the element wins. */
+@layer base {
+  .learn-new [dir="auto"] {
+    text-align: -webkit-match-parent;
+    text-align: match-parent;
+  }
+}
+
+/* One keyboard ring for every control the new look draws. */
+.learn-focus:focus-visible {
+  outline: 3px solid var(--ln-focus);
+  outline-offset: 3px;
+}
+
+/* On the brand panel, and over a photo, the ring takes the colour of the text there. */
+.learn-on-brand {
+  --ln-focus: var(--ln-on-brand);
+}
+.learn-on-photo {
+  --ln-focus: #ffffff;
+}
+
+.learn-press {
+  transition:
+    background-color 0.18s var(--ln-ease),
+    border-color 0.18s var(--ln-ease),
+    color 0.18s var(--ln-ease),
+    transform 0.18s var(--ln-ease);
+}
+.learn-press:active:not(:disabled, [aria-disabled="true"]) {
+  transform: scale(0.985);
+}
+
+/* The sign-in, code and preview windows. They ARE the product's Modal (a bottom sheet on a phone);
+   this is its paint. */
+.learn-new [role="dialog"] {
+  border-radius: var(--ln-radius-dialog) var(--ln-radius-dialog) 0 0;
+  box-shadow: var(--ln-shadow-pop);
+}
+@media (min-width: 40rem) {
+  .learn-new [role="dialog"] {
+    border-radius: var(--ln-radius-dialog);
+  }
+}
+.learn-new [role="dialog"] > :first-child {
+  border-bottom-color: transparent;
+  padding-top: 1.375rem;
+}
+.learn-new [role="dialog"] > :first-child h2 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+/* The Modal's close button is 28px; on this site every target is 40px or more. */
+.learn-new [role="dialog"] > :first-child > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-block: -0.25rem;
+  margin-inline-end: -0.5rem;
+  border-radius: 999px;
+}
+
+/* A FAQ answer or a menu coming in. Off for anyone who asked for less motion. */
+@keyframes learn-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.learn-reveal {
+  animation: learn-reveal 0.24s var(--ln-ease);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .learn-new *,
+  .learn-new *::before,
+  .learn-new *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

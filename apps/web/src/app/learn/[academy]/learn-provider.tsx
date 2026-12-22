@@ -32,6 +32,7 @@ import {
   getLearnToken,
   learnLogout,
   learnMe,
+  type LearnLook,
   type LearnProfile,
   type LearnSiteCommerce,
   type LearnSiteContent,
@@ -64,6 +65,7 @@ export function LearnProvider({
   stats,
   commerce,
   lapsed = false,
+  look = "classic",
   academyName,
   siteUrl,
   children,
@@ -74,6 +76,8 @@ export function LearnProvider({
   commerce?: LearnSiteCommerce;
   /** The site answered `standing: LAPSED` — see LearnContextValue.lapsed. */
   lapsed?: boolean;
+  /** Which drawing this site gets — see LearnContextValue.look. An older API sends none: classic. */
+  look?: LearnLook;
   academyName: string;
   siteUrl?: string | null;
   children: ReactNode;
@@ -155,6 +159,7 @@ export function LearnProvider({
       stats,
       commerce: resolvedCommerce,
       lapsed,
+      look,
       siteName,
       siteUrl: siteUrl ?? null,
       learner,
@@ -173,6 +178,7 @@ export function LearnProvider({
       stats,
       resolvedCommerce,
       lapsed,
+      look,
       siteName,
       siteUrl,
       learner,

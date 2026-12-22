@@ -40,6 +40,10 @@ final class SiteController extends Controller
         $stored = DB::table('lms_site_profiles')->where('academy_id', $academyId)->value('content');
         $stored = is_string($stored) ? json_decode($stored, true) : $stored;
 
+        // Is the course platform this client's whole product? The one predicate the studio and the
+        // site's address already turn on, so the trainer and their learners always agree.
+        $coursePlatform = LmsSite::ownsRoot((string) $academyId);
+
         return response()->json([
             'site' => LmsSiteProfile::merge(
                 is_array($stored) ? $stored : [],
@@ -49,6 +53,11 @@ final class SiteController extends Controller
             // OPEN, or LAPSED when the trainer's plan has stopped: the site then serves the learners
             // it has and offers nothing new, so every door in `commerce` reads closed.
             'standing' => SiteStanding::current(),
+            // Which drawing of the site to use: `new` for a course platform, `classic` for a client who
+            // runs something else and also sells courses. Public, so it says that and nothing about
+            // plans or modules. A web build that does not know it, or an API that does not send it,
+            // means classic.
+            'look' => $coursePlatform ? 'new' : 'classic',
             'commerce' => SiteStanding::isLapsed() ? $this->closedCommerce($this->commerce()) : $this->commerce(),
             'academy' => [
                 'name' => (string) ($academy->name ?? ''),
@@ -57,7 +66,7 @@ final class SiteController extends Controller
                 // absolute OG urls per tenant instead of guessing from the request host.
                 'url' => LmsSite::url(
                     isset($academy->subdomain) ? (string) $academy->subdomain : null,
-                    LmsSite::ownsRoot((string) $academyId),
+                    $coursePlatform,
                 ),
             ],
         ]);

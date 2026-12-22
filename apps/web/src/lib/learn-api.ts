@@ -302,6 +302,8 @@ export interface LearnSiteBooks {
   preview: boolean;
 }
 
+export type LearnLook = "new" | "classic";
+
 export interface LearnSite {
   site: LearnSiteContent;
   stats: LearnSiteStats;
@@ -310,6 +312,11 @@ export interface LearnSite {
    * `commerce` reads every door closed. Absent from an older API build — treat that as OPEN.
    */
   standing?: "OPEN" | "LAPSED";
+  /**
+   * Which drawing of the site this client gets: `new` for a course platform (components/learn/new),
+   * `classic` for everyone else. Absent from an older API build — treat that as `classic`.
+   */
+  look?: LearnLook;
   /** Absent from an older API build — treat a missing block as "nothing is switched on". */
   commerce?: LearnSiteCommerce;
   academy: { name: string; subdomain: string | null; url?: string | null };

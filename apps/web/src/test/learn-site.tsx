@@ -1,11 +1,12 @@
 import { render } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe } from "vitest";
 import {
   LearnContext,
   type LearnContextValue,
 } from "@/components/learn/context";
-import type { LearnSiteCommerce, LearnSiteContent } from "@/lib/learn-api";
+import type { LearnLook, LearnSiteCommerce, LearnSiteContent } from "@/lib/learn-api";
 import { emptySiteContent } from "@/lib/learn-server";
 import arMessages from "../../messages/ar.json";
 import enMessages from "../../messages/en.json";
@@ -53,6 +54,24 @@ export function siteFixture(patch?: Deep<LearnSiteContent>): LearnSiteContent {
   return overlay(emptySiteContent(""), patch);
 }
 
+let currentLook: LearnLook = "classic";
+
+/**
+ * `describe`, run once per look. The rules of a page (what it offers, what it never says) are the
+ * same whichever drawing a site gets, so they are written once and hold for both.
+ */
+export function describeBothLooks(name: string, body: () => void): void {
+  describe.each(["classic", "new"] as const)(`${name} (%s look)`, (look) => {
+    beforeEach(() => {
+      currentLook = look;
+    });
+    afterEach(() => {
+      currentLook = "classic";
+    });
+    body();
+  });
+}
+
 export interface LearnFixture {
   site?: Deep<LearnSiteContent>;
   commerce?: Partial<LearnSiteCommerce>;
@@ -67,6 +86,7 @@ export function learnValue(fixture: LearnFixture = {}): LearnContextValue {
     stats: { courses: 0, lessons: 0, learners: 0, certificates: 0 },
     commerce: { ...NO_COMMERCE, ...fixture.commerce },
     lapsed: false,
+    look: currentLook,
     siteName: "Noor",
     siteUrl: null,
     learner: null,

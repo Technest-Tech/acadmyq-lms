@@ -63,6 +63,31 @@ it('serves a complete document for a client who never opened the editor', functi
     expect($body['stats'])->toHaveKeys(['courses', 'lessons', 'learners', 'certificates']);
 });
 
+/**
+ * Which drawing of the site this client gets. A course platform is its own product with its own
+ * design; a school that also sells courses keeps the site it has. The field says only that: it is
+ * public, so it names no plan, module or capability.
+ */
+it('gives a course platform the new site and keeps every other client on the classic one', function () {
+    $this->createAcademy(modules: ['MANAGEMENT', 'LMS'], overrides: ['name' => 'A school', 'subdomain' => 'school-lms']);
+    $this->clearTenantContext();
+
+    $this->withHeaders(siteHeaders())->getJson('/api/learn/site')->assertOk()->assertJsonPath('look', 'new');
+    $this->withHeaders(siteHeaders('school-lms'))->getJson('/api/learn/site')->assertOk()->assertJsonPath('look', 'classic');
+});
+
+it('keeps the same look when the trainer\'s plan lapses', function () {
+    // A trial that ran out: the site stays up for its learners and must not change face under them.
+    $this->enterAcademyAsSuperAdmin($this->academy);
+    DB::table('module_subscriptions')->where('academy_id', $this->academy)
+        ->update(['is_trial' => true, 'trial_end' => now()->subDay()]);
+    $this->clearTenantContext();
+
+    $this->withHeaders(siteHeaders())->getJson('/api/learn/site')->assertOk()
+        ->assertJsonPath('standing', 'LAPSED')
+        ->assertJsonPath('look', 'new');
+});
+
 it('lets the client save content and serves it back on the public site', function () {
     Sanctum::actingAs($this->owner);
 

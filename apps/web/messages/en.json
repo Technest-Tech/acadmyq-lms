@@ -7784,6 +7784,14 @@
       "receiptMissing": "Choose the receipt photo or PDF first, then press \"Send the receipt\".",
       "quizAttemptsUsed": "You have used every attempt at this quiz. Contact the academy if you need another."
     },
+    "new": {
+      "loadFailed": "We could not load this part",
+      "loadFailedHint": "Check your internet connection, then try again.",
+      "retry": "Try again",
+      "more": "More",
+      "teacher": "Who teaches this course",
+      "locked": "Opens once you have the course"
+    },
     "lapsed": {
       "banner": "This site is not taking new sign-ups or orders right now. Already have courses here? Sign in and keep learning."
     },

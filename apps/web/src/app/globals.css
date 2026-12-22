@@ -255,6 +255,39 @@
 }
 
 /*
+ * The LEARNER SITE's new look (components/learn/new) as Tailwind utilities: `bg-learn-tint`,
+ * `text-learn-accent`, `rounded-learn`, `font-learn`. The values live in learn-look.css and in
+ * components/learn/new/theme.ts, and exist only under `.learn-new`.
+ */
+@theme inline {
+  --color-learn-brand: var(--ln-brand);
+  --color-learn-brand-strong: var(--ln-brand-strong);
+  --color-learn-brand-edge: var(--ln-brand-edge);
+  --color-learn-on-brand: var(--ln-on-brand);
+  --color-learn-accent: var(--ln-accent);
+  --color-learn-accent-on-photo: var(--ln-accent-on-photo);
+  --color-learn-tint: var(--ln-tint);
+  --color-learn-tint-strong: var(--ln-tint-strong);
+  --color-learn-ink: var(--ln-ink);
+  --color-learn-muted: var(--ln-muted);
+  --color-learn-faint: var(--ln-faint);
+  --color-learn-rule: var(--ln-rule);
+  --color-learn-rule-strong: var(--ln-rule-strong);
+  --color-learn-ground: var(--ln-ground);
+  --color-learn-sunken: var(--ln-sunken);
+  --color-learn-ok: var(--ln-ok);
+  --color-learn-ok-tint: var(--ln-ok-tint);
+  --color-learn-bad: var(--ln-bad);
+  --color-learn-bad-tint: var(--ln-bad-tint);
+  --radius-learn: var(--ln-radius);
+  --radius-learn-control: var(--ln-radius-control);
+  --ease-learn: var(--ln-ease);
+  --shadow-learn-pop: var(--ln-shadow-pop);
+  --font-learn-text: var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
+  --font-learn: var(--font-studio-display), var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
+}
+
+/*
  * The shared LocaleSwitcher, reused verbatim in the footer, reads `--background`/`--muted`/
  * `--foreground` — which on the deep footer ground would paint it as a light chip dropped onto the
  * band. Re-pointing those four tokens on the wrapper makes it part of the band instead, without
