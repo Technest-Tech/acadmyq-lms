@@ -58,12 +58,17 @@ final class ClientController extends Controller
         // What each client owes us and when it next pays comes from the accounts book — the one
         // money book (FinanceLedger) — never from the module periods.
         $accounts = Gate::allows('platform.manage') ? $ledger->summariesByAcademy() : [];
+        // Quran academy or learning centre: the panel's scope selector splits the clients by it.
+        $types = DB::table('academies as a')
+            ->leftJoin('academy_types as t', 't.id', '=', 'a.academy_type_id')
+            ->pluck('t.code', 'a.id');
         $clients = [];
         foreach ($data['clients'] ?? [] as $client) {
             $trashed = $deleted[(string) $client['id']] ?? null;
             if (($trashed !== null) !== $onlyDeleted) {
                 continue;
             }
+            $client['profile'] = AcademyProfile::fromTypeCode($types[(string) $client['id']] ?? null);
             $client['account'] = $accounts[(string) $client['id']] ?? null;
             $clients[] = $trashed === null ? $client : array_merge($client, $trashed);
         }
