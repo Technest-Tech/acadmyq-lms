@@ -492,6 +492,13 @@
   margin-inline: auto;
   border-radius: 0.875rem;
 }
+/* While writing, every block has `dir="auto"`, and a list whose words sit in paragraphs of their own
+   finds no words to go by and falls to left-to-right: its bullets land on the far side of Arabic
+   text. It takes the direction of its paragraphs instead, as the published post does. */
+.blog-prose.ProseMirror :is(ul, ol):has(> li > p:dir(rtl)),
+.blog-prose.ProseMirror :is(li, blockquote):has(> p:dir(rtl)) {
+  direction: rtl;
+}
 .blog-prose .is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: inline-start;
