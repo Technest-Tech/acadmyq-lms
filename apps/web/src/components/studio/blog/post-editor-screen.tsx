@@ -14,7 +14,7 @@ import { StudioCopyLink } from "../copy-link";
 import { ConfirmDialog } from "../courses/confirm-dialog";
 import { fieldClass, StudioDisclosure, StudioField, textareaFieldClass } from "../courses/fields";
 import { CoverUpload } from "../courses/uploads";
-import { StudioEditorBar, type EditorLine } from "../editor-bar";
+import { StudioSaveBar, type SaveBarLine } from "../save-bar";
 import { StudioEmpty, StudioNote, StudioSkeleton } from "../feedback";
 import { StudioPageHeader, StudioPanel } from "../panel";
 import { useUnsavedPage } from "../unsaved";
@@ -104,7 +104,7 @@ function Editor({ postId }: { postId: string }) {
   const address = postUrl(editor.siteUrl, draft.slug);
   const error = flash?.variant === "error" ? flash.message : null;
 
-  const line: EditorLine | null =
+  const line: SaveBarLine | null =
     flash !== null
       ? { tone: flash.variant === "error" ? "bad" : "ok", text: flash.message }
       : draft.title.trim() === ""
@@ -276,7 +276,7 @@ function Editor({ postId }: { postId: string }) {
       </div>
 
       {canManage && (
-        <StudioEditorBar line={line}>
+        <StudioSaveBar line={line}>
           {published && (
             <StudioButton
               icon={Undo2}
@@ -311,7 +311,7 @@ function Editor({ postId }: { postId: string }) {
               {t("publish")}
             </StudioButton>
           )}
-        </StudioEditorBar>
+        </StudioSaveBar>
       )}
 
       <ConfirmDialog

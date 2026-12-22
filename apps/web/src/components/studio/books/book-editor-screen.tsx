@@ -24,7 +24,7 @@ import { ConfirmDialog } from "../courses/confirm-dialog";
 import { fieldClass, StudioDisclosure, StudioField, textareaFieldClass } from "../courses/fields";
 import { PriceInput } from "../courses/price-field";
 import { CoverUpload } from "../courses/uploads";
-import { StudioEditorBar, type EditorLine } from "../editor-bar";
+import { StudioSaveBar, type SaveBarLine } from "../save-bar";
 import { StudioEmpty, StudioNote, StudioSkeleton } from "../feedback";
 import { StudioPageHeader, StudioPanel } from "../panel";
 import { useStudioData } from "../studio-data";
@@ -386,7 +386,7 @@ function SaveBar({
   if (product === null || form === null) return null;
   const { status } = product;
 
-  const line: EditorLine | null =
+  const line: SaveBarLine | null =
     flash !== null
       ? { tone: flash.variant === "error" ? "bad" : "ok", text: flash.message }
       : (form.title ?? "").trim() === ""
@@ -412,7 +412,7 @@ function SaveBar({
   );
 
   return (
-    <StudioEditorBar line={line}>
+    <StudioSaveBar line={line}>
       {status === "PUBLISHED" ? (
         <>
           <StudioButton
@@ -450,6 +450,6 @@ function SaveBar({
           </StudioButton>
         </>
       )}
-    </StudioEditorBar>
+    </StudioSaveBar>
   );
 }

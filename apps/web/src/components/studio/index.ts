@@ -6,7 +6,6 @@ export { isStudioAccount } from "./account";
 export { StudioButton, StudioIconButton, studioButtonClass, type StudioButtonKind } from "./button";
 export { StudioCopyLink } from "./copy-link";
 export { StudioDialog } from "./dialog";
-export { StudioEditorBar, type EditorLine } from "./editor-bar";
 export {
   StudioChip,
   StudioCount,
@@ -17,7 +16,6 @@ export {
   type StudioTone,
 } from "./feedback";
 export { firstName, formatBytes } from "./format";
-export { LeaveGuard } from "./leave-guard";
 export { StudioInitial, StudioList, StudioListRow } from "./list";
 export { STUDIO_CELL, StudioFact, StudioListFailed, StudioListLoading, StudioNoMatch } from "./list-states";
 export { StudioMenu, type StudioMenuItem } from "./menu";

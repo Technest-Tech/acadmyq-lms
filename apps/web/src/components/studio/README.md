@@ -38,8 +38,6 @@ does not.
 | `table.tsx` | `StudioTable`, `StudioTh`, `StudioTr` (`onClick` for a whole-row target), `StudioTd`. |
 | `dialog.tsx` | `StudioDialog`: the project's `Modal` (a bottom sheet on a phone) in the studio's look. |
 | `save-bar.tsx` | `StudioSaveBar`: the bar that stays at the foot of a page with something to save. |
-| `leave-guard.tsx` | `LeaveGuard`: asks before unsaved edits are left (a link in the panel, closing the tab). |
-| `editor-bar.tsx` | `StudioEditorBar`: the bar at the foot of an editor page, with one line of state and the buttons. |
 | `unsaved.tsx` | `useUnsavedPage` (an editor page) and `useUnsavedDialog` (a form in a window): ask before unsaved work is lost. |
 | `list-states.tsx` | What a list shows without rows: `StudioListFailed`, `StudioListLoading`, `StudioNoMatch`. Also `StudioFact` and `STUDIO_CELL`. |
 | `menu.tsx`, `copy-link.tsx` | `StudioMenu`: the three dots of a row. `StudioCopyLink`: a public address, copied. |

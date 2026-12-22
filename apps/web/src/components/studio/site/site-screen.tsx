@@ -17,9 +17,9 @@ import type { LearnSiteContent } from "@/lib/learn-api";
 import { StudioButton, StudioIconButton } from "../button";
 import { fieldClass, StudioDisclosure, StudioField, StudioSwitch, textareaFieldClass } from "../courses/fields";
 import { StudioChip, StudioCount, StudioEmpty, StudioNote, StudioSkeleton } from "../feedback";
-import { LeaveGuard } from "../leave-guard";
 import { StudioHeading, StudioPageHeader, StudioPanel } from "../panel";
 import { StudioSaveBar, type SaveBarLine } from "../save-bar";
+import { useUnsavedPage } from "../unsaved";
 import { SiteColorField, SiteImageField, useSiteKit } from "./site-fields";
 import { SitePreviewDialog, SitePreviewPanel } from "./site-preview";
 
@@ -62,6 +62,7 @@ export function StudioSiteScreen() {
   const { flash, show, dismiss } = useFlash();
   const editor = useSiteEditor(show);
   const { data, draft, editable, dirty, saving, set, liveUrl, previewPath } = editor;
+  const unsaved = useUnsavedPage(editable && dirty);
   const kit = useSiteKit();
   const [previewing, setPreviewing] = useState(false);
   const closePreview = useCallback(() => setPreviewing(false), []);
@@ -272,7 +273,7 @@ export function StudioSiteScreen() {
       {previewing && previewPath !== null && (
         <SitePreviewDialog draft={draft} path={previewPath} liveUrl={liveUrl} onClose={closePreview} />
       )}
-      <LeaveGuard when={editable && dirty} />
+      {unsaved.dialog}
     </div>
   );
 }
