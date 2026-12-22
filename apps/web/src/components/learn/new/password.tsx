@@ -62,7 +62,7 @@ export function LearnResetPassword() {
   const href = useLearnHref();
   const id = useId();
   const reset = useResetPassword();
-  const { error, password, mismatch } = reset;
+  const { error, password, mismatch, first } = reset;
 
   // Whatever is wrong with the link, a new one puts it right.
   const newLink = (
@@ -83,9 +83,9 @@ export function LearnResetPassword() {
   }
   if (reset.done) {
     return (
-      <AuthShell title={t("reset.doneTitle")}>
+      <AuthShell title={t(first ? "reset.firstDoneTitle" : "reset.doneTitle")}>
         <div className="space-y-5">
-          <LearnNote tone="ok">{t("reset.doneBody")}</LearnNote>
+          <LearnNote tone="ok">{t(first ? "reset.firstDoneBody" : "reset.doneBody")}</LearnNote>
           <LearnButton href={href("/login")} className="w-full">
             {t("auth.signIn")}
           </LearnButton>
@@ -95,12 +95,12 @@ export function LearnResetPassword() {
   }
 
   return (
-    <AuthShell title={t("reset.title")} subtitle={t("reset.subtitle")}>
+    <AuthShell title={t(first ? "reset.firstTitle" : "reset.title")} subtitle={t(first ? "reset.firstSubtitle" : "reset.subtitle")}>
       <form onSubmit={(e) => void reset.submit(e)} className="space-y-4">
         {error && <LearnNote tone="bad">{error}</LearnNote>}
         <PasswordField
           id={`${id}-new`}
-          label={t("reset.newPassword")}
+          label={t(first ? "auth.password" : "reset.newPassword")}
           hint={t("auth.passwordHint")}
           value={password}
           onChange={reset.setPassword}

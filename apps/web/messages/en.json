@@ -6747,6 +6747,9 @@
       "lesson_update": "Lesson updated",
       "lesson_delete": "Lesson deleted",
       "learner_set_status": "Learner status changed",
+      "learner_add": "Add a learner",
+      "learner_import": "Import learners",
+      "learner_invite": "Send a learner a password link",
       "enrollment_set_status": "Enrolment changed",
       "access_code_batch": "Access codes generated",
       "access_code_update": "Access code updated",
@@ -7505,7 +7508,11 @@
         "email": "Email",
         "courses": "Courses",
         "lastActive": "Last active",
-        "status": "Status"
+        "status": "Status",
+        "books": "Books",
+        "lessonsDone": "Lessons completed",
+        "lessonsTotal": "All lessons",
+        "joined": "Joined"
       },
       "active": "Active",
       "blocked": "Blocked",
@@ -7641,6 +7648,9 @@
         "buyer": "Buyer",
         "email": "Email",
         "phone": "Phone",
+        "listPrice": "Price before the coupon",
+        "discount": "Discount",
+        "coupon": "Coupon",
         "amount": "Amount",
         "currency": "Currency",
         "method": "Method",
@@ -7751,6 +7761,26 @@
       "code": "Accept access codes",
       "codeHint": "Keep the code path for offline and cash sales.",
       "noneWarning": "With both off, nobody can get into this course."
+    },
+    "intake": {
+      "reason": {
+        "name_missing": "The name is missing",
+        "email_missing": "The email is missing",
+        "email_invalid": "The email is not valid",
+        "phone_invalid": "The phone number is not valid",
+        "too_long": "The text is too long",
+        "blocked": "This learner is blocked; unblock them first"
+      },
+      "error": {
+        "full": "{needed} new learners do not fit the {left} seats left on your plan, so nobody was added. Shorten the list or raise your plan's limit.",
+        "lapsed": "Your plan has ended. Renew it to add learners.",
+        "justSent": "A link was sent a moment ago. Wait a minute and try again.",
+        "courseGone": "One of the courses you picked is no longer there. Close the window and open it again.",
+        "unreadable": "The file could not be read. Save it from Excel as .xlsx or CSV and pick it again.",
+        "empty": "There are no learners in this file.",
+        "noEmail": "No column with email addresses was found. An email is required because learners sign in with it.",
+        "tooLong": "The file is too large. Import at most {max} learners at a time."
+      }
     }
   },
   "learn": {
@@ -8568,7 +8598,11 @@
       "submit": "Save the new password",
       "missingToken": "This link is incomplete. Please request a new reset link.",
       "doneTitle": "Your password is changed",
-      "doneBody": "You've been signed out everywhere else. Sign in with your new password."
+      "doneBody": "You've been signed out everywhere else. Sign in with your new password.",
+      "firstTitle": "Choose your password",
+      "firstSubtitle": "Your account is ready. Choose the password you will sign in with.",
+      "firstDoneTitle": "Your password is set",
+      "firstDoneBody": "Sign in with your email and the password you chose."
     },
     "legal": {
       "updated": "Last updated {date}",
@@ -15273,11 +15307,64 @@
       "downloads": "{count, plural, =0 {Not downloaded yet} one {Downloaded once} other {Downloaded # times}}",
       "revokeItem": "Revoke access to {title}",
       "restoreItem": "Restore access to {title}",
-      "giveHint": "To open another course for them, create an access code and send it.",
-      "giveAction": "Access codes",
+      "giveAction": "Open a course for them",
       "blockedNote": "This learner is blocked and cannot sign in on your site.",
       "blockWarning": "They will not be able to sign in on your site until you unblock them. Their courses and progress are kept, and you can unblock them at any time.",
-      "confirmBlock": "Yes, block"
+      "confirmBlock": "Yes, block",
+      "inviteHint": "If they cannot sign in, send them a link to choose their password.",
+      "inviteAction": "Send the link",
+      "inviteSent": "The link was sent to <email></email>. It works for 7 days.",
+      "add": {
+        "title": "Add a learner",
+        "giveTitle": "Open courses for {name}",
+        "emailHint": "They sign in with it.",
+        "phone": "Phone (optional)",
+        "courses": "Courses to open",
+        "noCourses": "You have no courses yet. Add the learner now and open courses later.",
+        "draft": "A draft; it appears to them once published",
+        "note": "They get a message with a link to choose their password. Adding someone by hand records no order and no money in your sales.",
+        "giveNote": "They open at once and a message goes to them. No order and no money is recorded in your sales.",
+        "submit": "Add",
+        "giveSubmit": "Open the courses",
+        "created": "The learner was added. A link to choose their password is on its way to <email></email>.",
+        "opened": "<email></email> already has an account on your site, so the courses were opened on that same account.",
+        "given": "The courses were opened for <email></email>.",
+        "unchanged": "<email></email> already has an account on your site, and nothing in it changed."
+      },
+      "import": {
+        "open": "Import from Excel",
+        "title": "Import learners from Excel",
+        "format": "Pick an Excel or CSV file",
+        "formatHint": "A column for the name, one for the email, and one for the phone if you have it. Nobody is added before you review the list.",
+        "template": "Empty template",
+        "choose": "Pick a file",
+        "another": "Another file",
+        "reading": "Reading the file…",
+        "rows": "Rows of the file",
+        "line": "Row {line}",
+        "sameAs": "Same email as row {line}",
+        "existingHint": "The courses you pick open for them",
+        "state": {
+          "all": "All",
+          "new": "New",
+          "existing": "Has an account",
+          "duplicate": "Repeated",
+          "error": "Error"
+        },
+        "note": "Every new learner gets a message with a link to choose their password. Repeated rows and errors are left out.",
+        "seats": "Seats left on your plan: {left}.",
+        "courses": "Courses to open for them",
+        "submit": "{count, plural, one {Add # learner} other {Add # learners}}",
+        "submitCourses": "Open the courses",
+        "saving": "Adding…",
+        "doneTitle": "Import finished",
+        "created": "{count, plural, =0 {No new learners were added.} one {# learner was added.} other {# learners were added.}}",
+        "opened": "{count, plural, one {The courses were opened for # learner who already had an account.} other {The courses were opened for # learners who already had an account.}}",
+        "unchanged": "{count, plural, one {# learner already had an account and nothing changed.} other {# learners already had an account and nothing changed.}}",
+        "skipped": "{count, plural, one {# row changed since the preview and was left out.} other {# rows changed since the preview and were left out.}}",
+        "doneHint": "The messages to choose a password are on their way. A long list can take some minutes.",
+        "close": "Done"
+      }
     },
     "tools": {
       "actions": "Actions",
@@ -15873,7 +15960,8 @@
         "placed": "When an order is placed: the amount, the account to pay into, and the link to upload the receipt.",
         "approved": "When you accept the payment: the link to the course or the file.",
         "rejected": "When you reject a receipt: the reason, and the link to upload another.",
-        "refunded": "When you record a refund."
+        "refunded": "When you record a refund.",
+        "opened": "When you add a learner or open a course for them yourself: the link to choose a password, or to their courses."
       },
       "phoneNote": "Only buyers who gave a phone number with their account get these.",
       "saveFailed": "The change was not saved. Check your connection and try again.",

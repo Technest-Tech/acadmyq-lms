@@ -34,8 +34,8 @@ final class LmsMail
 {
     /**
      * @param  array<string, string|int>  $vars  placeholders of the template (`:order`, `:item`…)
-     * @param  array{facts?: list<array{0: string, 1: string}>, note?: ?string, path?: string, url?: string, locale?: string}  $opts
-     *                                                                                                                                `facts` rows are [label key of LmsMailCopy::labels, value]; `path` is on the learner site.
+     * @param  array{facts?: list<array{0: string, 1: string}>, note?: ?string, path?: string, url?: string, locale?: string, delay?: int}  $opts
+     *                                                                                                                                             `facts` rows are [label key of LmsMailCopy::labels, value]; `path` is on the learner site; `delay` in seconds.
      */
     public function learner(string $academyId, ?string $email, string $template, array $vars = [], array $opts = []): void
     {
@@ -171,7 +171,7 @@ final class LmsMail
             'reply_to' => $site['reply_to'],
         ];
 
-        SendLmsMailJob::dispatch($to, $notice)->afterCommit();
+        SendLmsMailJob::dispatch($to, $notice)->afterCommit()->delay(($opts['delay'] ?? 0) ?: null);
     }
 
     /** @param array<string, string|int> $vars */

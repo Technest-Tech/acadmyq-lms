@@ -49,6 +49,8 @@ export function useResetPassword() {
   const { academy } = useLearn();
   const params = useSearchParams();
   const token = params.get("token") ?? "";
+  /** The first password of an account the trainer opened, and not a forgotten one. */
+  const first = params.get("new") === "1";
 
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -85,6 +87,7 @@ export function useResetPassword() {
   return {
     /** The address was cut short on its way here: there is nothing to spend. */
     noToken: token === "",
+    first,
     password,
     setPassword,
     confirm,

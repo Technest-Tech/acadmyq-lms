@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   getCourseLearner,
@@ -12,7 +12,9 @@ import {
   type LearnerEnrollment,
   type LearnerProduct,
 } from "@/lib/api";
+import { exportRowsToExcel } from "@/lib/export-excel";
 import { courseError } from "./course-errors";
+import { orderDate } from "./use-course-orders";
 
 /**
  * The learners of a course site, and what each may open. The school's learners page
@@ -38,6 +40,9 @@ export function useCourseLearners({
   const [failed, setFailed] = useState(false);
   const [search, setSearch] = useState("");
   const [token, setToken] = useState(0);
+  const locale = useLocale();
+  const [exporting, setExporting] = useState(false);
+  const [exportFailed, setExportFailed] = useState(false);
 
   const failedCallback = useRef(onFailed);
   useEffect(() => {
@@ -92,7 +97,37 @@ export function useCourseLearners({
     };
   }, [rows]);
 
-  return { rows, visible, stats, loading, failed, search, setSearch, refresh, toggleBlock };
+  /** The rows the screen is showing, as an Excel file. */
+  async function exportRows(shown: CourseLearnerRow[]) {
+    setExporting(true);
+    setExportFailed(false);
+    try {
+      await exportRowsToExcel({
+        fileName: `learners-${new Date().toISOString().slice(0, 10)}`,
+        sheetName: t("learners.title"),
+        rows: shown,
+        rightToLeft: locale === "ar",
+        columns: [
+          { header: t("learners.column.name"), value: (r) => r.full_name, width: 26 },
+          { header: t("learners.column.email"), value: (r) => r.email, width: 30 },
+          { header: t("sales.col.phone"), value: (r) => r.phone },
+          { header: t("learners.column.status"), value: (r) => t(r.status === "ACTIVE" ? "learners.active" : "learners.blocked"), width: 12 },
+          { header: t("learners.column.courses"), value: (r) => (r.course_titles ?? []).join(" | "), width: 44 },
+          { header: t("learners.column.books"), value: (r) => r.product_count, numeric: true, width: 10 },
+          { header: t("learners.column.lessonsDone"), value: (r) => r.lessons_done ?? 0, numeric: true, width: 16 },
+          { header: t("learners.column.lessonsTotal"), value: (r) => r.lessons_total ?? 0, numeric: true, width: 16 },
+          { header: t("learners.column.joined"), value: (r) => (r.created_at ? orderDate(r.created_at, locale) : "") },
+          { header: t("learners.column.lastActive"), value: (r) => (r.last_login_at ? orderDate(r.last_login_at, locale) : "") },
+        ],
+      });
+    } catch {
+      setExportFailed(true);
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  return { rows, visible, stats, loading, failed, search, setSearch, refresh, toggleBlock, exportRows, exporting, exportFailed };
 }
 
 /** By name, address or phone. A phone is found however it was typed: with spaces, a plus or neither. */

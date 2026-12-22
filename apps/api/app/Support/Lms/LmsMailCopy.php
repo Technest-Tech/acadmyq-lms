@@ -19,7 +19,7 @@ final class LmsMailCopy
     /** Templates a learner receives. */
     public const LEARNER = [
         'welcome', 'order_placed', 'receipt_received', 'order_approved', 'order_free', 'product_approved',
-        'order_rejected', 'order_refunded', 'password_reset', 'certificate',
+        'order_rejected', 'order_refunded', 'password_reset', 'certificate', 'account_ready', 'course_opened',
     ];
 
     /** Templates the trainer receives. */
@@ -46,6 +46,7 @@ final class LmsMailCopy
                 'order' => 'Order number', 'item' => 'Item', 'amount' => 'Amount', 'method' => 'Pay by',
                 'account' => 'Send to', 'holder' => 'Account name', 'buyer' => 'Buyer', 'email' => 'Email',
                 'phone' => 'Phone', 'form' => 'Form', 'serial' => 'Certificate number', 'ends' => 'Ends on', 'coupon' => 'Coupon',
+                'courses' => 'Your courses',
                 'footer_learner' => 'You are receiving this because you have an account at :site.',
                 'footer_owner' => 'Sent to you as the owner of :site on Acadmyq.',
                 'free' => 'Free',
@@ -54,6 +55,7 @@ final class LmsMailCopy
                 'order' => 'رقم الطلب', 'item' => 'المشترى', 'amount' => 'المبلغ', 'method' => 'وسيلة الدفع',
                 'account' => 'حوّل إلى', 'holder' => 'صاحب الحساب', 'buyer' => 'المشتري', 'email' => 'البريد',
                 'phone' => 'الهاتف', 'form' => 'النموذج', 'serial' => 'رقم الشهادة', 'ends' => 'تنتهي في', 'coupon' => 'الكوبون',
+                'courses' => 'المفتوح لك',
                 'footer_learner' => 'وصلتك هذه الرسالة لأن لك حساباً في :site.',
                 'footer_owner' => 'أُرسلت إليك بصفتك صاحب :site على Acadmyq.',
                 'free' => 'مجاني',
@@ -123,6 +125,18 @@ final class LmsMailCopy
                 'heading' => 'مبروك يا :name',
                 'lines' => ['أتممت كل دروس «:item»، وشهادتك جاهزة للتحميل أو الطباعة.'],
                 'button' => 'افتح الشهادة',
+            ],
+            'account_ready' => [
+                'subject' => 'حسابك في :site جاهز — اختر كلمة المرور',
+                'heading' => 'أهلاً :name',
+                'lines' => ['فُتح لك حساب في :site بالبريد :email. اختر كلمة مرورك من الرابط بالأسفل ثم ادخل بها.', 'الرابط صالح لمدة :days أيام ويُستخدم مرة واحدة. إن انتهت مدته فاطلب رابطاً جديداً من «نسيت كلمة المرور» في صفحة الدخول.'],
+                'button' => 'اختر كلمة المرور',
+            ],
+            'course_opened' => [
+                'subject' => 'فُتح لك محتوى جديد في :site',
+                'heading' => 'أهلاً :name',
+                'lines' => ['أُضيف إلى «دوراتي» في حسابك ما هو مكتوب بالأسفل، وتستطيع البدء من الآن بنفس بريدك وكلمة مرورك.'],
+                'button' => 'افتح دوراتي',
             ],
             'owner_order_placed' => [
                 'subject' => 'طلب جديد :order — :item',
@@ -238,6 +252,18 @@ final class LmsMailCopy
                 'heading' => 'Congratulations, :name',
                 'lines' => ['You finished every lesson of ":item". Your certificate is ready to download or print.'],
                 'button' => 'Open the certificate',
+            ],
+            'account_ready' => [
+                'subject' => 'Your account at :site is ready: choose a password',
+                'heading' => 'Welcome, :name',
+                'lines' => ['An account was opened for you at :site with the email :email. Choose your password from the link below, then sign in with it.', 'The link works for :days days and only once. If it runs out, ask for a new one from "Forgot password" on the sign-in page.'],
+                'button' => 'Choose your password',
+            ],
+            'course_opened' => [
+                'subject' => 'Something new is open for you at :site',
+                'heading' => 'Hello, :name',
+                'lines' => ['What is listed below was added to "My courses" in your account. You can start now, with the same email and password.'],
+                'button' => 'Open my courses',
             ],
             'owner_order_placed' => [
                 'subject' => 'New order :order: :item',

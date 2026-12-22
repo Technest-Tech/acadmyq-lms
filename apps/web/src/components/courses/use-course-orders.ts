@@ -181,6 +181,10 @@ export function useCourseOrders({
       const siteCurrency = summary?.currency ?? "EGP";
       // One currency goes in the heading. With two, a column beside the number says which is which.
       const mixed = all.some((r) => r.currency !== siteCurrency);
+      const money = (key: "price_minor" | "list_price_minor" | "discount_minor") => (r: CourseOrderRow) =>
+        (r[key] ?? r.price_minor) / 100;
+      // The way to the amount, where any of these orders used a coupon.
+      const discounted = all.some((r) => (r.discount_minor ?? 0) > 0);
       await exportRowsToExcel({
         fileName: `course-orders-${new Date().toISOString().slice(0, 10)}`,
         sheetName: t("sales.title"),
@@ -193,10 +197,18 @@ export function useCourseOrders({
           { header: t("sales.col.buyer"), value: (r) => r.buyer_name ?? "", width: 26 },
           { header: t("sales.col.email"), value: (r) => r.buyer_email ?? "", width: 30 },
           { header: t("sales.col.phone"), value: (r) => r.buyer_phone ?? "" },
+          ...(discounted
+            ? [
+                { header: t("sales.col.listPrice"), value: money("list_price_minor"), numeric: true },
+                { header: t("sales.col.discount"), value: (r: CourseOrderRow) => (r.discount_minor ?? 0) / 100, numeric: true },
+                { header: t("sales.col.coupon"), value: (r: CourseOrderRow) => r.coupon_code ?? "" },
+              ]
+            : []),
           // Excel gets the real number, not a formatted string, so totals can be summed there.
           {
             header: mixed ? t("sales.col.amount") : `${t("sales.col.amount")} (${siteCurrency})`,
-            value: (r) => r.price_minor / 100,
+            value: money("price_minor"),
+            numeric: true,
           },
           ...(mixed ? [{ header: t("sales.col.currency"), value: (r: CourseOrderRow) => r.currency }] : []),
           {

@@ -14,6 +14,8 @@ export interface ExcelColumn<T> {
   header: string;
   /** Plain cell value. null/undefined/"" render as a blank cell. */
   value: (row: T) => string | number | boolean | null | undefined;
+  /** Written as a number when the value is one, so Excel can add the column up. For amounts, not for ids. */
+  numeric?: boolean;
   /** Column width in characters (default 22). */
   width?: number;
 }
@@ -74,13 +76,15 @@ export async function exportRowsToExcel<T>(opts: {
   // write-excel-file exposes no root entry — the browser build is a named subpath.
   const writeXlsxFile = (await import("write-excel-file/browser")).default;
 
-  // Everything is coerced to text: it keeps one consistent cell type per column and
-  // sidesteps locale/format surprises for money strings, phone numbers, IDs, etc.
+  // Everything but a `numeric` column is coerced to text: it keeps one consistent cell type per
+  // column and sidesteps locale/format surprises for money strings, phone numbers, IDs, etc. A text
+  // cell is never read as a formula, whatever it starts with.
   const schema = columns.map((col) => ({
     header: col.header,
     width: col.width ?? 22,
-    cell: (row: T): string | null => {
+    cell: (row: T): string | number | null => {
       const v = col.value(row);
+      if (col.numeric && typeof v === "number" && Number.isFinite(v)) return v;
       return v == null || v === "" ? null : String(v);
     },
   }));

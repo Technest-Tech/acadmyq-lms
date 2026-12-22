@@ -1,10 +1,11 @@
 "use client";
 
-import { Ban, KeyRound, ShieldCheck } from "lucide-react";
+import { Ban, Plus, Send, ShieldCheck } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useLearnerAccess, type BlockResult } from "@/components/courses/use-course-learners";
+import { useLearnerInvite } from "@/components/courses/use-learner-intake";
 import type { CourseLearnerRow } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
 import { numeralLocale } from "@/lib/numerals";
@@ -25,6 +26,7 @@ export function LearnerDialog({
   onClose,
   toggleBlock,
   onChanged,
+  onGive,
 }: {
   /** The learner to show; `null` keeps the dialog closed. */
   row: CourseLearnerRow | null;
@@ -32,6 +34,8 @@ export function LearnerDialog({
   toggleBlock: (learner: Pick<CourseLearnerRow, "id" | "status">) => Promise<BlockResult>;
   /** After a course or a book was taken back or returned: re-read the lists. */
   onChanged: () => void;
+  /** Open more courses for them. */
+  onGive: (learner: CourseLearnerRow) => void;
 }) {
   const t = useTranslations("studio");
   const tLearners = useTranslations("courses.learners");
@@ -43,6 +47,7 @@ export function LearnerDialog({
   const id = row?.id ?? null;
   const access = useLearnerAccess(id, { onChanged });
   const { learner, enrollments, products } = access;
+  const invite = useLearnerInvite(id);
   const [asking, setAsking] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [blockError, setBlockError] = useState<string | null>(null);
@@ -89,7 +94,7 @@ export function LearnerDialog({
       </div>
     );
 
-  const problem = blockError ?? access.error;
+  const problem = blockError ?? access.error ?? invite.error;
 
   return (
     <StudioDialog open={row !== null} onClose={onClose} size="lg" title={row?.full_name ?? ""} footer={footer}>
@@ -116,6 +121,26 @@ export function LearnerDialog({
                   {row.last_login_at ? day(row.last_login_at) : t("learners.neverIn")}
                 </Fact>
               </dl>
+
+              {canManage && row.status === "ACTIVE" && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <p className="text-studio-muted min-w-0 flex-1 basis-[14em] text-[13px] leading-[1.7]" aria-live="polite">
+                    {invite.state === "sent"
+                      ? t.rich("learners.inviteSent", { email: () => <bdi>{row.email}</bdi> })
+                      : t("learners.inviteHint")}
+                  </p>
+                  <StudioButton
+                    kind="soft"
+                    size="sm"
+                    icon={Send}
+                    disabled={busy || invite.state !== "idle"}
+                    onClick={() => void invite.send()}
+                    data-testid="studio-learner-invite"
+                  >
+                    {t("learners.inviteAction")}
+                  </StudioButton>
+                </div>
+              )}
 
               {access.loadFailed ? (
                 <StudioNote tone="bad">{t("learners.loadFailed")}</StudioNote>
@@ -147,10 +172,9 @@ export function LearnerDialog({
                         ))}
                       </Items>
                     )}
-                    {canManage && (
-                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                        <p className="text-studio-muted min-w-0 flex-1 basis-[14em] text-[13px] leading-[1.7]">{t("learners.giveHint")}</p>
-                        <StudioButton kind="soft" size="sm" icon={KeyRound} href="/lms/codes">
+                    {canManage && row.status === "ACTIVE" && (
+                      <div className="flex justify-end">
+                        <StudioButton kind="soft" size="sm" icon={Plus} onClick={() => onGive(row)} data-testid="studio-learner-give">
                           {t("learners.giveAction")}
                         </StudioButton>
                       </div>

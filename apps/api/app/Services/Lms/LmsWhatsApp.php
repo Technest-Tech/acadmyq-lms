@@ -13,7 +13,8 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * The steps of an order on WhatsApp, from the trainer's own number to the buyer.
+ * The steps of an order on WhatsApp, from the trainer's own number to the buyer, and what a trainer
+ * opened for a student by hand ({@see LearnerIntake}).
  *
  * The same words as the email ({@see LmsMailCopy}), which always goes too: this is a second way to
  * the same news, never the only one. It leaves only when all of these hold:
@@ -42,27 +43,54 @@ final class LmsWhatsApp
      */
     public function order(string $academyId, object $order, string $template, array $vars, array $opts): void
     {
-        if (! in_array($template, self::TEMPLATES, true)) {
-            return;
+        if (in_array($template, self::TEMPLATES, true)) {
+            $this->send($academyId, (string) $order->learner_id, $order->buyer_phone ?? null, fn (): string => (string) $order->currency,
+                $template, $vars, $opts, 'course_order', (string) $order->id);
         }
+    }
 
+    /**
+     * To a student about their account or a course opened for them. The number is the one on the account.
+     *
+     * @param  array<string, string>  $vars
+     * @param  array{facts?: list<array{0: string, 1: string}>, note?: ?string, path?: string, delay?: int}  $opts  `delay` in seconds
+     */
+    public function learner(string $academyId, string $learnerId, ?string $phone, string $template, array $vars, array $opts): void
+    {
+        if ($phone !== null && $phone !== '') {
+            $this->send($academyId, $learnerId, $phone,
+                fn (): string => (string) DB::table('academies')->where('id', $academyId)->value('default_currency'),
+                $template, $vars, $opts, 'learner', $learnerId);
+        }
+    }
+
+    /**
+     * @param  callable(): string  $currency  the currency the site sells in, which tells the number's country
+     * @param  array<string, string>  $vars
+     * @param  array<string, mixed>  $opts
+     */
+    private function send(string $academyId, string $learnerId, ?string $typed, callable $currency, string $template, array $vars, array $opts, string $refType, string $refId): void
+    {
         try {
-            $phone = BuyerPhone::e164($order->buyer_phone ?? null, (string) $order->currency);
-            if ($phone === null || ! self::enabled($academyId) || ! Entitlement::hasCapability($academyId, 'whatsapp.automation')) {
+            if (! self::enabled($academyId)) {
+                return;
+            }
+            $phone = BuyerPhone::e164($typed, $currency());
+            if ($phone === null || ! Entitlement::hasCapability($academyId, 'whatsapp.automation')) {
                 return;
             }
 
             SendLmsWhatsAppJob::dispatch($academyId, $phone, $this->text($academyId, $template, $vars, $opts), [
                 'automation_type' => 'LMS',
                 'recipient_kind' => 'LEARNER',
-                'recipient_id' => (string) $order->learner_id,
+                'recipient_id' => $learnerId,
                 'template_key' => "lms.{$template}",
-                'ref_type' => 'course_order',
-                'ref_id' => (string) $order->id,
+                'ref_type' => $refType,
+                'ref_id' => $refId,
                 // One per event, made here: a retried job sends once, and a second rejection of the
                 // same order is news of its own.
-                'dedupe_key' => "lms:{$template}:{$order->id}:".Str::random(12),
-            ])->afterCommit();
+                'dedupe_key' => "lms:{$template}:{$refId}:".Str::random(12),
+            ])->afterCommit()->delay(($opts['delay'] ?? 0) ?: null);
         } catch (Throwable $e) {
             logger()->error('A course-site WhatsApp message could not be prepared', ['template' => $template, 'error' => $e->getMessage()]);
         }

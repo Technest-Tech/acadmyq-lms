@@ -17,7 +17,7 @@ import { StudioPageHeader, StudioPanel } from "../panel";
 const NUMBER = { get: getAcademyWhatsApp, connect: connectAcademyWhatsApp, logout: logoutAcademyWhatsApp };
 
 /** What a buyer hears about, in the order it happens. Mirrors LmsWhatsApp::TEMPLATES. */
-const MESSAGES = ["placed", "approved", "rejected", "refunded"] as const;
+const MESSAGES = ["placed", "approved", "rejected", "refunded", "opened"] as const;
 
 /**
  * `/lms/whatsapp`: the trainer links their own number, then turns on the order messages that leave

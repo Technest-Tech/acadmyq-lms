@@ -94,11 +94,22 @@ final class Capacity
         return $learner;
     }
 
+    /**
+     * The places on this site. Only a count taken under {@see holdRegistrations} may decide a write.
+     *
+     * @return array{limit: ?int, used: int, left: ?int} null: the plan sets no limit
+     */
+    public static function learnerSeats(string $academyId): array
+    {
+        $limit = Entitlement::limitFor($academyId, 'maxLearners');
+        $used = DB::table('learners')->where('academy_id', $academyId)->where('status', 'ACTIVE')->count();
+
+        return ['limit' => $limit, 'used' => $used, 'left' => $limit === null ? null : max(0, $limit - $used)];
+    }
+
     private static function checkLearnerLimit(string $academyId): void
     {
-        $cap = Entitlement::limitFor($academyId, 'maxLearners');
-        if ($cap !== null && DB::table('learners')->where('academy_id', $academyId)
-            ->where('status', 'ACTIVE')->count() >= $cap) {
+        if (self::learnerSeats($academyId)['left'] === 0) {
             abort(response()->json([
                 'code' => 'learner_limit_reached',
                 'message' => 'No places are available. Contact the academy.',

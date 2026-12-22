@@ -107,6 +107,7 @@ use App\Http\Controllers\Lms\CourseController;
 use App\Http\Controllers\Lms\CourseMessagesController;
 use App\Http\Controllers\Lms\DashboardController as LmsDashboardController;
 use App\Http\Controllers\Lms\LearnerAdminController;
+use App\Http\Controllers\Lms\LearnerIntakeController;
 use App\Http\Controllers\Lms\LessonController;
 use App\Http\Controllers\Lms\MediaController;
 use App\Http\Controllers\Lms\MediaDeliveryController;
@@ -1521,6 +1522,11 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
 
         // Learners + their enrollments (staff view; block / revoke access).
         Route::get('/courses/learners', [LearnerAdminController::class, 'index']);
+        // Students the trainer brings in: one by hand, or a list from Excel / CSV (docs/lms/v1 V1-10).
+        Route::post('/courses/learners', [LearnerIntakeController::class, 'store']);
+        Route::post('/courses/learners/import/preview', [LearnerIntakeController::class, 'preview']);
+        Route::post('/courses/learners/import', [LearnerIntakeController::class, 'import']);
+        Route::post('/courses/learners/{id}/invite', [LearnerIntakeController::class, 'invite'])->whereUuid('id');
         Route::get('/courses/learners/{id}', [LearnerAdminController::class, 'show']);
         Route::post('/courses/learners/{id}/status', [LearnerAdminController::class, 'setStatus']);
         Route::post('/courses/learners/{id}/enrollment', [LearnerAdminController::class, 'setEnrollment']);

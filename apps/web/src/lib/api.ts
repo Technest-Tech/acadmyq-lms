@@ -8330,6 +8330,9 @@ export interface CourseLearnerRow {
   lessons_done?: number;
   lessons_total?: number;
   last_login_at: string | null;
+  /** For the export. Optional: an older API omits both. */
+  created_at?: string;
+  course_titles?: string[];
 }
 
 export interface LearnerEnrollment {
@@ -8448,12 +8451,89 @@ export function listCourseLearners(): Promise<{
 export function getCourseLearner(id: string): Promise<{
   learner: Omit<
     CourseLearnerRow,
-    "enrollment_count" | "product_count" | "last_login_at" | "lessons_done" | "lessons_total"
+    | "enrollment_count"
+    | "product_count"
+    | "last_login_at"
+    | "lessons_done"
+    | "lessons_total"
+    | "created_at"
+    | "course_titles"
   >;
   enrollments: LearnerEnrollment[];
   products: LearnerProduct[];
 }> {
   return apiFetch(`/api/courses/learners/${id}`);
+}
+
+/** What adding one student came to: a new account, courses opened on the one they had, or nothing to do. */
+export type LearnerAddStatus = "created" | "opened" | "unchanged";
+
+/**
+ * Add a student by hand (docs/lms/v1 V1-10). They get a link to choose their own password; it is
+ * never in this answer. An email that has an account is given the courses instead.
+ */
+export function addCourseLearner(input: {
+  full_name: string;
+  email: string;
+  phone?: string | null;
+  course_ids: string[];
+}): Promise<{ status: LearnerAddStatus; learner_id: string }> {
+  return apiFetch("/api/courses/learners", { method: "POST", body: JSON.stringify(input) });
+}
+
+/** Send a student a new link to choose their password. */
+export function inviteCourseLearner(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/courses/learners/${id}/invite`, { method: "POST" });
+}
+
+export type LearnerRowReason =
+  | "name_missing"
+  | "email_missing"
+  | "email_invalid"
+  | "phone_invalid"
+  | "too_long"
+  | "blocked";
+
+export interface LearnerImportRow {
+  /** The row's number in the file. */
+  line: number;
+  full_name: string;
+  email: string;
+  phone: string | null;
+  state: "new" | "existing" | "duplicate" | "error";
+  reason: LearnerRowReason | null;
+  /** The earlier row a duplicate repeats. */
+  same_as: number | null;
+}
+
+export interface LearnerImportPreview {
+  rows: LearnerImportRow[];
+  counts: Record<LearnerImportRow["state"], number>;
+  /** The plan's places. Null: no limit. */
+  seats: { limit: number | null; used: number; left: number | null };
+  fits: boolean;
+}
+
+/** What an Excel or CSV file would do. Nothing is written. */
+export function previewLearnerImport(file: File): Promise<LearnerImportPreview> {
+  const body = new FormData();
+  body.append("file", file);
+  return apiFetch("/api/courses/learners/import/preview", { method: "POST", body });
+}
+
+export interface LearnerImportResult {
+  created: number;
+  /** Had an account and got at least one course. */
+  opened: number;
+  unchanged: number;
+  skipped: number;
+}
+
+export function importCourseLearners(input: {
+  rows: Pick<LearnerImportRow, "line" | "full_name" | "email" | "phone">[];
+  course_ids: string[];
+}): Promise<LearnerImportResult> {
+  return apiFetch("/api/courses/learners/import", { method: "POST", body: JSON.stringify(input) });
 }
 
 export function setLearnerStatus(

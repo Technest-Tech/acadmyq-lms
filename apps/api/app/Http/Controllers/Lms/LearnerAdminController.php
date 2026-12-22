@@ -48,6 +48,8 @@ final class LearnerAdminController extends Controller
                 DB::raw("(select count(*) from enrollments e
                     join lesson_progress lp on lp.course_id = e.course_id and lp.learner_id = e.learner_id and lp.academy_id = e.academy_id
                     where e.academy_id = l.academy_id and e.learner_id = l.id and e.status = 'ACTIVE' and lp.status = 'COMPLETED') as lessons_done"),
+                DB::raw("(select json_agg(c.title order by e.enrolled_at, c.title) from enrollments e join courses c on c.id = e.course_id
+                    where e.academy_id = l.academy_id and e.learner_id = l.id and e.status = 'ACTIVE') as course_titles"),
             ])
             ->map(fn (object $l): array => [
                 'id' => (string) $l->id,
@@ -60,6 +62,8 @@ final class LearnerAdminController extends Controller
                 'lessons_done' => (int) $l->lessons_done,
                 'lessons_total' => (int) $l->lessons_total,
                 'last_login_at' => $l->last_login_at !== null ? Carbon::parse($l->last_login_at)->utc()->toIso8601String() : null,
+                'created_at' => Carbon::parse($l->created_at)->utc()->toIso8601String(),
+                'course_titles' => json_decode((string) ($l->course_titles ?? '[]'), true),
             ]);
 
         return response()->json(['learners' => $learners]);

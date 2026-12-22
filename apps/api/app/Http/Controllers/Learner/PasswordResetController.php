@@ -8,15 +8,14 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Models\Learner;
 use App\Services\Lms\LmsMail;
+use App\Services\Lms\PasswordLinks;
 use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\Lms\Refusal;
-use App\Support\LmsSite;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 
 /**
  * Learner password reset (docs/lms/10 §2) — the piece the learner site was missing: it could
@@ -27,8 +26,7 @@ use Illuminate\Support\Str;
  *
  *  1. **Enumeration-safe.** `request()` answers 202 whether or not the address exists. A course site
  *     is public; letting anyone probe "is this person a customer" is a leak, not a convenience.
- *  2. **Only a HASH is stored.** The plaintext token exists in the delivered link and nowhere else,
- *     so a dump of `learner_password_resets` hands out no live links.
+ *  2. **Only a HASH is stored** ({@see PasswordLinks}).
  *
  * Delivery prefers **WhatsApp** — this deployment's mailer is `log`, the clients are Egyptian and
  * their learners live on WhatsApp — through the academy's own gateway session, falling back to a
@@ -41,22 +39,6 @@ final class PasswordResetController extends Controller
 
     /** A reset link is good for one hour. Long enough to find the message, short enough to matter. */
     private const TTL_MINUTES = 60;
-
-    /** Refuse to mint more than this many live tokens for one learner (anti-spam). */
-    private const MAX_LIVE_TOKENS = 5;
-
-    /**
-     * An instant Postgres cannot misread.
-     *
-     * The query builder binds a Carbon as a NAIVE 'Y-m-d H:i:s' string, which Postgres then reads in
-     * the SESSION time zone — Africa/Cairo here, while the app runs in UTC. A bare
-     * `now()->addHour()` therefore lands three hours EARLIER than intended, so a one-hour reset
-     * token is born already expired. Binding an offset-carrying ISO-8601 string removes the guess.
-     */
-    private static function at(Carbon $moment): string
-    {
-        return $moment->toIso8601String();
-    }
 
     public function __construct(private readonly WhatsAppSender $whatsapp) {}
 
@@ -77,30 +59,14 @@ final class PasswordResetController extends Controller
             return response()->json(['ok' => true], 202);
         }
 
-        $live = DB::table('learner_password_resets')
-            ->where('learner_id', $learner->getKey())
-            ->whereNull('used_at')
-            ->where('expires_at', '>', self::at(now()))
-            ->count();
-        if ($live >= self::MAX_LIVE_TOKENS) {
+        if (PasswordLinks::tooMany((string) $learner->getKey())) {
             return response()->json(['ok' => true], 202);
         }
 
-        $token = Str::random(48);
         $phone = trim((string) ($learner->phone ?? ''));
         $channel = $phone !== '' ? 'WHATSAPP' : 'EMAIL';
-
-        DB::table('learner_password_resets')->insert([
-            'id' => (string) Str::uuid(),
-            'academy_id' => $academyId,
-            'learner_id' => $learner->getKey(),
-            'token_hash' => hash('sha256', $token),
-            'channel' => $channel,
-            'expires_at' => self::at(now()->addMinutes(self::TTL_MINUTES)),
-            'created_at' => now(),
-        ]);
-
-        $link = $this->resetLink($academyId, $token);
+        $link = PasswordLinks::on($academyId,
+            PasswordLinks::mint($academyId, (string) $learner->getKey(), self::TTL_MINUTES, $channel));
 
         if ($channel === 'WHATSAPP') {
             $this->whatsapp->sendOrLink($academyId, $phone, $this->message($academyId, $link), [
@@ -171,22 +137,6 @@ final class PasswordResetController extends Controller
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────
-
-    /** The absolute link the learner taps. Falls back to the app origin when subdomains are off. */
-    private function resetLink(string $academyId, string $token): string
-    {
-        $academy = DB::table('academies')->where('id', $academyId)
-            ->first(['subdomain', 'name', 'brand_display_name']);
-
-        $base = LmsSite::url($academy->subdomain ?? null, LmsSite::ownsRoot($academyId)) ?? '';
-
-        if ($base === '' || str_starts_with($base, '/')) {
-            $origin = rtrim((string) (config('app.frontend_url') ?: config('app.url')), '/');
-            $base = $origin.$base;
-        }
-
-        return rtrim($base, '/').'/reset-password?token='.urlencode($token);
-    }
 
     /** The WhatsApp body — bilingual, because the sites are Arabic-first with English learners too. */
     private function message(string $academyId, string $link): string

@@ -1,11 +1,11 @@
 "use client";
 
-import { Lock, SearchX, Users } from "lucide-react";
+import { Download, FileUp, Lock, Plus, SearchX, Users } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useCourseLearners } from "@/components/courses/use-course-learners";
-import type { CourseLearnerRow } from "@/lib/api";
+import type { CourseLearnerRow, LearnerAddStatus } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
 import { numeralLocale } from "@/lib/numerals";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,8 @@ import { StudioPageHeader, StudioPanel } from "../panel";
 import { useStudioData } from "../studio-data";
 import { StudioTable, StudioTd, StudioTh, StudioTr } from "../table";
 import { StudioSearch, StudioTabs } from "../toolbar";
+import { AddLearnerDialog } from "./add-learner-dialog";
+import { ImportLearnersDialog } from "./import-dialog";
 import { LearnerDialog, Progress } from "./learner-dialog";
 
 type LearnerTab = "all" | CourseLearnerRow["status"];
@@ -27,7 +29,8 @@ const STEP = 50;
 
 /**
  * The studio's learners (`/lms/learners`): who signed up, how to reach them, what they can open and
- * how far they got. A row opens the learner, where access is taken back, returned or blocked.
+ * how far they got. A row opens the learner, where access is taken back, returned or blocked. The
+ * trainer adds one by hand or a list from a file, and takes what is listed away as an Excel file.
  *
  * Seats are counted from the rows themselves (active learners, the server's own rule) against the
  * plan's limit from the frame's data, so blocking someone frees the seat on screen at once. With no
@@ -48,6 +51,11 @@ export function StudioLearnersScreen() {
   const [tab, setTab] = useState<LearnerTab>("all");
   const [limit, setLimit] = useState(STEP);
   const [openId, setOpenId] = useState<string | null>(null);
+  /** The window for a new student, or for more courses for the one given. */
+  const [adding, setAdding] = useState<{ learner: CourseLearnerRow | null } | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [added, setAdded] = useState<{ status: LearnerAddStatus; email: string; given: boolean } | null>(null);
+  const canManage = can("access_code.manage");
 
   const shown = useMemo(() => (tab === "all" ? visible : visible.filter((r) => r.status === tab)), [visible, tab]);
 
@@ -58,9 +66,63 @@ export function StudioLearnersScreen() {
   const seats = dashboard?.plan?.usage.learners.limit ?? null;
   const known = !nobody || (!loading && !failed);
 
+  function reread() {
+    list.refresh();
+    refreshStudio();
+  }
+
   return (
     <div data-testid="studio-learners">
-      <StudioPageHeader title={t("nav.lmsLearners")} subtitle={tLearners("subtitle")} />
+      <StudioPageHeader
+        title={t("nav.lmsLearners")}
+        subtitle={tLearners("subtitle")}
+        action={
+          <>
+            {!nobody && (
+              <StudioButton
+                icon={Download}
+                disabled={list.exporting || shown.length === 0}
+                onClick={() => void list.exportRows(shown)}
+                data-testid="studio-learners-export"
+              >
+                {list.exporting ? tSales("exporting") : tSales("export")}
+              </StudioButton>
+            )}
+            {canManage && (
+              <>
+                <StudioButton icon={FileUp} onClick={() => setImporting(true)} data-testid="studio-learners-import">
+                  {t("learners.import.open")}
+                </StudioButton>
+                <StudioButton kind="primary" icon={Plus} onClick={() => setAdding({ learner: null })} data-testid="studio-learners-add">
+                  {t("learners.add.title")}
+                </StudioButton>
+              </>
+            )}
+          </>
+        }
+      />
+
+      {list.exportFailed && (
+        <StudioNote tone="bad" className="mb-[14px] lg:mb-5">
+          {t("orders.exportFailed")}
+        </StudioNote>
+      )}
+      {added !== null && (
+        <StudioNote
+          tone={added.status === "unchanged" ? "wait" : "info"}
+          className="mb-[14px] lg:mb-5"
+          data-testid="studio-learner-added"
+          action={
+            <StudioButton size="sm" kind="quiet" onClick={() => setAdded(null)}>
+              {t("common.close")}
+            </StudioButton>
+          }
+        >
+          {t.rich(`learners.add.${added.given && added.status === "opened" ? "given" : added.status}`, {
+            email: () => <bdi>{added.email}</bdi>,
+          })}
+        </StudioNote>
+      )}
 
       {seats !== null && known && <Seats used={stats.active} limit={seats} />}
 
@@ -159,11 +221,25 @@ export function StudioLearnersScreen() {
           if (result.error === null) refreshStudio();
           return result;
         }}
-        onChanged={() => {
-          list.refresh();
-          refreshStudio();
+        onChanged={reread}
+        onGive={(learner) => {
+          setOpenId(null);
+          setAdding({ learner });
         }}
       />
+
+      {adding !== null && (
+        <AddLearnerDialog
+          learner={adding.learner}
+          onClose={() => setAdding(null)}
+          onAdded={(status, email) => {
+            setAdded({ status, email, given: adding.learner !== null });
+            setAdding(null);
+            reread();
+          }}
+        />
+      )}
+      {importing && <ImportLearnersDialog onClose={() => setImporting(false)} onImported={reread} />}
     </div>
   );
 }

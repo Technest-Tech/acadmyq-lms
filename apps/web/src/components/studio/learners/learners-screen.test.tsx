@@ -199,7 +199,7 @@ describe("one learner", () => {
     expect(within(dialog).getByRole("link", { name: "+20 100 000 0001" })).toHaveAttribute("href", "tel:+201000000001");
     expect(within(dialog).getByRole("progressbar", { name: "Lessons completed: 3 of 8" })).toBeInTheDocument();
     expect(dialog).toHaveTextContent("Received on Dec 5, 2026 · Downloaded 2 times");
-    expect(within(dialog).getByRole("link", { name: L.giveAction })).toHaveAttribute("href", "/lms/codes");
+    expect(within(dialog).getByRole("button", { name: L.giveAction })).toBeInTheDocument();
   });
 
   it("takes a course back and returns another, then reads the learner, the list and the frame again", async () => {
@@ -253,6 +253,7 @@ describe("one learner", () => {
     const { dialog } = await open();
     expect(await within(dialog).findByText("Tajweed basics")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: /Revoke|Restore|Block/ })).toBeNull();
-    expect(within(dialog).queryByRole("link", { name: L.giveAction })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: L.giveAction })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: L.inviteAction })).toBeNull();
   });
 });
