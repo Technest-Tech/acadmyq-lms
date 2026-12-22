@@ -3,10 +3,9 @@
 import { ArrowRight, Check, Clock, Link2, Newspaper } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useState } from "react";
 import { useLearnHref } from "@/components/learn/context";
 import { CourseThumb } from "@/components/learn/course-bits";
-import { FacebookIcon, LinkedinIcon, WhatsappIcon, XIcon } from "@/components/learn/social-icons";
+import { useSharePost } from "@/components/learn/use-share-post";
 import type { LearnPostCard } from "@/lib/learn-api";
 import { formatPostDate } from "@/lib/learn-format";
 import { cn } from "@/lib/utils";
@@ -136,42 +135,10 @@ export function BlogEmpty({ title, hint }: { title: string; hint?: string }) {
   );
 }
 
-/**
- * Share this article. WhatsApp first — it is how a link actually travels for this audience — then
- * the usual three, then copy. Plain share URLs, no SDKs: nothing third-party loads until a click.
- */
+/** The article's share buttons. What each does: use-share-post.ts. */
 export function ShareBar({ title }: { title: string }) {
   const t = useTranslations("learn.blog");
-  const [copied, setCopied] = useState(false);
-
-  // Read at click time: the page's own address, whichever host (subdomain / custom domain) served it.
-  const here = () => (typeof window === "undefined" ? "" : window.location.href);
-  const open = (url: string) => window.open(url, "_blank", "noopener,noreferrer");
-
-  const targets = [
-    {
-      key: "whatsapp",
-      Icon: WhatsappIcon,
-      url: () => `https://wa.me/?text=${encodeURIComponent(`${title} ${here()}`)}`,
-    },
-    {
-      key: "facebook",
-      Icon: FacebookIcon,
-      url: () => `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(here())}`,
-    },
-    {
-      key: "x",
-      Icon: XIcon,
-      url: () =>
-        `https://twitter.com/intent/tweet?text=${encodeURIComponent(title)}&url=${encodeURIComponent(here())}`,
-    },
-    {
-      key: "linkedin",
-      Icon: LinkedinIcon,
-      url: () =>
-        `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(here())}`,
-    },
-  ];
+  const { targets, copied, copy } = useSharePost(title);
 
   const button =
     "border-border hover:border-primary/50 hover:text-primary flex size-10 items-center justify-center rounded-xl border transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none";
@@ -179,14 +146,14 @@ export function ShareBar({ title }: { title: string }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="text-muted-foreground me-1 text-sm font-semibold">{t("share")}</span>
-      {targets.map(({ key, Icon, url }) => (
+      {targets.map(({ key, Icon, share }) => (
         <button
           key={key}
           type="button"
           className={button}
           aria-label={t(`shareOn.${key}`)}
           title={t(`shareOn.${key}`)}
-          onClick={() => open(url())}
+          onClick={share}
         >
           <Icon className="size-4" />
         </button>
@@ -196,12 +163,7 @@ export function ShareBar({ title }: { title: string }) {
         className={button}
         aria-label={t("copyLink")}
         title={copied ? t("copied") : t("copyLink")}
-        onClick={() => {
-          void navigator.clipboard?.writeText(here()).then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-          });
-        }}
+        onClick={copy}
       >
         {copied ? <Check className="size-4" /> : <Link2 className="size-4" />}
       </button>

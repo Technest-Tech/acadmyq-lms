@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { cache } from "react";
 import { PostGrid, ShareBar } from "@/components/learn/blog-bits";
+import { LearnArticle } from "@/components/learn/new/blog";
 import { Container, CtaButton, Section, SectionHeading } from "@/components/learn/sections";
 import { resolveSiteName } from "@/lib/learn-brand";
 import { formatPostDate } from "@/lib/learn-format";
@@ -26,10 +27,10 @@ const load = cache((academy: string, slug: string) => fetchLearnPost(academy, sl
 
 async function siteInfo(academy: string) {
   try {
-    const { site, academy: info } = await fetchLearnSite(academy);
-    return { brandName: site.brand.name, name: info.name, url: info.url ?? null };
+    const { site, academy: info, look } = await fetchLearnSite(academy);
+    return { brandName: site.brand.name, name: info.name, url: info.url ?? null, look };
   } catch {
-    return { brandName: "", name: "", url: null };
+    return { brandName: "", name: "", url: null, look: undefined };
   }
 }
 
@@ -101,13 +102,26 @@ export default async function BlogPostPage({ params }: Props) {
       : {}),
   };
 
+  const forCrawlers = (
+    <script
+      type="application/ld+json"
+      // `<` escaped so no string in the post can close this script tag.
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
+    />
+  );
+
+  if (info.look === "new") {
+    return (
+      <>
+        {forCrawlers}
+        <LearnArticle post={post} more={more} />
+      </>
+    );
+  }
+
   return (
     <>
-      <script
-        type="application/ld+json"
-        // `<` escaped so no string in the post can close this script tag.
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
-      />
+      {forCrawlers}
 
       <article>
         <header className="relative isolate overflow-hidden border-b">

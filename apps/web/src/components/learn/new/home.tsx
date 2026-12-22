@@ -2,8 +2,8 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { PostGrid } from "@/components/learn/blog-bits";
 import { useLearn } from "@/components/learn/context";
+import { LearnPostGrid } from "@/components/learn/new/blog";
 import {
   LearnCourseGrid,
   LearnCourseSkeletons,
@@ -112,7 +112,7 @@ export function LearnHome({
             title={t("blog.homeTitle")}
             action={<LearnMoreLink href={`${base}/blog`}>{t("blog.viewAll")}</LearnMoreLink>}
           />
-          <PostGrid posts={latestPosts} />
+          <LearnPostGrid posts={latestPosts} />
         </LearnSection>
       )}
 

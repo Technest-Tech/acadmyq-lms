@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { BlogEmpty, FeaturedPost, PostGrid } from "@/components/learn/blog-bits";
+import { LearnBlog } from "@/components/learn/new/blog";
 import { Container, PageHero } from "@/components/learn/sections";
 import { resolveSiteName } from "@/lib/learn-brand";
 import { fetchLearnPosts, fetchLearnSite } from "@/lib/learn-server";
@@ -12,6 +13,9 @@ import { cn } from "@/lib/utils";
  * The blog's index (docs/lms/12). A SERVER page on purpose: a blog exists to be found, and an
  * article list that only appears after a browser fetch is an empty page to a search engine. The
  * newest post on page one gets the full width; the rest are a grid, twelve to a page.
+ *
+ * Which look draws it is settled here, on the server, from the same cached site document the layout
+ * reads: components/learn/new/blog.tsx is the new one.
  */
 
 type Props = {
@@ -60,6 +64,11 @@ export default async function BlogIndexPage({ params, searchParams }: Props) {
   const t = await getTranslations("learn.blog");
   const locale = await getLocale();
   const data = await fetchLearnPosts(academy, page);
+  const look = await fetchLearnSite(academy).then(
+    (site) => site.look,
+    () => undefined,
+  );
+  if (look === "new") return <LearnBlog data={data} page={page} />;
 
   const posts = data?.posts ?? [];
   const featured = page === 1 ? (posts[0] ?? null) : null;
