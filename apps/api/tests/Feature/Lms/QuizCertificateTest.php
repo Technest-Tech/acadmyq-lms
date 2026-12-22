@@ -220,6 +220,45 @@ it('reports attempts and a per-question correct-rate that matches grading', func
     expect($byPrompt['Pick the primes']['correct_rate'])->toBe(50);
 });
 
+it('does not list the quiz of a course that was deleted', function () {
+    Sanctum::actingAs($this->owner);
+    expect(collect($this->getJson('/api/courses/quizzes')->assertOk()->json('quizzes'))->pluck('id'))->toContain($this->quizId);
+
+    // Its "edit" would open a course that is not there any more.
+    $this->deleteJson("/api/courses/{$this->courseId}")->assertOk();
+    $this->getJson('/api/courses/quizzes')->assertOk()->assertJsonCount(0, 'quizzes');
+});
+
+it('counts a question over the attempts made since it was written, not over older ones that never saw it', function () {
+    takeQuiz(enrolledLearner('before@example.com'), $this->quizLessonId,
+        ['2+2?' => ['4'], 'Pick the primes' => ['2', '3']])->assertOk();
+    app()['auth']->forgetGuards();
+    // The test runs in one transaction, where now() stands still: the attempt is an hour old.
+    $this->asAcademy($this->academy);
+    DB::table('quiz_attempts')->where('academy_id', $this->academy)->where('quiz_id', $this->quizId)
+        ->update(['started_at' => DB::raw("now() - interval '1 hour'")]);
+
+    Sanctum::actingAs($this->owner);
+    $this->putJson("/api/courses/{$this->courseId}/quizzes/{$this->quizId}", ['questions' => [
+        ['prompt' => '3+3?', 'type' => 'SINGLE', 'options' => [
+            ['text' => '6', 'is_correct' => true], ['text' => '7', 'is_correct' => false],
+        ]],
+    ]])->assertOk();
+
+    $res = $this->getJson("/api/courses/quizzes/{$this->quizId}/results")->assertOk();
+    expect($res->json('summary.attempts'))->toBe(1);
+    expect($res->json('questions.0.attempts'))->toBe(0);
+    expect($res->json('questions.0.correct_rate'))->toBeNull();
+
+    app()['auth']->forgetGuards();
+    takeQuiz(enrolledLearner('after@example.com'), $this->quizLessonId, ['3+3?' => ['6']])->assertOk();
+    app()['auth']->forgetGuards();
+    Sanctum::actingAs($this->owner);
+    $res = $this->getJson("/api/courses/quizzes/{$this->quizId}/results")->assertOk();
+    expect($res->json('questions.0.attempts'))->toBe(1);
+    expect($res->json('questions.0.correct_rate'))->toBe(100);
+});
+
 it('hides quiz results from another academy', function () {
     $other = $this->createAcademy(modules: ['LMS'], overrides: ['client_type' => 'LMS']);
     Sanctum::actingAs($this->makeUser($other, 'ACADEMY_OWNER'));

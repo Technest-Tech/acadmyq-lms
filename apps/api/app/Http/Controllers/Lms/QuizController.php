@@ -49,6 +49,7 @@ final class QuizController extends Controller
         $quizzes = DB::table('quizzes as q')
             ->join('courses as c', 'c.id', '=', 'q.course_id')
             ->where('q.academy_id', $academyId)
+            ->whereNull('c.deleted_at')
             ->orderBy('c.title')
             ->orderBy('q.created_at')
             ->get([
@@ -338,7 +339,8 @@ final class QuizController extends Controller
      * identical to Learner\QuizController::grade() — exact match between the chosen options (minus
      * anything no longer on the question) and the correct set — so these rates reconcile with the
      * scores staff see next to them. An attempt that skipped a question writes no answer row and
-     * counts as wrong, exactly as grading treats it, so the denominator is ALL submitted attempts.
+     * counts as wrong, exactly as grading treats it, so the denominator is every submitted attempt
+     * made since the question was written.
      *
      * @return list<array<string,mixed>>
      */
@@ -364,8 +366,18 @@ final class QuizController extends Controller
             }
         }
 
-        $attempts = (int) DB::table('quiz_attempts')->where('academy_id', $academyId)
-            ->where('quiz_id', $quizId)->whereNotNull('submitted_at')->count();
+        // Saving a quiz writes its questions anew, so an attempt from before that never saw them: it
+        // is not a wrong answer. `started_at` is the attempt's own insert time on the database's
+        // clock, the same one `created_at` is written with (`submitted_at` is the web server's).
+        $attemptsByQ = DB::table('quiz_questions as qq')
+            ->join('quiz_attempts as qa', 'qa.quiz_id', '=', 'qq.quiz_id')
+            ->where('qq.academy_id', $academyId)
+            ->where('qq.quiz_id', $quizId)
+            ->whereNotNull('qa.submitted_at')
+            ->whereColumn('qa.started_at', '>=', 'qq.created_at')
+            ->groupBy('qq.id')
+            ->get(['qq.id', DB::raw('count(*) as attempts')])
+            ->pluck('attempts', 'id');
 
         $answers = DB::table('quiz_answers as qan')
             ->join('quiz_attempts as qa', 'qa.id', '=', 'qan.attempt_id')
@@ -388,8 +400,9 @@ final class QuizController extends Controller
             }
         }
 
-        return $questions->map(function (object $q) use ($correctCount, $attempts): array {
+        return $questions->map(function (object $q) use ($correctCount, $attemptsByQ): array {
             $got = $correctCount[(string) $q->id] ?? 0;
+            $attempts = (int) ($attemptsByQ[(string) $q->id] ?? 0);
 
             return [
                 'id' => (string) $q->id,
