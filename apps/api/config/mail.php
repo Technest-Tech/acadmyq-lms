@@ -39,7 +39,8 @@ return [
 
     'mailers' => [
 
-        // Website OTP only. Do not change delivery of invoices or other notifications.
+        // Website OTP, and course-site email where LMS_MAILER=trial (config/lms.php). Do not change
+        // delivery of invoices or other notifications.
         'trial' => [
             'transport' => 'smtp',
             'host' => env('TRIAL_SMTP_HOST'),
