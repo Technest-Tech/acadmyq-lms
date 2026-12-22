@@ -7829,6 +7829,23 @@
         "booksFailed": "We could not load your books",
         "certificateOf": "Certificate for \"{title}\"",
         "lastOrders": "Your latest orders"
+      },
+      "quiz": {
+        "passed": "You passed this quiz.",
+        "attemptsLeft": "{count, plural, one {One attempt left} other {# attempts left}}",
+        "noAttempts": "No attempts left",
+        "pickSeveral": "You can pick more than one answer."
+      },
+      "player": {
+        "lessons": "Lessons",
+        "description": "About this lesson",
+        "notes": "My notes",
+        "previewOnly": "This lesson is a free preview. The other lessons open once you have the course.",
+        "noPreview": "The lessons of this course open once you have it.",
+        "lockedLesson": "Locked lesson",
+        "haveCourse": "Already have this course? Sign in",
+        "tick": "Mark complete: {title}",
+        "untick": "Remove the complete mark: {title}"
       }
     },
     "lapsed": {

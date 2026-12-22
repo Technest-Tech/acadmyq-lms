@@ -17,9 +17,8 @@ import {
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useLearn } from "@/components/learn/context";
-import { learnError } from "@/components/learn/learn-errors";
+import { useState } from "react";
+import { useLearn, useLearnLook } from "@/components/learn/context";
 import {
   LessonTypeIcon,
   ProgressBar,
@@ -27,25 +26,15 @@ import {
   useFormatDuration,
   useLessonTypeLabel,
 } from "@/components/learn/course-bits";
+import { LearnPlayer } from "@/components/learn/new/player";
 import { SiteLogo } from "@/components/learn/site-chrome";
+import { useLessonNotes, usePlayer } from "@/components/learn/use-player";
 import { Button } from "@/components/ui/button";
-import {
-  learnCourse,
-  learnEnrollFree,
-  learnErrorCode,
-  learnPlayer,
-  learnSaveProgress,
-  LearnApiError,
-  type LearnLesson,
-  type LearnProgress,
-  type LearnQuizResult,
-  type LearnSection,
-} from "@/lib/learn-api";
-import { completedCount, lessonsOf, resumeLesson, sumDuration } from "@/lib/learn-format";
+import type { LearnLesson, LearnProgress, LearnQuizResult, LearnSection } from "@/lib/learn-api";
+import { sumDuration } from "@/lib/learn-format";
 import { cn } from "@/lib/utils";
 import { LessonContent } from "../../lesson-content";
 import { QuizRunner } from "../../quiz-runner";
-import { lockedDoor, type LockedDoor } from "./locked-door";
 
 /**
  * The lesson player (docs/lms/09). Runs WITHOUT the marketing chrome — the provider strips the
@@ -55,186 +44,55 @@ import { lockedDoor, type LockedDoor } from "./locked-door";
  * It behaves the way a course platform is expected to: it remembers where you stopped inside a
  * video, ticks a lesson off once you have effectively watched it, and rolls on to the next one.
  * `?lesson=<id>` deep-links a specific lesson, and the URL follows as you move.
+ *
+ * All of that is `usePlayer`; this file is the classic drawing of it,
+ * components/learn/new/player.tsx the course platform's.
  */
 
-type PlayerData = Awaited<ReturnType<typeof learnPlayer>>;
-
-const MEDIA_TYPES = new Set(["VIDEO_UPLOAD", "YOUTUBE", "AUDIO"]);
-/** Watched this far in → treat the lesson as done, the same rule the big platforms use. */
-const COMPLETE_AT = 0.95;
-const AUTOPLAY_KEY = "lms_autoplay";
-
 export default function WatchPage() {
+  return useLearnLook() === "new" ? <LearnPlayer /> : <ClassicPlayer />;
+}
+
+function ClassicPlayer() {
   const t = useTranslations("learn");
-  const { academy, siteName, requireAuth, openRedeem, refresh } = useLearn();
+  const { academy, siteName, requireAuth, openRedeem } = useLearn();
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
   const router = useRouter();
-
-  const [data, setData] = useState<PlayerData | null>(null);
-  const [progress, setProgress] = useState<Record<string, LearnProgress>>({});
-  const [currentId, setCurrentId] = useState<string | null>(null);
-  const [state, setState] = useState<"loading" | "ready" | "auth" | "locked" | "error">("loading");
-  // Locked, but the course costs nothing — the gate is one click, not a code hunt.
-  /** What a learner without access is offered: join free, type a code, or go to the course page. */
-  const [door, setDoor] = useState<LockedDoor | null>(null);
-  /** Why the page could not open, when there is something more exact to say than "try again". */
-  const [errorLine, setErrorLine] = useState<string | null>(null);
   const [sidebar, setSidebar] = useState(true);
   const [mobileList, setMobileList] = useState(false);
-  const [autoplay, setAutoplay] = useState(true);
-  const [certificate, setCertificate] = useState<string | null>(null);
   const [tab, setTab] = useState<"overview" | "notes">("overview");
-
-  // The lesson to open: whatever the learner last picked in this session, else the `?lesson=` they
-  // arrived with (read straight off the URL — no useSearchParams, no Suspense boundary needed).
-  const requestedRef = useRef<string | null>(null);
-  // True once the learner has moved themselves, which is what makes autoplay their choice, not ours.
-  const navigated = useRef(false);
-  // Fire-and-forget position saves; kept in a ref so the flush on lesson change sees the latest.
-  const pending = useRef<{ lessonId: string; position: number } | null>(null);
-
-  useEffect(() => {
-    setAutoplay(window.localStorage.getItem(AUTOPLAY_KEY) !== "off");
-  }, []);
-
-  const load = useCallback(() => {
-    setState("loading");
-    setErrorLine(null);
-    learnPlayer(academy, slug)
-      .then((d) => {
-        setData(d);
-        setProgress(d.progress ?? {});
-        const flat = lessonsOf(d.sections);
-        const asked =
-          requestedRef.current ?? new URLSearchParams(window.location.search).get("lesson");
-        const wanted = asked ? flat.find((l) => l.id === asked) : undefined;
-        setCurrentId((wanted ?? resumeLesson(flat, d.progress ?? {}))?.id ?? null);
-        setState("ready");
-      })
-      .catch((e) => {
-        if (e instanceof LearnApiError && e.status === 401) setState("auth");
-        else if (learnErrorCode(e) === "account_blocked") {
-          // A suspended account is not "use a code": nothing on this page would let them in.
-          setErrorLine(learnError(e, t));
-          setState("error");
-        } else if (e instanceof LearnApiError && e.status === 403) {
-          setState("locked");
-          setDoor(null);
-          learnCourse(academy, slug)
-            .then((c) => setDoor(lockedDoor(c.course)))
-            .catch(() => setDoor("page"));
-        } else {
-          setErrorLine(learnError(e, t));
-          setState("error");
-        }
-      });
-  }, [academy, slug, t]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const lessons = useMemo(() => lessonsOf(data?.sections ?? []), [data]);
-  const current: LearnLesson | undefined = useMemo(
-    () => lessons.find((l) => l.id === currentId),
-    [lessons, currentId],
-  );
-  const index = current ? lessons.findIndex((l) => l.id === current.id) : -1;
-  const previousLesson = index > 0 ? lessons[index - 1] : undefined;
-  const nextLesson = index >= 0 ? lessons[index + 1] : undefined;
-  const done = useMemo(() => completedCount(lessons, progress), [lessons, progress]);
-  const pct = lessons.length > 0 ? Math.round((done / lessons.length) * 100) : 0;
-  const currentDone = current ? progress[current.id]?.status === "COMPLETED" : false;
-
-  /** Writes one lesson's progress through, keeping the local map in step with the server's answer. */
-  const save = useCallback(
-    async (lessonId: string, input: { position_seconds?: number; completed?: boolean }) => {
-      try {
-        const res = await learnSaveProgress(academy, lessonId, input);
-        if (res.certificate) setCertificate(res.certificate.serial);
-      } catch {
-        /* keep the UI responsive; a failed save just leaves the lesson un-ticked */
-      }
-    },
-    [academy],
-  );
-
-  const setCompleted = useCallback(
-    (lesson: LearnLesson, completed: boolean) => {
-      setProgress((p) => ({
-        ...p,
-        [lesson.id]: {
-          status: completed ? "COMPLETED" : "IN_PROGRESS",
-          position_seconds: p[lesson.id]?.position_seconds ?? 0,
-          completed_at: p[lesson.id]?.completed_at ?? null,
-        },
-      }));
-      void save(lesson.id, { completed });
-    },
-    [save],
-  );
-
-  /** Moves to a lesson, flushing the outgoing one's resume point and following the URL along. */
-  const goTo = useCallback(
-    (lesson: LearnLesson) => {
-      const flush = pending.current;
-      if (flush && flush.lessonId !== lesson.id) {
-        void save(flush.lessonId, { position_seconds: Math.floor(flush.position) });
-        pending.current = null;
-      }
-      requestedRef.current = lesson.id;
-      navigated.current = true;
-      setCurrentId(lesson.id);
+  const player = usePlayer(slug, {
+    onMove: () => {
       setMobileList(false);
       setTab("overview");
-      window.history.replaceState(null, "", `?lesson=${lesson.id}`);
-      document.querySelector("#lesson-stage")?.scrollIntoView({ block: "start" });
     },
-    [save],
-  );
-
-  const advance = useCallback(() => {
-    if (nextLesson) goTo(nextLesson);
-  }, [nextLesson, goTo]);
-
-  /** The media reported a position: remember it, and tick the lesson off once it's effectively done. */
-  const onTime = useCallback(
-    (position: number, duration: number) => {
-      if (!current) return;
-      pending.current = { lessonId: current.id, position };
-      void save(current.id, { position_seconds: Math.floor(position) });
-      if (duration > 0 && position / duration >= COMPLETE_AT && !currentDone) {
-        setCompleted(current, true);
-      }
-    },
-    [current, currentDone, save, setCompleted],
-  );
-
-  const onEnded = useCallback(() => {
-    if (!current) return;
-    if (!currentDone) setCompleted(current, true);
-    if (autoplay) advance();
-  }, [current, currentDone, autoplay, setCompleted, advance]);
-
-  // Last resume point on the way out (tab close is best-effort; the 10s cadence covers the rest).
-  useEffect(
-    () => () => {
-      const flush = pending.current;
-      if (flush)
-        void learnSaveProgress(academy, flush.lessonId, {
-          position_seconds: Math.floor(flush.position),
-        }).catch(() => undefined);
-    },
-    [academy],
-  );
-
-  const toggleAutoplay = () => {
-    setAutoplay((v) => {
-      window.localStorage.setItem(AUTOPLAY_KEY, v ? "off" : "on");
-      return !v;
-    });
-  };
+  });
+  const {
+    state,
+    door,
+    load,
+    errorLine,
+    course,
+    sections,
+    lessons,
+    progress,
+    current,
+    currentId,
+    index,
+    previousLesson,
+    nextLesson,
+    done,
+    pct,
+    currentDone,
+    finished,
+    certificate,
+    isMedia,
+    setCompleted,
+    goTo,
+    autoplay,
+    toggleAutoplay,
+  } = player;
 
   if (state === "auth") {
     return (
@@ -274,17 +132,7 @@ export default function WatchPage() {
         }
         onClick={
           door === "free"
-            ? () => {
-                learnEnrollFree(academy, slug)
-                  .then(() => {
-                    void refresh();
-                    load();
-                  })
-                  .catch((e) => {
-                    setErrorLine(learnError(e, t, t("course.enrollFailed")));
-                    setState("error");
-                  });
-              }
+            ? player.joinFree
             : door === "redeem"
               ? openRedeem
               : () => router.push(`/learn/${academy}/c/${slug}`)
@@ -302,7 +150,7 @@ export default function WatchPage() {
       </div>
     );
   }
-  if (state === "error" || !data) {
+  if (state === "error" || !course) {
     return (
       <p className="text-muted-foreground px-4 py-24 text-center text-sm">
         {errorLine ?? t("errors.generic")}
@@ -310,25 +158,13 @@ export default function WatchPage() {
     );
   }
 
-  const finished = lessons.length > 0 && done === lessons.length;
-  const isMedia = current ? MEDIA_TYPES.has(current.type) : false;
-
   const stage = current ? (
-    <LessonContent
-      key={current.id}
-      lesson={current}
-      academy={academy}
-      startAt={progress[current.id]?.position_seconds}
-      autoPlay={autoplay && navigated.current}
-      onTime={onTime}
-      onEnded={onEnded}
-      onComplete={load}
-    />
+    <LessonContent key={current.id} lesson={current} academy={academy} {...player.playback} />
   ) : null;
 
   const curriculum = (
     <Curriculum
-      sections={data.sections}
+      sections={sections}
       progress={progress}
       currentId={currentId}
       onPick={goTo}
@@ -348,9 +184,7 @@ export default function WatchPage() {
             className="text-muted-foreground hover:text-foreground inline-flex min-w-0 items-center gap-2 text-sm transition-colors"
           >
             <ChevronLeft className="size-4 shrink-0 rtl:rotate-180" aria-hidden />
-            <span className="max-w-[40vw] truncate font-semibold sm:max-w-xs">
-              {data.course.title}
-            </span>
+            <span className="max-w-[40vw] truncate font-semibold sm:max-w-xs">{course.title}</span>
           </Link>
 
           <div className="ms-auto flex items-center gap-2 sm:gap-3">
@@ -436,18 +270,7 @@ export default function WatchPage() {
                     key={current.id}
                     academy={academy}
                     lesson={current}
-                    onPassed={(res) => {
-                      // The server already ticked the lesson off on the pass — mirror it, no save.
-                      setProgress((p) => ({
-                        ...p,
-                        [current.id]: {
-                          status: "COMPLETED",
-                          position_seconds: p[current.id]?.position_seconds ?? 0,
-                          completed_at: p[current.id]?.completed_at ?? new Date().toISOString(),
-                        },
-                      }));
-                      if (res.certificate) setCertificate(res.certificate.serial);
-                    }}
+                    onPassed={(result) => player.passedQuestions(current, result)}
                   />
                 )}
 
@@ -455,8 +278,7 @@ export default function WatchPage() {
                   tab={tab}
                   setTab={setTab}
                   lesson={current}
-                  academy={academy}
-                  courseDescription={data.course.description}
+                  courseDescription={course.description}
                 />
 
                 <nav className="mt-8 flex items-center justify-between gap-3 border-t pt-5">
@@ -615,13 +437,11 @@ function LessonTabs({
   tab,
   setTab,
   lesson,
-  academy,
   courseDescription,
 }: {
   tab: "overview" | "notes";
   setTab: (t: "overview" | "notes") => void;
   lesson: LearnLesson;
-  academy: string;
   courseDescription: string | null;
 }) {
   const t = useTranslations("learn");
@@ -662,7 +482,7 @@ function LessonTabs({
             )}
           </div>
         ) : (
-          <LessonNotes academy={academy} lessonId={lesson.id} />
+          <LessonNotes lessonId={lesson.id} />
         )}
       </div>
     </div>
@@ -673,40 +493,21 @@ function LessonTabs({
  * Personal notes, kept in this browser. Deliberately local: there is no notes endpoint, and a
  * textarea that silently drops what you typed is worse than one that is honest about where it lives.
  */
-function LessonNotes({ academy, lessonId }: { academy: string; lessonId: string }) {
+function LessonNotes({ lessonId }: { lessonId: string }) {
   const t = useTranslations("learn");
-  const key = `lms_notes_${academy}_${lessonId}`;
-  const [value, setValue] = useState("");
-  const [saved, setSaved] = useState(false);
-
-  useEffect(() => {
-    setValue(window.localStorage.getItem(key) ?? "");
-    setSaved(false);
-  }, [key]);
-
-  useEffect(() => {
-    const id = window.setTimeout(() => {
-      if (value) window.localStorage.setItem(key, value);
-      else window.localStorage.removeItem(key);
-      setSaved(true);
-    }, 600);
-    return () => window.clearTimeout(id);
-  }, [key, value]);
+  const { value, change, saved } = useLessonNotes(lessonId);
 
   return (
     <div className="space-y-2">
       <textarea
         value={value}
-        onChange={(e) => {
-          setSaved(false);
-          setValue(e.target.value);
-        }}
+        onChange={(e) => change(e.target.value)}
         rows={6}
         placeholder={t("player.notesPlaceholder")}
         className="border-input bg-card focus-visible:border-ring focus-visible:ring-ring/40 w-full rounded-xl border p-4 text-sm leading-relaxed outline-none transition-shadow focus-visible:ring-4"
       />
       <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-        {saved && value ? <Check className="size-3.5" aria-hidden /> : null}
+        {saved ? <Check className="size-3.5" aria-hidden /> : null}
         {t("player.notesHint")}
       </p>
     </div>

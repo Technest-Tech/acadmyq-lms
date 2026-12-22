@@ -4,12 +4,15 @@ import type Hls from "hls.js";
 import { CircleAlert, Download, FileText, Loader2, Lock } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useLearnLook } from "@/components/learn/context";
+import { LearnLessonFile, LearnLessonText, LearnStageNote } from "@/components/learn/new/lesson";
 import { YoutubePlayer } from "@/components/learn/youtube-player";
 import {
   LearnApiError,
   learnPlayback,
   learnPreviewPlayback,
   type LearnLesson,
+  type LearnQuizResult,
 } from "@/lib/learn-api";
 import { QuizRunner } from "./quiz-runner";
 
@@ -19,6 +22,9 @@ import { QuizRunner } from "./quiz-runner";
  * Playable lessons (uploaded video/audio) also report where the learner got to, so the player can
  * save a resume point and tick the lesson off once it has effectively been watched — the behaviour
  * every course platform has, and the reason `position_seconds` exists in the API.
+ *
+ * One file for both looks: what plays, and when, is the same; `useLearnLook()` only picks how a
+ * lesson that is text, a file, or not playable is drawn (components/learn/new/lesson.tsx).
  */
 
 export interface LessonPlaybackProps {
@@ -71,6 +77,13 @@ export function playbackErrorKey(error: unknown): PlaybackErrorKey {
   }
 }
 
+/** Refusals that asking again can clear. The others stay until someone does something else. */
+const RETRY_HELPS: ReadonlySet<PlaybackErrorKey> = new Set([
+  "errors.generic",
+  "player.processing",
+  "player.tooMany",
+]);
+
 export function LessonContent({
   lesson,
   academy,
@@ -89,14 +102,17 @@ export function LessonContent({
    * plays through the enrolled player.
    */
   previewOf?: string;
-  onComplete?: () => void;
+  /** The lesson was a quiz, and it was passed. */
+  onComplete?: (result: LearnQuizResult) => void;
 } & LessonPlaybackProps) {
   const t = useTranslations("learn");
+  const isNew = useLearnLook() === "new";
 
   // A quiz carries its own content (the questions) and completes itself on a pass.
   if (lesson.type === "QUIZ") {
     // Its questions and attempts belong to an enrolled learner, so a preview only says so.
     if (previewOf !== undefined) {
+      if (isNew) return <LearnStageNote icon={Lock}>{t("player.previewQuiz")}</LearnStageNote>;
       return (
         <div className="text-muted-foreground flex flex-col items-center gap-2 rounded-xl border border-dashed py-16 text-sm">
           <Lock className="size-5 opacity-50" />
@@ -109,6 +125,7 @@ export function LessonContent({
         academy={academy}
         lessonId={lesson.id}
         onPassed={onComplete}
+        solid
       />
     );
   }
@@ -121,6 +138,7 @@ export function LessonContent({
     uploaded;
 
   if (!hasContent) {
+    if (isNew) return <LearnStageNote icon={Lock}>{t("player.locked")}</LearnStageNote>;
     return (
       <div className="text-muted-foreground flex flex-col items-center gap-2 rounded-xl border border-dashed py-16 text-sm">
         <Lock className="size-5 opacity-50" />
@@ -148,6 +166,13 @@ export function LessonContent({
     // A video that failed stays failed until the trainer retries it: say it is unavailable, not
     // "still processing" for ever. The reason it failed is the trainer's to read, never shown here.
     if (lesson.media_status === "FAILED") {
+      if (isNew) {
+        return (
+          <LearnStageNote icon={CircleAlert} role="status">
+            {t("player.failed")}
+          </LearnStageNote>
+        );
+      }
       return (
         <div
           role="status"
@@ -159,6 +184,13 @@ export function LessonContent({
       );
     }
     if (lesson.media_status && lesson.media_status !== "READY") {
+      if (isNew) {
+        return (
+          <LearnStageNote busy role="status">
+            {t("player.processing")}
+          </LearnStageNote>
+        );
+      }
       return (
         <div className="text-muted-foreground flex items-center gap-2 rounded-xl border border-dashed p-4 text-sm">
           <Loader2 className="size-4 animate-spin" />
@@ -193,6 +225,7 @@ export function LessonContent({
   }
 
   if (lesson.type === "PDF" && lesson.attachment_path) {
+    if (isNew) return <LearnLessonFile href={lesson.attachment_path} />;
     return (
       <a
         href={lesson.attachment_path}
@@ -210,6 +243,7 @@ export function LessonContent({
   }
 
   if (lesson.type === "TEXT" && lesson.body != null) {
+    if (isNew) return <LearnLessonText>{lesson.body}</LearnLessonText>;
     return (
       <div className="prose prose-sm max-w-none text-sm leading-relaxed whitespace-pre-wrap">
         {lesson.body}
@@ -243,6 +277,8 @@ function UploadedMedia({
   const t = useTranslations("learn");
   const [playback, setPlayback] = useState<Playback | null>(null);
   const [error, setError] = useState<PlaybackErrorKey | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const isNew = useLearnLook() === "new";
 
   useEffect(() => {
     let active = true;
@@ -261,9 +297,20 @@ function UploadedMedia({
     return () => {
       active = false;
     };
-  }, [academy, lesson.id, previewOf]);
+  }, [academy, lesson.id, previewOf, attempt]);
 
   if (error) {
+    if (isNew) {
+      return (
+        <LearnStageNote
+          icon={CircleAlert}
+          role="alert"
+          onRetry={RETRY_HELPS.has(error) ? () => setAttempt((n) => n + 1) : undefined}
+        >
+          {t(error)}
+        </LearnStageNote>
+      );
+    }
     return (
       <div
         role="alert"
@@ -275,6 +322,7 @@ function UploadedMedia({
   }
 
   if (playback === null) {
+    if (isNew) return <LearnStageNote busy />;
     return (
       <div className="text-muted-foreground flex aspect-video w-full items-center justify-center rounded-xl border border-dashed text-sm">
         <Loader2 className="size-5 animate-spin" />

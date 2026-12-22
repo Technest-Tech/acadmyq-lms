@@ -12,6 +12,7 @@ import {
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LessonPlaybackProps } from "@/app/learn/[academy]/lesson-content";
+import { useLearnLook } from "@/components/learn/context";
 import { cn } from "@/lib/utils";
 
 /**
@@ -116,6 +117,51 @@ function formatTime(seconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
 }
 
+// ── the two looks ────────────────────────────────────────────────────────────
+
+/**
+ * Classes only: what the player does is the same in both. The new look's controls are 40px targets
+ * in white, because a trainer's colour can be anything and these sit on black.
+ */
+const PAINT = {
+  classic: {
+    frame:
+      "group relative aspect-video w-full overflow-hidden rounded-xl bg-black select-none",
+    poster:
+      "bg-primary flex size-16 items-center justify-center rounded-full shadow-xl transition-transform hover:scale-105",
+    posterIcon: "size-7 translate-x-0.5 fill-white text-white",
+    button: "shrink-0 transition-transform hover:scale-110",
+    mute: "hidden shrink-0 transition-transform hover:scale-110 sm:block",
+    bar: "group/bar relative h-1.5 flex-1 cursor-pointer rounded-full bg-white/30",
+    played: "bg-primary absolute inset-y-0 left-0 rounded-full",
+    thumb:
+      "bg-primary absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-0 transition-opacity group-hover/bar:opacity-100",
+    rate: "rounded px-1.5 py-0.5 text-xs font-bold tabular-nums transition-colors hover:bg-white/20",
+    rateOption:
+      "block w-full px-3 py-1.5 text-right font-semibold tabular-nums transition-colors hover:bg-white/10",
+    ratePicked: "text-primary",
+  },
+  new: {
+    frame:
+      "learn-focus learn-on-photo group relative aspect-video w-full overflow-hidden rounded-xl bg-black select-none",
+    poster:
+      "bg-learn-brand text-learn-on-brand flex size-18 items-center justify-center rounded-full transition-transform hover:scale-105",
+    posterIcon: "size-8 translate-x-0.5 fill-current",
+    button:
+      "learn-focus learn-on-photo flex size-10 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/20",
+    mute: "learn-focus learn-on-photo hidden size-10 shrink-0 items-center justify-center rounded-lg transition-colors hover:bg-white/20 sm:flex",
+    // The bar is thin to look at and 40px to press.
+    bar: "group/bar relative h-1.5 flex-1 cursor-pointer rounded-full bg-white/35 before:absolute before:inset-x-0 before:-inset-y-4",
+    played: "absolute inset-y-0 left-0 rounded-full bg-white",
+    thumb:
+      "absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white",
+    rate: "learn-focus learn-on-photo flex h-10 min-w-10 items-center justify-center rounded-lg px-1.5 text-sm font-bold tabular-nums transition-colors hover:bg-white/20",
+    rateOption:
+      "block w-full px-3 py-2.5 text-right font-semibold tabular-nums transition-colors hover:bg-white/10",
+    ratePicked: "bg-white/20 text-white",
+  },
+} as const;
+
 // ── component ────────────────────────────────────────────────────────────────
 
 export function YoutubePlayer({
@@ -127,6 +173,7 @@ export function YoutubePlayer({
   onEnded,
 }: { videoId: string; title: string } & LessonPlaybackProps) {
   const t = useTranslations("learn.player");
+  const paint = PAINT[useLearnLook()];
 
   const containerRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
@@ -344,7 +391,7 @@ export function YoutubePlayer({
   return (
     <div
       ref={containerRef}
-      className="group relative aspect-video w-full overflow-hidden rounded-xl bg-black select-none"
+      className={paint.frame}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={onKeyDown}
       tabIndex={0}
@@ -365,9 +412,9 @@ export function YoutubePlayer({
             className="size-full object-cover"
           />
           <span className="absolute inset-0 flex items-center justify-center bg-black/25 transition-colors hover:bg-black/15">
-            <span className="bg-primary flex size-16 items-center justify-center rounded-full shadow-xl transition-transform hover:scale-105">
+            <span className={paint.poster}>
               <Play
-                className="size-7 translate-x-0.5 fill-white text-white"
+                className={paint.posterIcon}
                 aria-hidden
               />
             </span>
@@ -413,7 +460,7 @@ export function YoutubePlayer({
               type="button"
               onClick={toggle}
               aria-label={playing ? t("pause") : t("play")}
-              className="shrink-0 transition-transform hover:scale-110"
+              className={paint.button}
             >
               {playing ? (
                 <Pause className="size-6 fill-white" aria-hidden />
@@ -430,14 +477,14 @@ export function YoutubePlayer({
               aria-valuemax={Math.round(duration)}
               aria-valuenow={Math.round(current)}
               onClick={seekFromEvent}
-              className="group/bar relative h-1.5 flex-1 cursor-pointer rounded-full bg-white/30"
+              className={paint.bar}
             >
               <div
-                className="bg-primary absolute inset-y-0 left-0 rounded-full"
+                className={paint.played}
                 style={{ width: `${progress}%` }}
               />
               <span
-                className="bg-primary absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full opacity-0 transition-opacity group-hover/bar:opacity-100"
+                className={paint.thumb}
                 style={{ left: `${progress}%` }}
                 aria-hidden
               />
@@ -451,7 +498,7 @@ export function YoutubePlayer({
               type="button"
               onClick={toggleMute}
               aria-label={muted ? t("unmute") : t("mute")}
-              className="hidden shrink-0 transition-transform hover:scale-110 sm:block"
+              className={paint.mute}
             >
               {muted ? (
                 <VolumeX className="size-5" aria-hidden />
@@ -465,7 +512,7 @@ export function YoutubePlayer({
                 type="button"
                 onClick={() => setRatesOpen((v) => !v)}
                 aria-label={t("speed")}
-                className="rounded px-1.5 py-0.5 text-xs font-bold tabular-nums transition-colors hover:bg-white/20"
+                className={paint.rate}
               >
                 {rate}×
               </button>
@@ -485,8 +532,8 @@ export function YoutubePlayer({
                         type="button"
                         onClick={() => changeRate(r)}
                         className={cn(
-                          "block w-full px-3 py-1.5 text-right font-semibold tabular-nums transition-colors hover:bg-white/10",
-                          r === rate ? "text-primary" : "text-white",
+                          paint.rateOption,
+                          r === rate ? paint.ratePicked : "text-white",
                         )}
                       >
                         {r}×
@@ -501,7 +548,7 @@ export function YoutubePlayer({
               type="button"
               onClick={toggleFullscreen}
               aria-label={fullscreen ? t("exitFullscreen") : t("fullscreen")}
-              className="shrink-0 transition-transform hover:scale-110"
+              className={paint.button}
             >
               {fullscreen ? (
                 <Minimize className="size-5" aria-hidden />

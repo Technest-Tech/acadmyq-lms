@@ -405,6 +405,8 @@ export interface LearnCourseDetail {
     subtitle: string | null;
     description: string | null;
     cover_image_path: string | null;
+    /** Player payload only: false once the trainer took it off the site, so it has no page there. */
+    on_site?: boolean;
     /** Sales-page facts — absent from the player payload, which sells nothing. */
     learner_count?: number;
     published_at?: string | null;

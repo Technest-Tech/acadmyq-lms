@@ -2,15 +2,9 @@
 
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
-import { learnError } from "@/components/learn/learn-errors";
-import {
-  learnErrorCode,
-  learnQuiz,
-  learnSubmitQuiz,
-  type LearnQuizPayload,
-  type LearnQuizResult,
-} from "@/lib/learn-api";
+import { useLearnLook } from "@/components/learn/context";
+import { LearnQuiz } from "@/components/learn/new/quiz";
+import { showQuizNotice, useQuiz, type QuizProps } from "@/components/learn/use-quiz";
 import { cn } from "@/lib/utils";
 
 /**
@@ -18,81 +12,22 @@ import { cn } from "@/lib/utils";
  * learner's choices, and submits for server-side grading. On a pass it calls `onPassed` so the player
  * refreshes progress (the lesson flips to COMPLETED, and the course may issue a certificate).
  * Runs both a QUIZ lesson and the optional questions under any other lesson.
+ *
+ * What it knows and does is `useQuiz`; this is the classic drawing of it, and `LearnQuiz` the course
+ * platform's, where `solid` says that sending the answers is the one thing the page is for.
  */
-export function QuizRunner({
-  academy,
-  lessonId,
-  onPassed,
-}: {
-  academy: string;
-  lessonId: string;
-  onPassed?: (result: LearnQuizResult) => void;
-}) {
+export function QuizRunner({ solid, ...props }: QuizProps & { solid?: boolean }) {
+  return useLearnLook() === "new" ? (
+    <LearnQuiz {...props} solid={solid} />
+  ) : (
+    <ClassicQuiz {...props} />
+  );
+}
+
+function ClassicQuiz(props: QuizProps) {
   const t = useTranslations("learn.quiz");
-  // Refusals are read from the whole learner namespace: their lines live under `learn.errors`.
-  const tLearn = useTranslations("learn");
-  const [data, setData] = useState<LearnQuizPayload | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<Record<string, string[]>>({});
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<LearnQuizResult | null>(null);
-  /** Said above the questions when the quiz opened again by itself. */
-  const [notice, setNotice] = useState<string | null>(null);
-
-  function load() {
-    setNotice(null);
-    setResult(null);
-    setSelected({});
-    setError(null);
-    setData(null);
-    learnQuiz(academy, lessonId)
-      .then(setData)
-      .catch((e) => setError(learnError(e, tLearn, t("error"))));
-  }
-
-  useEffect(load, [academy, lessonId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function choose(questionId: string, optionId: string, type: string) {
-    setSelected((s) => {
-      const current = s[questionId] ?? [];
-      if (type === "MULTIPLE") {
-        return {
-          ...s,
-          [questionId]: current.includes(optionId)
-            ? current.filter((id) => id !== optionId)
-            : [...current, optionId],
-        };
-      }
-      return { ...s, [questionId]: [optionId] };
-    });
-  }
-
-  async function submit() {
-    if (!data) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const answers = data.questions.map((q) => ({
-        question_id: q.id,
-        selected_option_ids: selected[q.id] ?? [],
-      }));
-      const res = await learnSubmitQuiz(academy, lessonId, answers);
-      setResult(res);
-      if (res.passed) onPassed?.(res);
-    } catch (e) {
-      const line = learnError(e, tLearn, t("error"));
-      if (learnErrorCode(e) === "quiz_changed") {
-        // The trainer saved the quiz meanwhile: the questions on screen are gone, and sending them
-        // again can only be refused again. Open the new ones, and say why they are different.
-        load();
-        setNotice(line);
-      } else {
-        setError(line);
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { data, error, notice, load, result, selected, choose, submit, attemptsLeft, ...quiz } =
+    useQuiz(props);
 
   if (error && !data) {
     return <div className="rounded-xl border border-dashed p-4 text-sm text-red-600">{error}</div>;
@@ -101,13 +36,8 @@ export function QuizRunner({
     return <div className="text-muted-foreground rounded-xl border border-dashed p-6 text-sm">…</div>;
   }
 
-  const answeredAll = data.questions.every((q) => (selected[q.id] ?? []).length > 0);
-  const attemptsLeft =
-    data.quiz.max_attempts === null ? null : data.quiz.max_attempts - data.quiz.attempts_used;
-
   // ── result screen ──
   if (result) {
-    const canRetry = !result.passed && (result.max_attempts === null || result.attempts_used < result.max_attempts);
     return (
       <div className="space-y-4 rounded-xl border p-6 text-center">
         {result.passed ? (
@@ -122,7 +52,7 @@ export function QuizRunner({
         {result.certificate && (
           <p className="text-sm font-medium text-emerald-600">{t("certificateEarned")}</p>
         )}
-        {canRetry && (
+        {quiz.canRetry && (
           <button
             type="button"
             onClick={load}
@@ -157,8 +87,7 @@ export function QuizRunner({
       {notice && (
         <p
           role="status"
-          // They were at the button under the last question; the new ones start up here.
-          ref={(node) => node?.scrollIntoView?.({ block: "center" })}
+          ref={showQuizNotice}
           className="bg-muted rounded-xl p-4 text-sm leading-relaxed"
         >
           {notice}
@@ -176,7 +105,7 @@ export function QuizRunner({
           </p>
           <ul className="space-y-1.5">
             {q.options.map((o) => {
-              const isSel = (selected[q.id] ?? []).includes(o.id);
+              const isSel = selected(q.id, o.id);
               return (
                 <li key={o.id}>
                   <label
@@ -206,7 +135,7 @@ export function QuizRunner({
       <button
         type="button"
         onClick={submit}
-        disabled={busy || !answeredAll || attemptsLeft === 0}
+        disabled={!quiz.canSubmit}
         className="bg-primary text-primary-foreground w-full rounded-lg px-4 py-2.5 text-sm font-medium disabled:opacity-50"
       >
         {t("submit")}
