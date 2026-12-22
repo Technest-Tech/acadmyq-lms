@@ -12,7 +12,13 @@ import {
   LearnPageSkeleton,
   LearnSignInFirst,
 } from "@/components/learn/new/pay";
-import { LearnButton, LearnContainer, LearnEmpty, LearnNote } from "@/components/learn/new/ui";
+import {
+  LearnButton,
+  LearnContainer,
+  LearnEmpty,
+  LearnFailed,
+  LearnNote,
+} from "@/components/learn/new/ui";
 import { useCoursePrice } from "@/components/learn/storefront";
 import {
   METHOD_ICON,
@@ -44,16 +50,11 @@ export function LearnCheckoutPage({ kind }: { kind: "course" | "book" }) {
     if (error === null) return <LearnPageSkeleton />;
     return (
       <LearnContainer className="py-14 sm:py-20">
-        <div role="alert">
-          <LearnEmpty title={error}>
-            <LearnButton kind="outline" size="md" onClick={checkout.retry}>
-              {t("new.retry")}
-            </LearnButton>
-            <LearnButton kind="quiet" size="md" href={itemHref}>
-              {t(isBook ? "orders.backToBook" : "orders.backToCourse")}
-            </LearnButton>
-          </LearnEmpty>
-        </div>
+        <LearnFailed message={error} onRetry={checkout.retry}>
+          <LearnButton kind="quiet" size="md" href={itemHref}>
+            {t(isBook ? "orders.backToBook" : "orders.backToCourse")}
+          </LearnButton>
+        </LearnFailed>
       </LearnContainer>
     );
   }

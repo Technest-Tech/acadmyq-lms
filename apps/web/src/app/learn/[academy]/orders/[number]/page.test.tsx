@@ -7,7 +7,7 @@ import {
   type LearnOrderReceipt,
   type LearnPaymentMethod,
 } from "@/lib/learn-api";
-import { renderInSite } from "@/test/learn-site";
+import { describeBothLooks, renderInSite } from "@/test/learn-site";
 import arMessages from "../../../../../../messages/ar.json";
 import enMessages from "../../../../../../messages/en.json";
 import OrderPage from "./page";
@@ -38,6 +38,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 const AR = arMessages.learn.orders;
+/** The two looks word the same button differently. */
+const RETRY = new RegExp(`${AR.retry}|${arMessages.learn.new.retry}`);
 const EN = enMessages.learn.orders;
 const ERR = arMessages.learn.errors;
 
@@ -152,7 +154,7 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
 });
 
-describe("what the order page says at each status", () => {
+describeBothLooks("what the order page says at each status", () => {
   it("awaiting payment: it is the learner's turn, with the account and the upload box", async () => {
     await open();
 
@@ -271,9 +273,7 @@ describe("what the order page says at each status", () => {
       });
 
       expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(AR.headline[headline]);
-      expect(
-        screen.getByText(AR[line].replace("{number}", "ORD-2026-000009")),
-      ).toBeInTheDocument();
+      expect(screen.getByText(AR[line].replace("{number}", "ORD-2026-000009"))).toBeInTheDocument();
       expect(
         screen.getByRole("link", { name: AR.openOther.replace("{number}", "ORD-2026-000009") }),
       ).toHaveAttribute("href", "/learn/noor/orders/ORD-2026-000009");
@@ -372,7 +372,7 @@ describe("what the order page says at each status", () => {
   });
 });
 
-describe("sending a receipt", () => {
+describeBothLooks("sending a receipt", () => {
   it("states the size and the file types it takes", async () => {
     await open();
 
@@ -405,7 +405,10 @@ describe("sending a receipt", () => {
 
   it("sends a good file and reads the order again", async () => {
     await open();
-    api.learnUploadReceipt.mockResolvedValue({ ok: true, order: order({ status: "UNDER_REVIEW" }) });
+    api.learnUploadReceipt.mockResolvedValue({
+      ok: true,
+      order: order({ status: "UNDER_REVIEW" }),
+    });
 
     const file = chooseFile("transfer.png");
     fireEvent.click(screen.getByRole("button", { name: AR.submitReceipt }));
@@ -430,9 +433,7 @@ describe("sending a receipt", () => {
     chooseFile("transfer.png");
     fireEvent.click(screen.getByRole("button", { name: AR.submitReceipt }));
 
-    expect(
-      await screen.findByText(ERR.receiptTooLarge.replace("{max}", "8")),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(ERR.receiptTooLarge.replace("{max}", "8"))).toBeInTheDocument();
     expect(screen.queryByText(/must not be larger/)).not.toBeInTheDocument();
   });
 
@@ -465,7 +466,7 @@ describe("sending a receipt", () => {
   });
 });
 
-describe("cancelling an order", () => {
+describeBothLooks("cancelling an order", () => {
   it("asks first, and warns someone whose receipt is being reviewed", async () => {
     await open({ order: { status: "UNDER_REVIEW" }, receipts: [receipt()] });
 
@@ -487,7 +488,9 @@ describe("cancelling an order", () => {
     expect(screen.getByText(AR.cancelWarn)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: AR.cancelYes }));
 
-    await waitFor(() => expect(api.learnCancelOrder).toHaveBeenCalledWith("noor", "ORD-2026-000007"));
+    await waitFor(() =>
+      expect(api.learnCancelOrder).toHaveBeenCalledWith("noor", "ORD-2026-000007"),
+    );
     await waitFor(() => expect(api.learnOrder).toHaveBeenCalledTimes(2));
   });
 
@@ -507,7 +510,7 @@ describe("cancelling an order", () => {
   });
 });
 
-describe("an order that cannot be read", () => {
+describeBothLooks("an order that cannot be read", () => {
   it("says it was not found, and leads to the list", async () => {
     api.learnOrder.mockRejectedValue(
       new LearnApiError(404, "Order not found.", { code: "order_not_found" }),
@@ -515,7 +518,10 @@ describe("an order that cannot be read", () => {
     renderInSite(<OrderPage />, { locale: "ar", value: { learner: LEARNER } });
 
     expect(await screen.findByText(AR.notFound)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: AR.title })).toHaveAttribute("href", "/learn/noor/orders");
+    expect(screen.getByRole("link", { name: AR.title })).toHaveAttribute(
+      "href",
+      "/learn/noor/orders",
+    );
   });
 
   it("does not call a dropped connection a missing order", async () => {
@@ -524,6 +530,45 @@ describe("an order that cannot be read", () => {
 
     expect(await screen.findByText(ERR.network)).toBeInTheDocument();
     expect(screen.queryByText(AR.notFound)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: AR.retry })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: RETRY })).toBeInTheDocument();
+  });
+});
+
+describe("the order page, what the new look adds", () => {
+  const show = (value = {}) =>
+    renderInSite(<OrderPage />, {
+      locale: "ar",
+      value: { look: "new", learner: LEARNER, ...value },
+    });
+
+  it("moves to the new answer when the order changes under the button that was pressed", async () => {
+    api.learnOrder.mockResolvedValueOnce(answer());
+    api.learnOrder.mockResolvedValue(
+      answer({ order: { status: "UNDER_REVIEW" }, receipts: [receipt()] }),
+    );
+    api.learnUploadReceipt.mockResolvedValue({ ok: true });
+    show();
+    await screen.findByText(AR.headline.AWAITING_PAYMENT);
+    // Opening the page moves nobody anywhere.
+    expect(screen.getByRole("heading", { level: 1 })).not.toHaveFocus();
+
+    chooseFile("transfer.png");
+    fireEvent.click(screen.getByRole("button", { name: AR.submitReceipt }));
+
+    const heading = await screen.findByRole("heading", { name: AR.headline.UNDER_REVIEW });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it("puts the amount beside the account it goes to", async () => {
+    api.learnOrder.mockResolvedValue(answer());
+    show();
+    const payTo = await screen.findByRole("heading", { name: AR.payTo });
+    expect(payTo.parentElement).toHaveTextContent(/٢٥٠/);
+  });
+
+  it("leaves a way to sign in after the window was closed", () => {
+    show({ learner: null });
+    expect(screen.getByRole("button", { name: arMessages.learn.auth.signIn })).toBeInTheDocument();
+    expect(api.learnOrder).not.toHaveBeenCalled();
   });
 });

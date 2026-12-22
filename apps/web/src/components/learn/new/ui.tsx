@@ -262,7 +262,7 @@ export function LearnChip({
   className,
   children,
 }: {
-  tone?: "neutral" | "accent" | "ok" | "onPhoto";
+  tone?: "neutral" | "accent" | "ok" | "bad" | "onPhoto";
   icon?: LucideIcon;
   className?: string;
   children: ReactNode;
@@ -274,6 +274,7 @@ export function LearnChip({
         tone === "neutral" && "bg-learn-sunken text-learn-muted",
         tone === "accent" && "bg-learn-tint text-learn-accent",
         tone === "ok" && "bg-learn-ok-tint text-learn-ok",
+        tone === "bad" && "bg-learn-bad-tint text-learn-bad",
         // On a cover: its own white ground, so it reads whatever the picture is.
         tone === "onPhoto" && "bg-learn-ground text-learn-ink",
         className,
@@ -340,15 +341,30 @@ export function LearnEmpty({
   );
 }
 
-/** It did not load: say so in the site's words and offer the one thing that helps. */
-export function LearnFailed({ onRetry }: { onRetry: () => void }) {
+/**
+ * It did not load: say so in the site's words and offer the one thing that helps. `message` is for
+ * a page that knows why (learn-errors.ts); `children` for a second way onward.
+ */
+export function LearnFailed({
+  onRetry,
+  message,
+  children,
+}: {
+  onRetry: () => void;
+  message?: string;
+  children?: ReactNode;
+}) {
   const t = useTranslations("learn");
   return (
     <div role="alert">
-      <LearnEmpty title={t("new.loadFailed")} hint={t("new.loadFailedHint")}>
+      <LearnEmpty
+        title={message ?? t("new.loadFailed")}
+        hint={message === undefined ? t("new.loadFailedHint") : undefined}
+      >
         <LearnButton kind="outline" size="md" icon={RotateCw} onClick={onRetry}>
           {t("new.retry")}
         </LearnButton>
+        {children}
       </LearnEmpty>
     </div>
   );

@@ -3,18 +3,11 @@
 import { ArrowRight, Bell, Loader2, Receipt, ShoppingBag } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
-import { useLearn, useLearnHref } from "@/components/learn/context";
-import { learnError } from "@/components/learn/learn-errors";
+import { useLearn, useLearnHref, useLearnLook } from "@/components/learn/context";
+import { LearnOrders } from "@/components/learn/new/orders";
 import { Container, CtaButton, PageHero } from "@/components/learn/sections";
-import {
-  LEARN_NOTIFICATIONS_READ_EVENT,
-  learnMarkNotificationsRead,
-  learnNotifications,
-  learnOrders,
-  type LearnNotification,
-  type LearnOrder,
-} from "@/lib/learn-api";
+import { isUnfinished, useMyOrders, useOrderNotice } from "@/components/learn/use-orders";
+import type { LearnNotification } from "@/lib/learn-api";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { OrderStatusPill } from "./status-pill";
@@ -25,49 +18,21 @@ import { OrderStatusPill } from "./status-pill";
  * It is also where the academy's decisions are read (docs/lms/10 §5): the header's count on
  * "My orders" leads here, so this page lists what moved (a receipt received, an approval, a refusal
  * with its reason, a refund), each line leading to its order, and marks them read once shown. The
- * lines are written here from the notice's TYPE: the title the API stores is an English sentence.
+ * lines are written from the notice's TYPE: the title the API stores is an English sentence.
+ *
+ * What is loaded and marked read is `useMyOrders`; this file is the classic drawing of it,
+ * components/learn/new/orders.tsx the course platform's.
  */
 export default function MyOrdersPage() {
+  return useLearnLook() === "new" ? <LearnOrders /> : <ClassicOrders />;
+}
+
+function ClassicOrders() {
   const t = useTranslations("learn");
   const locale = useLocale();
   const href = useLearnHref();
-  const { academy, learner, loading, openAuth } = useLearn();
-
-  const [orders, setOrders] = useState<LearnOrder[] | null>(null);
-  const [notices, setNotices] = useState<LearnNotification[]>([]);
-  /** The list could not be read. Not the same as having no orders, and never shown as that. */
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
-
-  useEffect(() => {
-    if (!loading && learner === null) openAuth("login");
-  }, [loading, learner, openAuth]);
-
-  useEffect(() => {
-    if (learner === null) return;
-    learnOrders(academy)
-      .then((r) => {
-        setOrders(r.orders);
-        setLoadError(null);
-      })
-      .catch((e) => setLoadError(learnError(e, t)));
-  }, [academy, learner, reloadToken, t]);
-
-  useEffect(() => {
-    if (learner === null) return;
-    learnNotifications(academy)
-      .then((r) => {
-        setNotices(r.notifications);
-        if (r.unread === 0) return;
-        // They are on the page now. What was new stays marked as new until the next visit; the
-        // header's count is told to clear at once.
-        learnMarkNotificationsRead(academy)
-          .then(() => window.dispatchEvent(new Event(LEARN_NOTIFICATIONS_READ_EVENT)))
-          .catch(() => undefined);
-      })
-      // The orders below still say where everything stands; the updates are a convenience.
-      .catch(() => undefined);
-  }, [academy, learner, reloadToken]);
+  const { learner } = useLearn();
+  const { orders, notices, loadError, retry } = useMyOrders();
 
   return (
     <>
@@ -76,14 +41,7 @@ export default function MyOrdersPage() {
         {loadError && orders === null ? (
           <div className="mx-auto max-w-md py-16 text-center">
             <p className="text-destructive text-sm">{loadError}</p>
-            <CtaButton
-              variant="outline"
-              className="mt-6"
-              onClick={() => {
-                setLoadError(null);
-                setReloadToken((n) => n + 1);
-              }}
-            >
+            <CtaButton variant="outline" className="mt-6" onClick={retry}>
               {t("orders.retry")}
             </CtaButton>
           </div>
@@ -109,7 +67,7 @@ export default function MyOrdersPage() {
                   {t("orders.noticesTitle")}
                 </h2>
                 <ul className="mt-3 space-y-2">
-                  {notices.slice(0, NOTICES_SHOWN).map((n) => (
+                  {notices.map((n) => (
                     <li key={n.id}>
                       <Notice notice={n} />
                     </li>
@@ -161,42 +119,16 @@ export default function MyOrdersPage() {
   );
 }
 
-/** Enough to cover what moved since the last visit without turning the page into a log. */
-const NOTICES_SHOWN = 5;
-
-const UNFINISHED = ["AWAITING_PAYMENT", "UNDER_REVIEW", "REJECTED"] as const;
-
-function isUnfinished(status: LearnOrder["status"]): status is (typeof UNFINISHED)[number] {
-  return (UNFINISHED as readonly string[]).includes(status);
-}
-
-const KNOWN_NOTICES = [
-  "RECEIPT_RECEIVED",
-  "ORDER_APPROVED",
-  "ORDER_REJECTED",
-  "ORDER_REFUNDED",
-] as const;
-
 /** One decision, in the site's language, leading to the order it is about. */
 function Notice({ notice }: { notice: LearnNotification }) {
   const t = useTranslations("learn");
   const locale = useLocale();
-  const href = useLearnHref();
-
-  const number = notice.data.order_number ?? "";
-  const kind = (KNOWN_NOTICES as readonly string[]).includes(notice.type)
-    ? (notice.type as (typeof KNOWN_NOTICES)[number])
-    : "other";
-  // The academy's reason for a refusal, in its own words. No other notice carries a body.
-  const reason = kind === "ORDER_REJECTED" ? (notice.body ?? notice.data.reason ?? null) : null;
-  const unread = notice.read_at === null;
+  const { text, reason, unread, href } = useOrderNotice(notice);
 
   const body = (
     <>
       <span className="min-w-0 flex-1">
-        <span className="block text-sm leading-relaxed">
-          {t(`orders.notice.${kind}`, { number, item: notice.data.course_title ?? "" })}
-        </span>
+        <span className="block text-sm leading-relaxed">{text}</span>
         {reason && (
           <span className="text-muted-foreground mt-1 block text-xs break-words whitespace-pre-line">
             {reason}
@@ -226,10 +158,10 @@ function Notice({ notice }: { notice: LearnNotification }) {
     unread ? "border-primary/40 bg-[var(--brand-soft)]" : "bg-card",
   );
 
-  return number === "" ? (
+  return href === null ? (
     <div className={classes}>{body}</div>
   ) : (
-    <Link href={href(`/orders/${number}`)} className={cn(classes, "hover:border-primary/60 transition-colors")}>
+    <Link href={href} className={cn(classes, "hover:border-primary/60 transition-colors")}>
       {body}
     </Link>
   );

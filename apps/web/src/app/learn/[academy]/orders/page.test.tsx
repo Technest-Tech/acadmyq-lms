@@ -1,12 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import {
   LEARN_NOTIFICATIONS_READ_EVENT as NOTIFICATIONS_READ_EVENT,
   type LearnNotification,
   type LearnOrder,
 } from "@/lib/learn-api";
 import { formatMoney } from "@/lib/money";
-import { renderInSite } from "@/test/learn-site";
+import { describeBothLooks, renderInSite } from "@/test/learn-site";
 import arMessages from "../../../../../messages/ar.json";
 import enMessages from "../../../../../messages/en.json";
 import MyOrdersPage from "./page";
@@ -36,6 +36,8 @@ vi.mock("next/navigation", () => ({
 }));
 
 const AR = arMessages.learn.orders;
+/** The two looks word the same button differently. */
+const RETRY = new RegExp(`${AR.retry}|${arMessages.learn.new.retry}`);
 const EN = enMessages.learn.orders;
 
 const LEARNER = { id: "l1", full_name: "منى أحمد", email: "mona@example.com", phone: null };
@@ -103,15 +105,21 @@ beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset();
 });
 
-describe("the list of orders", () => {
+describeBothLooks("the list of orders", () => {
   it("shows the amount on every row, on a phone too", async () => {
     await open();
 
     const row = screen.getByRole("link", { name: /ORD-2026-000007/ });
     // Compared as written: the formatted amount carries direction marks and a non-breaking space.
-    const amount = within(row).getByText(formatMoney({ amount: 25000, currency: "EGP" }, "ar"), {
-      normalizer: (text) => text,
-    });
+    const amount = within(row).getByText(
+      // The new look drops the zeros of a round price, the classic one writes them.
+      (text) =>
+        [false, true].some(
+          (trimZeroDecimals) =>
+            text === formatMoney({ amount: 25000, currency: "EGP" }, "ar", { trimZeroDecimals }),
+        ),
+      { normalizer: (text) => text },
+    );
     // Not hidden below the `sm` breakpoint, and never cut short.
     for (let node: HTMLElement | null = amount; node && node !== row; node = node.parentElement) {
       expect(node.className).not.toMatch(/(^|\s)hidden(\s|$)/);
@@ -142,11 +150,11 @@ describe("the list of orders", () => {
 
     expect(await screen.findByText(arMessages.learn.errors.network)).toBeInTheDocument();
     expect(screen.queryByText(AR.empty)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: AR.retry })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: RETRY })).toBeInTheDocument();
   });
 });
 
-describe("the academy's decisions", () => {
+describeBothLooks("the academy's decisions", () => {
   it("says an approval in the site's language and leads to the order", async () => {
     await open({ notifications: [notice()], unread: 1 });
 

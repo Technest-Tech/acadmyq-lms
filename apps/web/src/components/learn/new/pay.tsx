@@ -1,13 +1,30 @@
 "use client";
 
-import { ArrowLeft, Check, Copy } from "lucide-react";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Check,
+  CheckCircle2,
+  Copy,
+  Hourglass,
+  Undo2,
+  Wallet,
+  XCircle,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { useLearn, useLearnHref } from "@/components/learn/context";
-import { LearnButton, LearnContainer, LearnEmpty, LearnSkeleton } from "@/components/learn/new/ui";
+import {
+  LearnButton,
+  LearnChip,
+  LearnContainer,
+  LearnEmpty,
+  LearnSkeleton,
+} from "@/components/learn/new/ui";
 import { useCopyText } from "@/components/learn/use-checkout";
-import type { LearnPaymentMethod } from "@/lib/learn-api";
+import type { LearnOrderStatus as LearnOrderStatusName, LearnPaymentMethod } from "@/lib/learn-api";
 import { cn } from "@/lib/utils";
 
 /** The pieces checkout, the orders and the library share. */
@@ -129,5 +146,34 @@ export function LearnBackLink({ href, children }: { href: string; children: Reac
       <ArrowLeft className="size-[1.125rem] shrink-0 rtl:rotate-180" aria-hidden />
       <span className="min-w-0">{children}</span>
     </Link>
+  );
+}
+
+/** How an order's status looks, in one place, so the same state is never drawn two ways. */
+export const ORDER_LOOK: Record<
+  LearnOrderStatusName,
+  { tone: "accent" | "neutral" | "ok" | "bad"; Icon: LucideIcon }
+> = {
+  AWAITING_PAYMENT: { tone: "accent", Icon: Wallet },
+  UNDER_REVIEW: { tone: "neutral", Icon: Hourglass },
+  PAID: { tone: "ok", Icon: CheckCircle2 },
+  REJECTED: { tone: "bad", Icon: AlertCircle },
+  CANCELLED: { tone: "neutral", Icon: XCircle },
+  REFUNDED: { tone: "neutral", Icon: Undo2 },
+};
+
+export function LearnOrderStatus({
+  status,
+  className,
+}: {
+  status: LearnOrderStatusName;
+  className?: string;
+}) {
+  const t = useTranslations("learn");
+  const { tone, Icon } = ORDER_LOOK[status];
+  return (
+    <LearnChip tone={tone} icon={Icon} className={className}>
+      {t(`orders.status.${status}`)}
+    </LearnChip>
   );
 }

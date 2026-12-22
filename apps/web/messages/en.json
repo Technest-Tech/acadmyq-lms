@@ -7803,6 +7803,14 @@
         "buyer": "The order is made out to",
         "next": "What happens next",
         "step3Book": "Upload the transfer receipt; the book opens for download once it's confirmed."
+      },
+      "orders": {
+        "signIn": "Sign in to see your orders",
+        "subtitle": "Everything you've bought, and where each order stands.",
+        "emptyHint": "When you buy a course or a book, its order shows up here with its receipt and status.",
+        "summary": "Order details",
+        "optional": "optional",
+        "chooseAnother": "Choose another file"
       }
     },
     "lapsed": {
