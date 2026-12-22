@@ -386,6 +386,95 @@ it('does not hand the course back to an old code after it was removed, bought an
     expect(($this->opens)())->toBeTrue();
 });
 
+it('keeps a bought course open after a refund when a code the learner has used covers it too', function (string $boughtFirst) {
+    // A two-course code. The learner uses it for the other course; this one they buy, either before
+    // using the code or while the code was still waiting for this course to open.
+    $this->atDesk();
+    $otherId = $this->postJson('/api/courses', ['title' => 'Physics 101', 'price_minor' => 50000])
+        ->assertCreated()->json('courseId');
+    $sectionId = $this->postJson("/api/courses/{$otherId}/sections", ['title' => 'Unit 1'])->json('sectionId');
+    $this->postJson("/api/courses/{$otherId}/lessons", [
+        'section_id' => $sectionId, 'type' => 'TEXT', 'title' => 'Lesson', 'body' => 'Body',
+    ])->assertCreated();
+    $this->postJson("/api/courses/{$otherId}/publish", ['status' => 'PUBLISHED'])->assertOk();
+    $bundle = $this->postJson('/api/courses/codes/batch', [
+        'course_ids' => [$this->courseId, $otherId], 'count' => 1, 'max_redemptions' => 1,
+    ])->assertCreated()->json('codes.0.code');
+    $redeem = fn () => $this->onSite()->postJson('/api/learn/redeem', ['code' => $bundle])->assertOk();
+    $publish = fn (string $status) => $this->atDesk()
+        ->postJson("/api/courses/{$this->courseId}/publish", ['status' => $status])->assertOk();
+    $enrollment = function (string $status): void {
+        $this->asAcademy($this->academy);
+        $learnerId = DB::table('learners')->where('academy_id', $this->academy)->where('email', 'mariam@example.com')->value('id');
+        $this->atDesk()->postJson("/api/courses/learners/{$learnerId}/enrollment", [
+            'course_id' => $this->courseId, 'status' => $status,
+        ])->assertOk();
+    };
+
+    if ($boughtFirst === 'bought, then the code') {
+        $number = ($this->buy)()->assertCreated()->json('order.order_number');
+        $this->approveOrder($number)->assertOk();
+        $redeem()->assertJsonPath('already_redeemed', false)->assertJsonCount(2, 'courses');
+    } else {
+        $publish('DRAFT');
+        $redeem()->assertJsonPath('pending_count', 1)->assertJsonCount(1, 'courses');
+        $publish('PUBLISHED');
+        $number = ($this->buy)()->assertCreated()->json('order.order_number');
+        $this->approveOrder($number)->assertOk();
+    }
+    expect(($this->opens)())->toBeTrue();
+
+    // The money goes back. The code is still theirs, and it covers this course.
+    $this->refundOrder($number)->assertOk()
+        ->assertJsonPath('access.kept', true)->assertJsonPath('access.because', 'code');
+    expect(($this->opens)())->toBeTrue()
+        ->and($this->revenue())->toBe(0);
+
+    // From here the course is the code's, and the office can take it away for good: typing the code
+    // again does not undo that, and neither does buying the course and having the money returned.
+    $enrollment('REVOKED');
+    $redeem()->assertJsonPath('already_redeemed', true);
+    expect(($this->opens)())->toBeFalse();
+    $again = ($this->buy)()->assertCreated()->json('order.order_number');
+    $this->approveOrder($again)->assertOk();
+    $redeem();
+    $this->refundOrder($again)->assertOk()->assertJsonPath('access.kept', false);
+    $redeem();
+    expect(($this->opens)())->toBeFalse();
+
+    $this->asAcademy($this->academy);
+    expect((int) DB::table('access_codes')->where('academy_id', $this->academy)->where('code', $bundle)->value('redemptions_count'))->toBe(1);
+})->with(['bought, then the code', 'the code, then bought']);
+
+it('does not count a used code as a source once it was switched off or its course stopped taking codes', function (string $closed) {
+    $otherId = $this->atDesk()->postJson('/api/courses', ['title' => 'Physics 101', 'price_minor' => 50000])
+        ->assertCreated()->json('courseId');
+    $sectionId = $this->postJson("/api/courses/{$otherId}/sections", ['title' => 'Unit 1'])->json('sectionId');
+    $this->postJson("/api/courses/{$otherId}/lessons", [
+        'section_id' => $sectionId, 'type' => 'TEXT', 'title' => 'Lesson', 'body' => 'Body',
+    ])->assertCreated();
+    $this->postJson("/api/courses/{$otherId}/publish", ['status' => 'PUBLISHED'])->assertOk();
+    $issued = $this->postJson('/api/courses/codes/batch', [
+        'course_ids' => [$this->courseId, $otherId], 'count' => 1, 'max_redemptions' => 1,
+    ])->assertCreated()->json('codes.0');
+
+    $this->postJson("/api/courses/{$this->courseId}/publish", ['status' => 'DRAFT'])->assertOk();
+    $this->onSite()->postJson('/api/learn/redeem', ['code' => $issued['code']])->assertOk();
+    $this->atDesk()->postJson("/api/courses/{$this->courseId}/publish", ['status' => 'PUBLISHED'])->assertOk();
+
+    if ($closed === 'the code') {
+        $id = collect($this->getJson('/api/courses/codes')->json('codes'))->firstWhere('code', $issued['code'])['id'];
+        $this->patchJson("/api/courses/codes/{$id}", ['is_active' => false])->assertOk();
+    } else {
+        $this->patchJson("/api/courses/{$this->courseId}", ['code_enabled' => false])->assertOk();
+    }
+
+    $number = ($this->buy)()->assertCreated()->json('order.order_number');
+    $this->approveOrder($number)->assertOk();
+    $this->refundOrder($number)->assertOk()->assertJsonPath('access.kept', false);
+    expect(($this->opens)())->toBeFalse();
+})->with(['the code', 'the course']);
+
 // ── what is already in a database ────────────────────────────────────────────
 
 it('lists the overlapping orders already in a database for a person to settle, and changes nothing', function () {

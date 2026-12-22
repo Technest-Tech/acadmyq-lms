@@ -48,10 +48,11 @@ final class RedemptionController extends Controller
      *    written, so the code is still whole for someone else;
      *  - nothing it covers is open → 422 `code_course_unavailable`, nothing written.
      *
-     * An enrolment that already exists is never rewritten. A code this learner has already used
-     * opens only courses they have never held: access that was taken away (by the office, or by a
-     * refund) comes back with something new — a purchase, a code they have not used, the office —
-     * and never by typing an old code again.
+     * An enrolment that already exists keeps its status and its date; the one thing written on it is
+     * the code itself, beside the order it was bought with, when the code is used up for another of
+     * its courses. A code this learner has already used
+     * opens only courses they have never held: access that was taken away comes back with something
+     * new — a purchase, a code they have not used, the office — and never by typing an old code again.
      *
      * A lapsed site takes no code at all (422 `site_lapsed`): a code is a new sale, even one this
      * learner typed before. It is not spent, so it still works once the trainer renews.
@@ -73,6 +74,7 @@ final class RedemptionController extends Controller
 
         // Row-lock the code so the redemptions_count check can't race (single-use codes).
         $code = DB::table('access_codes')
+            ->where('academy_id', $academyId)
             ->whereRaw('lower(code) = lower(?)', [$codeStr])
             ->lockForUpdate()
             ->first();
@@ -87,6 +89,7 @@ final class RedemptionController extends Controller
         // The expiry and the cap are about a FIRST use. A learner who redeemed in time already
         // holds the code, and comes back only for the courses that were not open on the day.
         $already = DB::table('code_redemptions')
+            ->where('academy_id', $academyId)
             ->where('code_id', $code->id)
             ->where('learner_id', $learnerId)
             ->exists();
@@ -101,6 +104,7 @@ final class RedemptionController extends Controller
         $covered = DB::table('access_code_courses as acc')
             ->join('courses as c', 'c.id', '=', 'acc.course_id')
             ->where('acc.code_id', $code->id)
+            ->where('c.academy_id', $academyId)
             ->where('c.code_enabled', true)
             ->whereNull('c.deleted_at')
             ->orderBy('c.title')
@@ -122,6 +126,7 @@ final class RedemptionController extends Controller
         $isOpen = fn (object $c): bool => (string) $c->status === 'PUBLISHED' && (bool) $c->has_ready_lesson;
 
         $mine = DB::table('enrollments')
+            ->where('academy_id', $academyId)
             ->where('learner_id', $learnerId)
             ->whereIn('course_id', $covered->pluck('id'))
             ->get(['course_id', 'status'])
@@ -179,6 +184,19 @@ final class RedemptionController extends Controller
                 'redemptions_count' => $code->redemptions_count + 1,
                 'updated_at' => now(),
             ]);
+
+            // A course of this code they had BOUGHT now has two sources, and the code is written
+            // beside the order: a refund then gives the money back and leaves the course
+            // (CourseOrders::revokeAccess). Only on a first use. By a later one the code may have
+            // given this course before and had it taken away, and must not get it back this way.
+            DB::table('enrollments')
+                ->where('academy_id', $academyId)
+                ->where('learner_id', $learnerId)
+                ->whereIn('course_id', $covered->filter($holds)->pluck('id'))
+                ->where('status', 'ACTIVE')
+                ->whereNotNull('source_order_id')
+                ->whereNull('source_code_id')
+                ->update(['source_code_id' => $code->id]);
         }
 
         foreach ($grants as $course) {

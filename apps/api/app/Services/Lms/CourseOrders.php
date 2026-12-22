@@ -715,6 +715,11 @@ final class CourseOrders
         }
 
         if ($held === null) {
+            if (! $isProduct) {
+                // Never held, but a code they already used may have been waiting to open it. That
+                // is a second source, and a refund of this order must leave it standing.
+                $values['source_code_id'] = $this->waitingCode($academyId, (string) $order->learner_id, $itemId);
+            }
             DB::table($table)->insert($values + ['learner_id' => $order->learner_id, $column => $itemId]);
 
             return;
@@ -724,12 +729,36 @@ final class CourseOrders
     }
 
     /**
+     * A code this learner has used that covers the course and is still honoured for it, or null.
+     *
+     * Asked only for a course the learner has NEVER held: the code was used while the course was
+     * not open yet, so it still owes it to them (RedemptionController::redeem). Once there is an
+     * enrolment, active or removed, the code has nothing left to give.
+     */
+    private function waitingCode(string $academyId, string $learnerId, string $courseId): ?string
+    {
+        $id = DB::table('code_redemptions as r')
+            ->join('access_codes as a', 'a.id', '=', 'r.code_id')
+            ->join('access_code_courses as acc', 'acc.code_id', '=', 'a.id')
+            ->join('courses as c', 'c.id', '=', 'acc.course_id')
+            ->where('r.academy_id', $academyId)
+            ->where('r.learner_id', $learnerId)
+            ->where('c.id', $courseId)
+            ->where('c.code_enabled', true)
+            ->where('a.is_active', true)
+            ->orderBy('r.redeemed_at')
+            ->value('a.id');
+
+        return $id === null ? null : (string) $id;
+    }
+
+    /**
      * Pull back, on a refund, what this order gave. REVOKED, not deleted: the history of who once
      * owned what survives.
      *
      * Access is left in place while the learner still holds the item another way:
      *  - `other_paid_order`: another PAID order for the same item, which now carries the access;
-     *  - `code`: an access code also opened the course;
+     *  - `code`: an access code the learner has used also covers the course;
      *  - `other_access`: the access was never this order's (a free join, staff, an earlier order),
      *    because the learner was already in when it was approved.
      *
