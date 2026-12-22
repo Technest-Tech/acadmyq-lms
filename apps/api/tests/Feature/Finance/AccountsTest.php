@@ -82,6 +82,27 @@ it('opens a platform client account from its agreement and shows it on the clien
     expect($row['account']['next_due_on'])->toBe('2099-03-31');
 });
 
+it('tells all that a client pays each cycle, not only the line its agreement manages', function () {
+    $academyId = $this->createAcademy();
+    Sanctum::actingAs($this->admin);
+    $accountId = $this->putJson("/api/admin/clients/{$academyId}/agreement", acctMonthly('2099-01-01'))->assertOk()->json('account.id');
+    $line = fn (string $interval, int $amount, array $more = []) => $this->postJson('/api/admin/finance/deals', [
+        'client_id' => $accountId, 'title' => 'WhatsApp', 'service' => 'WHATSAPP_SERVICE', 'kind' => 'SUBSCRIPTION',
+        'billing_interval' => $interval, 'amount_minor' => $amount, 'currency' => 'EGP', 'started_on' => '2099-01-01', ...$more,
+    ])->assertCreated();
+    $line('MONTHLY', 30000);
+    $line('YEARLY', 120000);
+
+    $account = $this->getJson("/api/admin/clients/{$academyId}")->assertOk()->json('account');
+    expect($account['recurring']['amount_minor'])->toBe(100000);
+    expect(collect($account['cycles'])->keyBy('interval')->map(fn ($c) => [$c['currency'], $c['amount_minor']])->all())
+        ->toEqual(['MONTHLY' => ['EGP', 130000], 'YEARLY' => ['EGP', 120000]]);
+
+    // A client with no agreement has nothing that recurs.
+    $other = $this->createAcademy();
+    expect($this->getJson("/api/admin/clients/{$other}")->assertOk()->json('account'))->toBeNull();
+});
+
 it('runs every 6 months, and yearly with the discount on record', function () {
     $a = $this->createAcademy();
     $b = $this->createAcademy();

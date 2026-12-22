@@ -148,7 +148,7 @@ final class LmsOversightController extends Controller
      * POST /api/admin/lms/academies/{id}/limits — set (or clear) this client's LMS capacity caps.
      * A blank/omitted value clears that key; an all-blank payload clears the override entirely and
      * the client falls back to its LMS plan's limits. 422 when the client has no live LMS module —
-     * enabling the module belongs to the client page.
+     * enabling the module belongs to the client page. A `reason` is kept in the client's activity log.
      */
     public function setLimits(Request $request, string $id): JsonResponse
     {
@@ -160,6 +160,7 @@ final class LmsOversightController extends Controller
             'limits.maxCourses' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'limits.maxLearners' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'limits.maxStorageGb' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
         $limits = [];
@@ -180,7 +181,10 @@ final class LmsOversightController extends Controller
             ], 422);
         }
 
-        $this->audit($id, 'lms.limits_set', 'academy', $id, after: ['limits' => $limits], before: ['limits' => $before]);
+        $this->audit($id, 'lms.limits_set', 'academy', $id, after: [
+            'limits' => $limits,
+            'reason' => $data['reason'] ?? null,
+        ], before: ['limits' => $before]);
 
         return response()->json(['ok' => true, ...$this->readAcademy($id) ?? []]);
     }

@@ -20,6 +20,7 @@ use App\Http\Controllers\Admin\AcademyAutomationController;
 use App\Http\Controllers\Admin\AcademyController;
 use App\Http\Controllers\Admin\AcademyLogoController;
 use App\Http\Controllers\Admin\AcademySubscriptionController;
+use App\Http\Controllers\Admin\ClientActivityController;
 use App\Http\Controllers\Admin\ClientController;
 use App\Http\Controllers\Admin\ClientDeletedController;
 use App\Http\Controllers\Admin\ClientDomainController;
@@ -740,6 +741,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
 
     // Maintenance (Super Admin, platform.manage): the repair commands for ONE client, from its own
     // page — list what a tool would do, then apply it. See App\Support\ClientTools for what is offered.
+    Route::get('/admin/clients/{id}/activity', [ClientActivityController::class, 'index'])->whereUuid('id'); // what the platform did to it
     Route::get('/admin/clients/{id}/tools', [ClientToolController::class, 'index'])->whereUuid('id');
     Route::post('/admin/clients/{id}/tools/{tool}', [ClientToolController::class, 'run'])->whereUuid('id');
 

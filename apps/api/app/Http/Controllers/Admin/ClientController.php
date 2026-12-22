@@ -566,7 +566,9 @@ final class ClientController extends Controller
             abort(409, 'This client is already deleted.');
         }
 
-        $trash->delete($id, app(AuthContext::class));
+        // Why, when it was said: kept in the client's activity log, which stays with its rows.
+        $data = $request->validate(['reason' => ['nullable', 'string', 'max:500']]);
+        $trash->delete($id, app(AuthContext::class), $data['reason'] ?? null);
 
         // Don't leave the deleting admin "inside" a client that is closed.
         if ($request->hasSession() && $request->session()->get('entered_academy_id') === $id) {

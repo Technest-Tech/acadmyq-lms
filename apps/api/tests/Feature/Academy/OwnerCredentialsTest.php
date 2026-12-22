@@ -56,7 +56,33 @@ it('resets the owner password and the owner can log in with it', function () {
         ->assertJsonPath('academyId', $this->academyId);
 });
 
-it('rejects an empty update with no email or password', function () {
+it('changes the owner name and phone, and leaves the login as it was', function () {
+    $this->patchJson("/api/admin/academies/{$this->academyId}/owner", ['full_name' => '  New Name ', 'phone' => '+20 100 000 0001'])
+        ->assertOk()
+        ->assertJsonPath('changed', ['full_name', 'phone']);
+
+    $this->getJson("/api/admin/academies/{$this->academyId}/owner")
+        ->assertOk()
+        ->assertJsonPath('owner.full_name', 'New Name')
+        ->assertJsonPath('owner.phone', '+20 100 000 0001')
+        ->assertJsonPath('owner.email', 'owner@oc.test');
+
+    // An empty phone clears it; an empty name is refused.
+    $this->patchJson("/api/admin/academies/{$this->academyId}/owner", ['phone' => ''])->assertOk();
+    $this->getJson("/api/admin/academies/{$this->academyId}/owner")->assertJsonPath('owner.phone', null);
+    $this->patchJson("/api/admin/academies/{$this->academyId}/owner", ['full_name' => ' '])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('full_name');
+    $this->patchJson("/api/admin/academies/{$this->academyId}/owner", ['phone' => 'call me'])
+        ->assertStatus(422)
+        ->assertJsonValidationErrors('phone');
+
+    $this->withHeader('Origin', 'http://localhost:3000')
+        ->postJson('/api/auth/login', ['email' => 'owner@oc.test', 'password' => 'firstpass123'])
+        ->assertOk();
+});
+
+it('rejects an empty update', function () {
     $this->patchJson("/api/admin/academies/{$this->academyId}/owner", [])
         ->assertStatus(422)
         ->assertJsonValidationErrors('email');

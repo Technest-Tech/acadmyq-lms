@@ -144,6 +144,13 @@ final class FinanceLedger
                (a.deleted_at is not null) as academy_deleted,
                rec.id as rec_deal_id, rec.amount_minor as rec_amount_minor, rec.list_amount_minor as rec_list_amount_minor,
                rec.billing_interval as rec_interval, rec.currency as rec_currency, rec.service as rec_service,
+               -- all that recurs, one figure per cycle and currency: a client may pay for its panel and for WhatsApp apart
+               (select coalesce(jsonb_agg(jsonb_build_object('interval', x.billing_interval, 'currency', x.currency, 'amount_minor', x.s) order by x.first_on, x.billing_interval, x.currency), '[]'::jsonb)
+                  from (select d.billing_interval, d.currency, sum(d.amount_minor)::bigint as s, min(d.started_on) as first_on
+                          from finance_deals d
+                         where d.client_id = c.id and d.kind = 'SUBSCRIPTION' and d.status = 'ACTIVE' and d.billing_interval is not null
+                           and (d.ends_on is null or d.id = rec.id)
+                         group by d.billing_interval, d.currency) x) as cycles,
                nd.due_on as next_due_on, nd.remaining_minor as next_due_minor, nd.currency as next_due_currency,
                exists (
                  select 1 from dues join finance_deals d on d.id = dues.deal_id
@@ -695,6 +702,7 @@ final class FinanceLedger
                 'interval' => $account->rec_interval,
                 'currency' => $account->rec_currency,
             ],
+            'cycles' => $account->cycles,
             'next_due_on' => $account->next_due_on,
             'next_due_minor' => $account->next_due_minor,
             'next_due_currency' => $account->next_due_currency,
@@ -890,6 +898,7 @@ final class FinanceLedger
             $value = $row->$col ?? '{}';
             $row->$col = array_map('intval', is_string($value) ? (array) json_decode($value, true) : (array) $value);
         }
+        $row->cycles = is_string($row->cycles ?? null) ? (array) json_decode($row->cycles, true) : [];
         $row->last_paid_on = isset($row->last_paid_on) ? (string) $row->last_paid_on : null;
         foreach (['created_at', 'updated_at'] as $col) {
             $row->$col = isset($row->$col) ? CarbonImmutable::parse((string) $row->$col)->toIso8601String() : null;
