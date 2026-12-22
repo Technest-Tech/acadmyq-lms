@@ -164,6 +164,30 @@ function HeroProbe() {
   );
 }
 
+describe("BookingScreen, what the new look adds", () => {
+  it("goes to the first thing to put right, then to the answer once it is sent", async () => {
+    window.scrollTo = vi.fn();
+    renderInSite(<BookingScreen form={form({ choices: ["Individual"] })} courses={[]} />, {
+      value: { look: "new" },
+    });
+    fill(/Full name/, "Mona Adel");
+    fireEvent.click(screen.getByRole("button", { name: /Send request/ }));
+    expect(screen.getByLabelText(/Phone/)).toHaveFocus();
+    expect(screen.getByLabelText(/Phone/)).toHaveAccessibleDescription(/phone number/i);
+
+    fill(/Phone/, "0100 123 4567");
+    fireEvent.click(screen.getByRole("button", { name: /Send request/ }));
+    expect(screen.getByRole("group")).toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Individual" }));
+    fireEvent.click(screen.getByRole("button", { name: /Send request/ }));
+    expect(await screen.findByRole("heading", { name: /request/i, level: 2 })).toHaveFocus();
+    // Another one starts from the same details.
+    fireEvent.click(screen.getByRole("button", { name: /another/i }));
+    expect(screen.getByLabelText(/Full name/)).toHaveValue("Mona Adel");
+  });
+});
+
 describeBothLooks("booking on the storefront", () => {
   it("puts the form in the hero under its own name when the client chose it", () => {
     renderInSite(<HeroProbe />, {

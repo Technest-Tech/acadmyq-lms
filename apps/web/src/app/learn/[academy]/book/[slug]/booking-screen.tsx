@@ -9,17 +9,13 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { useFormClasses } from "@/components/learn/auth-forms";
-import { useLearn } from "@/components/learn/context";
+import { useLearn, useLearnLook } from "@/components/learn/context";
+import { LearnBookingPage } from "@/components/learn/new/booking";
 import { Container, CtaButton, PageHero } from "@/components/learn/sections";
-import { whatsappHref } from "@/components/learn/site-chrome";
-import {
-  isSiteLapsed,
-  LearnApiError,
-  learnSubmitBooking,
-  type LearnBookingForm,
-} from "@/lib/learn-api";
+import { useBooking, type BookingCourse } from "@/components/learn/use-booking";
+import type { LearnBookingForm } from "@/lib/learn-api";
 import { cn } from "@/lib/utils";
 
 /**
@@ -28,103 +24,24 @@ import { cn } from "@/lib/utils";
  * gets their details filled in, an anonymous one just types them.
  *
  * Errors are translated by FIELD, never shown as the API's English sentence: the page is the
- * client's, in the visitor's language.
+ * client's, in the visitor's language. What is asked and sent is `useBooking`; this file is the
+ * classic drawing of it, components/learn/new/booking.tsx the new one.
  */
 
-type Errors = Partial<
-  Record<
-    | "full_name"
-    | "phone"
-    | "email"
-    | "course_id"
-    | "choice"
-    | "preferred_date"
-    | "preferred_time"
-    | "message"
-    | "form",
-    string
-  >
->;
+export function BookingScreen(props: { form: LearnBookingForm; courses: BookingCourse[] }) {
+  return useLearnLook() === "new" ? <LearnBookingPage {...props} /> : <ClassicBooking {...props} />;
+}
 
-export function BookingScreen({
-  form,
-  courses,
-}: {
-  form: LearnBookingForm;
-  courses: { id: string; title: string; slug: string }[];
-}) {
+function ClassicBooking({ form, courses }: { form: LearnBookingForm; courses: BookingCourse[] }) {
   const t = useTranslations("learn.booking");
-  const tLearn = useTranslations("learn");
-  const { academy, site, siteName, learner } = useLearn();
+  const { academy } = useLearn();
   const uid = useId();
   const { field: fieldClass, submit: submitClass } = useFormClasses();
-
-  const [fullName, setFullName] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [courseId, setCourseId] = useState("");
-  const [choice, setChoice] = useState("");
-  const [date, setDate] = useState("");
-  const [time, setTime] = useState("");
-  const [message, setMessage] = useState("");
-  const [honeypot, setHoneypot] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [errors, setErrors] = useState<Errors>({});
-  const [done, setDone] = useState(false);
-
-  // A signed-in learner never retypes what the site already knows — but never overwrite typing.
-  useEffect(() => {
-    if (!learner) return;
-    setFullName((v) => v || learner.full_name);
-    setPhone((v) => v || (learner.phone ?? ""));
-    setEmail((v) => v || learner.email);
-  }, [learner]);
-
-  // "Book this course" on a course page links here with ?course=<slug>. Read off the location
-  // rather than useSearchParams, so the page needs no Suspense boundary (same as the player).
-  useEffect(() => {
-    if (!form.ask_course) return;
-    const wanted = new URLSearchParams(window.location.search).get("course");
-    const match = wanted ? courses.find((c) => c.slug === wanted) : undefined;
-    if (match) setCourseId(match.id);
-  }, [form.ask_course, courses]);
-
-  const today = localToday();
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    const local: Errors = {};
-    if (fullName.trim().length < 2) local.full_name = t("errors.name");
-    if (phone.replace(/\D/g, "").length < 6) local.phone = t("errors.phone");
-    if (form.choices.length > 0 && !choice) local.choice = t("errors.choice");
-    if (Object.keys(local).length > 0) {
-      setErrors(local);
-      return;
-    }
-
-    setBusy(true);
-    setErrors({});
-    try {
-      await learnSubmitBooking(academy, form.slug, {
-        full_name: fullName.trim(),
-        phone: phone.trim(),
-        email: form.ask_email ? email.trim() || null : null,
-        course_id: form.ask_course ? courseId || null : null,
-        choice: form.choices.length > 0 ? choice : null,
-        preferred_date: form.ask_date ? date || null : null,
-        preferred_time: form.ask_date ? time || null : null,
-        message: form.ask_message ? message.trim() || null : null,
-        website: honeypot,
-      });
-      setDone(true);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    } catch (err) {
-      // The trainer's plan lapsed: the site takes no bookings, and says so in the site's words.
-      setErrors(isSiteLapsed(err) ? { form: tLearn("errors.siteLapsed") } : mapErrors(err, t));
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { values, set, today, busy, errors, done, submit, again, whatsapp } = useBooking(
+    form,
+    courses,
+  );
+  const { fullName, phone, email, courseId, choice, date, time, message, honeypot } = values;
 
   if (done) {
     return (
@@ -144,15 +61,7 @@ export function BookingScreen({
             </p>
             <div className="mt-7 flex flex-col items-center justify-center gap-3 sm:flex-row">
               <CtaButton href={`/learn/${academy}`}>{t("backHome")}</CtaButton>
-              <CtaButton
-                variant="outline"
-                onClick={() => {
-                  setDone(false);
-                  setMessage("");
-                  setDate("");
-                  setTime("");
-                }}
-              >
+              <CtaButton variant="outline" onClick={again}>
                 {t("another")}
               </CtaButton>
             </div>
@@ -161,13 +70,6 @@ export function BookingScreen({
       </>
     );
   }
-
-  const whatsapp = site.contact.whatsapp
-    ? whatsappHref(
-        site.contact.whatsapp,
-        t("whatsappPrefill", { form: form.title, name: siteName }),
-      )
-    : null;
 
   return (
     <>
@@ -189,7 +91,7 @@ export function BookingScreen({
                   tabIndex={-1}
                   autoComplete="off"
                   value={honeypot}
-                  onChange={(e) => setHoneypot(e.target.value)}
+                  onChange={(e) => set.honeypot(e.target.value)}
                 />
               </label>
             </div>
@@ -203,7 +105,7 @@ export function BookingScreen({
                   dir="auto"
                   autoComplete="name"
                   maxLength={120}
-                  onChange={(e) => setFullName(e.target.value)}
+                  onChange={(e) => set.fullName(e.target.value)}
                   required
                 />
               </BookingField>
@@ -223,7 +125,7 @@ export function BookingScreen({
                   autoComplete="tel"
                   maxLength={32}
                   placeholder={t("phonePlaceholder")}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => set.phone(e.target.value)}
                   required
                 />
               </BookingField>
@@ -244,7 +146,7 @@ export function BookingScreen({
                   value={email}
                   autoComplete="email"
                   maxLength={255}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => set.email(e.target.value)}
                 />
               </BookingField>
             )}
@@ -255,7 +157,7 @@ export function BookingScreen({
                   id={`${uid}-course`}
                   className={cn(fieldClass, "pe-8", errors.course_id && "border-destructive")}
                   value={courseId}
-                  onChange={(e) => setCourseId(e.target.value)}
+                  onChange={(e) => set.courseId(e.target.value)}
                 >
                   <option value="">{t("courseUnsure")}</option>
                   {courses.map((c) => (
@@ -278,7 +180,7 @@ export function BookingScreen({
                       key={c}
                       type="button"
                       aria-pressed={choice === c}
-                      onClick={() => setChoice(c)}
+                      onClick={() => set.choice(c)}
                       dir="auto"
                       className={cn(
                         "rounded-xl border px-4 py-2.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none",
@@ -309,7 +211,7 @@ export function BookingScreen({
                     min={today}
                     className={cn(fieldClass, errors.preferred_date && "border-destructive")}
                     value={date}
-                    onChange={(e) => setDate(e.target.value)}
+                    onChange={(e) => set.date(e.target.value)}
                   />
                 </BookingField>
                 <BookingField
@@ -324,7 +226,7 @@ export function BookingScreen({
                     step={900}
                     className={cn(fieldClass, errors.preferred_time && "border-destructive")}
                     value={time}
-                    onChange={(e) => setTime(e.target.value)}
+                    onChange={(e) => set.time(e.target.value)}
                   />
                 </BookingField>
               </div>
@@ -344,7 +246,7 @@ export function BookingScreen({
                   maxLength={2000}
                   className={cn(fieldClass, "h-auto py-2.5 leading-relaxed")}
                   value={message}
-                  onChange={(e) => setMessage(e.target.value)}
+                  onChange={(e) => set.message(e.target.value)}
                 />
               </BookingField>
             )}
@@ -445,33 +347,4 @@ function BookingField({
       )}
     </div>
   );
-}
-
-/** Today as YYYY-MM-DD in the VISITOR's own zone — what the date picker's `min` must mean. */
-function localToday(): string {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-}
-
-/** The API's verdict, in the visitor's language: per field for a 422, a sentence otherwise. */
-function mapErrors(err: unknown, t: ReturnType<typeof useTranslations>): Errors {
-  if (err instanceof LearnApiError) {
-    if (err.status === 429) return { form: t("errors.rate") };
-    if (err.status === 404) return { form: t("errors.gone") };
-    if (err.status === 422) {
-      const fields = (err.body as { errors?: Record<string, unknown> } | undefined)?.errors ?? {};
-      const out: Errors = {};
-      if ("full_name" in fields) out.full_name = t("errors.name");
-      if ("phone" in fields) out.phone = t("errors.phone");
-      if ("email" in fields) out.email = t("errors.email");
-      if ("course_id" in fields) out.course_id = t("errors.course");
-      if ("choice" in fields) out.choice = t("errors.choice");
-      if ("preferred_date" in fields) out.preferred_date = t("errors.date");
-      if ("preferred_time" in fields) out.preferred_time = t("errors.time");
-      if ("message" in fields) out.message = t("errors.message");
-      return Object.keys(out).length > 0 ? out : { form: t("errors.generic") };
-    }
-  }
-  return { form: t("errors.generic") };
 }

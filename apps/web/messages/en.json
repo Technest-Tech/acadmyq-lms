@@ -7851,6 +7851,9 @@
         "haveIt": "Already have this book? Sign in",
         "lockedFree": "Opens once the book is in your library",
         "accessFailed": "We could not check whether this book is in your library."
+      },
+      "booking": {
+        "two": "We contact you on the number you gave."
       }
     },
     "lapsed": {
