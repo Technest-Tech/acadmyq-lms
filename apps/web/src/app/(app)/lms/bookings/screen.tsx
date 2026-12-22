@@ -5,12 +5,21 @@ import { useTranslations } from "next-intl";
 import { useAuth } from "@/components/auth-provider";
 import { BookingsManager } from "@/components/courses/bookings-manager";
 import { EmptyState } from "@/components/courses/lms-ui";
+import { isStudioAccount } from "@/components/studio/account";
+import { StudioBookingsScreen } from "@/components/studio/bookings/bookings-screen";
+
+/** The requests from the site's booking forms, and the forms: the studio's, or the school's own page. */
+export function BookingsScreen() {
+  const { session } = useAuth();
+
+  return isStudioAccount(session) ? <StudioBookingsScreen /> : <SchoolBookingsScreen />;
+}
 
 /**
  * Booking requests (docs/lms/13) — the inbox the course site's booking forms feed, and the forms.
  * RBAC gate only; the plan gate renders as the nav lock + a 402 server-side, same as Courses.
  */
-export function BookingsScreen() {
+function SchoolBookingsScreen() {
   const t = useTranslations("bookings");
   const { can } = useAuth();
 
