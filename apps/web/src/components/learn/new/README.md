@@ -1,0 +1,70 @@
+# The learner site's new look
+
+The public site of a **course platform** account (the trainer's own site at `/learn/{academy}`).
+Every other client's site keeps the classic look, pixel for pixel.
+
+## Who gets it
+
+The API decides: `look: "new" | "classic"` in the public site payload (`SiteController`, from
+`LmsSite::ownsRoot`). It survives a lapsed plan. An older API sends nothing, which means classic.
+
+In the web app, ask `useLearnLook()` (`../context.tsx`), and only where a page picks its drawing.
+
+## One brain, two drawings
+
+What a page knows and does is a hook next door in `../`; the classic file and the new one only draw
+the answer. Change a rule in the hook, never in a drawing.
+
+| Page or piece | The rules | Classic | New |
+| --- | --- | --- | --- |
+| Home | `use-site-home.ts`, `site-copy.ts` | `home-screen.tsx` | `home.tsx`, `sections.tsx` |
+| Catalogue | `use-catalogue.ts` | `courses/page.tsx` | `catalogue.tsx` |
+| Course page | `use-course-page.ts`, `storefront.tsx` | `c/[slug]/page.tsx` | `course.tsx` |
+| Header, footer | hooks in `site-chrome.tsx` | `site-chrome.tsx` | `chrome.tsx`, `menu.tsx`, `nav.ts` |
+| Forms and windows | `auth-forms.tsx`, `site-modal.tsx` | same files | same files, `useFormClasses()` |
+
+The pages with no drawing of their own (about, contact, FAQ, policies, books, blog, booking) are
+built from `../sections.tsx`, whose pieces hand over to this folder by themselves. Checkout, orders,
+the library and the player are not redrawn yet: they sit in the new frame, in the new colours.
+
+To redraw one: move its state and requests into `../use-*.ts`, point the classic view at that hook
+with its markup untouched, then write the new view here.
+
+## The kit
+
+- `ui.tsx`: `LearnContainer`, `LearnSection` (`plain`, `tint`, `sunken`), `LearnHeading`,
+  `LearnPageHeader`, `LearnButton` (`solid` once per view, `outline`, `soft`, `quiet`, `onBrand`,
+  `onPhoto`), `LearnMoreLink`, `LearnChip`, `LearnNote`, `LearnEmpty`, `LearnFailed` (with retry),
+  `LearnSkeleton`, `learnFieldClass`.
+- `course-card.tsx`: `LearnCourseGrid`, `LearnCourseList`, `LearnCourseCard`,
+  `LearnCourseSpotlight` (the only course), `LearnPrice`, `LearnProgress`, `LearnCourseSkeletons`.
+- `art.tsx`: `LearnImage` (falls back when the address is empty or dead), `CourseCover`,
+  `LearnAvatar`, `PortraitArt`, `HeroDrawing`. A missing picture is drawn in the trainer's colour.
+  Never an empty `src`, never a stock photo.
+- `menu.tsx`: `LearnMenu` and `useDismiss` (Escape, a press outside, moving to another page).
+- Windows: `SiteModal`, a bottom sheet on phones. Painted in `app/learn-look.css`.
+
+## Colours, type, corners
+
+The trainer picks one colour. `theme.ts` works out every pair from it and `theme.test.ts` holds
+them at 4.5:1 for any colour, so:
+
+- text in the brand colour is `text-learn-accent`, never `text-learn-brand`;
+- on `bg-learn-brand` the text is `text-learn-on-brand`, never white.
+
+Neutrals: `learn-ink`, `learn-muted`, `learn-faint` (never text), `learn-rule`, `learn-rule-strong`,
+`learn-ground`, `learn-sunken`, and `learn-ok`, `learn-bad` with `-tint`. Corners: `rounded-learn`,
+`rounded-learn-control`. Headings use Alexandria by themselves; `font-learn` puts it elsewhere and `font-learn-text`
+is Almarai inside a heading.
+`learn-focus` and `learn-press` go on everything that can be pressed.
+
+## Rules that are easy to break
+
+- Keep the ids `site-header`, `site-hero`, `site-stats`, `courses`, `site-features`, `site-steps`,
+  `site-about`, `site-instructors`, `site-testimonials`, `site-faq`, `site-cta`, `site-footer`,
+  `booking`: the site builder scrolls to them.
+- The trainer's own words carry `dir="auto"` and `break-words`. Prices never wrap or truncate.
+- Targets are 40px or more. Every grid starts at `grid-cols-1`. Breakpoints in rem.
+- A bar fixed to the bottom calls `useBottomBarInset`, so the footer and WhatsApp button clear it.
+- Nothing here imports `../sections.tsx`: it imports this folder.
+- Tests: `describeBothLooks` (`src/test/learn-site.tsx`) runs a rule against both drawings.
