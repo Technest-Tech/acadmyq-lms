@@ -19,6 +19,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { CourseThumb } from "@/components/learn/course-bits";
+import { learnError } from "@/components/learn/learn-errors";
 import { useLearn, useLearnHref } from "@/components/learn/context";
 import { Container, CtaButton } from "@/components/learn/sections";
 import {
@@ -29,8 +30,6 @@ import {
   type LearnCheckout,
   type LearnPaymentMethod,
   type LearnPaymentMethodType,
-  isSiteLapsed,
-  learnErrorCode,
 } from "@/lib/learn-api";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -100,15 +99,7 @@ export function CheckoutScreen({ kind }: { kind: "course" | "book" }) {
         setData(d);
         setMethodId(d.open_order?.payment_method_id ?? d.payment_methods?.[0]?.id ?? null);
       })
-      .catch((e) =>
-        setError(
-          isSiteLapsed(e)
-            ? t("errors.siteLapsed")
-            : e instanceof Error
-              ? e.message
-              : t("checkout.failed"),
-        ),
-      );
+      .catch((e) => setError(learnError(e, t, t("checkout.failed"))));
   }, [academy, slug, learner, isBook, t]);
 
   async function place() {
@@ -122,16 +113,9 @@ export function CheckoutScreen({ kind }: { kind: "course" | "book" }) {
         : await learnPlaceOrder(academy, slug, body);
       router.push(href(`/orders/${r.order.order_number}`));
     } catch (e) {
-      // The course went off sale while this page was open: say it in the site's language.
-      setError(
-        isSiteLapsed(e)
-          ? t("errors.siteLapsed")
-          : learnErrorCode(e) === "course_not_on_sale"
-            ? t("catalog.notOnSale")
-            : e instanceof Error
-              ? e.message
-              : t("checkout.failed"),
-      );
+      // The course went off sale while this page was open, the account was removed, the site
+      // lapsed: each is said in the site's language, with what to do next.
+      setError(learnError(e, t, t("checkout.failed")));
       setPlacing(false);
     }
   }
@@ -212,7 +196,7 @@ export function CheckoutScreen({ kind }: { kind: "course" | "book" }) {
           </div>
         )}
 
-        <div className="mt-8 grid gap-8 lg:grid-cols-[1.4fr_1fr]">
+        <div className="mt-8 grid grid-cols-1 gap-8 lg:grid-cols-[1.4fr_1fr]">
           <div className="space-y-8">
             <section className="space-y-4">
               <h2 className="flex items-center gap-2 text-lg font-bold">

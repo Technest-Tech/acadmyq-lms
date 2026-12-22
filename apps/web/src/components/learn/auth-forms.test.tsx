@@ -14,7 +14,11 @@ import { AuthForm, RedeemForm, redeemBanner } from "./auth-forms";
  * untouched; some of the code's courses open later. Each has to read in the site's language.
  */
 
-const api = vi.hoisted(() => ({ learnRedeem: vi.fn(), learnRegister: vi.fn() }));
+const api = vi.hoisted(() => ({
+  learnRedeem: vi.fn(),
+  learnRegister: vi.fn(),
+  learnLogin: vi.fn(),
+}));
 
 vi.mock("@/lib/learn-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/learn-api")>()),
@@ -46,6 +50,7 @@ async function redeem(locale: "ar" | "en" = "en") {
 beforeEach(() => {
   api.learnRedeem.mockReset();
   api.learnRegister.mockReset();
+  api.learnLogin.mockReset();
 });
 
 describe("RedeemForm", () => {
@@ -76,16 +81,50 @@ describe("RedeemForm", () => {
     expect(screen.getByRole("textbox")).toBeInTheDocument();
   });
 
-  it("keeps the API's own sentence for the refusals that have no code", async () => {
+  // Until V1-08 a refused code printed the API's English sentence on an Arabic site. Every refusal
+  // now carries a code, and each code has a line that says what to do next.
+  it.each([
+    ["code_invalid", "codeInvalid"],
+    ["code_inactive", "codeInactive"],
+    ["code_expired", "codeExpired"],
+    ["code_used_up", "codeUsedUp"],
+    ["code_no_courses", "codeNoCourses"],
+  ] as const)("says in Arabic why the code was refused: %s", async (code, key) => {
+    api.learnRedeem.mockRejectedValue(
+      new LearnApiError(422, "That code has been fully used.", {
+        code,
+        errors: { code: ["That code has been fully used."] },
+      }),
+    );
+
+    await redeem("ar");
+
+    expect(await screen.findByText(arMessages.learn.errors[key])).toBeInTheDocument();
+    expect(screen.queryByText("That code has been fully used.")).not.toBeInTheDocument();
+    // Still on the form, with the code they typed: they can correct it.
+    expect(screen.getByRole("textbox")).toHaveValue("ABCD-1234");
+  });
+
+  it("never prints the API's own sentence, even for a refusal without a code", async () => {
     api.learnRedeem.mockRejectedValue(
       new LearnApiError(422, "That code has been fully used.", {
         errors: { code: ["That code has been fully used."] },
       }),
     );
 
-    await redeem();
+    await redeem("ar");
 
-    expect(await screen.findByText("That code has been fully used.")).toBeInTheDocument();
+    expect(await screen.findByText(arMessages.learn.errors.generic)).toBeInTheDocument();
+    expect(screen.queryByText("That code has been fully used.")).not.toBeInTheDocument();
+  });
+
+  it("says the connection failed when the request never reached the site", async () => {
+    api.learnRedeem.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    await redeem("ar");
+
+    expect(await screen.findByText(arMessages.learn.errors.network)).toBeInTheDocument();
+    expect(screen.queryByText("Failed to fetch")).not.toBeInTheDocument();
   });
 
   it("tells a learner who already has the course that the code was left unused", async () => {
@@ -134,6 +173,85 @@ describe("redeemBanner", () => {
         expect(messages[key]).toBeTruthy();
       }
     }
+  });
+});
+
+// ── an account (V1-08): a refusal says which thing is wrong and what to do about it ──
+describe("AuthForm refusals", () => {
+  const AUTH_AR = arMessages.learn.auth;
+
+  function fill(mode: "login" | "register") {
+    renderInSite(
+      <AuthForm academy="noor" mode={mode} onModeChange={() => {}} onDone={() => {}} />,
+      { locale: "ar" },
+    );
+    if (mode === "register") {
+      fireEvent.change(screen.getByLabelText(AUTH_AR.fullName), { target: { value: "منى" } });
+    }
+    fireEvent.change(screen.getByLabelText(AUTH_AR.email), { target: { value: "mona@example.com" } });
+    fireEvent.change(screen.getByLabelText(AUTH_AR.password), { target: { value: "password123" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: mode === "login" ? AUTH_AR.signIn : AUTH_AR.register }),
+    );
+  }
+
+  it("tells someone whose email already has an account to sign in", async () => {
+    api.learnRegister.mockRejectedValue(
+      new LearnApiError(422, "An account with this email already exists. Sign in instead.", {
+        code: "email_taken",
+        errors: { email: ["An account with this email already exists. Sign in instead."] },
+      }),
+    );
+
+    fill("register");
+
+    expect(await screen.findByText(arMessages.learn.errors.emailTaken)).toBeInTheDocument();
+    expect(screen.queryByText(AUTH_AR.registerFailed)).not.toBeInTheDocument();
+    expect(screen.queryByText(/already exists/)).not.toBeInTheDocument();
+  });
+
+  it("tells a full site apart from a mistake in the form", async () => {
+    api.learnRegister.mockRejectedValue(
+      new LearnApiError(402, "This site has reached its learner limit.", {
+        code: "learner_limit_reached",
+      }),
+    );
+
+    fill("register");
+
+    expect(await screen.findByText(AUTH_AR.registrationFull)).toBeInTheDocument();
+  });
+
+  it("tells a suspended learner the account is suspended, not that the password is wrong", async () => {
+    api.learnLogin.mockRejectedValue(
+      new LearnApiError(403, "This account is blocked.", { code: "account_blocked" }),
+    );
+
+    fill("login");
+
+    expect(await screen.findByText(arMessages.learn.errors.accountBlocked)).toBeInTheDocument();
+    expect(screen.queryByText(AUTH_AR.loginFailed)).not.toBeInTheDocument();
+  });
+
+  it("says to check the email and password for wrong details, with or without a code", async () => {
+    api.learnLogin.mockRejectedValue(
+      new LearnApiError(422, "These credentials do not match our records.", {
+        code: "invalid_credentials",
+      }),
+    );
+    fill("login");
+    expect(await screen.findByText(AUTH_AR.loginFailed)).toBeInTheDocument();
+    cleanup();
+
+    // An older API, or a framework validation answer: no code, still a line a student can act on.
+    api.learnLogin.mockRejectedValue(
+      new LearnApiError(422, "The email field must be a valid email address.", {
+        errors: { email: ["The email field must be a valid email address."] },
+      }),
+    );
+    fill("login");
+    expect(await screen.findByText(AUTH_AR.loginFailed)).toBeInTheDocument();
+    expect(screen.queryByText(/must be a valid/)).not.toBeInTheDocument();
   });
 });
 

@@ -43,6 +43,26 @@ export function isSiteLapsed(e: unknown): boolean {
   return learnErrorCode(e) === "site_lapsed";
 }
 
+/**
+ * The answer's body, when it is JSON. A refusal that never reached the API (the web server turning
+ * away an upload that is too big, a gateway's error page) answers with HTML: that must still end
+ * as a `LearnApiError` with its status, not as a JSON syntax error nobody can translate.
+ */
+function parseBody(text: string): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** The API's own sentence. For the error's `message` (logs, the console) and never for the page. */
+function serverMessage(body: unknown): string | null {
+  const message = (body as { message?: unknown } | null)?.message;
+  return typeof message === "string" && message !== "" ? message : null;
+}
+
 async function learnFetch<T>(academy: string, path: string, opts: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -59,17 +79,10 @@ async function learnFetch<T>(academy: string, path: string, opts: RequestInit = 
     credentials: "same-origin",
   });
 
-  const text = await res.text();
-  const body = text ? JSON.parse(text) : null;
+  const body = parseBody(await res.text());
 
   if (!res.ok) {
-    const message =
-      (body &&
-        typeof body === "object" &&
-        "message" in body &&
-        (body as { message?: string }).message) ||
-      `Request failed (${res.status})`;
-    throw new LearnApiError(res.status, message, body);
+    throw new LearnApiError(res.status, serverMessage(body) ?? `Request failed (${res.status})`, body);
   }
   return body as T;
 }
@@ -90,17 +103,10 @@ async function learnUpload<T>(academy: string, path: string, form: FormData): Pr
     credentials: "same-origin",
   });
 
-  const text = await res.text();
-  const body = text ? JSON.parse(text) : null;
+  const body = parseBody(await res.text());
 
   if (!res.ok) {
-    const message =
-      (body &&
-        typeof body === "object" &&
-        "message" in body &&
-        (body as { message?: string }).message) ||
-      `Upload failed (${res.status})`;
-    throw new LearnApiError(res.status, message, body);
+    throw new LearnApiError(res.status, serverMessage(body) ?? `Upload failed (${res.status})`, body);
   }
   return body as T;
 }

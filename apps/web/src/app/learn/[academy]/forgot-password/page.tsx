@@ -6,8 +6,9 @@ import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
 import { AuthShell, fieldClass } from "@/components/learn/auth-forms";
 import { useLearn, useLearnHref } from "@/components/learn/context";
+import { learnError } from "@/components/learn/learn-errors";
 import { AlertBanner } from "@/components/ui/alert";
-import { learnForgotPassword } from "@/lib/learn-api";
+import { LearnApiError, learnErrorCode, learnForgotPassword } from "@/lib/learn-api";
 
 /**
  * "I forgot my password" (docs/lms/10 §2). The success screen is shown for ANY well-formed address,
@@ -35,7 +36,10 @@ export default function ForgotPasswordPage() {
       await learnForgotPassword(academy, email.trim());
       setSent(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("errors.generic"));
+      // The only thing this form can get wrong is the address; anything else is on our side.
+      const badAddress =
+        err instanceof LearnApiError && err.status === 422 && learnErrorCode(err) === undefined;
+      setError(badAddress ? t("auth.emailRequired") : learnError(err, t));
     } finally {
       setBusy(false);
     }

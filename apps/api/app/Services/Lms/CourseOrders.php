@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Lms;
 
 use App\Support\Audit;
+use App\Support\Lms\Refusal;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
@@ -305,7 +306,7 @@ final class CourseOrders
             ->first(['id', 'type']);
 
         if ($method === null) {
-            abort(422, 'That payment method is not available.');
+            Refusal::because('payment_method_unavailable', 'That payment method is not available.');
         }
 
         DB::table('course_orders')->where('id', $order->id)->update([
@@ -329,7 +330,7 @@ final class CourseOrders
     public function assertTakesReceipt(object $order): void
     {
         if (! in_array($order->status, self::LIVE_STATUSES, true)) {
-            abort(422, 'This order can no longer accept a payment receipt.');
+            Refusal::because('order_closed', 'This order can no longer accept a payment receipt.');
         }
 
         $other = $this->replacedBy($order);
@@ -373,7 +374,7 @@ final class CourseOrders
         // still has to be able to receive proof — fall back rather than refuse the buyer's receipt.
         $method ??= $this->defaultMethod();
         if ($method === null) {
-            abort(422, 'This site is not accepting payments right now.');
+            Refusal::because('no_payment_method', 'This site is not accepting payments right now.');
         }
 
         $receiptId = (string) Str::uuid();
@@ -450,7 +451,7 @@ final class CourseOrders
                 return $order;
             }
             if (! in_array($order->status, self::LIVE_STATUSES, true)) {
-                abort(422, 'Only an open order can be approved.');
+                Refusal::because('order_not_approvable', 'Only an open or rejected order can be approved.');
             }
 
             // One purchase, one sale. A second order for an item this learner has already paid for
@@ -512,7 +513,7 @@ final class CourseOrders
             $order = $this->lock($orderId);
 
             if (! in_array($order->status, ['AWAITING_PAYMENT', 'UNDER_REVIEW'], true)) {
-                abort(422, 'Only an order awaiting review can be rejected.');
+                Refusal::because('order_not_rejectable', 'Only an order awaiting payment or under review can be rejected.');
             }
 
             DB::table('course_orders')->where('id', $orderId)->update([
@@ -568,7 +569,7 @@ final class CourseOrders
             $order = $this->lock($orderId);
 
             if ($order->status !== 'PAID') {
-                abort(422, 'Only a paid order can be refunded.');
+                Refusal::because('order_not_refundable', 'Only a paid order can be refunded.');
             }
 
             DB::table('course_orders')->where('id', $orderId)->update([
@@ -610,7 +611,7 @@ final class CourseOrders
             // A rejected order is not open, but it is not over either (REVIVABLE_STATUSES): closing
             // it out is the only way a client can settle it without taking the money.
             if (! in_array($order->status, [...self::OPEN_STATUSES, ...self::REVIVABLE_STATUSES], true)) {
-                abort(422, 'Only an open or rejected order can be cancelled.');
+                Refusal::because('order_not_cancellable', 'Only an open or rejected order can be cancelled.');
             }
 
             DB::table('course_orders')->where('id', $orderId)->update([

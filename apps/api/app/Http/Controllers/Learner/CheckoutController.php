@@ -9,10 +9,13 @@ use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CourseOrders;
 use App\Services\Lms\CourseSale;
 use App\Services\Lms\SiteStanding;
+use App\Support\Lms\Refusal;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 
 /**
@@ -34,8 +37,16 @@ final class CheckoutController extends Controller
 {
     use InteractsWithLearner;
 
-    /** A receipt is a phone screenshot or a bank PDF — 8 MB is generous for both. */
+    /**
+     * A receipt is a phone screenshot or a bank PDF — 8 MB is generous for both. PHP has to let a
+     * file that size in for this rule to be the one that answers: `upload_max_filesize` and
+     * `post_max_size` above 8M. Below that PHP drops the file first; {@see assertReceiptFile} still
+     * calls it "too large", but for a file that is within this limit.
+     */
     private const MAX_RECEIPT_KB = 8192;
+
+    /** What a receipt may be, by the extension its content resolves to. */
+    private const RECEIPT_TYPES = ['jpg', 'jpeg', 'png', 'webp', 'heic', 'pdf'];
 
     public function __construct(private readonly CourseOrders $orders) {}
 
@@ -101,6 +112,7 @@ final class CheckoutController extends Controller
         if ($this->isEnrolled((string) $course->id)) {
             return response()->json([
                 'ok' => false,
+                'code' => 'already_enrolled',
                 'reason' => 'already_enrolled',
                 'message' => 'You already have access to this course.',
             ], 409);
@@ -187,13 +199,14 @@ final class CheckoutController extends Controller
         if ($this->ownsProduct((string) $product->id)) {
             return response()->json([
                 'ok' => false,
+                'code' => 'already_owned',
                 'reason' => 'already_owned',
                 'message' => 'You already own this item.',
             ], 409);
         }
 
         if ($this->activeMethods() === []) {
-            abort(422, 'This site is not accepting online orders right now.');
+            Refusal::because('no_payment_method', 'This site is not accepting online orders right now.');
         }
 
         $order = $this->orders->place(
@@ -308,7 +321,9 @@ final class CheckoutController extends Controller
         $data = $request->validate(['payment_method_id' => ['required', 'uuid']]);
 
         if (! in_array($order->status, ['AWAITING_PAYMENT', 'REJECTED'], true)) {
-            abort(422, 'This order is already being reviewed.');
+            $order->status === 'UNDER_REVIEW'
+                ? Refusal::because('order_under_review', 'This order is already being reviewed.')
+                : Refusal::because('order_closed', 'This order is closed.');
         }
 
         $this->orders->setMethod($order, $data['payment_method_id']);
@@ -324,14 +339,20 @@ final class CheckoutController extends Controller
      *
      * Still taken on a lapsed site: the learner may have sent the money before the plan stopped,
      * and their proof must not be lost. It waits, UNDER_REVIEW, for the trainer to come back.
+     *
+     * A file that cannot be a receipt is refused before anything is kept, with what IS allowed in
+     * the answer (`max_mb`, `types`): 422 `receipt_too_large`, `receipt_wrong_type`,
+     * `receipt_missing`, or `receipt_upload_failed` when it did not arrive whole.
      */
     public function uploadReceipt(Request $request, string $number): JsonResponse
     {
         $academyId = $this->currentAcademyId();
         $order = $this->ownOrder($number);
 
+        $this->assertReceiptFile($request);
+
         $data = $request->validate([
-            'receipt' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,heic,pdf', 'max:'.self::MAX_RECEIPT_KB],
+            'receipt' => ['required', 'file', 'mimes:'.implode(',', self::RECEIPT_TYPES), 'max:'.self::MAX_RECEIPT_KB],
             'payment_method_id' => ['sometimes', 'nullable', 'uuid'],
             'sender_name' => ['sometimes', 'nullable', 'string', 'max:200'],
             'sender_reference' => ['sometimes', 'nullable', 'string', 'max:120'],
@@ -377,6 +398,37 @@ final class CheckoutController extends Controller
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────
 
     /**
+     * Refuse a file that cannot be a receipt, in a way the site can word: which rule it broke, and
+     * the size and types that are allowed. The same rules as the validation in
+     * {@see uploadReceipt}; this only gives their failure a code.
+     */
+    private function assertReceiptFile(Request $request): void
+    {
+        $rules = Validator::make($request->only('receipt'), [
+            'receipt' => ['required', 'file', 'mimes:'.implode(',', self::RECEIPT_TYPES), 'max:'.self::MAX_RECEIPT_KB],
+        ]);
+        if (! $rules->fails()) {
+            return;
+        }
+
+        $broke = array_map('strtolower', array_keys($rules->failed()['receipt'] ?? []));
+        $file = $request->file('receipt');
+        $maxMb = intdiv(self::MAX_RECEIPT_KB, 1024);
+        // PHP's own ceiling (upload_max_filesize) hands over a broken upload, not a big one.
+        $droppedForSize = $file instanceof UploadedFile
+            && in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true);
+
+        [$code, $message] = match (true) {
+            $droppedForSize, in_array('max', $broke, true) => ['receipt_too_large', "The receipt is larger than {$maxMb} MB."],
+            in_array('mimes', $broke, true) => ['receipt_wrong_type', 'The receipt must be an image (JPG, PNG, WEBP, HEIC) or a PDF.'],
+            in_array('uploaded', $broke, true) => ['receipt_upload_failed', 'The file did not arrive. Try again.'],
+            default => ['receipt_missing', 'Attach the transfer receipt.'],
+        };
+
+        Refusal::field('receipt', $code, $message, ['max_mb' => $maxMb, 'types' => self::RECEIPT_TYPES]);
+    }
+
+    /**
      * A published course that can actually be bought right now. Every refusal is separate on
      * purpose: "not for sale" and "free, just click enroll" are different answers, and a checkout
      * that silently 404s on a free course would look like a bug to the buyer.
@@ -391,10 +443,10 @@ final class CheckoutController extends Controller
                 'checkout_enabled', 'code_enabled']);
 
         if ($course === null) {
-            abort(404, 'Course not found.');
+            Refusal::because('course_not_found', 'Course not found.', 404);
         }
         if ((int) $course->price_minor === 0) {
-            abort(422, 'This course is free — no payment is needed.');
+            Refusal::because('course_is_free', 'This course is free — no payment is needed.');
         }
         if (! $course->checkout_enabled) {
             CourseSale::refuseSale('This course is not sold online.');
@@ -417,13 +469,13 @@ final class CheckoutController extends Controller
             ->first(['id', 'title', 'slug', 'cover_image_path', 'price_minor', 'checkout_enabled']);
 
         if ($product === null) {
-            abort(404, 'Item not found.');
+            Refusal::because('item_not_found', 'Item not found.', 404);
         }
         if ((int) $product->price_minor === 0) {
-            abort(422, 'This item is free — no payment is needed.');
+            Refusal::because('item_is_free', 'This item is free — no payment is needed.');
         }
         if (! $product->checkout_enabled) {
-            abort(422, 'This item is not sold online.');
+            Refusal::because('item_not_on_sale', 'This item is not sold online.');
         }
 
         return $product;
@@ -454,7 +506,7 @@ final class CheckoutController extends Controller
             ->first();
 
         if ($order === null) {
-            abort(404, 'Order not found.');
+            Refusal::because('order_not_found', 'Order not found.', 404);
         }
 
         return $order;

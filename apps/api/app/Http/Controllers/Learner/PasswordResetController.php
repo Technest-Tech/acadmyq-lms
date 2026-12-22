@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Models\Learner;
 use App\Services\Whatsapp\WhatsAppSender;
+use App\Support\Lms\Refusal;
 use App\Support\LmsSite;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,6 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Learner password reset (docs/lms/10 §2) — the piece the learner site was missing: it could
@@ -150,16 +150,12 @@ final class PasswordResetController extends Controller
             ->first();
 
         if ($row === null || Carbon::parse($row->expires_at)->isPast()) {
-            throw ValidationException::withMessages([
-                'token' => ['This reset link is invalid or has expired.'],
-            ]);
+            Refusal::field('token', 'reset_link_invalid', 'This reset link is invalid or has expired.');
         }
 
         $learner = Learner::find($row->learner_id);
         if ($learner === null || (string) $learner->status !== 'ACTIVE') {
-            throw ValidationException::withMessages([
-                'token' => ['This reset link is invalid or has expired.'],
-            ]);
+            Refusal::field('token', 'reset_link_invalid', 'This reset link is invalid or has expired.');
         }
 
         $learner->forceFill(['password' => Hash::make($data['password'])])->save();

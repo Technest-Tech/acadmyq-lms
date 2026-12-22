@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Models\Learner;
+use App\Support\Lms\Refusal;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -28,16 +29,16 @@ final class EnsureLearner
         $learner = Auth::guard('learner')->user();
 
         if (! $learner instanceof Learner) {
-            abort(401, 'Sign in to continue.');
+            Refusal::because('sign_in_required', 'Sign in to continue.', 401);
         }
 
         $academyId = (string) $request->attributes->get('lms_academy_id', '');
         if ($academyId === '' || (string) $learner->academy_id !== $academyId) {
-            abort(401, 'Sign in to continue.');
+            Refusal::because('sign_in_required', 'Sign in to continue.', 401);
         }
 
         if ((string) $learner->status !== 'ACTIVE') {
-            abort(403, 'This account is blocked.');
+            Refusal::because('account_blocked', 'This account is blocked. Contact the academy.', 403);
         }
 
         $request->attributes->set('learner', $learner);

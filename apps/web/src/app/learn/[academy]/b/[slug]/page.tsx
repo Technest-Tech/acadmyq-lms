@@ -17,9 +17,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { useLearn, useLearnHref } from "@/components/learn/context";
 import { CourseThumb, Pill } from "@/components/learn/course-bits";
+import { learnError } from "@/components/learn/learn-errors";
 import { Container, CtaButton } from "@/components/learn/sections";
 import {
-  isSiteLapsed,
   learnClaimProduct,
   learnProduct,
   learnProductAccess,
@@ -95,13 +95,7 @@ export default function BookPage() {
       await learnClaimProduct(academy, slug);
       loadAccess();
     } catch (e) {
-      setError(
-        isSiteLapsed(e)
-          ? t("errors.siteLapsed")
-          : e instanceof Error
-            ? e.message
-            : t("books.claimFailed"),
-      );
+      setError(learnError(e, t, t("books.claimFailed")));
     } finally {
       setClaiming(false);
     }

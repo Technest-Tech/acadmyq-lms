@@ -8,13 +8,13 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CourseSale;
 use App\Services\Lms\SiteStanding;
+use App\Support\Lms\Refusal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Code redemption (docs/lms/03) — the academy's paywall substitute. A signed-in learner enters a
@@ -55,6 +55,10 @@ final class RedemptionController extends Controller
      *
      * A lapsed site takes no code at all (422 `site_lapsed`): a code is a new sale, even one this
      * learner typed before. It is not spent, so it still works once the trainer renews.
+     *
+     * A code that is turned away says why with its own `code`, and nothing is written:
+     * `code_invalid` (no such code), `code_inactive` (switched off), `code_expired`,
+     * `code_used_up` (every use taken), `code_no_courses` (its courses stopped taking codes).
      */
     public function redeem(Request $request): JsonResponse
     {
@@ -74,10 +78,10 @@ final class RedemptionController extends Controller
             ->first();
 
         if ($code === null) {
-            throw ValidationException::withMessages(['code' => ['That code is not valid.']]);
+            Refusal::field('code', 'code_invalid', 'That code is not valid.');
         }
         if (! $code->is_active) {
-            throw ValidationException::withMessages(['code' => ['That code is no longer active.']]);
+            Refusal::field('code', 'code_inactive', 'That code is no longer active.');
         }
 
         // The expiry and the cap are about a FIRST use. A learner who redeemed in time already
@@ -88,7 +92,7 @@ final class RedemptionController extends Controller
             ->exists();
 
         if (! $already && $code->expires_at !== null && Carbon::parse($code->expires_at)->isPast()) {
-            throw ValidationException::withMessages(['code' => ['That code has expired.']]);
+            Refusal::field('code', 'code_expired', 'That code has expired.');
         }
 
         // A course whose owner switched codes OFF (docs/lms/10 §1) stops honouring them, even for a
@@ -106,13 +110,11 @@ final class RedemptionController extends Controller
             ]);
 
         if ($covered->isEmpty()) {
-            throw ValidationException::withMessages([
-                'code' => ['This code no longer unlocks any course. Please buy the course instead.'],
-            ]);
+            Refusal::field('code', 'code_no_courses', 'This code no longer unlocks any course. Please buy the course instead.');
         }
         // A spent code is spent whatever its courses are doing — said before anything about them.
         if (! $already && $code->max_redemptions !== null && $code->redemptions_count >= $code->max_redemptions) {
-            throw ValidationException::withMessages(['code' => ['That code has been fully used.']]);
+            Refusal::field('code', 'code_used_up', 'That code has been fully used.');
         }
 
         // Open = what the site itself offers by code right now: published, with something to open.
@@ -151,10 +153,10 @@ final class RedemptionController extends Controller
                 $held = $covered->filter($isOpen)->filter($holds);
                 if ($held->isEmpty()) {
                     // Nothing was written above, and nothing is: the code is as it was.
-                    abort(response()->json([
-                        'code' => 'code_course_unavailable',
-                        'message' => 'The course this code opens is not available right now. Your code has not been used — try it again later.',
-                    ], 422));
+                    Refusal::because(
+                        'code_course_unavailable',
+                        'The course this code opens is not available right now. Your code has not been used — try it again later.',
+                    );
                 }
 
                 // They already have what it opens. The code is not spent on it.
@@ -233,11 +235,11 @@ final class RedemptionController extends Controller
             ->whereNull('deleted_at')
             ->first(['id', 'title', 'slug', 'price_minor']);
         if ($course === null) {
-            abort(404, 'Course not found.');
+            Refusal::because('course_not_found', 'Course not found.', 404);
         }
         // The price is the authorisation: a paid course goes through checkout or a code, never here.
         if ((int) $course->price_minor !== 0) {
-            abort(403, 'This course must be purchased.');
+            Refusal::because('course_not_free', 'This course must be purchased.', 403);
         }
 
         $existing = DB::table('enrollments')
@@ -247,7 +249,7 @@ final class RedemptionController extends Controller
 
         // A staff-revoked enrollment must NOT be undone by re-enrolling — free is not a way around a ban.
         if ($existing !== null && $existing->status !== 'ACTIVE') {
-            abort(403, 'Your access to this course was revoked.');
+            Refusal::because('access_revoked', 'Your access to this course was revoked.', 403);
         }
 
         if ($existing === null) {

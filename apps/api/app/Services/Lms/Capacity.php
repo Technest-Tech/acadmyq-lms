@@ -63,6 +63,16 @@ final class Capacity
         return $course;
     }
 
+    /**
+     * One registration at a time on this site, until the caller's transaction ends. Taken before
+     * anything a registration reads, so each check sees what the registration ahead of it wrote.
+     * {@see beforeRegistration} takes the same lock again (it is re-entrant) and counts under it.
+     */
+    public static function holdRegistrations(string $academyId): void
+    {
+        self::lock($academyId, 'learners');
+    }
+
     /** Signups and reactivations consume a seat. Blocking releases it; logging in does not consume another. */
     public static function beforeRegistration(string $academyId): void
     {

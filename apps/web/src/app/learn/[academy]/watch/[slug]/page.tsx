@@ -15,10 +15,11 @@ import {
   X,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLearn } from "@/components/learn/context";
+import { learnError } from "@/components/learn/learn-errors";
 import {
   LessonTypeIcon,
   ProgressBar,
@@ -31,6 +32,7 @@ import { Button } from "@/components/ui/button";
 import {
   learnCourse,
   learnEnrollFree,
+  learnErrorCode,
   learnPlayer,
   learnSaveProgress,
   LearnApiError,
@@ -43,6 +45,7 @@ import { completedCount, lessonsOf, resumeLesson, sumDuration } from "@/lib/lear
 import { cn } from "@/lib/utils";
 import { LessonContent } from "../../lesson-content";
 import { QuizRunner } from "../../quiz-runner";
+import { lockedDoor, type LockedDoor } from "./locked-door";
 
 /**
  * The lesson player (docs/lms/09). Runs WITHOUT the marketing chrome — the provider strips the
@@ -66,13 +69,17 @@ export default function WatchPage() {
   const { academy, siteName, requireAuth, openRedeem, refresh } = useLearn();
   const params = useParams<{ slug: string }>();
   const slug = params.slug;
+  const router = useRouter();
 
   const [data, setData] = useState<PlayerData | null>(null);
   const [progress, setProgress] = useState<Record<string, LearnProgress>>({});
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "auth" | "locked" | "error">("loading");
   // Locked, but the course costs nothing — the gate is one click, not a code hunt.
-  const [lockedFree, setLockedFree] = useState(false);
+  /** What a learner without access is offered: join free, type a code, or go to the course page. */
+  const [door, setDoor] = useState<LockedDoor | null>(null);
+  /** Why the page could not open, when there is something more exact to say than "try again". */
+  const [errorLine, setErrorLine] = useState<string | null>(null);
   const [sidebar, setSidebar] = useState(true);
   const [mobileList, setMobileList] = useState(false);
   const [autoplay, setAutoplay] = useState(true);
@@ -93,6 +100,7 @@ export default function WatchPage() {
 
   const load = useCallback(() => {
     setState("loading");
+    setErrorLine(null);
     learnPlayer(academy, slug)
       .then((d) => {
         setData(d);
@@ -106,14 +114,22 @@ export default function WatchPage() {
       })
       .catch((e) => {
         if (e instanceof LearnApiError && e.status === 401) setState("auth");
-        else if (e instanceof LearnApiError && e.status === 403) {
+        else if (learnErrorCode(e) === "account_blocked") {
+          // A suspended account is not "use a code": nothing on this page would let them in.
+          setErrorLine(learnError(e, t));
+          setState("error");
+        } else if (e instanceof LearnApiError && e.status === 403) {
           setState("locked");
+          setDoor(null);
           learnCourse(academy, slug)
-            .then((c) => setLockedFree(c.course.is_free))
-            .catch(() => setLockedFree(false));
-        } else setState("error");
+            .then((c) => setDoor(lockedDoor(c.course)))
+            .catch(() => setDoor("page"));
+        } else {
+          setErrorLine(learnError(e, t));
+          setState("error");
+        }
       });
-  }, [academy, slug]);
+  }, [academy, slug, t]);
 
   useEffect(() => {
     load();
@@ -231,22 +247,47 @@ export default function WatchPage() {
       />
     );
   }
+  if (state === "locked" && door === null) {
+    // Still reading which door this course has: no button until it is the right one.
+    return (
+      <div className="mx-auto max-w-6xl space-y-4 px-4 py-16">
+        <div className="bg-muted h-6 w-1/3 animate-pulse rounded" />
+      </div>
+    );
+  }
   if (state === "locked") {
     return (
       <Prompt
-        message={lockedFree ? t("player.freeJoin") : t("player.notEnrolled")}
-        action={lockedFree ? t("course.enrollFree") : t("course.enroll")}
+        message={
+          door === "free"
+            ? t("player.freeJoin")
+            : door === "redeem"
+              ? t("player.notEnrolled")
+              : t("errors.notEnrolled")
+        }
+        action={
+          door === "free"
+            ? t("course.enrollFree")
+            : door === "redeem"
+              ? t("course.enroll")
+              : t("player.openCoursePage")
+        }
         onClick={
-          lockedFree
+          door === "free"
             ? () => {
                 learnEnrollFree(academy, slug)
                   .then(() => {
                     void refresh();
                     load();
                   })
-                  .catch(() => setState("error"));
+                  .catch((e) => {
+                    setErrorLine(learnError(e, t, t("course.enrollFailed")));
+                    setState("error");
+                  });
               }
-            : openRedeem
+            : door === "redeem"
+              ? openRedeem
+              : () => router.push(`/learn/${academy}/c/${slug}`)
         }
         academy={academy}
         slug={slug}
@@ -262,7 +303,11 @@ export default function WatchPage() {
     );
   }
   if (state === "error" || !data) {
-    return <p className="text-muted-foreground py-24 text-center text-sm">{t("errors.generic")}</p>;
+    return (
+      <p className="text-muted-foreground px-4 py-24 text-center text-sm">
+        {errorLine ?? t("errors.generic")}
+      </p>
+    );
   }
 
   const finished = lessons.length > 0 && done === lessons.length;

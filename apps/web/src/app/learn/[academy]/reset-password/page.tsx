@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { Suspense, useState, type FormEvent } from "react";
 import { AuthShell, fieldClass } from "@/components/learn/auth-forms";
 import { useLearn, useLearnHref } from "@/components/learn/context";
+import { learnError } from "@/components/learn/learn-errors";
 import { AlertBanner } from "@/components/ui/alert";
 import { learnResetPassword } from "@/lib/learn-api";
 
@@ -41,6 +42,11 @@ function ResetPasswordForm() {
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (mismatch) return;
+    // Said here, in the site's language, and not by a server-side validation sentence.
+    if (password.length < 8) {
+      setError(t("auth.passwordShort"));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -51,7 +57,7 @@ function ResetPasswordForm() {
       });
       setDone(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("errors.generic"));
+      setError(learnError(err, t));
     } finally {
       setBusy(false);
     }

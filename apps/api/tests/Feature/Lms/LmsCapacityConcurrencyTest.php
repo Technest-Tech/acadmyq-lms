@@ -191,3 +191,37 @@ it('holds a signup and an unblock at the lock while another signup is in flight'
     expect(DB::table('learners')->where('status', 'ACTIVE')->pluck('email')->all())->toBe(['first@example.com']);
     DB::rollBack();
 });
+
+it('holds a second registration at the lock before it looks for its own email', function () {
+    $client = ($this->capacityClient)();
+    $academy = $client['academy'];
+    $taken = fn (): bool => DB::table('learners')->where('academy_id', $academy)
+        ->whereRaw('lower(email) = lower(?)', ['same@example.com'])->exists();
+
+    // A registers same@example.com: lock, duplicate check, seat check, row written, not committed.
+    ($this->openRequest)('cap_a', $academy, 'LEARNER');
+    Capacity::holdRegistrations($academy);
+    expect($taken())->toBeFalse();
+    Capacity::beforeRegistration($academy);
+    DB::table('learners')->insert([
+        'academy_id' => $academy, 'email' => 'same@example.com',
+        'password' => 'not-a-real-hash', 'full_name' => 'First', 'status' => 'ACTIVE',
+    ]);
+
+    // B asks for the same email. Checked without the lock it would look free, and B would go on to
+    // the insert; with the lock taken first, B waits before it reads anything.
+    ($this->openRequest)('cap_b', $academy, 'LEARNER');
+    expect($taken())->toBeFalse();
+    expect(fn () => Capacity::holdRegistrations($academy))->toThrow(QueryException::class, 'lock timeout');
+    DB::rollBack();
+
+    DB::connection('cap_a')->commit();
+
+    // Through the lock now, B finds the account and is told so; the seat count is never reached.
+    ($this->openRequest)('cap_b', $academy, 'LEARNER');
+    Capacity::holdRegistrations($academy);
+    expect($taken())->toBeTrue();
+    // And a different email, under the same lock, meets the cap as before.
+    expect(($this->refusal)(fn () => Capacity::beforeRegistration($academy)))->toBe('learner_limit_reached');
+    DB::rollBack();
+});

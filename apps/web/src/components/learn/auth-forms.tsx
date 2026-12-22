@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useContext, useId, useState, type ReactNode } from "react";
 import { LearnContext } from "@/components/learn/context";
+import { learnError } from "@/components/learn/learn-errors";
 import { AlertBanner } from "@/components/ui/alert";
 import {
-  isSiteLapsed,
   learnErrorCode,
   learnLogin,
   learnRedeem,
@@ -31,8 +31,9 @@ import { cn } from "@/lib/utils";
  *  - they do not label fields with placeholders alone. A placeholder disappears the moment you type,
  *    so the one moment a form is hardest to read is the moment it stops saying what each box is for;
  *  - they do not print whatever the API said. A raw framework validation message ("The email field
- *    must be a valid email address.") is untranslated, unstyled and written for a developer. Errors
- *    are mapped to the visitor's language by STATUS, with the generic message as the floor.
+ *    must be a valid email address.") is untranslated, unstyled and written for a developer. A
+ *    refusal is read by its CODE (`learn-errors.ts`), then by status, with the generic message as
+ *    the floor.
  */
 
 export const fieldClass =
@@ -180,25 +181,17 @@ export function AuthForm({
   const lapsed = useContext(LearnContext)?.lapsed ?? false;
 
   /**
-   * Turn whatever came back into something a student can act on. 401/422 mean "these details are
-   * wrong" — the only thing the visitor can do about it — and everything else is ours, not theirs.
+   * Turn whatever came back into something a student can act on. A refusal with a code says its own
+   * thing: this email already has an account (sign in), the account is suspended, the site is full,
+   * the site takes no new accounts. Without one, 401/403/422 mean "these details are wrong" — the
+   * only thing the visitor can do about it — and everything else is ours, not theirs.
    */
   function messageFor(e: unknown): string {
     const status = e instanceof LearnApiError ? e.status : 0;
-    // The trainer's plan lapsed: the site takes no new accounts. Not "check your details".
-    if (isSiteLapsed(e)) return t("errors.siteLapsed");
-    if (
-      e instanceof LearnApiError &&
-      (e.body as { code?: string } | null)?.code === "learner_limit_reached"
-    ) {
-      return t("auth.registrationFull");
+    if (learnErrorCode(e) === undefined && (status === 401 || status === 403 || status === 422)) {
+      return mode === "login" ? t("auth.loginFailed") : t("auth.registerFailed");
     }
-    if (status === 401 || status === 403 || status === 422) {
-      return mode === "login"
-        ? t("auth.loginFailed")
-        : t("auth.registerFailed");
-    }
-    return t("errors.generic");
+    return learnError(e, t);
   }
 
   async function submit() {
@@ -387,19 +380,10 @@ export function RedeemForm({
     try {
       setResult(await learnRedeem(academy, code.trim()));
     } catch (e) {
-      // A redeem failure IS the message — "this code was already used", "no such code" — and the
-      // API writes those for the learner, so it is the one place a server string belongs. The one
-      // refusal that carries a code is said in the site's language: the course is not open, and
-      // the learner's code is still theirs.
-      setError(
-        isSiteLapsed(e)
-          ? t("errors.siteLapsed")
-          : learnErrorCode(e) === "code_course_unavailable"
-            ? t("redeem.notOpenYet")
-            : e instanceof Error
-              ? e.message
-              : t("errors.generic"),
-      );
+      // Every way a code is refused has a line in the site's language that says what to do about
+      // it: mistyped, switched off, expired, used up, or its course is not open (and the code is
+      // still the learner's). The API's English sentence is never the message.
+      setError(learnError(e, t));
     } finally {
       setBusy(false);
     }

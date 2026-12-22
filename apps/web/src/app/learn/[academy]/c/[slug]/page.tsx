@@ -47,6 +47,7 @@ import {
   useBottomBarInset,
   useRequestCodeHref,
 } from "@/components/learn/site-chrome";
+import { learnError } from "@/components/learn/learn-errors";
 import { SiteModal } from "@/components/learn/site-modal";
 import {
   courseAction,
@@ -60,11 +61,9 @@ import {
   type CourseAction,
 } from "@/components/learn/storefront";
 import {
-  isSiteLapsed,
   learnCatalog,
   learnCourse,
   learnEnrollFree,
-  learnErrorCode,
   learnOrders,
   type LearnCourseCard,
   type LearnCourseDetail,
@@ -169,15 +168,7 @@ export default function CourseDetailPage() {
         await learnEnrollFree(academy, slug);
         await refresh();
       } catch (e) {
-        setJoinError(
-          isSiteLapsed(e)
-            ? t("errors.siteLapsed")
-            : learnErrorCode(e) === "course_not_on_sale"
-              ? t("catalog.notOnSale")
-              : e instanceof Error
-                ? e.message
-                : t("course.enrollFailed"),
-        );
+        setJoinError(learnError(e, t, t("course.enrollFailed")));
       } finally {
         setJoining(false);
       }

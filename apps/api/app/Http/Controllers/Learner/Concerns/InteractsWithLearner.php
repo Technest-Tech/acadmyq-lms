@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Learner\Concerns;
 
 use App\Models\Learner;
+use App\Support\Lms\Refusal;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -39,7 +40,7 @@ trait InteractsWithLearner
     {
         $learner = request()->attributes->get('learner');
         if (! $learner instanceof Learner) {
-            abort(401, 'Sign in to continue.');
+            Refusal::because('sign_in_required', 'Sign in to continue.', 401);
         }
 
         return $learner;
@@ -59,7 +60,7 @@ trait InteractsWithLearner
     protected function assertEnrolled(string $courseId): void
     {
         if (! $this->isEnrolled($courseId)) {
-            abort(403, 'Enroll with a code to watch this course.');
+            Refusal::because('not_enrolled', 'You do not have access to this course.', 403);
         }
     }
 

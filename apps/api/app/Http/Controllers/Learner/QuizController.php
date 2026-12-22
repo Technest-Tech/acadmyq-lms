@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Http\Controllers\Learner\Concerns\IssuesCertificates;
+use App\Support\Lms\Refusal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -80,7 +81,7 @@ final class QuizController extends Controller
             ->where('learner_id', $learner->getKey())->where('quiz_id', $quiz->id)
             ->whereNotNull('submitted_at')->count();
         if ($quiz->max_attempts !== null && $used >= (int) $quiz->max_attempts) {
-            abort(422, 'You have used all your attempts for this quiz.');
+            Refusal::because('quiz_attempts_used', 'You have used all your attempts for this quiz.');
         }
 
         $data = $request->validate([

@@ -9,11 +9,11 @@ use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Models\Learner;
 use App\Services\Lms\Capacity;
 use App\Services\Lms\SiteStanding;
+use App\Support\Lms\Refusal;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\ValidationException;
 
 /**
  * Learner auth on the LMS public site (docs/lms/02). Bearer-token auth (Sanctum), NOT the staff SPA
@@ -28,6 +28,10 @@ final class AuthController extends Controller
     /**
      * POST /api/learn/auth/register — self-signup for this academy's course site. A lapsed site takes
      * no new learners (its existing learners still sign in, see login).
+     *
+     * Refusals, in this order: 422 `site_lapsed`; 422 `email_taken` (the email has an account here:
+     * sign in instead); 402 `learner_limit_reached` (the site is full). The duplicate comes before
+     * the seat count on purpose: someone who already holds a seat is not asking for one.
      */
     public function register(Request $request): JsonResponse
     {
@@ -40,13 +44,20 @@ final class AuthController extends Controller
             'phone' => ['sometimes', 'nullable', 'string', 'max:32'],
         ]);
 
-        Capacity::beforeRegistration($academyId);
+        // The site's registration lock first, then both checks under it. Taken before the duplicate
+        // check as well, so two requests for the same new email cannot both find it free.
+        Capacity::holdRegistrations($academyId);
 
         // Email is unique per academy (the DB index is the backstop; this is the friendly message).
-        $exists = Learner::whereRaw('lower(email) = lower(?)', [$data['email']])->exists();
+        $exists = Learner::where('academy_id', $academyId)
+            ->whereRaw('lower(email) = lower(?)', [trim($data['email'])])
+            ->exists();
         if ($exists) {
-            throw ValidationException::withMessages(['email' => ['An account with this email already exists.']]);
+            Refusal::field('email', 'email_taken', 'An account with this email already exists. Sign in instead.');
         }
+
+        // Still under the lock, still before the write: the count and the insert cannot be split.
+        Capacity::beforeRegistration($academyId);
 
         $learner = Learner::create([
             'academy_id' => $academyId,
@@ -61,21 +72,26 @@ final class AuthController extends Controller
         return response()->json($this->authPayload($learner), 201);
     }
 
-    /** POST /api/learn/auth/login. */
+    /**
+     * POST /api/learn/auth/login. 422 `invalid_credentials` for an unknown email and a wrong
+     * password alike; 422 `account_blocked` only once the password is right.
+     */
     public function login(Request $request): JsonResponse
     {
-        $this->currentAcademyId();
+        $academyId = $this->currentAcademyId();
         $data = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
 
-        $learner = Learner::whereRaw('lower(email) = lower(?)', [$data['email']])->first();
+        $learner = Learner::where('academy_id', $academyId)
+            ->whereRaw('lower(email) = lower(?)', [$data['email']])
+            ->first();
         if ($learner === null || ! Hash::check($data['password'], $learner->password)) {
-            throw ValidationException::withMessages(['email' => ['Wrong email or password.']]);
+            Refusal::field('email', 'invalid_credentials', 'Wrong email or password.');
         }
         if ((string) $learner->status !== 'ACTIVE') {
-            throw ValidationException::withMessages(['email' => ['This account is blocked.']]);
+            Refusal::field('email', 'account_blocked', 'This account is blocked. Contact the academy.');
         }
 
         $learner->forceFill(['last_login_at' => now()])->save();

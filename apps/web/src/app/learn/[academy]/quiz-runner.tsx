@@ -3,6 +3,7 @@
 import { CheckCircle2, XCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import { learnError } from "@/components/learn/learn-errors";
 import {
   learnQuiz,
   learnSubmitQuiz,
@@ -27,6 +28,8 @@ export function QuizRunner({
   onPassed?: (result: LearnQuizResult) => void;
 }) {
   const t = useTranslations("learn.quiz");
+  // Refusals are read from the whole learner namespace: their lines live under `learn.errors`.
+  const tLearn = useTranslations("learn");
   const [data, setData] = useState<LearnQuizPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Record<string, string[]>>({});
@@ -40,7 +43,7 @@ export function QuizRunner({
     setData(null);
     learnQuiz(academy, lessonId)
       .then(setData)
-      .catch((e) => setError(e instanceof Error ? e.message : t("error")));
+      .catch((e) => setError(learnError(e, tLearn, t("error"))));
   }
 
   useEffect(load, [academy, lessonId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -73,7 +76,7 @@ export function QuizRunner({
       setResult(res);
       if (res.passed) onPassed?.(res);
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("error"));
+      setError(learnError(e, tLearn, t("error")));
     } finally {
       setBusy(false);
     }
