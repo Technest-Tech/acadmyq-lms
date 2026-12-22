@@ -106,6 +106,16 @@ describe("a site with one course", () => {
 });
 
 describe("a site with a catalogue", () => {
+  it("keeps the browse button beside a first button that opens the code window", () => {
+    const { hero } = renderHome([course(1), course(2)], {
+      site: { hero: { primary_cta: "redeem" } },
+      commerce: { codes: true, checkout: true, paid: true },
+    });
+
+    expect(hero.getByRole("button", { name: L.redeem.cta })).toBeInTheDocument();
+    expect(hero.getByRole("link", { name: L.hero.browse })).toHaveAttribute("href", "/learn/noor/courses");
+  });
+
   it("still opens on browsing the courses", () => {
     const { hero, catalogue } = renderHome([course(1), course(2), course(3)]);
 

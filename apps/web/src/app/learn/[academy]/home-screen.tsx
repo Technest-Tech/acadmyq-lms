@@ -93,7 +93,9 @@ export function SiteHome({
     only !== null && cta.primaryAction === null && cta.primaryHref === catalogueHref
       ? `/learn/${academy}/c/${only.slug}`
       : null;
-  const primaryHref = onlyHref ?? cta.primaryHref ?? catalogueHref;
+  // A first button that opens the code window goes to no page, so it never cancels the second one.
+  const primaryHref =
+    cta.primaryAction === "redeem" ? null : (onlyHref ?? cta.primaryHref ?? catalogueHref);
   const primaryLabel =
     onlyHref !== null
       ? site.hero.cta_label?.trim() || t("catalog.view")
@@ -116,7 +118,7 @@ export function SiteHome({
                 {cta.primaryLabel}
               </CtaButton>
             ) : (
-              <CtaButton href={primaryHref}>
+              <CtaButton href={primaryHref ?? catalogueHref}>
                 {primaryLabel}
                 <ArrowRight className="size-4 rtl:rotate-180" aria-hidden />
               </CtaButton>
