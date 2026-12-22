@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CourseSale;
 use App\Services\Lms\SiteStanding;
+use App\Support\CustomDomain;
 use App\Support\Lms\BookingForms;
 use App\Support\LmsSite;
 use App\Support\LmsSiteProfile;
@@ -63,10 +64,12 @@ final class SiteController extends Controller
                 'name' => (string) ($academy->name ?? ''),
                 'subdomain' => $academy->subdomain ?? null,
                 // The site's own canonical origin, so the template can emit a canonical link and
-                // absolute OG urls per tenant instead of guessing from the request host.
+                // absolute OG urls per tenant instead of guessing from the request host. The address
+                // the trainer bought wins over the platform's, as it does in their studio.
                 'url' => LmsSite::url(
                     isset($academy->subdomain) ? (string) $academy->subdomain : null,
                     $coursePlatform,
+                    CustomDomain::primaryOrigin((string) $academyId, 'LMS'),
                 ),
             ],
         ]);

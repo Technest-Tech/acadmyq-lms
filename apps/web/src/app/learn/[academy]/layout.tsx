@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import type { ReactNode } from "react";
 import { resolveSiteName } from "@/lib/learn-brand";
 import { fetchLearnSite, UnknownAcademyError } from "@/lib/learn-server";
+import { siteShareImage } from "@/lib/learn-share";
 import { LearnProvider } from "./learn-provider";
 
 /**
@@ -39,7 +40,7 @@ export async function generateMetadata({
     resolveSiteName(site.brand.name, info.name) ?? t("brand.fallbackName");
   const title = site.seo.title || `${name} — ${t("meta.suffix")}`;
   const description = site.seo.description || site.brand.tagline || t("meta.description", { name });
-  const image = site.seo.og_image_url || site.hero.image_url || site.brand.logo_url;
+  const image = siteShareImage(site);
   // A tenant's own favicon first, then their compact mark, then the full logo — a client who
   // uploaded one file still gets a branded tab. Setting `icons` here REPLACES the platform icons
   // the root layout declares, which is the point: the Acadmyq mark has no business in the tab of a

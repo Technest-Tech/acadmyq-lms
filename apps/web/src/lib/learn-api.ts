@@ -405,6 +405,8 @@ export interface LearnCourseDetail {
     subtitle: string | null;
     description: string | null;
     cover_image_path: string | null;
+    /** The cover at an address that does not expire, for the card a shared link shows. */
+    share_image_url?: string | null;
     /** Player payload only: false once the trainer took it off the site, so it has no page there. */
     on_site?: boolean;
     /** Sales-page facts — absent from the player payload, which sells nothing. */
@@ -950,6 +952,8 @@ export interface LearnProductFile {
 export interface LearnProductDetail {
   product: LearnProductCard & {
     description: string | null;
+    /** The cover at an address that does not expire, for the card a shared link shows. */
+    share_image_url?: string | null;
     owner_count: number;
   };
   files: LearnProductFile[];

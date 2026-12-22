@@ -4,7 +4,7 @@ import * as learnApi from "@/lib/learn-api";
 import { LearnApiError, type LearnCourseDetail, type LearnOrder } from "@/lib/learn-api";
 import { describeBothLooks, renderInSite, type LearnFixture } from "@/test/learn-site";
 import enMessages from "../../../../../../messages/en.json";
-import CourseDetailPage from "./page";
+import { CourseScreen } from "./course-screen";
 
 const push = vi.hoisted(() => vi.fn());
 
@@ -71,7 +71,7 @@ async function open(
       ? [{ order_number: "A-1", status: order, course_slug: "one" } as unknown as LearnOrder]
       : [],
   } as Awaited<ReturnType<typeof learnApi.learnOrders>>);
-  renderInSite(<CourseDetailPage />, {
+  renderInSite(<CourseScreen />, {
     commerce: { checkout: true, paid: true, codes: true },
     ...fixture,
   });
@@ -205,7 +205,7 @@ describeBothLooks("the contents of a course", () => {
 
   it("says there is no such course, with the way back", async () => {
     vi.mocked(learnApi.learnCourse).mockRejectedValue(new LearnApiError(404, "gone"));
-    renderInSite(<CourseDetailPage />);
+    renderInSite(<CourseScreen />);
     expect(await screen.findByText(L.course.notFound)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: L.course.back })).toHaveAttribute(
       "href",
@@ -231,7 +231,7 @@ describe("the new course page", () => {
   it("offers to try again when the course did not load, instead of saying it does not exist", async () => {
     vi.mocked(learnApi.learnCourse).mockRejectedValueOnce(new LearnApiError(500, "down"));
     vi.mocked(learnApi.learnCourse).mockResolvedValueOnce(detail());
-    renderInSite(<CourseDetailPage />, fresh);
+    renderInSite(<CourseScreen />, fresh);
     fireEvent.click(await screen.findByRole("button", { name: L.new.retry }));
     expect(await screen.findByRole("heading", { level: 1, name: "Photography" })).toBeVisible();
     expect(screen.queryByText(L.course.notFound)).toBeNull();
@@ -256,7 +256,7 @@ describe("the new course page", () => {
       .repeat(3)
       .trim();
     vi.mocked(learnApi.learnCourse).mockResolvedValue({ ...detail({ title }), sections: [] });
-    renderInSite(<CourseDetailPage />, { ...fresh, locale: "ar" });
+    renderInSite(<CourseScreen />, { ...fresh, locale: "ar" });
     expect(await screen.findByRole("heading", { level: 1 })).toHaveTextContent(title);
     expect(document.querySelectorAll('img[src=""]')).toHaveLength(0);
   });

@@ -9,6 +9,7 @@ use App\Http\Controllers\Learner\Concerns\BuildsCourseOutline;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CourseSale;
 use App\Support\Lms\Refusal;
+use App\Support\Lms\ShareCover;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -166,6 +167,7 @@ final class CatalogController extends Controller
                 'subtitle' => $course->subtitle,
                 'description' => $course->description,
                 'cover_image_path' => LmsMedia::coverUrl($course->cover_image_path),
+                'share_image_url' => ShareCover::url($academyId, 'course', (string) $course->id, $course->cover_image_path),
                 'learner_count' => $learners,
                 'published_at' => $this->iso($course->published_at),
                 'updated_at' => $this->iso($course->updated_at),

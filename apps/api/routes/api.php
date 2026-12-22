@@ -132,6 +132,7 @@ use App\Http\Controllers\People\TeacherController;
 use App\Http\Controllers\People\TeamActorController;
 use App\Http\Controllers\Public\AcademyPaymentController;
 use App\Http\Controllers\Public\BrandAssetController;
+use App\Http\Controllers\Public\CourseShareController;
 use App\Http\Controllers\Public\DemoBookingController as PublicDemoBookingController;
 use App\Http\Controllers\Public\DemoRequestController as PublicDemoRequestController;
 use App\Http\Controllers\Public\EnrolmentController as PublicEnrolmentController;
@@ -374,6 +375,9 @@ Route::middleware(['throttle:300,1'])->group(function () {
         ->whereUuid('academy')->where('file', '[A-Za-z0-9._-]+');
     Route::get('/brand/{academy}/share/{name}.jpg', [BrandAssetController::class, 'share'])
         ->whereUuid('academy')->where('name', '[A-Za-z0-9_-]+');
+    // The picture beside a course or book link in a chat (docs/lms/v1 V1-10).
+    Route::get('/learn-share/{academy}/{kind}/{id}.jpg', [CourseShareController::class, 'show'])
+        ->whereUuid(['academy', 'id'])->whereIn('kind', ['course', 'book'])->name('lms.share-cover');
 });
 
 /*

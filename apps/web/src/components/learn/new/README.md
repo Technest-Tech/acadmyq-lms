@@ -19,7 +19,7 @@ the answer. Change a rule in the hook, never in a drawing.
 | --- | --- | --- | --- |
 | Home | `use-site-home.ts`, `site-copy.ts` | `home-screen.tsx` | `home.tsx`, `sections.tsx` |
 | Catalogue | `use-catalogue.ts` | `courses/page.tsx` | `catalogue.tsx` |
-| Course page | `use-course-page.ts`, `storefront.tsx` | `c/[slug]/page.tsx` | `course.tsx` |
+| Course page | `use-course-page.ts`, `storefront.tsx` | `c/[slug]/course-screen.tsx` | `course.tsx` |
 | Checkout, course or book | `use-checkout.ts` | `checkout-screen.tsx` | `checkout.tsx`, `pay.tsx` |
 | Orders, one order | `use-orders.ts`, `use-order.ts` | `orders/` | `orders.tsx`, `order.tsx` |
 | The library | `use-library.ts` | `me/page.tsx` | `library.tsx` |

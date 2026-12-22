@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\SiteStanding;
 use App\Support\Lms\Refusal;
+use App\Support\Lms\ShareCover;
 use App\Support\LmsMedia;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\DB;
@@ -81,6 +82,7 @@ final class ProductController extends Controller
         return response()->json([
             'product' => $this->card($product, $this->academyCurrency($academyId), $this->siteAcceptsPayments()) + [
                 'description' => $product->description,
+                'share_image_url' => ShareCover::url($academyId, 'book', (string) $product->id, $product->cover_image_path),
                 'owner_count' => $owners,
             ],
             'files' => $files,

@@ -2,8 +2,10 @@ import { apiBase } from "@/lib/api-base";
 import type {
   LearnBookingForm,
   LearnCourseCard,
+  LearnCourseDetail,
   LearnPostDetail,
   LearnPostPage,
+  LearnProductDetail,
   LearnSite,
   LearnSiteContent,
 } from "@/lib/learn-api";
@@ -71,6 +73,39 @@ export async function fetchLearnCatalog(
   } catch {
     return null;
   }
+}
+
+/**
+ * One published course or book, on the server, for the card its link shows in a chat (lib/learn-share).
+ * Null for a draft, a missing one, or an API that did not answer: the card is then the site's own, and
+ * the page still loads its data in the browser.
+ */
+async function fetchLearnItem<T>(academy: string, path: string): Promise<T | null> {
+  try {
+    const res = await fetch(`${apiBase()}/api/learn/${path}`, {
+      headers: { Accept: "application/json", "X-Academy": academy },
+      next: { revalidate: 60, tags: [`learn-catalog:${academy}`] },
+    });
+    return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchLearnCourse(
+  academy: string,
+  slug: string,
+): Promise<LearnCourseDetail["course"] | null> {
+  const path = `courses/${encodeURIComponent(slug)}`;
+  return (await fetchLearnItem<LearnCourseDetail>(academy, path))?.course ?? null;
+}
+
+export async function fetchLearnProduct(
+  academy: string,
+  slug: string,
+): Promise<LearnProductDetail["product"] | null> {
+  const path = `products/${encodeURIComponent(slug)}`;
+  return (await fetchLearnItem<LearnProductDetail>(academy, path))?.product ?? null;
 }
 
 /**

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LearnApiError, type LearnProductCard, type LearnProductFile } from "@/lib/learn-api";
 import { describeBothLooks, renderInSite, type LearnFixture } from "@/test/learn-site";
 import arMessages from "../../../../../messages/ar.json";
-import BookPage from "../b/[slug]/page";
+import { BookScreen } from "../b/[slug]/book-screen";
 import BooksPage from "./page";
 
 /** The bookshop and a book's page: what is listed, and the one door this visitor has. */
@@ -64,7 +64,7 @@ const detail = (patch: Partial<LearnProductCard> = {}, files = [file(1)]) => ({
 });
 
 const open = (page: "books" | "book", fixture: LearnFixture = {}) =>
-  renderInSite(page === "books" ? <BooksPage /> : <BookPage />, {
+  renderInSite(page === "books" ? <BooksPage /> : <BookScreen />, {
     locale: "ar",
     ...fixture,
     value: { learner: LEARNER, ...fixture.value },
