@@ -25,6 +25,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { duplicatePaidOrder, refundKeptReason } from "@/components/courses/course-errors";
+import { deskActions, orderMoved } from "@/components/courses/order-actions";
 import { Field, inputClass, selectClass, textareaClass } from "@/components/courses/form-bits";
 import {
   EmptyState,
@@ -46,6 +47,7 @@ import { AlertBanner } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import {
+  ApiError,
   approveCourseOrder,
   cancelCourseOrder,
   fetchCourseOrderReceipt,
@@ -554,8 +556,11 @@ export function SalesManager() {
  * One order, its buyer, and the receipt image at a size a human can actually read a reference number
  * off. Rejection demands a typed reason — the learner is shown it verbatim, so "no reason given" is
  * not an option the UI offers.
+ *
+ * Which decisions are offered comes from `deskActions`: what the API accepts for this status, and
+ * nothing at all for a login that may only look.
  */
-function OrderDrawer({
+export function OrderDrawer({
   orderId,
   canManage,
   onClose,
@@ -576,7 +581,8 @@ function OrderDrawer({
   const [order, setOrder] = useState<CourseOrderDetail | null>(null);
   const [receipts, setReceipts] = useState<CourseOrderReceipt[]>([]);
   const [busy, setBusy] = useState(false);
-  const [mode, setMode] = useState<"view" | "reject" | "refund">("view");
+  const [mode, setMode] = useState<"view" | "reject" | "refund" | "approve">("view");
+  const [reloadToken, setReloadToken] = useState(0);
   const [reason, setReason] = useState("");
   const [keepAccess, setKeepAccess] = useState(false);
   /** Why the last decision was refused, when the API said so in a way this screen has words for. */
@@ -589,7 +595,7 @@ function OrderDrawer({
         setReceipts(r.receipts);
       })
       .catch(onError);
-  }, [orderId, onError]);
+  }, [orderId, onError, reloadToken]);
 
   async function run(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -601,14 +607,20 @@ function OrderDrawer({
       // A second order for something this buyer already paid for: say which order, in the drawer.
       const paid = duplicatePaidOrder(e);
       if (paid) setRefusal(t("sales.duplicatePaid", { number: paid }));
-      else onError();
+      else if (orderMoved(e instanceof ApiError ? (e.body as { code?: string } | null)?.code : undefined)) {
+        // Somebody else decided this order, or the buyer cancelled it, while the drawer was open:
+        // say so and show the order as it now is, with the decisions that still apply.
+        setRefusal(t("sales.stateChanged"));
+        setMode("view");
+        setReloadToken((n) => n + 1);
+      } else onError();
     } finally {
       setBusy(false);
     }
   }
 
   const latest = receipts[0];
-  const open = order ? ["AWAITING_PAYMENT", "UNDER_REVIEW"].includes(order.status) : false;
+  const actions = order ? deskActions(order.status, canManage) : null;
 
   return (
     <Modal
@@ -618,34 +630,52 @@ function OrderDrawer({
       title={order ? `${t("sales.orderTitle")} ${order.order_number}` : t("sales.orderTitle")}
       description={order?.item_title ?? order?.course_title ?? undefined}
       footer={
-        order && canManage ? (
+        order && actions && canManage ? (
           <div className="flex flex-wrap justify-end gap-2">
             {mode === "view" && (
               <>
-                {(open || order.status === "REJECTED") && (
+                {actions.cancel && (
                   <Button variant="outline" onClick={() => run(() => cancelCourseOrder(order.id))} disabled={busy}>
                     <Ban className="size-4" />
                     {t("sales.cancel")}
                   </Button>
                 )}
-                {open && (
+                {actions.reject && (
                   <Button variant="destructive" onClick={() => setMode("reject")} disabled={busy}>
                     <X className="size-4" />
                     {t("sales.reject")}
                   </Button>
                 )}
-                {order.status === "PAID" && (
+                {actions.refund && (
                   <Button variant="outline" onClick={() => setMode("refund")} disabled={busy}>
                     <Undo2 className="size-4" />
                     {t("sales.refund")}
                   </Button>
                 )}
-                {open && (
-                  <Button onClick={() => run(() => approveCourseOrder(order.id))} disabled={busy}>
+                {actions.approve && (
+                  <Button
+                    onClick={() =>
+                      actions.confirmApprove
+                        ? setMode("approve")
+                        : run(() => approveCourseOrder(order.id))
+                    }
+                    disabled={busy}
+                  >
                     <BadgeCheck className="size-4" />
                     {t("sales.approve")}
                   </Button>
                 )}
+              </>
+            )}
+            {mode === "approve" && (
+              <>
+                <Button variant="outline" onClick={() => setMode("view")} disabled={busy}>
+                  {t("sales.back")}
+                </Button>
+                <Button onClick={() => run(() => approveCourseOrder(order.id))} disabled={busy}>
+                  <BadgeCheck className="size-4" />
+                  {t("sales.confirmApprove")}
+                </Button>
               </>
             )}
             {mode === "reject" && (
@@ -694,6 +724,13 @@ function OrderDrawer({
         <div className="space-y-3 py-6">
           <div className="bg-muted h-4 w-1/3 animate-pulse rounded" />
           <div className="bg-muted h-32 animate-pulse rounded-xl" />
+        </div>
+      ) : mode === "approve" ? (
+        <div className="space-y-4">
+          <AlertBanner variant="info" message={t("sales.approveRejectedWarning")} />
+          {order.rejection_reason && (
+            <AlertBanner variant="error" message={`${t("sales.rejectedFor")}: ${order.rejection_reason}`} />
+          )}
         </div>
       ) : mode !== "view" ? (
         <div className="space-y-4">

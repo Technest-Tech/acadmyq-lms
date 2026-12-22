@@ -115,6 +115,8 @@ is *not* the same as one still waiting for the learner to pay):
 AWAITING_PAYMENT ──receipt uploaded──▶ UNDER_REVIEW ──approve──▶ PAID ──refund──▶ REFUNDED
         │                                    │
         │                                    └──reject──▶ REJECTED ──(learner re-uploads)──▶ UNDER_REVIEW
+        │                                                     ├──approve──▶ PAID
+        │                                                     └──cancel──▶ CANCELLED
         └──learner or staff cancels──▶ CANCELLED
 ```
 
@@ -123,12 +125,17 @@ AWAITING_PAYMENT ──receipt uploaded──▶ UNDER_REVIEW ──approve─�
 - **REJECTED is not terminal.** The learner sees the reason and can attach a corrected receipt —
   a fat-fingered screenshot must not cost them the order. Until it is paid or closed it is still the
   learner's one order for that item: buying again leads back to it (rule 2 in §3).
+- **The desk can approve a REJECTED order as it stands.** The money arrived after all, or the
+  rejection was a mistake, and the buyer should not have to order again. The sales screen offers it
+  behind a confirmation, because the buyer was already told "no". It cannot be rejected twice.
 - **One sale per purchase.** Approving is refused (409 `duplicate_paid_order`, with the paid order's
   number) while the same learner has another PAID order for the same item.
 - **REFUNDED** revokes the access that order gave by default (the staff popup can keep access, for a
   goodwill refund). A learner who still holds the item another way keeps it, and the response says
   why in `access.because`: `other_paid_order`, `code`, or `other_access` (they were already in when
-  the order was approved: a free join, staff, an earlier order).
+  the order was approved: a free join, staff, an earlier order). `code` includes a multi-course code
+  the learner has used that also covers a course they bought. A course the office took away is the
+  exception: no code used before that brings it back, whether or not it was bought and refunded since.
 - **CANCELLED** is the learner's own out, or a staff cleanup of a stale unpaid order.
 
 **Order numbers** come from `app.next_course_order_number(academy)`, backed by a per-academy counter
@@ -255,6 +262,10 @@ Rules the API enforces (the UI mirrors them, but the server is the authority):
 - **The review drawer**: the receipt image full-size, the buyer's stated amount/reference, and the
   three decisions — **approve** (→ PAID + enroll + notify), **reject with a reason** (required; the
   learner is shown it verbatim), **refund**.
+- **Two levels of trust.** `course_order.manage` decides orders (approve, reject, refund, cancel).
+  `payment_method.manage` changes the accounts the money goes to. Neither carries the other, and
+  neither carries the selling currency (`payment_settings.manage`). The receiving accounts can be
+  READ by either `course_order.read` or `payment_method.manage`.
 - **Access control** without an order: grant or revoke a course for any learner, straight from the
   drawer — the existing `learner.read`-gated `setEnrollment` endpoint, surfaced where sales staff
   actually stand.

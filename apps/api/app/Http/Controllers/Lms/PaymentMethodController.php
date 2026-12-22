@@ -34,10 +34,20 @@ final class PaymentMethodController extends Controller
 
     private const TYPES = ['INSTAPAY', 'VODAFONE_CASH', 'BANK_TRANSFER', 'OTHER'];
 
-    /** GET /api/courses/payment-methods — every configured method (active or not) + the currency. */
+    /**
+     * GET /api/courses/payment-methods — every configured method (active or not) + the currency.
+     *
+     * Open to whoever watches the order queue (`course_order.read`: a reviewer checks a receipt
+     * against the account it should have reached) and to whoever keeps the accounts
+     * (`payment_method.manage`), who may hold nothing else. Without the second, that person's own
+     * screen would not load, and their save, which answers with this list, was written and then
+     * answered 403.
+     */
     public function index(): JsonResponse
     {
-        Gate::authorize('course_order.read');
+        if (! Gate::any(['course_order.read', 'payment_method.manage'])) {
+            abort(403, 'This action is unauthorized.');
+        }
 
         $rows = DB::table('lms_payment_methods')
             ->orderBy('position')
