@@ -42,7 +42,9 @@ const serve = (content: LearnSiteContent, overrides = {}) =>
   vi.mocked(api.getLmsSiteProfile).mockResolvedValue(profileFixture(content, overrides));
 const sent = () => vi.mocked(api.saveLmsSiteProfile).mock.calls.at(-1)?.[0];
 const card = () => screen.getByTestId("site-card");
-const nameField = () => screen.findByLabelText(L.f.name);
+/** Through the label itself: `findByLabelText` takes a second per lookup on a page this long. */
+const control = (label: HTMLElement) => (label as HTMLLabelElement).control!;
+const nameField = async () => control(await screen.findByText(L.f.name, { selector: "label" }));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -191,19 +193,18 @@ describe("saving", () => {
   });
 
   it("keeps every choice too: styles, icons, stars, the menu's pages and what is hidden", async () => {
-    const user = userEvent.setup();
     serve(fullContent());
     open();
     await nameField();
     const pick = (label: string, value: string) =>
-      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      fireEvent.change(control(screen.getByText(label, { selector: "label" })), { target: { value } });
     pick(L.f.heroStyle, "plain");
     pick(L.f.primaryCta, "booking");
     pick(L.f.icon, "book");
     pick(L.f.rating, "2");
-    await user.click(screen.getByRole("switch", { name: L.f.pageFaq }));
-    await user.click(within(screen.getByTestId("site-panel-testimonials")).getByRole("switch", { name: S.show }));
-    await user.click(screen.getByTestId("save-site"));
+    fireEvent.click(screen.getByLabelText(L.f.pageFaq));
+    fireEvent.click(within(screen.getByTestId("site-panel-testimonials")).getByLabelText(S.show));
+    fireEvent.click(screen.getByTestId("save-site"));
     await waitFor(() => expect(api.saveLmsSiteProfile).toHaveBeenCalled());
 
     const expected = fullContent();
