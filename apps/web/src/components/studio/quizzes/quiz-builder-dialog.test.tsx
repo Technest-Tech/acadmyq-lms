@@ -13,6 +13,9 @@ vi.mock("@/lib/api", async (importActual) => ({
   getQuiz: vi.fn(),
   saveQuiz: vi.fn(),
   deleteQuiz: vi.fn(),
+  requestMediaUpload: vi.fn(),
+  uploadFileToTarget: vi.fn(),
+  confirmMediaUploaded: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -324,5 +327,157 @@ describe("what must not be lost", () => {
   it("does not offer to remove the quiz of a quiz lesson: it goes with the lesson", async () => {
     await open();
     expect(screen.queryByRole("button", { name: Q.removeAll })).toBeNull();
+  });
+});
+
+describe("questions that are not a list of choices", () => {
+  const S = B.spec;
+  const choose = (user: Awaited<ReturnType<typeof open>>, type: string) =>
+    user.selectOptions(question(0).getByLabelText(B.type), type);
+  const sent = () => vi.mocked(api.saveQuiz).mock.lastCall![2].questions[0]!;
+
+  it("writes the accepted answers one to a line, and keeps the choices in case it is changed back", async () => {
+    const user = await open();
+    await choose(user, "TEXT");
+    expect(question(0).queryAllByRole("radio")).toHaveLength(0);
+    await user.click(save());
+    expect(question(0).getByRole("alert")).toHaveTextContent(B.missing.accepted);
+    expect(api.saveQuiz).not.toHaveBeenCalled();
+
+    await user.type(question(0).getByLabelText(S.accepted), "four{enter}{enter} 4 ");
+    await user.click(save());
+    expect(sent()).toMatchObject({ id: "x1", type: "TEXT", options: [], spec: { accepted: ["four", "4"] } });
+
+    await choose(user, "SINGLE");
+    await user.click(save());
+    expect(sent().options.map((o) => o.id)).toEqual(["o1", "o2"]);
+    expect(sent()).not.toHaveProperty("spec");
+  });
+
+  it("takes a number with the difference it allows", async () => {
+    const user = await open();
+    await choose(user, "NUMBER");
+    await user.type(question(0).getByLabelText(S.value), "3.14");
+    await user.click(save());
+    expect(sent().spec).toEqual({ value: 3.14, tolerance: 0 });
+    await user.type(question(0).getByLabelText(S.tolerance), "0.01");
+    await user.click(save());
+    expect(sent().spec).toEqual({ value: 3.14, tolerance: 0.01 });
+  });
+
+  it("asks for an answer for each ___ in the sentence", async () => {
+    const user = await open();
+    await choose(user, "BLANKS");
+    await user.click(save());
+    expect(question(0).getByRole("alert")).toHaveTextContent(B.missing.noBlank);
+    await user.clear(question(0).getByLabelText(B.prompt));
+    await user.type(question(0).getByLabelText(B.prompt), "Boils at ___, freezes at ____.");
+    await user.type(question(0).getByLabelText(n(S.blank, 1)), "100");
+    expect(question(0).getByRole("alert")).toHaveTextContent(B.missing.blanks);
+    await user.type(question(0).getByLabelText(n(S.blank, 2)), "0{enter}zero");
+    await user.click(save());
+    expect(sent().spec).toEqual({ blanks: [{ accepted: ["100"] }, { accepted: ["0", "zero"] }] });
+  });
+
+  it("writes pairs, and things in their order", async () => {
+    const user = await open();
+    await choose(user, "MATCH");
+    const pair = (i: number) => [
+      question(0).getByLabelText(n(S.left_named, i)),
+      question(0).getByLabelText(n(S.right_named, i)),
+    ] as const;
+    await user.type(pair(1)[0], "Egypt");
+    await user.type(pair(1)[1], "Cairo");
+    await user.type(pair(2)[0], "France");
+    await user.click(save());
+    expect(question(0).getByRole("alert")).toHaveTextContent(B.missing.pairs);
+    await user.type(pair(2)[1], "Paris");
+    await user.click(save());
+    expect(sent().spec).toEqual({
+      pairs: [{ left: "Egypt", right: "Cairo" }, { left: "France", right: "Paris" }],
+    });
+
+    await choose(user, "ORDER");
+    await user.type(question(0).getByLabelText(n(S.item, 1)), "Venus");
+    await user.type(question(0).getByLabelText(n(S.item, 2)), "Mercury");
+    await user.click(question(0).getByRole("button", { name: n(S.itemUp, 2) }));
+    await user.click(question(0).getByRole("button", { name: n(S.removeItem, 3) }));
+    await user.click(save());
+    expect(sent().spec).toEqual({ items: ["Mercury", "Venus"] });
+  });
+
+  it("opens each type on what is saved", async () => {
+    const [first] = quizDetailFixture().questions;
+    const saved = (type: api.QuestionType, spec: api.QuestionSpec) => ({ ...first!, id: type, type, spec, options: [] });
+    vi.mocked(api.getQuiz).mockResolvedValue({
+      ...quizDetailFixture(),
+      questions: [
+        saved("TEXT", { accepted: ["four", "4"] }),
+        saved("NUMBER", { value: 0, tolerance: 0 }),
+        saved("ORDER", { items: ["a", "b"] }),
+      ],
+    });
+    const user = await open();
+    expect(question(0).getByLabelText(S.accepted)).toHaveValue("four\n4");
+    expect(question(1).getByLabelText(S.value)).toHaveValue(0);
+    expect(question(2).getByLabelText(n(S.item, 2))).toHaveValue("b");
+    await user.type(question(0).getByLabelText(B.prompt), "!");
+    await user.click(save());
+    expect(vi.mocked(api.saveQuiz).mock.lastCall![2].questions.map((q) => q.spec)).toEqual([
+      { accepted: ["four", "4"] },
+      { value: 0, tolerance: 0 },
+      { items: ["a", "b"] },
+    ]);
+  });
+});
+
+describe("a picture or a sound in a quiz", () => {
+  const file = (name: string, type: string) => new File(["x"], name, { type });
+  let arrive: () => void;
+  beforeEach(() => {
+    vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:here", revokeObjectURL: () => {} }));
+    let made = 0;
+    vi.mocked(api.requestMediaUpload).mockImplementation(async () => ({
+      mediaAssetId: `asset-${++made}`,
+      upload: { url: "https://storage.example/put", method: "PUT", headers: {} },
+    }));
+    vi.mocked(api.uploadFileToTarget).mockImplementation(() => new Promise((done) => (arrive = done)));
+    vi.mocked(api.confirmMediaUploaded).mockResolvedValue({ status: "READY", size_bytes: 1 });
+  });
+  const pick = (name: string, chosen: File) =>
+    fireEvent.change(screen.getAllByLabelText(name).find((e) => e.tagName === "INPUT")!, { target: { files: [chosen] } });
+
+  it("goes on the question it was sent for, even when the list changed on the way, and holds the save", async () => {
+    const user = await open();
+    pick(n(B.media.AUDIO_named, 1), file("word.mp3", "audio/mpeg"));
+    await waitFor(() => expect(api.uploadFileToTarget).toHaveBeenCalled());
+    expect(vi.mocked(api.requestMediaUpload).mock.calls[0]![0]).toMatchObject({ kind: "AUDIO", filename: "word.mp3" });
+    await user.click(question(0).getByRole("button", { name: n(B.moveDown, 1) }));
+    expect(save()).toBeDisabled();
+    arrive();
+    await waitFor(() => expect(save()).toBeEnabled());
+    expect(question(1).getByLabelText(B.media.question)).toHaveAttribute("src", "blob:here");
+    await user.click(save());
+    const sent = vi.mocked(api.saveQuiz).mock.lastCall![2].questions;
+    expect(sent.map((q) => [q.id, q.media_asset_id])).toEqual([["x2", undefined], ["x1", "asset-1"]]);
+  });
+
+  it("makes a picture an answer without words, and takes it off again", async () => {
+    const user = await open();
+    await user.clear(question(0).getByRole("textbox", { name: n(B.option, 1) }));
+    pick(n(B.media.option_named, 1), file("flag.png", "image/png"));
+    await waitFor(() => expect(api.uploadFileToTarget).toHaveBeenCalled());
+    arrive();
+    await question(0).findByRole("img", { name: n(B.option, 1) });
+    await user.click(save());
+    expect(vi.mocked(api.saveQuiz).mock.lastCall![2].questions[0]!.options[0]).toEqual({
+      id: "o1", text: "", is_correct: false, media_asset_id: "asset-1",
+    });
+
+    await user.click(question(0).getByRole("button", { name: n(B.media.removeOption, 1) }));
+    vi.mocked(api.saveQuiz).mockClear();
+    await user.click(save());
+    expect(api.saveQuiz).not.toHaveBeenCalled();
+    expect(question(0).getByRole("alert")).toHaveTextContent(B.missing.optionText);
   });
 });

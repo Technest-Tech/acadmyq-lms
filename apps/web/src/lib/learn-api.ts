@@ -682,7 +682,28 @@ export function learnPreviewPlayback(
 
 // ── quizzes & certificates (docs/lms/04) ───────────────────────────────────────
 
-export type LearnQuestionType = "SINGLE" | "MULTIPLE" | "TRUE_FALSE";
+export type LearnQuestionType =
+  | "SINGLE"
+  | "MULTIPLE"
+  | "TRUE_FALSE"
+  | "TEXT"
+  | "NUMBER"
+  | "MATCH"
+  | "ORDER"
+  | "BLANKS";
+
+/** A picture or a sound shown with a question, or a picture that is an answer. The link lasts hours. */
+export interface QuizMedia {
+  id: string;
+  kind: "IMAGE" | "AUDIO";
+  url: string;
+}
+
+/** One thing on a question that is not a choice: a side of a pair, or something to put in its place. */
+export interface QuizPiece {
+  id: string;
+  text: string;
+}
 
 // NB: no is_correct anywhere below — grading is server-side.
 export interface LearnQuizQuestion {
@@ -690,12 +711,28 @@ export interface LearnQuizQuestion {
   prompt: string;
   type: LearnQuestionType;
   points: number;
-  options: Array<{ id: string; text: string }>;
+  media: QuizMedia | null;
+  /** Empty for a type that is not answered by picking. */
+  options: Array<{ id: string; text: string; media: QuizMedia | null }>;
+  /** MATCH: each left is given one of the rights, which come in no order. */
+  lefts?: QuizPiece[];
+  rights?: QuizPiece[];
+  /** ORDER: as they are shown, which is never the right order. */
+  items?: QuizPiece[];
+  /** BLANKS: one for each ___ in the prompt. */
+  blanks?: Array<{ id: string }>;
 }
+
+/**
+ * An answer that is not a choice: what was typed (TEXT, NUMBER), the items in their order (ORDER), or
+ * by id what each left was given (MATCH) and each blank was filled with (BLANKS).
+ */
+export type QuizResponse = string | string[] | Record<string, string>;
 
 /** What a learner answered to one question. */
 export interface LearnQuizAnswer {
   selected_option_ids: string[];
+  response?: QuizResponse | null;
 }
 
 /** A paper that is being written: its questions as they were when it was opened, and what is kept so far. */
@@ -758,6 +795,16 @@ export interface QuizAttemptLine {
   has_paper: boolean;
 }
 
+/** One part of an answer that is not a choice, as it was given and marked. */
+export interface QuizPart {
+  /** The left side of a pair; null where the part has no name of its own. */
+  label: string | null;
+  given: string | null;
+  /** Everything that would have been right. */
+  right: string[];
+  correct: boolean;
+}
+
 /** One question of a handed-in paper, as it was asked, answered and marked. */
 export interface QuizPaperQuestion {
   id: string;
@@ -767,8 +814,23 @@ export interface QuizPaperQuestion {
   points_earned: number;
   is_correct: boolean;
   explanation: string | null;
-  options: Array<{ id: string; text: string; correct: boolean; chosen: boolean }>;
+  media: QuizMedia | null;
+  /** Empty for a question answered by picking. */
+  parts: QuizPart[];
+  /** NUMBER: how far from the right number is still right. */
+  tolerance: number | null;
+  options: Array<{
+    id: string;
+    text: string;
+    media: QuizMedia | null;
+    correct: boolean;
+    chosen: boolean;
+  }>;
 }
+
+/** Was anything at all answered to it? */
+export const wasAnswered = (q: QuizPaperQuestion): boolean =>
+  q.options.some((o) => o.chosen) || q.parts.some((p) => p.given !== null);
 
 /** A handed-in paper with its right answers. */
 export interface QuizPaper extends QuizAttemptLine {

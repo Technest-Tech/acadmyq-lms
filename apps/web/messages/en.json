@@ -8196,7 +8196,12 @@
         "correct": "The right answer",
         "explanation": "Why",
         "openNamed": "See your answers to attempt {n}",
-        "timedOut": "Time ran out"
+        "timedOut": "Time ran out",
+        "yours": "Your answer:",
+        "rightIs": "Right answer:",
+        "margin": "(within {n})",
+        "leftEmpty": "You left this empty",
+        "place": "Place {n}"
       },
       "duration": "{count, plural, one {# minute} other {# minutes}}",
       "opensAt": "The quiz opens on {date}",
@@ -8223,6 +8228,22 @@
         "left": "Time left",
         "near": "{count, plural, one {One minute left} other {# minutes left}}",
         "ended": "The time ended and your answers were submitted."
+      },
+      "media": {
+        "question": "The question's file",
+        "option": "Picture of answer {n}"
+      },
+      "answer": {
+        "label": "Your answer",
+        "text": "Type your answer",
+        "number": "Type the number",
+        "blank": "Blank {n}",
+        "blanksTitle": "Fill in the blanks",
+        "match": "Choose its match",
+        "matchHint": "Choose the match for each one.",
+        "orderHint": "Use the arrows to put them in order, first to last.",
+        "up": "Move “{item}” up",
+        "down": "Move “{item}” down"
       }
     },
     "certificate": {
@@ -15568,7 +15589,7 @@
       "builder": {
         "save": "Save questions",
         "points": "{count, plural, =0 {no points} one {# point} other {# points}}",
-        "emptyHint": "Each question has at least two answers, and you mark the correct one. The quiz is graded automatically.",
+        "emptyHint": "Pick from answers, type an answer, match or put in order. You write the right answer and the quiz marks itself.",
         "lessonHint": "Short questions the learner answers right under the lesson. They are optional.",
         "passMarkHint": "The lowest score that passes.",
         "attempts": "Attempts allowed",
@@ -15579,7 +15600,12 @@
         "types": {
           "SINGLE": "One correct answer",
           "MULTIPLE": "Several correct answers",
-          "TRUE_FALSE": "True or false"
+          "TRUE_FALSE": "True or false",
+          "TEXT": "Short written answer",
+          "NUMBER": "Number",
+          "BLANKS": "Fill in the blanks",
+          "MATCH": "Matching",
+          "ORDER": "Put in order"
         },
         "pointsLabel": "Points",
         "options": "Answers",
@@ -15596,9 +15622,16 @@
         "missing": {
           "prompt": "Write the question.",
           "points": "Enter the points as a whole number from 1 to 100.",
-          "optionText": "Write every answer, or remove the empty ones.",
+          "optionText": "Write each answer or give it a picture, or remove the empty ones.",
           "correctOne": "Mark one correct answer.",
-          "correctSome": "Mark at least one correct answer."
+          "correctSome": "Mark at least one correct answer.",
+          "accepted": "Write at least one accepted answer.",
+          "value": "Write the right number.",
+          "tolerance": "Write the allowed difference as zero or more, or leave it empty.",
+          "pairs": "Write both sides of every pair, with at least two different answers.",
+          "items": "Write every item or remove the empty ones, with at least two that differ.",
+          "noBlank": "Put ___ where each blank is in the question, from 1 to 10 blanks.",
+          "blanks": "Write at least one accepted answer for every blank."
         },
         "settings": {
           "passMark": "Enter the pass mark as a whole number from 0 to 100.",
@@ -15650,7 +15683,44 @@
           "shuffle_options": "Shuffle the answers",
           "shuffle_options_hint": "True or false stays as it is. Leave it off if you use an answer like \"all of the above\".",
           "partial_credit": "Part marks for part of the answer",
-          "partial_credit_hint": "For questions with several correct answers: each right choice earns its share, and each wrong one takes a share back."
+          "partial_credit_hint": "Each right part earns its share of the points, in questions with several answers, matching, ordering and blanks. Where several answers are picked, each wrong pick takes one share back."
+        },
+        "optionWithMedia": "Words with the picture (optional)",
+        "media": {
+          "IMAGE": "Add a picture",
+          "AUDIO": "Add a sound",
+          "IMAGE_named": "Add a picture to question {n}",
+          "AUDIO_named": "Add a sound to question {n}",
+          "option_named": "Add a picture to answer {n}",
+          "question": "The question's file",
+          "remove": "Remove the file of question {n}",
+          "removeOption": "Remove the picture of answer {n}"
+        },
+        "spec": {
+          "accepted": "Accepted answers",
+          "acceptedHint": "One answer to a line. Capitals, extra spaces, Arabic hamza and diacritics, and the kind of digits do not matter.",
+          "acceptedPlaceholder": "One answer to a line",
+          "value": "Right number",
+          "valueHint": "Learners may type Arabic or Latin digits.",
+          "tolerance": "Allowed difference",
+          "toleranceHint": "Above or below. Leave it empty to accept only the exact number.",
+          "pairs": "Pairs",
+          "pairsHint": "Write each side next to its match. Learners see the answers shuffled.",
+          "left": "Item",
+          "right": "Its match",
+          "left_named": "Item of pair {n}",
+          "right_named": "Match of pair {n}",
+          "addPair": "Add a pair",
+          "removePair": "Remove pair {n}",
+          "items": "Items in their right order",
+          "itemsHint": "From first to last. Learners see them shuffled and put them in order.",
+          "item": "Item {n}",
+          "itemUp": "Move item {n} up",
+          "itemDown": "Move item {n} down",
+          "addItem": "Add an item",
+          "removeItem": "Remove item {n}",
+          "blank": "Blank {n}",
+          "blanksHint": "Write the sentence as the question, with three underscores ___ where each blank is. Example: Water boils at ___ and freezes at ___."
         }
       },
       "file": {
@@ -15680,7 +15750,13 @@
         "correct": "The right answer",
         "timedOut": "Time ran out",
         "took": "{count, plural, one {took # minute} other {took # minutes}}",
-        "givenClosed": "The quiz has closed, so they cannot start the attempt until you move the closing time in the quiz settings."
+        "givenClosed": "The quiz has closed, so they cannot start the attempt until you move the closing time in the quiz settings.",
+        "theirs": "Their answer:",
+        "rightIs": "Right answer:",
+        "margin": "(within {n})",
+        "leftEmpty": "Left empty",
+        "place": "Place {n}",
+        "partWrong": "Wrong"
       }
     },
     "blog": {

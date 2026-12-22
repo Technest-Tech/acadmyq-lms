@@ -3,7 +3,8 @@
 import { ArrowRight, Clock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
-import { LearnQuizFacts } from "@/components/learn/new/quiz-bits";
+import { LearnAnswer } from "@/components/learn/new/quiz-answers";
+import { LearnQuizFacts, LearnQuizMedia } from "@/components/learn/new/quiz-bits";
 import { LearnButton, LearnNote } from "@/components/learn/new/ui";
 import { showQuizNotice, type QuizState } from "@/components/learn/use-quiz";
 import type { LearnQuizAttempt, LearnQuizPayload, LearnQuizQuestion } from "@/lib/learn-api";
@@ -249,40 +250,19 @@ function Question({
               {t("quiz.questionOf", { n, total: formatNumber(of, locale) })}
             </span>
           )}
-          <span dir="auto" className="min-w-0 flex-1 break-words whitespace-pre-line">
-            {question.prompt}
-          </span>
+          {question.type === "BLANKS" ? (
+            // The sentence is below, with the fields in it.
+            <span className="min-w-0 flex-1">{t("quiz.answer.blanksTitle")}</span>
+          ) : (
+            <span dir="auto" className="min-w-0 flex-1 break-words whitespace-pre-line">
+              {question.prompt}
+            </span>
+          )}
         </legend>
-        {question.type === "MULTIPLE" && (
-          <p className="text-learn-muted mb-3 text-[0.9375rem]">{t("new.quiz.pickSeveral")}</p>
+        {question.media && (
+          <LearnQuizMedia media={question.media} alt={t("quiz.media.question")} className="mb-4" />
         )}
-        <div className="space-y-2.5">
-          {question.options.map((option) => {
-            const picked = quiz.selected(question.id, option.id);
-            return (
-              <label
-                key={option.id}
-                className={cn(
-                  "rounded-learn-control flex min-h-13 cursor-pointer items-center gap-3.5 border px-4 py-3 leading-[1.65] transition-colors",
-                  picked
-                    ? "border-learn-accent bg-learn-tint"
-                    : "border-learn-rule-strong hover:border-learn-accent",
-                )}
-              >
-                <input
-                  type={question.type === "MULTIPLE" ? "checkbox" : "radio"}
-                  name={`q-${question.id}`}
-                  checked={picked}
-                  onChange={() => quiz.choose(question.id, option.id, question.type)}
-                  className="learn-focus accent-learn-accent size-5 shrink-0"
-                />
-                <span dir="auto" className="min-w-0 break-words">
-                  {option.text}
-                </span>
-              </label>
-            );
-          })}
-        </div>
+        <LearnAnswer question={question} quiz={quiz} />
       </fieldset>
     </li>
   );

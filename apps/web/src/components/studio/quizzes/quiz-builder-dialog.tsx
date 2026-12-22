@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Check, Lightbulb, ListChecks, Plus, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Lightbulb, ListChecks, Plus, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
@@ -12,6 +12,7 @@ import {
   type QuizBuilderState,
 } from "@/components/courses/use-quiz-builder";
 import {
+  CHOICE_TYPES,
   QUESTION_TYPES,
   QUIZ_SHOW_ANSWERS,
   type QuestionType,
@@ -30,6 +31,8 @@ import {
 import { StudioDialog } from "../dialog";
 import { StudioEmpty, StudioNote, StudioSkeleton } from "../feedback";
 import { useUnsavedDialog } from "../unsaved";
+import { ChoiceEditor, SpecEditor } from "./answer-editors";
+import { StudioFileButton, StudioMediaShown } from "./quiz-media";
 
 /**
  * The studio's quiz builder: the pass mark, how many tries, and the questions with their answers,
@@ -160,7 +163,12 @@ export function StudioQuizBuilder({
             <StudioButton
               kind="primary"
               disabled={
-                busy || quiz.loading || quiz.loadFailed || !quiz.dirty || questions.length === 0
+                busy ||
+                quiz.uploading ||
+                quiz.loading ||
+                quiz.loadFailed ||
+                !quiz.dirty ||
+                questions.length === 0
               }
               onClick={save}
               data-testid="save-quiz"
@@ -443,7 +451,6 @@ function Question({
   autoFocus: boolean;
 }) {
   const t = useTranslations("studio.quizzes.builder");
-  const tQuiz = useTranslations("courses.quiz");
   const id = useId();
   const n = index + 1;
   const last = quiz.questions.length - 1;
@@ -523,6 +530,15 @@ function Question({
         )}
       </StudioField>
 
+      {q.media && (
+        <StudioMediaShown
+          media={q.media}
+          alt={t("media.question")}
+          removeLabel={t("media.remove", { n })}
+          onRemove={() => quiz.setMedia(q.key, null)}
+        />
+      )}
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <StudioField label={t("type")}>
           {(field) => (
@@ -557,61 +573,11 @@ function Question({
         </StudioField>
       </div>
 
-      <fieldset className="grid min-w-0 grid-cols-1 gap-2">
-        <legend className="text-studio-ink mb-1 text-sm font-bold">{t("options")}</legend>
-        <p className="text-studio-muted mb-1 text-[13px] leading-[1.7]">
-          {t(q.type === "MULTIPLE" ? "markSome" : "markOne")}
-        </p>
-        {q.options.map((o, oi) => (
-          <div
-            key={o.key}
-            className={cn(
-              "rounded-studio-control flex items-center gap-1 border ps-1 pe-1",
-              o.is_correct
-                ? "border-studio-ok bg-studio-ok-tint"
-                : "border-studio-rule-strong bg-studio-field",
-            )}
-          >
-            <label className="flex size-10 shrink-0 cursor-pointer items-center justify-center">
-              <input
-                type={q.type === "MULTIPLE" ? "checkbox" : "radio"}
-                name={`${id}-correct`}
-                checked={o.is_correct}
-                onChange={(e) => quiz.setOption(index, oi, { is_correct: e.target.checked })}
-                aria-label={t("markCorrect", { n: oi + 1 })}
-                className="studio-focus accent-studio-ok size-[18px] cursor-pointer"
-              />
-            </label>
-            <input
-              value={o.text}
-              maxLength={QUIZ_LIMITS.option}
-              onChange={(e) => quiz.setOption(index, oi, { text: e.target.value })}
-              aria-label={t("option", { n: oi + 1 })}
-              placeholder={t("option", { n: oi + 1 })}
-              className="studio-focus text-studio-ink placeholder:text-studio-muted min-h-11 min-w-0 flex-1 rounded-[7px] bg-transparent px-2 text-base md:text-[15px]"
-            />
-            {o.is_correct && <Check aria-hidden className="text-studio-ok size-[18px] shrink-0" />}
-            {q.type !== "TRUE_FALSE" && q.options.length > 2 && (
-              <StudioIconButton
-                icon={X}
-                label={t("removeOption", { n: oi + 1 })}
-                onClick={() => quiz.removeOption(index, oi)}
-              />
-            )}
-          </div>
-        ))}
-        {q.type !== "TRUE_FALSE" && q.options.length < QUIZ_LIMITS.options && (
-          <StudioButton
-            kind="quiet"
-            size="sm"
-            icon={Plus}
-            onClick={() => quiz.addOption(index)}
-            className="justify-self-start"
-          >
-            {tQuiz("addOption")}
-          </StudioButton>
-        )}
-      </fieldset>
+      {CHOICE_TYPES.includes(q.type) ? (
+        <ChoiceEditor quiz={quiz} question={q} index={index} />
+      ) : (
+        <SpecEditor quiz={quiz} question={q} index={index} />
+      )}
 
       {explaining ? (
         <StudioField label={t("explanation")} hint={t("explanationHint")}>
@@ -627,17 +593,32 @@ function Question({
             />
           )}
         </StudioField>
-      ) : (
-        <StudioButton
-          kind="quiet"
-          size="sm"
-          icon={Lightbulb}
-          onClick={() => setExplaining(true)}
-          aria-label={t("explainNamed", { n })}
-          className="justify-self-start"
-        >
-          {t("explain")}
-        </StudioButton>
+      ) : null}
+      {(!explaining || !q.media) && (
+        <div className="flex flex-wrap items-center gap-1">
+          {!explaining && (
+            <StudioButton
+              kind="quiet"
+              size="sm"
+              icon={Lightbulb}
+              onClick={() => setExplaining(true)}
+              aria-label={t("explainNamed", { n })}
+            >
+              {t("explain")}
+            </StudioButton>
+          )}
+          {!q.media &&
+            (["IMAGE", "AUDIO"] as const).map((kind) => (
+              <StudioFileButton
+                key={kind}
+                kind={kind}
+                label={t(`media.${kind}`)}
+                name={t(`media.${kind}_named`, { n })}
+                onFile={(media) => quiz.setMedia(q.key, media)}
+                onBusy={quiz.setUploading}
+              />
+            ))}
+        </div>
       )}
 
       {problems.length > 0 && (

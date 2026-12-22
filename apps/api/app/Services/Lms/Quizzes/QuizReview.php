@@ -24,7 +24,7 @@ final class QuizReview
         $paper = $attempt->paper === null ? null : json_decode((string) $attempt->paper, true, 512, JSON_THROW_ON_ERROR);
         $answers = DB::table('quiz_answers')
             ->where('academy_id', $academyId)->where('attempt_id', $attempt->id)
-            ->get(['question_id', 'selected_option_ids', 'is_correct', 'points_earned'])
+            ->get(['question_id', 'selected_option_ids', 'response', 'is_correct', 'points_earned'])
             ->keyBy('question_id');
 
         return self::line($attempt) + [
@@ -77,9 +77,14 @@ final class QuizReview
             'points_earned' => 0 + round((float) ($answer->points_earned ?? 0), 2),
             'is_correct' => (bool) ($answer->is_correct ?? false),
             'explanation' => $question['explanation'] ?? null,
+            'media' => QuizPaper::media($question['media'] ?? null),
+            // Of a question without options: what was asked, given and right, part by part.
+            'parts' => QuestionGrader::parts($question, json_decode((string) ($answer->response ?? 'null'), true)),
+            'tolerance' => $question['tolerance'] ?? null,
             'options' => array_map(fn (array $o): array => [
                 'id' => $o['id'],
                 'text' => $o['text'],
+                'media' => QuizPaper::media($o['media'] ?? null),
                 'correct' => $o['correct'],
                 'chosen' => in_array($o['id'], $chosen, true),
             ], $question['options']),

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Lms\Quizzes;
 
+use App\Support\LmsMedia;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -12,9 +13,11 @@ use Illuminate\Support\Facades\DB;
  * It holds everything marking and review need, right answers included, so it NEVER leaves the server
  * as it is: {@see forLearner()} is what may be sent.
  *
- * Shape: `{pass_mark, minutes, questions: [{id, prompt, type, points, explanation, partial?, options:
- * [{id, text, correct}]}]}`, in the order it was shown. `minutes` is the time it was given (null for
- * none), `partial` that part of the answer earns part of the points.
+ * Shape: `{pass_mark, minutes, questions: [{id, prompt, type, points, explanation, media, partial?,
+ * options: [{id, text, media, correct}], …}]}`, in the order it was shown. `minutes` is the time it was
+ * given (null for none), `partial` that part of the answer earns part of the points, `media` a stored
+ * file `{id, kind, key}` or null. A type without options adds what {@see QuestionGrader::onPaper()}
+ * says. A paper from before a key existed does not have it.
  */
 final class QuizPaper
 {
@@ -48,9 +51,10 @@ final class QuizPaper
     }
 
     /**
-     * The quiz's questions as they stand now, with their options.
+     * The quiz's questions as they stand now, with their options, their files and their `spec`
+     * ({@see QuestionGrader}).
      *
-     * @return list<array{id: string, prompt: string, type: string, points: int, explanation: ?string, options: list<array{id: string, text: string, correct: bool}>}>
+     * @return list<array<string,mixed>>
      */
     public static function questions(string $academyId, string $quizId): array
     {
@@ -59,15 +63,23 @@ final class QuizPaper
             ->where('quiz_id', $quizId)
             ->whereNull('archived_at')
             ->orderBy('position')->orderBy('created_at')
-            ->get(['id', 'prompt', 'type', 'points', 'explanation']);
+            ->get(['id', 'prompt', 'type', 'points', 'explanation', 'spec', 'media_asset_id']);
 
         $options = DB::table('quiz_options')
             ->where('academy_id', $academyId)
             ->whereIn('question_id', $questions->pluck('id'))
             ->whereNull('archived_at')
             ->orderBy('position')
-            ->get(['id', 'question_id', 'text', 'is_correct'])
+            ->get(['id', 'question_id', 'text', 'is_correct', 'media_asset_id'])
             ->groupBy('question_id');
+
+        $files = $questions->concat($options->flatten())->pluck('media_asset_id')->filter()->unique();
+        $media = $files->isEmpty() ? collect() : DB::table('media_assets')
+            ->where('academy_id', $academyId)->whereIn('id', $files)
+            ->get(['id', 'kind', 'storage_key'])
+            ->mapWithKeys(fn (object $m): array => [(string) $m->id => [
+                'id' => (string) $m->id, 'kind' => (string) $m->kind, 'key' => (string) $m->storage_key,
+            ]]);
 
         return $questions->map(fn (object $q): array => [
             'id' => (string) $q->id,
@@ -75,9 +87,12 @@ final class QuizPaper
             'type' => (string) $q->type,
             'points' => (int) $q->points,
             'explanation' => $q->explanation,
+            'spec' => $q->spec === null ? null : json_decode((string) $q->spec, true, 512, JSON_THROW_ON_ERROR),
+            'media' => $media[$q->media_asset_id] ?? null,
             'options' => ($options[$q->id] ?? collect())->map(fn (object $o): array => [
                 'id' => (string) $o->id,
                 'text' => (string) $o->text,
+                'media' => $media[$o->media_asset_id] ?? null,
                 'correct' => (bool) $o->is_correct,
             ])->values()->all(),
         ])->all();
@@ -92,7 +107,8 @@ final class QuizPaper
     public static function write(string $academyId, object $quiz): array
     {
         $questions = array_map(function (array $question) use ($quiz): array {
-            if ($quiz->partial_credit && $question['type'] === 'MULTIPLE') {
+            $question = array_diff_key($question, ['spec' => 0]) + QuestionGrader::onPaper($question['type'], $question['spec']);
+            if ($quiz->partial_credit && QuestionGrader::isDivisible($question['type'])) {
                 $question['partial'] = true;
             }
             // "True" before "False" is how it is read; nothing is hidden by turning it round.
@@ -127,7 +143,40 @@ final class QuizPaper
             'prompt' => $q['prompt'],
             'type' => $q['type'],
             'points' => $q['points'],
-            'options' => array_map(fn (array $o): array => ['id' => $o['id'], 'text' => $o['text']], $q['options']),
-        ], $paper['questions']);
+            'media' => self::media($q['media'] ?? null),
+            'options' => array_map(fn (array $o): array => [
+                'id' => $o['id'], 'text' => $o['text'], 'media' => self::media($o['media'] ?? null),
+            ], $q['options']),
+        ] + QuestionGrader::shown($q), $paper['questions']);
+    }
+
+    /**
+     * A file as a page can show it: a link that works for a few hours, not the place it is kept.
+     *
+     * @param  array{id: string, kind: string, key: string}|null  $media
+     * @return array{id: string, kind: string, url: string}|null
+     */
+    public static function media(?array $media): ?array
+    {
+        return $media === null ? null : ['id' => $media['id'], 'kind' => $media['kind'], 'url' => LmsMedia::objectUrl($media['key'])];
+    }
+
+    /**
+     * The files a paper shows, to be named beside the attempt so none is removed while it is kept.
+     *
+     * @param  array<string,mixed>  $paper
+     * @return list<string>
+     */
+    public static function mediaIds(array $paper): array
+    {
+        $files = [];
+        foreach ($paper['questions'] as $question) {
+            $files[] = $question['media']['id'] ?? null;
+            foreach ($question['options'] as $option) {
+                $files[] = $option['media']['id'] ?? null;
+            }
+        }
+
+        return array_values(array_unique(array_filter($files)));
     }
 }

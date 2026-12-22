@@ -70,6 +70,8 @@ final class QuizController extends Controller
             'answers.*.question_id' => ['required', 'uuid'],
             'answers.*.selected_option_ids' => ['sometimes', 'array', 'max:50'],
             'answers.*.selected_option_ids.*' => ['uuid'],
+            // Its shape is its question's: what does not fit is dropped (QuestionGrader::clean).
+            'answers.*.response' => ['sometimes', 'nullable'],
         ]);
 
         return [$data['attempt_id'] ?? null, $data['answers']];

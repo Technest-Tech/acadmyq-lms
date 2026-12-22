@@ -3,9 +3,14 @@
 import { ArrowRight, CheckCircle2, Circle, Lightbulb, XCircle } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
-import { useQuizMoment } from "@/components/learn/new/quiz-bits";
+import { LearnQuizMedia, useQuizMoment } from "@/components/learn/new/quiz-bits";
 import { LearnButton, LearnChip } from "@/components/learn/new/ui";
-import type { QuizAttemptLine, QuizPaper, QuizPaperQuestion } from "@/lib/learn-api";
+import {
+  wasAnswered,
+  type QuizAttemptLine,
+  type QuizPaper,
+  type QuizPaperQuestion,
+} from "@/lib/learn-api";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -136,8 +141,8 @@ export function LearnQuizReview({ paper, onBack }: { paper: QuizPaper; onBack: (
 
 function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
   const t = useTranslations("learn.quiz.review");
+  const tMedia = useTranslations("learn.quiz.media");
   const locale = useLocale();
-  const answered = question.options.some((o) => o.chosen);
   const Mark = question.is_correct ? CheckCircle2 : XCircle;
 
   return (
@@ -164,13 +169,17 @@ function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
               earned: formatNumber(question.points_earned, locale),
               points: formatNumber(question.points, locale),
             })}
-            {!answered && ` · ${t("unanswered")}`}
+            {!wasAnswered(question) && ` · ${t("unanswered")}`}
           </p>
         </div>
       </div>
 
-      <ul className="mt-3 space-y-2.5">
-        {question.options.map((option) => {
+      {question.media && (
+        <LearnQuizMedia media={question.media} alt={tMedia("question")} className="mt-3" />
+      )}
+      {question.parts.length > 0 && <Parts question={question} />}
+      <ul className="mt-3 space-y-2.5 empty:hidden">
+        {question.options.map((option, i) => {
           const wrong = option.chosen && !option.correct;
           const Icon = option.correct ? CheckCircle2 : wrong ? XCircle : Circle;
           const says = option.chosen
@@ -197,7 +206,14 @@ function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
                   option.correct ? "text-learn-ok" : wrong ? "text-learn-bad" : "text-learn-muted",
                 )}
               />
-              <span dir="auto" className="min-w-0 flex-1 basis-[10rem] break-words">
+              <span dir="auto" className="min-w-0 flex-1 basis-[10rem] space-y-2 break-words">
+                {option.media && (
+                  <LearnQuizMedia
+                    media={option.media}
+                    small
+                    alt={option.text ? "" : tMedia("option", { n: formatNumber(i + 1, locale) })}
+                  />
+                )}
                 {option.text}
               </span>
               {says && (
@@ -227,5 +243,76 @@ function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
         </div>
       )}
     </li>
+  );
+}
+
+/** An answer that is not a choice: each part of it, what they gave, and what was right where they missed. */
+function Parts({ question }: { question: QuizPaperQuestion }) {
+  const t = useTranslations("learn.quiz.review");
+  const tAnswer = useTranslations("learn.quiz.answer");
+  const locale = useLocale();
+  const either = new Intl.ListFormat(locale, { type: "disjunction" });
+  return (
+    <ul className="mt-3 space-y-2.5">
+      {question.parts.map((part, i) => {
+        const Icon = part.correct ? CheckCircle2 : part.given === null ? Circle : XCircle;
+        const n = formatNumber(i + 1, locale);
+        const label =
+          part.label ??
+          (question.type === "BLANKS"
+            ? tAnswer("blank", { n })
+            : question.type === "ORDER"
+              ? t("place", { n })
+              : null);
+        return (
+          <li
+            key={i}
+            className={cn(
+              "rounded-learn-control flex min-h-13 items-start gap-3.5 border px-4 py-3 leading-[1.65]",
+              part.correct
+                ? "border-learn-ok bg-learn-ok-tint"
+                : part.given === null
+                  ? "border-learn-rule"
+                  : "border-learn-bad bg-learn-bad-tint",
+            )}
+          >
+            <Icon
+              role="img"
+              aria-label={t(part.correct ? "right" : "wrong")}
+              className={cn(
+                "mt-1 size-5 shrink-0",
+                part.correct
+                  ? "text-learn-ok"
+                  : part.given === null
+                    ? "text-learn-muted"
+                    : "text-learn-bad",
+              )}
+            />
+            <div className="min-w-0 flex-1 break-words">
+              {label !== null && (
+                <p dir="auto" className="font-bold">
+                  {label}
+                </p>
+              )}
+              <p>
+                {part.given === null ? (
+                  <span className="text-learn-muted">{t("leftEmpty")}</span>
+                ) : (
+                  <>
+                    <span className="text-learn-muted">{t("yours")}</span> <bdi>{part.given}</bdi>
+                  </>
+                )}
+              </p>
+              {!part.correct && (
+                <p className="text-learn-ok font-bold">
+                  {t("rightIs")} <bdi>{either.format(part.right)}</bdi>
+                  {question.tolerance ? ` ${t("margin", { n: String(question.tolerance) })}` : ""}
+                </p>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

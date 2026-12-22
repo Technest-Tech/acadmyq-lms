@@ -42,9 +42,10 @@ const paper = (
       prompt,
       type,
       points: 1,
+      media: null,
       options: [
-        { id: "a", text: "الأول" },
-        { id: "b", text: "الثاني" },
+        { id: "a", text: "الأول", media: null },
+        { id: "b", text: "الثاني", media: null },
       ],
     },
   ],
@@ -261,9 +262,12 @@ describe("the answers, once the trainer shows them", () => {
         points_earned: 0,
         is_correct: false,
         explanation: "للعنكبوت ثماني أرجل، وللحشرة ست.",
+        media: null,
+        parts: [],
+        tolerance: null,
         options: [
-          { id: "a", text: "ست", correct: false, chosen: true },
-          { id: "b", text: "ثمانٍ", correct: true, chosen: false },
+          { id: "a", text: "ست", media: null, correct: false, chosen: true },
+          { id: "b", text: "ثمانٍ", media: null, correct: true, chosen: false },
         ],
       },
       {
@@ -274,9 +278,12 @@ describe("the answers, once the trainer shows them", () => {
         points_earned: 0,
         is_correct: false,
         explanation: null,
+        media: null,
+        parts: [],
+        tolerance: null,
         options: [
-          { id: "c", text: "صح", correct: false, chosen: false },
-          { id: "d", text: "خطأ", correct: true, chosen: false },
+          { id: "c", text: "صح", media: null, correct: false, chosen: false },
+          { id: "d", text: "خطأ", media: null, correct: true, chosen: false },
         ],
       },
     ],
@@ -350,9 +357,10 @@ describe("a paper with a time, and one shown a question at a time", () => {
       prompt,
       type: "SINGLE",
       points: 1,
+      media: null,
       options: [
-        { id: `${i}a`, text: `نعم ${i + 1}` },
-        { id: `${i}b`, text: `لا ${i + 1}` },
+        { id: `${i}a`, text: `نعم ${i + 1}`, media: null },
+        { id: `${i}b`, text: `لا ${i + 1}`, media: null },
       ],
     })),
     ...patch,
@@ -448,5 +456,130 @@ describe("a paper with a time, and one shown a question at a time", () => {
       .mockResolvedValue(standing());
     inNewLook();
     expect(await screen.findByRole("button", { name: Q.start }, { timeout: 3000 })).toBeInTheDocument();
+  });
+});
+
+describe("questions that are not a list of choices", () => {
+  const inNewLook = () =>
+    renderInSite(<QuizRunner academy="noor" lessonId="l1" />, { locale: "ar", value: { look: "new" } });
+  const A = Q.answer;
+  const base = { points: 1, media: null, options: [] };
+  const typed: LearnQuizAttempt = {
+    ...paper("س"),
+    id: "try-types",
+    questions: [
+      { ...base, id: "t", type: "TEXT", prompt: "عاصمة مصر؟" },
+      { ...base, id: "b", type: "BLANKS", prompt: "عاصمة مصر ___ وفرنسا ___.", blanks: [{ id: "b1" }, { id: "b2" }] },
+      {
+        ...base,
+        id: "m",
+        type: "MATCH",
+        prompt: "صِل",
+        lefts: [{ id: "l1", text: "مصر" }, { id: "l2", text: "اليابان" }],
+        rights: [{ id: "r2", text: "طوكيو" }, { id: "r1", text: "القاهرة" }],
+      },
+      {
+        ...base,
+        id: "o",
+        type: "ORDER",
+        prompt: "رتّب",
+        items: [{ id: "i3", text: "ثالث" }, { id: "i1", text: "أول" }, { id: "i2", text: "ثانٍ" }],
+      },
+    ],
+  };
+
+  it("takes an answer to each type, and counts a half-filled one as not answered", async () => {
+    api.learnQuiz.mockResolvedValue(standing({}, typed));
+    api.learnSubmitQuiz.mockResolvedValue(outcome());
+    inNewLook();
+    fireEvent.change(await screen.findByLabelText(A.label), { target: { value: "القاهرة" } });
+    const blank = (n: string) => screen.getByLabelText(A.blank.replace("{n}", n));
+    fireEvent.change(blank("١"), { target: { value: "القاهرة" } });
+    fireEvent.change(screen.getByLabelText("مصر"), { target: { value: "r1" } });
+    press(Q.submit);
+    // One blank and one pair are missing, and nothing was put in order.
+    expect(screen.getByRole("alert")).toHaveTextContent("٢ و٣ و٤");
+
+    fireEvent.change(blank("٢"), { target: { value: "باريس" } });
+    fireEvent.change(screen.getByLabelText("اليابان"), { target: { value: "r2" } });
+    press(A.down.replace("{item}", "ثالث"));
+    press(A.down.replace("{item}", "ثالث"));
+    // It is the last one now: the way back up has the focus.
+    expect(screen.getByRole("button", { name: A.up.replace("{item}", "ثالث") })).toHaveFocus();
+    press(Q.submit);
+    await waitFor(() => expect(api.learnSubmitQuiz).toHaveBeenCalledTimes(1));
+    expect(api.learnSubmitQuiz.mock.calls[0]![3]).toEqual([
+      { question_id: "t", selected_option_ids: [], response: "القاهرة" },
+      { question_id: "b", selected_option_ids: [], response: { b1: "القاهرة", b2: "باريس" } },
+      { question_id: "m", selected_option_ids: [], response: { l1: "r1", l2: "r2" } },
+      { question_id: "o", selected_option_ids: [], response: ["i1", "i2", "i3"] },
+    ]);
+  });
+
+  it("opens again with what was kept, and shows the picture and plays the sound", async () => {
+    const [text, , , order] = typed.questions;
+    api.learnQuiz.mockResolvedValue(
+      standing({}, {
+        ...typed,
+        questions: [
+          { ...text!, media: { id: "f1", kind: "IMAGE", url: "https://files.example/map.png" } },
+          order!,
+          {
+            ...paper("اختر العلم").questions[0]!,
+            media: { id: "f2", kind: "AUDIO", url: "https://files.example/word.mp3" },
+            options: [
+              { id: "a", text: "", media: { id: "f3", kind: "IMAGE", url: "https://files.example/flag.png" } },
+              { id: "b", text: "لا شيء مما سبق", media: null },
+            ],
+          },
+        ],
+        answers: {
+          t: { selected_option_ids: [], response: "الجيزة" },
+          o: { selected_option_ids: [], response: ["i1", "i3", "i2"] },
+        },
+      }),
+    );
+    inNewLook();
+    expect(await screen.findByLabelText(A.label)).toHaveValue("الجيزة");
+    expect(screen.getAllByRole("listitem").map((li) => li.textContent).filter((x) => /^[١-٣](أول|ث)/.test(x ?? ""))).toEqual([
+      "١أول",
+      "٢ثالث",
+      "٣ثانٍ",
+    ]);
+    expect(screen.getByRole("img", { name: Q.media.question })).toHaveAttribute("src", "https://files.example/map.png");
+    expect(document.querySelector("audio")).toHaveAttribute("src", "https://files.example/word.mp3");
+    expect(screen.getByRole("radio", { name: Q.media.option.replace("{n}", "١") })).toBeInTheDocument();
+  });
+
+  it("reads each part back with what was right where they missed", async () => {
+    const R = Q.review;
+    const read = { points: 2, points_earned: 0, is_correct: false, explanation: null, media: null, options: [], tolerance: null };
+    api.learnQuiz.mockResolvedValue(
+      standing({ attempts_used: 1, can_review: true }, null, [
+        { id: "t1", score: 0, passed: false, submitted_at: "2026-12-22T10:00:00Z", timed_out: false, has_paper: true },
+      ]),
+    );
+    api.learnQuizPaper.mockResolvedValue({
+      attempt: {
+        id: "t1", score: 0, passed: false, submitted_at: "2026-12-22T10:00:00Z", timed_out: false, has_paper: true,
+        started_at: "2026-12-22T09:50:00Z", pass_mark: 60,
+        questions: [
+          { ...read, id: "t", type: "TEXT", prompt: "عاصمة مصر؟", parts: [{ label: null, given: "الجيزة", right: ["القاهرة", "Cairo"], correct: false }] },
+          { ...read, id: "n", type: "NUMBER", prompt: "كم؟", tolerance: 0.5, parts: [{ label: null, given: null, right: ["3"], correct: false }] },
+          { ...read, id: "m", type: "MATCH", prompt: "صِل", parts: [
+            { label: "مصر", given: "القاهرة", right: ["القاهرة"], correct: true },
+            { label: "اليابان", given: "القاهرة", right: ["طوكيو"], correct: false },
+          ] },
+        ],
+      },
+    });
+    inNewLook();
+    fireEvent.click(await screen.findByRole("button", { name: new RegExp(R.open) }));
+    const review = await screen.findByTestId("quiz-review");
+    expect(review).toHaveTextContent(`${R.yours} الجيزة${R.rightIs} القاهرة أو Cairo`);
+    expect(review).toHaveTextContent(`${R.leftEmpty}${R.rightIs} 3 (بفارق 0.5 على الأكثر)`);
+    expect(review).toHaveTextContent(`مصر${R.yours} القاهرةاليابان${R.yours} القاهرة${R.rightIs} طوكيو`);
+    // Only the one nobody touched says so.
+    expect(within(review).getAllByText(new RegExp(R.unanswered))).toHaveLength(1);
   });
 });

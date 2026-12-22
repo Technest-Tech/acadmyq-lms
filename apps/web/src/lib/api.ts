@@ -8,7 +8,13 @@ import type {
 // The LMS public site's content shape is defined once, next to the client that reads it on the site
 // itself (docs/lms/09); the staff editor here writes exactly the same document.
 import { apiBase } from "@/lib/api-base";
-import type { LearnSiteContent, QuizAttemptLine, QuizPaper } from "@/lib/learn-api";
+import type {
+  LearnQuestionType,
+  LearnSiteContent,
+  QuizAttemptLine,
+  QuizMedia,
+  QuizPaper,
+} from "@/lib/learn-api";
 
 /**
  * Typed HTTP client for the Laravel JSON API.
@@ -8126,18 +8132,41 @@ export function uploadFileToTarget(
 // left out is retired, and nothing a learner answered is lost. Correct-answer flags are visible to staff here — the
 // learner endpoints never return them; grading is server-side.
 
-export type QuestionType = "SINGLE" | "MULTIPLE" | "TRUE_FALSE";
+export type QuestionType = LearnQuestionType;
+
+/** The types answered by picking from a list: all that the school's own builder writes. */
+export const CHOICE_TYPES: readonly QuestionType[] = ["SINGLE", "MULTIPLE", "TRUE_FALSE"];
 
 export const QUESTION_TYPES: readonly QuestionType[] = [
-  "SINGLE",
-  "MULTIPLE",
-  "TRUE_FALSE",
+  ...CHOICE_TYPES,
+  "TEXT",
+  "NUMBER",
+  "BLANKS",
+  "MATCH",
+  "ORDER",
 ];
 
 export interface QuizOptionInput {
   id?: string;
   text: string;
   is_correct: boolean;
+  /** Null takes the picture off. Left out, what is saved stays. */
+  media_asset_id?: string | null;
+}
+
+/** What a question that is not a choice is asked and marked by. Each type reads only its own keys. */
+export interface QuestionSpec {
+  /** TEXT */
+  accepted?: string[];
+  /** NUMBER */
+  value?: number | null;
+  tolerance?: number;
+  /** MATCH */
+  pairs?: Array<{ left: string; right: string }>;
+  /** ORDER: in the right order. */
+  items?: string[];
+  /** BLANKS: one for each ___ in the prompt. */
+  blanks?: Array<{ accepted: string[] }>;
 }
 
 export interface QuizQuestionInput {
@@ -8147,6 +8176,8 @@ export interface QuizQuestionInput {
   points: number;
   /** Shown to the learner with the right answers. Left out, what is saved stays. */
   explanation?: string | null;
+  media_asset_id?: string | null;
+  spec?: QuestionSpec;
   options: QuizOptionInput[];
 }
 
@@ -8189,7 +8220,10 @@ export interface QuizDetail {
     type: QuestionType;
     points: number;
     explanation: string | null;
-    options: Array<{ id: string; text: string; is_correct: boolean }>;
+    media: QuizMedia | null;
+    /** Null for a question answered by picking. */
+    spec: QuestionSpec | null;
+    options: Array<{ id: string; text: string; is_correct: boolean; media: QuizMedia | null }>;
   }>;
 }
 

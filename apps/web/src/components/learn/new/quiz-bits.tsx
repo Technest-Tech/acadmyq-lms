@@ -3,7 +3,7 @@
 import { CalendarClock, Clock } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { LearnChip } from "@/components/learn/new/ui";
-import type { LearnQuizPayload } from "@/lib/learn-api";
+import type { LearnQuizPayload, QuizMedia } from "@/lib/learn-api";
 import { numeralLocale } from "@/lib/numerals";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +17,41 @@ export function useQuizMoment(): (iso: string) => string {
     timeStyle: "short",
   });
   return (iso) => format.format(new Date(iso));
+}
+
+/** The picture or the sound of a question, or the picture that is an answer (`small`). */
+export function LearnQuizMedia({
+  media,
+  alt,
+  small = false,
+  className,
+}: {
+  media: QuizMedia;
+  alt: string;
+  small?: boolean;
+  className?: string;
+}) {
+  return media.kind === "AUDIO" ? (
+    // The question is what is being listened to; there is no written version to offer here.
+    <audio
+      controls
+      preload="metadata"
+      src={media.url}
+      aria-label={alt}
+      className={cn("block w-full max-w-md", className)}
+    />
+  ) : (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={media.url}
+      alt={alt}
+      className={cn(
+        "rounded-learn-control border-learn-rule bg-learn-sunken block h-auto w-auto max-w-full border object-contain",
+        small ? "max-h-44" : "max-h-[26rem]",
+        className,
+      )}
+    />
+  );
 }
 
 /** The quiz in a line: how many questions, what passes, how long, until when, and the tries left. */

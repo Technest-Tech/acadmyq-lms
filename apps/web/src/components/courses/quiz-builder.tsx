@@ -8,7 +8,7 @@ import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useQuizBuilder } from "@/components/courses/use-quiz-builder";
-import { QUESTION_TYPES, type QuestionType } from "@/lib/api";
+import { CHOICE_TYPES, type QuestionType } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /**
@@ -173,7 +173,7 @@ export function QuizBuilder({
                       onChange={(e) => quiz.setType(i, e.target.value as QuestionType)}
                       className={cn(selectClass, "h-8 w-auto text-xs")}
                     >
-                      {QUESTION_TYPES.map((ty) => (
+                      {CHOICE_TYPES.map((ty) => (
                         <option key={ty} value={ty}>
                           {t(`types.${ty}`)}
                         </option>

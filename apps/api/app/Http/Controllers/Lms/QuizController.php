@@ -224,7 +224,7 @@ final class QuizController extends Controller
 
         $data = $request->validate(QuizSettings::rules() + QuizQuestions::rules());
         if (array_key_exists('questions', $data)) {
-            QuizQuestions::check($data['questions']);
+            QuizQuestions::check($academyId, $data['questions']);
         }
 
         $meta = QuizSettings::columns($academyId, $data, $quiz);
@@ -319,8 +319,9 @@ final class QuizController extends Controller
         return [
             'quiz' => QuizSettings::present($this->currentAcademyId(), $quiz),
             'questions' => array_map(fn (array $q): array => [
+                'media' => QuizPaper::media($q['media']),
                 'options' => array_map(fn (array $o): array => [
-                    'id' => $o['id'], 'text' => $o['text'], 'is_correct' => $o['correct'],
+                    'id' => $o['id'], 'text' => $o['text'], 'is_correct' => $o['correct'], 'media' => QuizPaper::media($o['media']),
                 ], $q['options']),
             ] + $q, QuizPaper::questions((string) $quiz->academy_id, (string) $quiz->id)),
         ];

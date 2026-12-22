@@ -104,6 +104,10 @@ final class QuizAttempts
             // With no time of its own a paper ends when the quiz closes.
             'expires_at' => $paper['minutes'] !== null ? now()->addMinutes($paper['minutes']) : $quiz->closes_at,
         ]);
+        DB::table('quiz_attempt_media')->insert(array_map(
+            fn (string $file): array => ['academy_id' => $academyId, 'attempt_id' => $id, 'media_asset_id' => $file],
+            QuizPaper::mediaIds($paper),
+        ));
 
         return self::present($academyId, DB::table('quiz_attempts')->where('academy_id', $academyId)->where('id', $id)->first());
     }
@@ -111,7 +115,7 @@ final class QuizAttempts
     /**
      * Keep what the learner has answered so far.
      *
-     * @param  list<array{question_id: string, selected_option_ids?: list<string>}>  $answers
+     * @param  list<array{question_id: string, selected_option_ids?: list<string>, response?: mixed}>  $answers
      */
     public static function save(string $academyId, string $learnerId, object $quiz, ?string $attemptId, array $answers): void
     {
@@ -134,7 +138,7 @@ final class QuizAttempts
      * Sending an attempt that is already in (its answer was lost on the way) gives the same result
      * again and changes nothing.
      *
-     * @param  list<array{question_id: string, selected_option_ids?: list<string>}>  $answers
+     * @param  list<array{question_id: string, selected_option_ids?: list<string>, response?: mixed}>  $answers
      * @return array<string,mixed>
      */
     public static function submit(string $academyId, string $learnerId, object $quiz, ?string $attemptId, array $answers): array
@@ -426,23 +430,30 @@ final class QuizAttempts
         Refusal::because('quiz_changed', 'This quiz was updated while you were answering it. Open it again to see the new questions.');
     }
 
-    /** @param list<array{question_id: string, selected_option_ids?: list<string>}> $answers */
+    /** @param list<array{question_id: string, selected_option_ids?: list<string>, response?: mixed}> $answers */
     private static function write(string $academyId, object $attempt, array $answers): void
     {
         $questions = array_column(self::paper($attempt)['questions'], null, 'id');
         $rows = [];
         foreach ($answers as $answer) {
             $question = $questions[strtolower((string) $answer['question_id'])] ?? self::changed();
-            $rows[$question['id']] = [
-                'academy_id' => $academyId,
-                'attempt_id' => $attempt->id,
-                'question_id' => $question['id'],
-                'selected_option_ids' => json_encode(QuestionGrader::clean($question, $answer)['selected_option_ids']),
-            ];
+            $rows[$question['id']] = self::row($academyId, $attempt, $question, QuestionGrader::clean($question, $answer));
         }
         if ($rows !== []) {
-            DB::table('quiz_answers')->upsert(array_values($rows), ['attempt_id', 'question_id'], ['selected_option_ids']);
+            DB::table('quiz_answers')->upsert(array_values($rows), ['attempt_id', 'question_id'], ['selected_option_ids', 'response']);
         }
+    }
+
+    /** @return array<string,mixed> an answer as `quiz_answers` holds it */
+    private static function row(string $academyId, object $attempt, array $question, array $answer): array
+    {
+        return [
+            'academy_id' => $academyId,
+            'attempt_id' => $attempt->id,
+            'question_id' => $question['id'],
+            'selected_option_ids' => json_encode($answer['selected_option_ids'], JSON_THROW_ON_ERROR),
+            'response' => $answer['response'] === null ? null : json_encode($answer['response'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE),
+        ];
     }
 
     /** Mark the paper and close it. A pass finishes its lesson, and may finish the course. */
@@ -459,11 +470,7 @@ final class QuizAttempts
             $mark = QuestionGrader::grade($question, $answer);
             $total += (int) $question['points'];
             $earned += $mark['points'];
-            $rows[] = [
-                'academy_id' => $academyId,
-                'attempt_id' => $attempt->id,
-                'question_id' => $question['id'],
-                'selected_option_ids' => json_encode($answer['selected_option_ids']),
+            $rows[] = self::row($academyId, $attempt, $question, $answer) + [
                 'is_correct' => $mark['correct'],
                 'points_earned' => $mark['points'],
             ];
@@ -490,15 +497,16 @@ final class QuizAttempts
         return json_decode((string) $attempt->paper, true, 512, JSON_THROW_ON_ERROR);
     }
 
-    /** @return array<string, array{selected_option_ids: list<string>}> by question */
+    /** @return array<string, array{selected_option_ids: list<string>, response: mixed}> by question */
     private static function answers(string $academyId, string $attemptId): array
     {
         return DB::table('quiz_answers')
             ->where('academy_id', $academyId)->where('attempt_id', $attemptId)
-            ->get(['question_id', 'selected_option_ids'])
-            ->mapWithKeys(fn (object $a): array => [
-                (string) $a->question_id => ['selected_option_ids' => json_decode((string) $a->selected_option_ids, true) ?: []],
-            ])->all();
+            ->get(['question_id', 'selected_option_ids', 'response'])
+            ->mapWithKeys(fn (object $a): array => [(string) $a->question_id => [
+                'selected_option_ids' => json_decode((string) $a->selected_option_ids, true) ?: [],
+                'response' => $a->response === null ? null : json_decode((string) $a->response, true),
+            ]])->all();
     }
 
     /** @return array<string,mixed> */

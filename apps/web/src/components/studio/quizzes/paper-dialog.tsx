@@ -5,13 +5,14 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useQuizAttempt } from "@/components/courses/use-quizzes";
-import type { QuizPaperQuestion } from "@/lib/learn-api";
+import { wasAnswered, type QuizPaperQuestion } from "@/lib/learn-api";
 import { formatNumber } from "@/lib/money";
 import { numeralLocale } from "@/lib/numerals";
 import { cn } from "@/lib/utils";
 import { StudioButton } from "../button";
 import { StudioDialog } from "../dialog";
 import { StudioChip, StudioNote, StudioSkeleton } from "../feedback";
+import { StudioQuizMedia } from "./quiz-media";
 
 /**
  * One learner's handed-in paper, as it was asked and marked, with what the trainer may do about it:
@@ -195,7 +196,6 @@ export function StudioQuizPaper({
 function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
   const t = useTranslations("studio.quizzes.paper");
   const tBuilder = useTranslations("studio.quizzes.builder");
-  const answered = question.options.some((o) => o.chosen);
 
   return (
     <li className="border-studio-rule rounded-studio grid min-w-0 grid-cols-1 gap-3 border p-3.5 sm:p-5">
@@ -209,10 +209,12 @@ function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
       </div>
       <p className="text-studio-muted text-[13px]">
         {tBuilder(`types.${question.type}`)}
-        {!answered && ` · ${t("unanswered")}`}
+        {!wasAnswered(question) && ` · ${t("unanswered")}`}
       </p>
-      <ul className="grid grid-cols-1 gap-2">
-        {question.options.map((option) => {
+      {question.media && <StudioQuizMedia media={question.media} alt={tBuilder("media.question")} />}
+      {question.parts.length > 0 && <Parts question={question} />}
+      <ul className="grid grid-cols-1 gap-2 empty:hidden">
+        {question.options.map((option, i) => {
           const wrong = option.chosen && !option.correct;
           return (
             <li
@@ -233,7 +235,14 @@ function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
               ) : (
                 <span aria-hidden className="size-[18px] shrink-0" />
               )}
-              <span className="text-studio-ink min-w-0 flex-1 basis-[10em] [overflow-wrap:anywhere]">
+              <span className="text-studio-ink grid min-w-0 flex-1 basis-[10em] gap-2 [overflow-wrap:anywhere]">
+                {option.media && (
+                  <StudioQuizMedia
+                    media={option.media}
+                    small
+                    alt={option.text ? "" : tBuilder("option", { n: i + 1 })}
+                  />
+                )}
                 <bdi>{option.text}</bdi>
               </span>
               {(option.chosen || option.correct) && (
@@ -257,5 +266,74 @@ function Question({ question, n }: { question: QuizPaperQuestion; n: number }) {
         </p>
       )}
     </li>
+  );
+}
+
+/** An answer that is not a choice: each part of it, what the learner gave, and what was right. */
+function Parts({ question }: { question: QuizPaperQuestion }) {
+  const t = useTranslations("studio.quizzes.paper");
+  const tBuilder = useTranslations("studio.quizzes.builder");
+  const locale = useLocale();
+  const either = new Intl.ListFormat(locale, { type: "disjunction" });
+  return (
+    <ul className="grid grid-cols-1 gap-2">
+      {question.parts.map((part, i) => {
+        const label =
+          part.label ??
+          (question.type === "BLANKS"
+            ? tBuilder("spec.blank", { n: i + 1 })
+            : question.type === "ORDER"
+              ? t("place", { n: i + 1 })
+              : null);
+        return (
+          <li
+            key={i}
+            className={cn(
+              "rounded-studio-control flex min-h-11 items-start gap-3 border px-3 py-2 text-sm leading-[1.7]",
+              part.correct
+                ? "border-studio-ok bg-studio-ok-tint"
+                : part.given === null
+                  ? "border-studio-rule-strong"
+                  : "border-studio-bad bg-studio-bad-tint",
+            )}
+          >
+            {part.correct ? (
+              <Check role="img" aria-label={t("chosenRight")} className="text-studio-ok mt-[3px] size-[18px] shrink-0" />
+            ) : (
+              <X
+                role="img"
+                aria-label={t("partWrong")}
+                className={cn(
+                  "mt-[3px] size-[18px] shrink-0",
+                  part.given === null ? "text-studio-muted" : "text-studio-bad",
+                )}
+              />
+            )}
+            <div className="text-studio-ink min-w-0 flex-1 [overflow-wrap:anywhere]">
+              {label !== null && (
+                <p className="font-bold">
+                  <bdi>{label}</bdi>
+                </p>
+              )}
+              <p>
+                {part.given === null ? (
+                  <span className="text-studio-muted">{t("leftEmpty")}</span>
+                ) : (
+                  <>
+                    <span className="text-studio-muted">{t("theirs")}</span> <bdi>{part.given}</bdi>
+                  </>
+                )}
+              </p>
+              {!part.correct && (
+                <p className="text-studio-ok font-bold">
+                  {t("rightIs")} <bdi>{either.format(part.right)}</bdi>
+                  {question.tolerance ? ` ${t("margin", { n: String(question.tolerance) })}` : ""}
+                </p>
+              )}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

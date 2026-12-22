@@ -3,13 +3,16 @@
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import {
+  CHOICE_TYPES,
   deleteQuiz,
   getQuiz,
   saveQuiz,
   type QuestionType,
   type QuizOptions,
+  type QuestionSpec,
   type QuizQuestionInput,
 } from "@/lib/api";
+import type { QuizMedia } from "@/lib/learn-api";
 import { movedItem } from "./use-course-editor";
 
 /**
@@ -30,6 +33,12 @@ export const QUIZ_LIMITS = {
   explanation: 2000,
   options: 10,
   minutes: 1440,
+  /** Accepted answers to one part, and the length of each. */
+  accepted: 20,
+  answer: 300,
+  /** Pairs, things to order, blanks: how many, and the words of each. */
+  pieces: 10,
+  piece: 500,
 } as const;
 
 /** How a quiz behaves until its trainer says otherwise: the server's own defaults (QuizSettings). */
@@ -58,7 +67,25 @@ export interface DraftOption {
   id?: string;
   text: string;
   is_correct: boolean;
+  /** Undefined until there is one or it was taken off: only then does a save carry it. */
+  media?: QuizMedia | null;
 }
+
+/**
+ * What the types that are not choices are written with, as typed. A question carries all of it, so one
+ * that changes its type and changes back has lost nothing; a save sends what its type reads.
+ */
+export interface DraftSpec {
+  /** One accepted answer to a line. */
+  accepted: string;
+  value: string;
+  tolerance: string;
+  pairs: Array<{ key: number; left: string; right: string }>;
+  items: Array<{ key: number; text: string }>;
+  /** For each ___ in the prompt, in order: one accepted answer to a line. */
+  blanks: string[];
+}
+
 export interface DraftQuestion {
   key: number;
   id?: string;
@@ -68,10 +95,31 @@ export interface DraftQuestion {
   points: string;
   /** Undefined until it is read or written: only then does a save carry it. */
   explanation?: string;
+  media?: QuizMedia | null;
   options: DraftOption[];
+  spec: DraftSpec;
 }
 
-export type QuestionProblem = "prompt" | "optionText" | "correctOne" | "correctSome" | "points";
+export type QuestionProblem =
+  | "prompt"
+  | "optionText"
+  | "correctOne"
+  | "correctSome"
+  | "points"
+  | "accepted"
+  | "value"
+  | "tolerance"
+  | "pairs"
+  | "items"
+  | "noBlank"
+  | "blanks";
+
+/** The answers written in a field that takes one to a line. */
+const lines = (text: string): string[] =>
+  text.split("\n").flatMap((line) => (line.trim() === "" ? [] : [line.trim()]));
+
+/** How many blanks a sentence has: three underscores or more, as the server counts them. */
+export const blankCount = (prompt: string): number => prompt.match(/_{3,}/g)?.length ?? 0;
 
 /** A whole number from `min` to `max`, as typed in a field. */
 function inRange(text: string, min: number, max: number): boolean {
@@ -85,13 +133,69 @@ export function questionProblems(q: DraftQuestion): QuestionProblem[] {
   const problems: QuestionProblem[] = [];
   if (q.prompt.trim() === "") problems.push("prompt");
   if (!inRange(q.points, 1, QUIZ_LIMITS.points)) problems.push("points");
-  if (q.options.length < 2 || q.options.some((o) => o.text.trim() === "")) {
-    problems.push("optionText");
+  if (CHOICE_TYPES.includes(q.type)) {
+    if (q.options.length < 2 || q.options.some((o) => o.text.trim() === "" && !o.media)) {
+      problems.push("optionText");
+    }
+    if (q.type === "MULTIPLE" ? correct < 1 : correct !== 1) {
+      problems.push(q.type === "MULTIPLE" ? "correctSome" : "correctOne");
+    }
+    return problems;
   }
-  if (q.type === "MULTIPLE" ? correct < 1 : correct !== 1) {
-    problems.push(q.type === "MULTIPLE" ? "correctSome" : "correctOne");
+
+  const { spec } = q;
+  const isNumber = (text: string) => text.trim() !== "" && Number.isFinite(Number(text));
+  const different = (texts: string[]) => new Set(texts.map((text) => text.trim())).size > 1;
+  const blanks = blankCount(q.prompt);
+  if (q.type === "TEXT" && lines(spec.accepted).length === 0) problems.push("accepted");
+  if (q.type === "NUMBER") {
+    if (!isNumber(spec.value)) problems.push("value");
+    if (spec.tolerance !== "" && !(isNumber(spec.tolerance) && Number(spec.tolerance) >= 0)) {
+      problems.push("tolerance");
+    }
+  }
+  if (
+    q.type === "MATCH" &&
+    (spec.pairs.some((p) => p.left.trim() === "" || p.right.trim() === "") ||
+      !different(spec.pairs.map((p) => p.right)))
+  ) {
+    problems.push("pairs");
+  }
+  if (
+    q.type === "ORDER" &&
+    (spec.items.some((i) => i.text.trim() === "") || !different(spec.items.map((i) => i.text)))
+  ) {
+    problems.push("items");
+  }
+  if (q.type === "BLANKS") {
+    if (blanks === 0 || blanks > QUIZ_LIMITS.pieces) problems.push("noBlank");
+    else if (Array.from({ length: blanks }, (_, i) => lines(spec.blanks[i] ?? "")).some((a) => a.length === 0)) {
+      problems.push("blanks");
+    }
   }
   return problems;
+}
+
+/** What a save says of a question that is not a choice. */
+function specOf({ type, prompt, spec }: DraftQuestion): QuestionSpec | undefined {
+  switch (type) {
+    case "TEXT":
+      return { accepted: lines(spec.accepted) };
+    case "NUMBER":
+      return { value: Number(spec.value), tolerance: Number(spec.tolerance) };
+    case "MATCH":
+      return { pairs: spec.pairs.map((p) => ({ left: p.left.trim(), right: p.right.trim() })) };
+    case "ORDER":
+      return { items: spec.items.map((i) => i.text.trim()) };
+    case "BLANKS":
+      return {
+        blanks: Array.from({ length: blankCount(prompt) }, (_, i) => ({
+          accepted: lines(spec.blanks[i] ?? ""),
+        })),
+      };
+    default:
+      return undefined;
+  }
 }
 
 export function useQuizBuilder({
@@ -125,7 +229,24 @@ export function useQuizBuilder({
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** How many files are on their way: the quiz is not saved without them. */
+  const [uploads, setUploads] = useState(0);
   const keys = useRef(0);
+
+  function draftSpec(spec: QuestionSpec | null): DraftSpec {
+    const key = () => ++keys.current;
+    return {
+      accepted: spec?.accepted?.join("\n") ?? "",
+      value: spec?.value != null ? String(spec.value) : "",
+      tolerance: spec?.tolerance ? String(spec.tolerance) : "",
+      pairs: (spec?.pairs ?? [{ left: "", right: "" }, { left: "", right: "" }]).map((p) => ({
+        key: key(),
+        ...p,
+      })),
+      items: (spec?.items ?? ["", "", ""]).map((text) => ({ key: key(), text })),
+      blanks: spec?.blanks?.map((b) => b.accepted.join("\n")) ?? [],
+    };
+  }
   const why = explain ?? ((e: unknown) => (e instanceof Error ? e.message : t("saveFailed")));
 
   useEffect(() => {
@@ -148,12 +269,15 @@ export function useQuizBuilder({
             type: q.type,
             points: String(q.points),
             ...(q.explanation && { explanation: q.explanation }),
+            ...(q.media && { media: q.media }),
             options: q.options.map((o) => ({
               key: ++keys.current,
               id: o.id,
               text: o.text,
               is_correct: o.is_correct,
+              ...(o.media && { media: o.media }),
             })),
+            spec: draftSpec(q.spec),
           })),
         );
       })
@@ -191,9 +315,12 @@ export function useQuizBuilder({
   function setType(i: number, type: QuestionType) {
     const q = questions[i];
     if (!q) return;
-    // Switching to/from TRUE_FALSE resets the options; MULTIPLE↔SINGLE keeps them.
+    // Switching to/from TRUE_FALSE resets the options; any other change keeps them, even to a type
+    // that does not use them, because it may be changed back.
     const options =
-      type === "TRUE_FALSE" || q.type === "TRUE_FALSE" ? blankOptions(type) : q.options;
+      type === "TRUE_FALSE" || q.type === "TRUE_FALSE" || q.options.length === 0
+        ? blankOptions(type)
+        : q.options;
     patch(i, { type, options });
   }
 
@@ -206,6 +333,22 @@ export function useQuizBuilder({
       options = options.map((o, idx) => ({ ...o, is_correct: idx === oi }));
     }
     patch(i, { options });
+  }
+
+  /**
+   * A file that was sent for a question, or for one of its answers. It is named by its key and not its
+   * place: the list may have changed while the file was on its way.
+   */
+  function setMedia(questionKey: number, media: QuizMedia | null, optionKey?: number) {
+    change((qs) =>
+      qs.map((q) =>
+        q.key !== questionKey
+          ? q
+          : optionKey === undefined
+            ? { ...q, media }
+            : { ...q, options: q.options.map((o) => (o.key === optionKey ? { ...o, media } : o)) },
+      ),
+    );
   }
 
   function addOption(i: number) {
@@ -243,11 +386,17 @@ export function useQuizBuilder({
         type: q.type,
         points: Number(q.points),
         ...(q.explanation !== undefined && { explanation: q.explanation.trim() || null }),
-        options: q.options.map((o) => ({
-          id: o.id,
-          text: o.text.trim(),
-          is_correct: o.is_correct,
-        })),
+        ...(q.media !== undefined && { media_asset_id: q.media?.id ?? null }),
+        ...(CHOICE_TYPES.includes(q.type)
+          ? {
+              options: q.options.map((o) => ({
+                id: o.id,
+                text: o.text.trim(),
+                is_correct: o.is_correct,
+                ...(o.media !== undefined && { media_asset_id: o.media?.id ?? null }),
+              })),
+            }
+          : { options: [], spec: specOf(q) }),
       }));
       const id = quizId ?? (await ensureQuizId?.());
       if (!id) throw new Error(t("saveFailed"));
@@ -315,6 +464,7 @@ export function useQuizBuilder({
         type: "SINGLE",
         points: "1",
         options: blankOptions("SINGLE"),
+        spec: draftSpec(null),
       };
       change((qs) => [...qs, question]);
       return question.key;
@@ -325,6 +475,13 @@ export function useQuizBuilder({
     setExplanation: (i: number, explanation: string) => patch(i, { explanation }),
     setPoints: (i: number, points: string) => patch(i, { points }),
     setType,
+    setSpec: (i: number, spec: Partial<DraftSpec>) =>
+      change((qs) => qs.map((q, idx) => (idx === i ? { ...q, spec: { ...q.spec, ...spec } } : q))),
+    newKey: () => ++keys.current,
+    setMedia,
+    /** A file of this quiz began or stopped being on its way. */
+    setUploading: (on: boolean) => setUploads((n) => n + (on ? 1 : -1)),
+    uploading: uploads > 0,
     setOption,
     addOption,
     removeOption: (i: number, oi: number) => {

@@ -12,8 +12,10 @@ import {
   learnSubmitQuiz,
   type LearnQuizAnswer,
   type LearnQuizPayload,
+  type LearnQuizQuestion,
   type LearnQuizResult,
   type QuizPaper,
+  type QuizResponse,
 } from "@/lib/learn-api";
 
 export interface QuizProps {
@@ -29,6 +31,26 @@ const SAVE_AFTER_MS = 700;
 const WAIT_FOR_MS = 24 * 60 * 60 * 1000;
 
 type Answers = Record<string, LearnQuizAnswer>;
+
+/** Is every part of this question answered? One left out keeps the question among the blanks. */
+export function isAnswered(question: LearnQuizQuestion, answer?: LearnQuizAnswer): boolean {
+  const { selected_option_ids: selected = [], response = null } = answer ?? {};
+  const filled = (parts: Array<{ id: string }> = []) =>
+    parts.every(({ id }) => Boolean((response as Record<string, string> | null)?.[id]?.trim()));
+  switch (question.type) {
+    case "TEXT":
+    case "NUMBER":
+      return typeof response === "string" && response.trim() !== "";
+    case "MATCH":
+      return filled(question.lefts);
+    case "ORDER":
+      return response !== null;
+    case "BLANKS":
+      return filled(question.blanks);
+    default:
+      return selected.length > 0;
+  }
+}
 
 /**
  * Calls `then` at that moment of this device's clock. It looks again every half minute, because a
@@ -232,6 +254,7 @@ export function useQuiz({
         attempt.questions.map((q) => ({
           question_id: q.id,
           selected_option_ids: answers[q.id]?.selected_option_ids ?? [],
+          ...(answers[q.id]?.response != null && { response: answers[q.id]!.response }),
         })),
       );
       attemptId.current = null;
@@ -268,9 +291,7 @@ export function useQuiz({
   }, [data, startsIn, load]);
 
   const questions = data?.attempt?.questions ?? [];
-  const answered = (questionId: string) =>
-    (answers[questionId]?.selected_option_ids ?? []).length > 0;
-  const blank = questions.flatMap((q, i) => (answered(q.id) ? [] : [i]));
+  const blank = questions.flatMap((q, i) => (isAnswered(q, answers[q.id]) ? [] : [i]));
 
   return {
     data,
@@ -284,6 +305,10 @@ export function useQuiz({
     selected: (questionId: string, optionId: string) =>
       (answers[questionId]?.selected_option_ids ?? []).includes(optionId),
     choose,
+    /** What was answered to a question that is not a choice. */
+    response: (questionId: string): QuizResponse | null => answers[questionId]?.response ?? null,
+    respond: (questionId: string, response: QuizResponse) =>
+      answer(questionId, { selected_option_ids: [], response }),
     submit,
     busy,
     canSubmit: !busy && blank.length === 0,
