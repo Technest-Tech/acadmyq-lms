@@ -1,5 +1,5 @@
-import { LearnersManager } from "@/components/courses/learners-manager";
+import { LmsLearnersScreen } from "./screen";
 
 export default function LmsLearnersPage() {
-  return <LearnersManager />;
+  return <LmsLearnersScreen />;
 }

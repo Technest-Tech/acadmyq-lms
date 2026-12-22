@@ -1,0 +1,283 @@
+"use client";
+
+import { Ban, KeyRound, ShieldCheck } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { useEffect, useState, type ReactNode } from "react";
+import { useAuth } from "@/components/auth-provider";
+import { useLearnerAccess, type BlockResult } from "@/components/courses/use-course-learners";
+import type { CourseLearnerRow } from "@/lib/api";
+import { formatNumber } from "@/lib/money";
+import { numeralLocale } from "@/lib/numerals";
+import { cn } from "@/lib/utils";
+import { StudioButton } from "../button";
+import { StudioDialog } from "../dialog";
+import { StudioChip, StudioMeter, StudioNote, StudioSkeleton } from "../feedback";
+
+/**
+ * One learner: how to reach them, the courses and books they hold with how far they got, and what
+ * the person looking may change. Taking a course back or returning it acts at once (either can be
+ * undone with the same button); a block asks first, because it closes the whole account.
+ *
+ * Without `access_code.manage`, the server's own rule for all of it, there is nothing to press.
+ */
+export function LearnerDialog({
+  row,
+  onClose,
+  toggleBlock,
+  onChanged,
+}: {
+  /** The learner to show; `null` keeps the dialog closed. */
+  row: CourseLearnerRow | null;
+  onClose: () => void;
+  toggleBlock: (learner: Pick<CourseLearnerRow, "id" | "status">) => Promise<BlockResult>;
+  /** After a course or a book was taken back or returned: re-read the lists. */
+  onChanged: () => void;
+}) {
+  const t = useTranslations("studio");
+  const tLearners = useTranslations("courses.learners");
+  const tSales = useTranslations("courses.sales");
+  const locale = useLocale();
+  const { can } = useAuth();
+  const canManage = can("access_code.manage");
+
+  const id = row?.id ?? null;
+  const access = useLearnerAccess(id, { onChanged });
+  const { learner, enrollments, products } = access;
+  const [asking, setAsking] = useState(false);
+  const [blocking, setBlocking] = useState(false);
+  const [blockError, setBlockError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAsking(false);
+    setBlockError(null);
+  }, [id]);
+
+  const busy = access.busy || blocking;
+  const day = (iso: string) => new Intl.DateTimeFormat(numeralLocale(locale), { dateStyle: "medium" }).format(new Date(iso));
+
+  async function flip() {
+    if (row === null) return;
+    setBlocking(true);
+    setBlockError(null);
+    const result = await toggleBlock(row);
+    setBlocking(false);
+    setBlockError(result.error);
+    setAsking(false);
+  }
+
+  const footer =
+    !canManage || row === null ? undefined : asking ? (
+      <div className="flex w-full flex-wrap items-center justify-end gap-2">
+        <StudioButton kind="quiet" disabled={busy} onClick={() => setAsking(false)}>
+          {tSales("back")}
+        </StudioButton>
+        <StudioButton kind="danger" icon={Ban} disabled={busy} onClick={() => void flip()} data-testid="studio-learner-confirm-block">
+          {t("learners.confirmBlock")}
+        </StudioButton>
+      </div>
+    ) : (
+      <div className="flex w-full flex-wrap items-center justify-end gap-2">
+        {row.status === "ACTIVE" ? (
+          <StudioButton kind="danger" icon={Ban} disabled={busy} onClick={() => setAsking(true)} data-testid="studio-learner-block">
+            {tLearners("block")}
+          </StudioButton>
+        ) : (
+          <StudioButton kind="primary" icon={ShieldCheck} disabled={busy} onClick={() => void flip()} data-testid="studio-learner-unblock">
+            {tLearners("unblock")}
+          </StudioButton>
+        )}
+      </div>
+    );
+
+  const problem = blockError ?? access.error;
+
+  return (
+    <StudioDialog open={row !== null} onClose={onClose} size="lg" title={row?.full_name ?? ""} footer={footer}>
+      {row !== null && (
+        <div className="grid grid-cols-1 gap-5" data-testid={asking ? "studio-learner-block-step" : "studio-learner"}>
+          {problem !== null && <StudioNote tone="bad">{problem}</StudioNote>}
+
+          {asking ? (
+            <StudioNote tone="wait">{t("learners.blockWarning")}</StudioNote>
+          ) : (
+            <>
+              {row.status === "BLOCKED" && <StudioNote tone="bad">{t("learners.blockedNote")}</StudioNote>}
+
+              <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+                <Fact label={tSales("col.email")}>
+                  <ContactLink href={`mailto:${row.email}`}>{row.email}</ContactLink>
+                </Fact>
+                {row.phone && (
+                  <Fact label={tSales("col.phone")}>
+                    <ContactLink href={`tel:${row.phone.replace(/[^\d+]/g, "")}`}>{row.phone}</ContactLink>
+                  </Fact>
+                )}
+                <Fact label={tLearners("column.lastActive")}>
+                  {row.last_login_at ? day(row.last_login_at) : t("learners.neverIn")}
+                </Fact>
+              </dl>
+
+              {access.loadFailed ? (
+                <StudioNote tone="bad">{t("learners.loadFailed")}</StudioNote>
+              ) : learner === null ? (
+                <div className="grid grid-cols-1 gap-3" data-testid="studio-learner-loading">
+                  <StudioSkeleton className="h-5 w-1/3" />
+                  <StudioSkeleton className="h-20 w-full" />
+                </div>
+              ) : (
+                <>
+                  <Section title={t("learners.coursesTitle")}>
+                    {enrollments.length === 0 ? (
+                      <p className="text-studio-muted border-studio-rule rounded-studio-control border border-dashed px-4 py-6 text-center text-sm">
+                        {t("learners.noCourses")}
+                      </p>
+                    ) : (
+                      <Items>
+                        {enrollments.map((e) => (
+                          <Item
+                            key={e.course_id}
+                            title={e.title}
+                            meta={t("learners.enrolledOn", { date: day(e.enrolled_at) })}
+                            revoked={e.status === "REVOKED"}
+                            disabled={busy}
+                            onToggle={canManage ? () => void access.toggleCourse(e) : undefined}
+                          >
+                            {!!e.lessons_total && <Progress done={e.lessons_done} total={e.lessons_total} className="mt-2.5 max-w-56" />}
+                          </Item>
+                        ))}
+                      </Items>
+                    )}
+                    {canManage && (
+                      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                        <p className="text-studio-muted min-w-0 flex-1 basis-[14em] text-[13px] leading-[1.7]">{t("learners.giveHint")}</p>
+                        <StudioButton kind="soft" size="sm" icon={KeyRound} href="/lms/codes">
+                          {t("learners.giveAction")}
+                        </StudioButton>
+                      </div>
+                    )}
+                  </Section>
+
+                  {products.length > 0 && (
+                    <Section title={t("learners.booksTitle")}>
+                      <Items>
+                        {products.map((p) => (
+                          <Item
+                            key={p.product_id}
+                            title={p.title}
+                            meta={`${t("learners.ownedOn", { date: day(p.granted_at) })} · ${t("learners.downloads", { count: p.download_count })}`}
+                            revoked={p.status === "REVOKED"}
+                            disabled={busy}
+                            onToggle={canManage ? () => void access.toggleProduct(p) : undefined}
+                          />
+                        ))}
+                      </Items>
+                    </Section>
+                  )}
+                </>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </StudioDialog>
+  );
+}
+
+/** Lessons finished out of the lessons there are. A dash where there is nothing to finish. */
+export function Progress({ done, total, className }: { done?: number; total?: number; className?: string }) {
+  const t = useTranslations("studio.learners");
+  const tPlan = useTranslations("lms.dashboard.plan");
+  const locale = useLocale();
+  if (done === undefined || !total) return <span className="text-studio-muted">—</span>;
+
+  const numbers = { done: formatNumber(done, locale), total: formatNumber(total, locale) };
+  return (
+    <span className={cn("grid grid-cols-1 gap-1.5", className)}>
+      <span className="text-studio-muted text-[13px] leading-none whitespace-nowrap">
+        {tPlan("usedOf", { used: numbers.done, limit: numbers.total })}
+      </span>
+      <StudioMeter goal value={done} max={total} label={t("progressLabel", numbers)} />
+    </span>
+  );
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="grid grid-cols-1 gap-3">
+      <h3 className="text-studio-ink text-sm font-bold">{title}</h3>
+      {children}
+    </section>
+  );
+}
+
+function Items({ children }: { children: ReactNode }) {
+  return <ul className="border-studio-rule divide-studio-rule rounded-studio-control divide-y border">{children}</ul>;
+}
+
+/** Something the learner holds, or held: its button does the one thing left to do with it. */
+function Item({
+  title,
+  meta,
+  revoked,
+  disabled,
+  onToggle,
+  children,
+}: {
+  title: string;
+  meta: string;
+  revoked: boolean;
+  disabled: boolean;
+  onToggle?: () => void;
+  children?: ReactNode;
+}) {
+  const t = useTranslations("studio.learners");
+  const tLearners = useTranslations("courses.learners");
+  const tSales = useTranslations("courses.sales");
+
+  return (
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 p-3">
+      <div className="min-w-0 flex-1 basis-[12em]">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="text-studio-ink text-sm font-bold [overflow-wrap:anywhere]">
+            <bdi>{title}</bdi>
+          </span>
+          {revoked && <StudioChip tone="bad">{tSales("accessRevoked")}</StudioChip>}
+        </p>
+        <p className="text-studio-muted text-[13px] leading-[1.7]">{meta}</p>
+        {children}
+      </div>
+      {onToggle && (
+        <StudioButton
+          size="sm"
+          kind={revoked ? "outline" : "danger"}
+          disabled={disabled}
+          onClick={onToggle}
+          aria-label={revoked ? t("restoreItem", { title }) : t("revokeItem", { title })}
+        >
+          {revoked ? tLearners("restore") : tLearners("revoke")}
+        </StudioButton>
+      )}
+    </li>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-studio-muted text-[13px]">{label}</dt>
+      <dd className="text-studio-ink font-bold [overflow-wrap:anywhere]">{children}</dd>
+    </div>
+  );
+}
+
+function ContactLink({ href, children }: { href: string; children: string }) {
+  return (
+    <a
+      href={href}
+      dir="ltr"
+      className="studio-focus text-studio-blue-ink inline-flex min-h-10 items-center rounded underline-offset-4 hover:underline"
+    >
+      {children}
+    </a>
+  );
+}

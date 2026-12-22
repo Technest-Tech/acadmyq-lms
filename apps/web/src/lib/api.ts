@@ -8313,6 +8313,12 @@ export interface CourseLearnerRow {
   enrollment_count: number;
   /** Books this learner owns (docs/lms/11) — an entitlement, not an enrollment. */
   product_count: number;
+  /**
+   * Lessons finished, out of the lessons there are now, over their active enrolments. Optional: an
+   * older API omits both.
+   */
+  lessons_done?: number;
+  lessons_total?: number;
   last_login_at: string | null;
 }
 
@@ -8321,6 +8327,9 @@ export interface LearnerEnrollment {
   title: string;
   status: "ACTIVE" | "REVOKED";
   enrolled_at: string;
+  /** Progress in this course, as on the list. Optional: an older API omits both. */
+  lessons_done?: number;
+  lessons_total?: number;
 }
 
 /**
@@ -8379,7 +8388,7 @@ export function listCourseLearners(): Promise<{
 export function getCourseLearner(id: string): Promise<{
   learner: Omit<
     CourseLearnerRow,
-    "enrollment_count" | "product_count" | "last_login_at"
+    "enrollment_count" | "product_count" | "last_login_at" | "lessons_done" | "lessons_total"
   >;
   enrollments: LearnerEnrollment[];
   products: LearnerProduct[];

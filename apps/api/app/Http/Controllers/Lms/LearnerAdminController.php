@@ -24,17 +24,30 @@ final class LearnerAdminController extends Controller
 {
     use InteractsWithLms;
 
-    /** GET /api/courses/learners — every learner with their enrollment count + last activity. */
+    /**
+     * GET /api/courses/learners — every learner with what they can open, how far they got and when
+     * they were last in.
+     *
+     * `lessons_done` of `lessons_total` is over their active enrolments: lessons COMPLETED out of the
+     * lessons there are now, the count the certificate goes by.
+     */
     public function index(): JsonResponse
     {
         Gate::authorize('learner.read');
 
         $learners = DB::table('learners as l')
+            ->where('l.academy_id', $this->currentAcademyId())
             ->orderByDesc('l.created_at')
             ->get([
                 'l.id', 'l.full_name', 'l.email', 'l.phone', 'l.status', 'l.last_login_at', 'l.created_at',
-                DB::raw("(select count(*) from enrollments e where e.learner_id = l.id and e.status = 'ACTIVE') as enrollment_count"),
-                DB::raw("(select count(*) from product_entitlements pe where pe.learner_id = l.id and pe.status = 'ACTIVE') as product_count"),
+                DB::raw("(select count(*) from enrollments e where e.academy_id = l.academy_id and e.learner_id = l.id and e.status = 'ACTIVE') as enrollment_count"),
+                DB::raw("(select count(*) from product_entitlements pe where pe.academy_id = l.academy_id and pe.learner_id = l.id and pe.status = 'ACTIVE') as product_count"),
+                DB::raw("(select count(*) from enrollments e
+                    join lessons le on le.course_id = e.course_id and le.academy_id = e.academy_id
+                    where e.academy_id = l.academy_id and e.learner_id = l.id and e.status = 'ACTIVE') as lessons_total"),
+                DB::raw("(select count(*) from enrollments e
+                    join lesson_progress lp on lp.course_id = e.course_id and lp.learner_id = e.learner_id and lp.academy_id = e.academy_id
+                    where e.academy_id = l.academy_id and e.learner_id = l.id and e.status = 'ACTIVE' and lp.status = 'COMPLETED') as lessons_done"),
             ])
             ->map(fn (object $l): array => [
                 'id' => (string) $l->id,
@@ -44,32 +57,43 @@ final class LearnerAdminController extends Controller
                 'status' => (string) $l->status,
                 'enrollment_count' => (int) $l->enrollment_count,
                 'product_count' => (int) $l->product_count,
+                'lessons_done' => (int) $l->lessons_done,
+                'lessons_total' => (int) $l->lessons_total,
                 'last_login_at' => $l->last_login_at !== null ? Carbon::parse($l->last_login_at)->utc()->toIso8601String() : null,
             ]);
 
         return response()->json(['learners' => $learners]);
     }
 
-    /** GET /api/courses/learners/{id} — one learner + their enrollments. */
+    /** GET /api/courses/learners/{id} — one learner + their enrollments, with progress in each. */
     public function show(string $id): JsonResponse
     {
         Gate::authorize('learner.read');
 
-        $learner = DB::table('learners')->where('id', $id)->first(['id', 'full_name', 'email', 'phone', 'status']);
+        $academyId = $this->currentAcademyId();
+        $learner = DB::table('learners')->where('academy_id', $academyId)->where('id', $id)->first(['id', 'full_name', 'email', 'phone', 'status']);
         if ($learner === null) {
             abort(404, 'Learner not found.');
         }
 
         $enrollments = DB::table('enrollments as e')
             ->join('courses as c', 'c.id', '=', 'e.course_id')
+            ->where('e.academy_id', $academyId)
             ->where('e.learner_id', $id)
             ->orderByDesc('e.enrolled_at')
-            ->get(['e.course_id', 'c.title', 'e.status', 'e.enrolled_at'])
+            ->get([
+                'e.course_id', 'c.title', 'e.status', 'e.enrolled_at',
+                DB::raw('(select count(*) from lessons le where le.academy_id = e.academy_id and le.course_id = e.course_id) as lessons_total'),
+                DB::raw("(select count(*) from lesson_progress lp where lp.academy_id = e.academy_id and lp.learner_id = e.learner_id
+                    and lp.course_id = e.course_id and lp.status = 'COMPLETED') as lessons_done"),
+            ])
             ->map(fn (object $e): array => [
                 'course_id' => (string) $e->course_id,
                 'title' => (string) $e->title,
                 'status' => (string) $e->status,
                 'enrolled_at' => Carbon::parse($e->enrolled_at)->utc()->toIso8601String(),
+                'lessons_done' => (int) $e->lessons_done,
+                'lessons_total' => (int) $e->lessons_total,
             ]);
 
         // What this learner OWNS, as opposed to what they are enrolled in (docs/lms/11). Kept as a
@@ -77,6 +101,7 @@ final class LearnerAdminController extends Controller
         // certificate, and pretending otherwise would put empty columns on the screen.
         $products = DB::table('product_entitlements as e')
             ->join('digital_products as p', 'p.id', '=', 'e.product_id')
+            ->where('e.academy_id', $academyId)
             ->where('e.learner_id', $id)
             ->orderByDesc('e.granted_at')
             ->get(['e.product_id', 'p.title', 'e.status', 'e.granted_at', 'e.download_count'])
@@ -113,7 +138,7 @@ final class LearnerAdminController extends Controller
         Gate::authorize('access_code.manage');
 
         $academyId = $this->currentAcademyId();
-        if (DB::table('learners')->where('id', $id)->doesntExist()) {
+        if (DB::table('learners')->where('academy_id', $academyId)->where('id', $id)->doesntExist()) {
             abort(404, 'Learner not found.');
         }
 
@@ -122,17 +147,14 @@ final class LearnerAdminController extends Controller
             'status' => ['required', Rule::in(['ACTIVE', 'REVOKED'])],
         ]);
 
-        if (DB::table('digital_products')->where('id', $data['product_id'])->whereNull('deleted_at')->doesntExist()) {
+        if (DB::table('digital_products')->where('academy_id', $academyId)->where('id', $data['product_id'])->whereNull('deleted_at')->doesntExist()) {
             abort(404, 'Product not found.');
         }
 
         DB::table('product_entitlements')->updateOrInsert(
-            ['learner_id' => $id, 'product_id' => $data['product_id']],
-            [
-                'academy_id' => $academyId,
-                'status' => $data['status'],
-                'granted_at' => now(),
-            ],
+            ['academy_id' => $academyId, 'learner_id' => $id, 'product_id' => $data['product_id']],
+            // A book taken back and returned keeps the day it was first given.
+            fn (bool $held): array => ['status' => $data['status']] + ($held ? [] : ['granted_at' => now()]),
         );
 
         Audit::log('product_entitlement.set_status', 'digital_product', (string) $data['product_id'],
@@ -166,7 +188,7 @@ final class LearnerAdminController extends Controller
         Gate::authorize('access_code.manage');
 
         $academyId = $this->currentAcademyId();
-        if (DB::table('learners')->where('id', $id)->doesntExist()) {
+        if (DB::table('learners')->where('academy_id', $academyId)->where('id', $id)->doesntExist()) {
             abort(404, 'Learner not found.');
         }
 
@@ -176,6 +198,7 @@ final class LearnerAdminController extends Controller
         ]);
 
         $enrollment = DB::table('enrollments')
+            ->where('academy_id', $academyId)
             ->where('learner_id', $id)
             ->where('course_id', $data['course_id'])
             ->first(['id']);
@@ -183,7 +206,7 @@ final class LearnerAdminController extends Controller
             abort(404, 'Enrollment not found.');
         }
 
-        DB::table('enrollments')->where('id', $enrollment->id)->update(['status' => $data['status']]);
+        DB::table('enrollments')->where('academy_id', $academyId)->where('id', $enrollment->id)->update(['status' => $data['status']]);
 
         Audit::log('enrollment.set_status', 'enrollment', (string) $enrollment->id, $academyId, $this->ctx()->userId, $this->ctx()->role,
             after: ['status' => $data['status'], 'course_id' => $data['course_id']]);

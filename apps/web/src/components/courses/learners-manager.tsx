@@ -10,7 +10,7 @@ import {
   Users,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import {
   EmptyState,
@@ -29,17 +29,10 @@ import {
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import {
-  getCourseLearner,
-  listCourseLearners,
-  setEnrollmentStatus,
-  setLearnerStatus,
-  type CourseLearnerRow,
-  type LearnerEnrollment,
-} from "@/lib/api";
-import { courseError } from "./course-errors";
+import type { CourseLearnerRow } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { useCourseLearners, useLearnerAccess } from "./use-course-learners";
 
 /** The staff view of learners + their enrollments; block / unblock and revoke / restore access. */
 export function LearnersManager() {
@@ -48,60 +41,29 @@ export function LearnersManager() {
   const { can } = useAuth();
   const canManage = can("access_code.manage");
 
-  const [rows, setRows] = useState<CourseLearnerRow[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search, setSearch] = useState("");
-  const [refreshToken, setRefreshToken] = useState(0);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(
     null,
   );
 
-  const refresh = () => setRefreshToken((n) => n + 1);
   const showAlert = (variant: "success" | "error", message: string) => {
     setAlert({ variant, message });
     if (variant === "success") setTimeout(() => setAlert(null), 3500);
   };
 
-  useEffect(() => {
-    setLoading(true);
-    listCourseLearners()
-      .then((r) => setRows(r.learners))
-      .catch(() => showAlert("error", t("alerts.failed")))
-      .finally(() => setLoading(false));
-  }, [refreshToken, t]);
+  const { rows, visible, stats, loading, search, setSearch, refresh, toggleBlock: flip } = useCourseLearners({
+    onFailed: () => showAlert("error", t("alerts.failed")),
+  });
 
   async function toggleBlock(row: CourseLearnerRow) {
-    const next = row.status === "ACTIVE" ? "BLOCKED" : "ACTIVE";
-    try {
-      await setLearnerStatus(row.id, next);
-      refresh();
+    const result = await flip(row);
+    if (result.error !== null) showAlert("error", result.error);
+    else
       showAlert(
         "success",
-        next === "BLOCKED" ? t("learners.blocked_msg") : t("learners.unblocked_msg"),
+        result.status === "BLOCKED" ? t("learners.blocked_msg") : t("learners.unblocked_msg"),
       );
-    } catch (e) {
-      showAlert("error", courseError(e, t));
-    }
   }
-
-  // The learners endpoint returns the whole roster in one call, so search filters client-side.
-  const visible = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (q === "") return rows;
-    return rows.filter(
-      (r) => r.full_name.toLowerCase().includes(q) || r.email.toLowerCase().includes(q),
-    );
-  }, [rows, search]);
-
-  const stats = useMemo(
-    () => ({
-      total: rows.length,
-      active: rows.filter((r) => r.status === "ACTIVE").length,
-      enrollments: rows.reduce((n, r) => n + r.enrollment_count, 0),
-    }),
-    [rows],
-  );
 
   if (!can("learner.read")) {
     return (
@@ -293,38 +255,11 @@ function LearnerDetail({
 }) {
   const t = useTranslations("courses");
   const locale = useLocale();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [enrollments, setEnrollments] = useState<LearnerEnrollment[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [token, setToken] = useState(0);
-
-  useEffect(() => {
-    setLoading(true);
-    getCourseLearner(learnerId)
-      .then((r) => {
-        setName(r.learner.full_name);
-        setEmail(r.learner.email);
-        setEnrollments(r.enrollments);
-      })
-      .finally(() => setLoading(false));
-  }, [learnerId, token]);
-
-  async function toggle(e: LearnerEnrollment) {
-    setBusy(true);
-    try {
-      await setEnrollmentStatus(
-        learnerId,
-        e.course_id,
-        e.status === "ACTIVE" ? "REVOKED" : "ACTIVE",
-      );
-      setToken((n) => n + 1);
-      onChanged();
-    } finally {
-      setBusy(false);
-    }
-  }
+  const { learner, enrollments, loading, loadFailed, busy, error, toggleCourse } = useLearnerAccess(learnerId, {
+    onChanged,
+  });
+  const name = learner?.full_name ?? "";
+  const email = learner?.email ?? "";
 
   return (
     <Modal open onClose={onClose} title={name || t("learners.title")} description={email || undefined}>
@@ -341,13 +276,15 @@ function LearnerDetail({
           {t("learners.enrollments")}
         </h3>
 
+        {(error !== null || loadFailed) && <AlertBanner variant="error" message={error ?? t("alerts.failed")} />}
+
         {loading ? (
           <div className="space-y-2">
             {Array.from({ length: 3 }, (_, i) => (
               <Sk key={i} className="h-14 rounded-xl" />
             ))}
           </div>
-        ) : enrollments.length === 0 ? (
+        ) : loadFailed ? null : enrollments.length === 0 ? (
           <p className="text-muted-foreground rounded-xl border border-dashed py-8 text-center text-sm">
             {t("learners.noEnrollments")}
           </p>
@@ -372,7 +309,7 @@ function LearnerDetail({
                   {e.status === "ACTIVE" ? t("learners.active") : t("codes.inactive")}
                 </StatusPill>
                 {canManage && (
-                  <Button variant="outline" size="sm" disabled={busy} onClick={() => toggle(e)}>
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => void toggleCourse(e)}>
                     {e.status === "ACTIVE" ? t("learners.revoke") : t("learners.restore")}
                   </Button>
                 )}

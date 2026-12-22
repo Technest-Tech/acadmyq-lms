@@ -147,18 +147,22 @@ export function StudioNote({
  * A used-of-limit bar. `value` and `max` in the same unit; the bar turns amber from `warnAt`
  * (a share, default 0.8) and red at the limit. Pass the readable sentence as `label`: the bar
  * alone says nothing to a screen reader.
+ *
+ * `goal` is for progress, where the end is the aim and not a limit: blue on the way, green when done.
  */
 export function StudioMeter({
   value,
   max,
   label,
   warnAt = 0.8,
+  goal = false,
   className,
 }: {
   value: number;
   max: number;
   label: string;
   warnAt?: number;
+  goal?: boolean;
   className?: string;
 }) {
   const share = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
@@ -174,7 +178,15 @@ export function StudioMeter({
       <div
         className={cn(
           "h-full rounded-full",
-          share >= 1 ? "bg-studio-bad" : share >= warnAt ? "bg-studio-wait" : "bg-studio-blue",
+          goal
+            ? share >= 1
+              ? "bg-studio-ok"
+              : "bg-studio-blue"
+            : share >= 1
+              ? "bg-studio-bad"
+              : share >= warnAt
+                ? "bg-studio-wait"
+                : "bg-studio-blue",
         )}
         style={{ width: `${share * 100}%` }}
       />
