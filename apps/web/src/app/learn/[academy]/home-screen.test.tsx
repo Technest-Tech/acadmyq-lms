@@ -1,7 +1,7 @@
 import { within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import type { LearnCourseCard } from "@/lib/learn-api";
-import { renderInSite, type LearnFixture } from "@/test/learn-site";
+import { describeBothLooks, renderInSite, type LearnFixture } from "@/test/learn-site";
 import arMessages from "../../../../messages/ar.json";
 import enMessages from "../../../../messages/en.json";
 import { SiteHome } from "./home-screen";
@@ -47,7 +47,7 @@ function renderHome(courses: LearnCourseCard[], fixture: LearnFixture = {}) {
   };
 }
 
-describe("a site with nothing published yet", () => {
+describeBothLooks("a site with nothing published yet", () => {
   it("tells a visitor that plainly, and offers the contact page instead of a catalogue to browse", () => {
     const { catalogue } = renderHome([]);
 
@@ -71,7 +71,7 @@ describe("a site with nothing published yet", () => {
   });
 });
 
-describe("a site with one course", () => {
+describeBothLooks("a site with one course", () => {
   it("sends the visitor straight to that course, and does not ask them to browse or choose", () => {
     const { hero, catalogue } = renderHome([course(1)]);
 
@@ -105,7 +105,7 @@ describe("a site with one course", () => {
   });
 });
 
-describe("a site with a catalogue", () => {
+describeBothLooks("a site with a catalogue", () => {
   it("keeps the browse button beside a first button that opens the code window", () => {
     const { hero } = renderHome([course(1), course(2)], {
       site: { hero: { primary_cta: "redeem" } },

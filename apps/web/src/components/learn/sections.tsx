@@ -2,37 +2,49 @@
 
 import {
   ArrowUpRight,
-  Award,
   BadgeCheck,
-  Book,
   BookOpen,
   Check,
   ChevronDown,
-  Clock,
-  Download,
   GraduationCap,
-  Headphones,
-  Infinity as InfinityIcon,
   Loader2,
   Play,
   Quote,
-  Shield,
-  Smartphone,
   Sparkles,
   Star,
-  Users,
-  Video,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState, type ComponentProps, type ReactNode } from "react";
-import { useLearn } from "@/components/learn/context";
+import { useLearn, useLearnLook } from "@/components/learn/context";
 import {
-  splitExpertise,
-  useClosingCtaLabel,
-  useDefaultFaq,
-} from "@/components/learn/storefront";
+  LearnAbout,
+  LearnClosingCta,
+  LearnFaq,
+  LearnInstructors,
+  LearnStats,
+  LearnTestimonials,
+} from "@/components/learn/new/sections";
+import {
+  LearnButton,
+  LearnContainer,
+  LearnHeading,
+  LearnPageHeader,
+  LearnSection,
+} from "@/components/learn/new/ui";
+import {
+  iconFor,
+  useAboutCopy,
+  useClosingCta,
+  useFaqCopy,
+  useFeaturesCopy,
+  useHeroCopy,
+  useInstructorsCopy,
+  useStatsCopy,
+  useStepsCopy,
+  useTestimonialsCopy,
+} from "@/components/learn/site-copy";
+import { splitExpertise } from "@/components/learn/storefront";
 import { cn } from "@/lib/utils";
 
 const DEFAULT_HERO_IMAGE = "/learn/hero-learning.webp";
@@ -46,28 +58,16 @@ const DEFAULT_ABOUT_IMAGE = "/learn/about-learning.webp";
  *
  * Nothing here reaches for data on its own: sections are pure, which is what lets the same
  * `FeatureGrid` appear on the home page and the about page without either knowing about the other.
+ * What each block says is decided in site-copy.ts.
+ *
+ * This is the CLASSIC drawing. On a course platform's site (`look: "new"`) the pieces the shared
+ * pages use (Container, Section, SectionHeading, CtaButton, PageHero, StatsBand, AboutSplit,
+ * InstructorGrid, TestimonialGrid, FaqAccordion, CtaBand) hand over to components/learn/new, so
+ * About, FAQ, Contact, the policies, books, the blog and the pages not redrawn yet sit in the new
+ * design without a second copy of any of them.
  */
 
 // ── primitives ────────────────────────────────────────────────────────────────
-
-const ICONS: Record<string, LucideIcon> = {
-  sparkles: Sparkles,
-  video: Video,
-  award: Award,
-  clock: Clock,
-  infinity: InfinityIcon,
-  smartphone: Smartphone,
-  users: Users,
-  shield: Shield,
-  book: Book,
-  headphones: Headphones,
-  download: Download,
-  check: Check,
-};
-
-export function iconFor(name: string | undefined): LucideIcon {
-  return ICONS[name ?? ""] ?? Sparkles;
-}
 
 /** Page-width container — one place decides how wide the whole site reads. */
 export function Container({
@@ -79,6 +79,13 @@ export function Container({
   id?: string;
   children: ReactNode;
 }) {
+  if (useLearnLook() === "new") {
+    return (
+      <LearnContainer id={id} className={className}>
+        {children}
+      </LearnContainer>
+    );
+  }
   return (
     <div id={id} className={cn("mx-auto w-full max-w-7xl px-4 sm:px-6", className)}>
       {children}
@@ -122,6 +129,15 @@ export function Section({
   id?: string;
 }) {
   const resolved: SectionTone = muted ? "muted" : tone;
+
+  // The new look has two quiet grounds and no texture or badge between bands.
+  if (useLearnLook() === "new") {
+    return (
+      <LearnSection id={id} ground={resolved === "muted" ? "sunken" : "plain"} className={className}>
+        {children}
+      </LearnSection>
+    );
+  }
 
   return (
     <section
@@ -220,6 +236,7 @@ export function SectionHeading({
   subtitle?: string;
   align?: "center" | "start";
 }) {
+  if (useLearnLook() === "new") return <LearnHeading title={title} hint={subtitle} />;
   return (
     <div
       className={cn(
@@ -280,7 +297,35 @@ export function CtaButton({
   type?: "button" | "submit";
   children: ReactNode;
 } & Pick<ComponentProps<"button">, "aria-label">) {
+  const look = useLearnLook();
   const inert = disabled === true || loading === true;
+
+  if (look === "new") {
+    return (
+      <LearnButton
+        href={href}
+        onClick={onClick}
+        kind={
+          variant === "solid"
+            ? "solid"
+            : variant === "ghost"
+              ? "quiet"
+              : variant === "onDark"
+                ? "onPhoto"
+                : "outline"
+        }
+        size={size}
+        className={className}
+        disabled={disabled}
+        loading={loading}
+        type={type}
+        {...rest}
+      >
+        {children}
+      </LearnButton>
+    );
+  }
+
   const classes = cn(
     "inline-flex items-center justify-center gap-2 rounded-xl font-semibold transition-[transform,background-color,border-color,color,box-shadow] duration-200",
     "focus-visible:ring-ring/60 focus-visible:ring-offset-background focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none",
@@ -379,8 +424,7 @@ export function Hero({
   pending?: boolean;
   footnote?: ReactNode;
 }) {
-  const t = useTranslations("learn");
-  const { site, siteName } = useLearn();
+  const { site } = useLearn();
   const { hero, brand } = site;
 
   const style =
@@ -389,14 +433,8 @@ export function Hero({
   // The full-bleed photo IS the backdrop, so it carries no side visual; the other styles do.
   const withVisual = style !== "image";
 
-  const title = hero.title || t("hero.title", { name: siteName });
-  const subtitle = hero.subtitle || t("hero.subtitle");
-  const eyebrow = hero.eyebrow || t("hero.eyebrow");
+  const { title, subtitle, eyebrow, badges } = useHeroCopy();
   const visualImage = hero.image_url || DEFAULT_HERO_IMAGE;
-  const badges =
-    hero.badges.length > 0
-      ? hero.badges
-      : (t.raw("defaults.badges") as string[]);
 
   return (
     <section id="site-hero" className="relative isolate overflow-hidden">
@@ -743,15 +781,12 @@ function HeroVisual({
  * Renders nothing until they write some, so a site nobody has configured shows no band at all.
  */
 export function StatsBand() {
-  const { site } = useLearn();
-  if (!site.stats.show) return null;
+  return useLearnLook() === "new" ? <LearnStats /> : <ClassicStatsBand />;
+}
 
-  // ONLY the client's own numbers. There used to be a fallback to the live catalogue counters
-  // (courses / lessons / learners / certificates), but a young academy then advertised "1 learner"
-  // in 3xl type — the band undersold exactly the sites that could least afford it. A client who
-  // wants numbers here writes ones worth showing ("15 years teaching") in the site editor.
-  const items = site.stats.items;
-  if (items.length === 0) return null;
+function ClassicStatsBand() {
+  const items = useStatsCopy();
+  if (items === null) return null;
 
   // `relative z-20` is load-bearing: -mt-12 pulls this card up into the hero, and the hero ends with
   // a full-width fade overlay that would otherwise paint over the card's top row.
@@ -774,28 +809,17 @@ export function StatsBand() {
 // ── why us ────────────────────────────────────────────────────────────────────
 
 export function FeatureGrid({ tone, divider }: SectionChrome = {}) {
-  const t = useTranslations("learn");
-  const { site } = useLearn();
-  if (!site.features.show) return null;
-
-  const items =
-    site.features.items.length > 0
-      ? site.features.items
-      : (t.raw("defaults.features.items") as {
-          icon: string;
-          title: string;
-          body: string;
-        }[]);
-  if (items.length === 0) return null;
+  const copy = useFeaturesCopy();
+  if (copy === null) return null;
 
   return (
     <Section id="site-features" tone={tone} divider={divider}>
       <SectionHeading
-        title={site.features.heading || t("defaults.features.heading")}
-        subtitle={site.features.subheading || t("defaults.features.subheading")}
+        title={copy.heading}
+        subtitle={copy.subheading}
       />
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {items.map((item) => {
+        {copy.items.map((item) => {
           const Icon = iconFor(item.icon);
           return (
             <div
@@ -825,23 +849,14 @@ export function FeatureGrid({ tone, divider }: SectionChrome = {}) {
 // ── how it works ──────────────────────────────────────────────────────────────
 
 export function StepsRail({ tone = "muted", divider }: SectionChrome = {}) {
-  const t = useTranslations("learn");
-  const { site } = useLearn();
-  if (!site.steps.show) return null;
-
-  const items =
-    site.steps.items.length > 0
-      ? site.steps.items
-      : (t.raw("defaults.steps.items") as { title: string; body: string }[]);
-  if (items.length === 0) return null;
+  const copy = useStepsCopy();
+  if (copy === null) return null;
 
   return (
     <Section id="site-steps" tone={tone} divider={divider}>
-      <SectionHeading
-        title={site.steps.heading || t("defaults.steps.heading")}
-      />
+      <SectionHeading title={copy.heading} />
       <ol className="grid gap-6 md:grid-cols-3">
-        {items.map((item, i) => (
+        {copy.items.map((item, i) => (
           <li key={item.title} className="relative">
             <span className="text-primary mb-4 flex size-12 items-center justify-center rounded-2xl bg-[var(--brand-soft)] text-lg font-bold tabular-nums">
               {i + 1}
@@ -852,7 +867,7 @@ export function StepsRail({ tone = "muted", divider }: SectionChrome = {}) {
             <p dir="auto" className="text-muted-foreground text-sm leading-relaxed">
               {item.body}
             </p>
-            {i < items.length - 1 && (
+            {i < copy.items.length - 1 && (
               <span
                 className="absolute top-6 start-[3.75rem] hidden h-px w-[calc(100%-3rem)] md:block"
                 style={{ background: "var(--brand-line)" }}
@@ -868,7 +883,15 @@ export function StepsRail({ tone = "muted", divider }: SectionChrome = {}) {
 
 // ── about ─────────────────────────────────────────────────────────────────────
 
-export function AboutSplit({
+export function AboutSplit(props: SectionChrome & { full?: boolean } = {}) {
+  return useLearnLook() === "new" ? (
+    <LearnAbout full={props.full} />
+  ) : (
+    <ClassicAboutSplit {...props} />
+  );
+}
+
+function ClassicAboutSplit({
   tone,
   divider,
   /**
@@ -878,47 +901,25 @@ export function AboutSplit({
    */
   full = false,
 }: SectionChrome & { full?: boolean } = {}) {
-  const t = useTranslations("learn");
-  const { site, siteName } = useLearn();
-  if (!site.about.show) return null;
+  const copy = useAboutCopy(full);
+  if (copy === null) return null;
 
-  const body = site.about.body || t("defaults.about.body", { name: siteName });
-  const image = site.about.image_url || DEFAULT_ABOUT_IMAGE;
-  // Blank blocks are hidden rather than filled with generic filler — an About page padded out with
-  // copy nobody wrote is exactly the "generic LMS demo" smell this template exists to avoid.
-  const extra = full
-    ? (
-        [
-          ["missionHeading", site.about.mission],
-          ["approachHeading", site.about.approach],
-        ] as const
-      ).filter(([, value]) => (value ?? "").trim() !== "")
-    : [];
+  const image = copy.image || DEFAULT_ABOUT_IMAGE;
 
   return (
     <Section id="site-about" tone={tone} divider={divider}>
       <div className="grid items-center gap-12 lg:grid-cols-2">
         <div className="space-y-5">
-          <SectionHeading
-            align="start"
-            title={
-              // On the About PAGE the client's heading is already the page title, so this block
-              // names what it actually is — the story — instead of printing the same words twice.
-              full
-                ? t("about.storyHeading")
-                : site.about.heading ||
-                  t("defaults.about.heading", { name: siteName })
-            }
-          />
+          <SectionHeading align="start" title={copy.heading} />
           <p
             dir="auto"
             className="text-muted-foreground -mt-6 leading-relaxed whitespace-pre-wrap"
           >
-            {body}
+            {copy.body}
           </p>
-          {site.about.points.length > 0 && (
+          {copy.points.length > 0 && (
             <ul className="grid gap-2.5 sm:grid-cols-2">
-              {site.about.points.map((point) => (
+              {copy.points.map((point) => (
                 <li key={point} className="flex items-start gap-2 text-sm">
                   <BadgeCheck
                     className="text-primary mt-0.5 size-4 shrink-0"
@@ -930,11 +931,11 @@ export function AboutSplit({
             </ul>
           )}
 
-          {extra.map(([key, value]) => (
-            <div key={key} className="border-s-2 ps-4" style={{ borderColor: "var(--brand-line)" }}>
-              <h3 className="font-semibold">{t(`about.${key}`)}</h3>
+          {copy.extra.map(({ heading, body }) => (
+            <div key={heading} className="border-s-2 ps-4" style={{ borderColor: "var(--brand-line)" }}>
+              <h3 className="font-semibold">{heading}</h3>
               <p className="text-muted-foreground mt-1.5 leading-relaxed whitespace-pre-wrap">
-                {value}
+                {body}
               </p>
             </div>
           ))}
@@ -972,19 +973,20 @@ export function AboutSplit({
 // ── instructors ───────────────────────────────────────────────────────────────
 
 /** Renders nothing when the client listed no one — a site never invents teachers. */
-export function InstructorGrid({ tone, divider }: SectionChrome = {}) {
+export function InstructorGrid(props: SectionChrome = {}) {
+  return useLearnLook() === "new" ? <LearnInstructors /> : <ClassicInstructorGrid {...props} />;
+}
+
+function ClassicInstructorGrid({ tone, divider }: SectionChrome) {
   const t = useTranslations("learn");
-  const { site } = useLearn();
-  if (!site.instructors.show || site.instructors.items.length === 0)
-    return null;
+  const copy = useInstructorsCopy();
+  if (copy === null) return null;
 
   return (
     <Section id="site-instructors" tone={tone} divider={divider}>
-      <SectionHeading
-        title={site.instructors.heading || t("defaults.instructors.heading")}
-      />
+      <SectionHeading title={copy.heading} />
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {site.instructors.items.map((person) => (
+        {copy.items.map((person) => (
           <div
             key={person.name}
             className="bg-card rounded-2xl border p-6 text-center"
@@ -1055,22 +1057,19 @@ export function InstructorGrid({ tone, divider }: SectionChrome = {}) {
 // ── testimonials ──────────────────────────────────────────────────────────────
 
 /** Also renders nothing when empty — fabricated reviews are not a default. */
-export function TestimonialGrid({
-  tone = "tint",
-  divider,
-}: SectionChrome = {}) {
-  const t = useTranslations("learn");
-  const { site } = useLearn();
-  if (!site.testimonials.show || site.testimonials.items.length === 0)
-    return null;
+export function TestimonialGrid(props: SectionChrome = {}) {
+  return useLearnLook() === "new" ? <LearnTestimonials /> : <ClassicTestimonialGrid {...props} />;
+}
+
+function ClassicTestimonialGrid({ tone = "tint", divider }: SectionChrome) {
+  const copy = useTestimonialsCopy();
+  if (copy === null) return null;
 
   return (
     <Section id="site-testimonials" tone={tone} divider={divider}>
-      <SectionHeading
-        title={site.testimonials.heading || t("defaults.testimonials.heading")}
-      />
+      <SectionHeading title={copy.heading} />
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {site.testimonials.items.map((item) => (
+        {copy.items.map((item) => (
           <figure
             key={item.quote}
             className="bg-card flex flex-col rounded-2xl border p-6"
@@ -1131,32 +1130,32 @@ export function TestimonialGrid({
 
 // ── FAQ ───────────────────────────────────────────────────────────────────────
 
-export function FaqAccordion({
+export function FaqAccordion(
+  props: SectionChrome & { limit?: number; hideHeading?: boolean } = {},
+) {
+  return useLearnLook() === "new" ? (
+    <LearnFaq limit={props.limit} hideHeading={props.hideHeading} />
+  ) : (
+    <ClassicFaqAccordion {...props} />
+  );
+}
+
+function ClassicFaqAccordion({
   limit,
   tone,
   divider,
   /** The dedicated /faq page already carries this heading as its page title. */
   hideHeading = false,
 }: SectionChrome & { limit?: number; hideHeading?: boolean } = {}) {
-  const t = useTranslations("learn");
-  const { site } = useLearn();
-  // The starter set is assembled from what this site actually offers — it never explains a checkout
-  // that is switched off, or leads with access codes on a site that sells online (docs/lms/09 §8).
-  const fallback = useDefaultFaq();
+  const copy = useFaqCopy(limit);
   const [open, setOpen] = useState<number | null>(0);
-  if (!site.faq.show) return null;
-
-  const all = site.faq.items.length > 0 ? site.faq.items : fallback;
-  const items = limit ? all.slice(0, limit) : all;
-  if (items.length === 0) return null;
+  if (copy === null) return null;
 
   return (
     <Section id="site-faq" tone={tone} divider={divider}>
-      {!hideHeading && (
-        <SectionHeading title={site.faq.heading || t("defaults.faq.heading")} />
-      )}
+      {!hideHeading && <SectionHeading title={copy.heading} />}
       <div className="mx-auto max-w-3xl space-y-3">
-        {items.map((item, i) => (
+        {copy.items.map((item, i) => (
           <div
             key={item.q}
             className="bg-card overflow-hidden rounded-2xl border"
@@ -1210,15 +1209,16 @@ export function FaqAccordion({
  * longer carries a CTA panel of its own (see site-chrome.tsx).
  */
 export function CtaBand({ onPrimary }: { onPrimary?: () => void }) {
-  const t = useTranslations("learn");
-  const { academy, site, siteName, commerce } = useLearn();
-  const defaultLabel = useClosingCtaLabel();
-  if (!site.cta.show) return null;
+  return useLearnLook() === "new" ? (
+    <LearnClosingCta onPrimary={onPrimary} />
+  ) : (
+    <ClassicCtaBand onPrimary={onPrimary} />
+  );
+}
 
-  // Where the default button goes when the client wrote no link: the catalogue on a site that sells
-  // or gives something away, and the redeem dialog on a code-only site.
-  const codeOnly = commerce.codes && !commerce.checkout && !commerce.free;
-  const label = site.cta.button_label || defaultLabel;
+function ClassicCtaBand({ onPrimary }: { onPrimary?: () => void }) {
+  const cta = useClosingCta();
+  if (cta === null) return null;
 
   return (
     <section id="site-cta" className="relative isolate mt-16 overflow-hidden py-14 sm:mt-20 sm:py-20">
@@ -1243,18 +1243,16 @@ export function CtaBand({ onPrimary }: { onPrimary?: () => void }) {
             dir="auto"
             className="text-3xl font-bold tracking-tight text-balance text-white sm:text-4xl"
           >
-            {site.cta.title || t("defaults.cta.title", { name: siteName })}
+            {cta.title}
           </h2>
           <p className="mx-auto max-w-lg text-white/65">
-            {site.cta.subtitle || t("defaults.cta.subtitle")}
+            {cta.subtitle}
           </p>
           <div className="flex flex-col items-center justify-center gap-3 sm:flex-row">
-            {site.cta.button_href ? (
-              <CtaButton href={site.cta.button_href}>{label}</CtaButton>
-            ) : codeOnly ? (
-              <CtaButton onClick={onPrimary}>{label}</CtaButton>
+            {cta.href !== null ? (
+              <CtaButton href={cta.href}>{cta.label}</CtaButton>
             ) : (
-              <CtaButton href={`/learn/${academy}/courses`}>{label}</CtaButton>
+              <CtaButton onClick={onPrimary}>{cta.label}</CtaButton>
             )}
           </div>
         </div>
@@ -1275,6 +1273,13 @@ export function PageHero({
   subtitle?: string;
   children?: ReactNode;
 }) {
+  if (useLearnLook() === "new") {
+    return (
+      <LearnPageHeader title={title} hint={subtitle}>
+        {children}
+      </LearnPageHeader>
+    );
+  }
   return (
     <section className="relative isolate overflow-hidden border-b">
       <div
