@@ -49,6 +49,7 @@ does not.
 | `codes/` | `/lms/codes`: `codes-screen.tsx`, `create-codes-dialog.tsx`. |
 | `site/` | "Customise my site" (`site-screen.tsx`), its controls (`site-fields.tsx`) and the preview (`site-preview.tsx`). |
 | `payments/` | The receiving accounts: `payments-screen.tsx` and its dialog. |
+| `whatsapp/` | `/lms/whatsapp`: `whatsapp-screen.tsx`, the trainer's number and the order messages; only on a plan with WhatsApp. |
 | `books/` | `/lms/books`: `books-screen.tsx`; `/lms/books/[id]`: `book-editor-screen.tsx`, `book-files.tsx`. |
 | `quizzes/` | `/lms/quizzes`: `quizzes-screen.tsx`; `[id]`: `quiz-results-screen.tsx`; and `quiz-builder-dialog.tsx`, the one quiz window (the course editor opens it too). |
 | `blog/` | `/lms/blog`: `blog-screen.tsx`; `[id]`: `post-editor-screen.tsx`, with the writing surface in `rich-text.tsx`. |

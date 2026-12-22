@@ -185,7 +185,7 @@ final class CourseOrders
 
         $item = $this->item($order);
         $this->notifyStaff($academyId, self::STAFF_ORDER_PLACED, $order, $item);
-        $this->mailLearner($academyId, $order, $item, 'ORDER_PLACED');
+        $this->messageLearner($academyId, $order, $item, 'ORDER_PLACED');
 
         return $order;
     }
@@ -928,16 +928,17 @@ final class CourseOrders
             'created_at' => now(),
         ]);
 
-        $this->mailLearner($academyId, $order, $item, $type, $reason);
+        $this->messageLearner($academyId, $order, $item, $type, $reason);
     }
 
     /**
-     * The step an order has reached, by email to its buyer: placed (with where to send the money),
+     * The step an order has reached, to its buyer by email, and by WhatsApp where the trainer
+     * switched that on ({@see LmsWhatsApp}): placed (with where to send the money),
      * receipt received, approved, rejected with the reason, refunded.
      *
      * @param  array{type: string, id: string, title: string, slug: string}  $item
      */
-    private function mailLearner(string $academyId, object $order, array $item, string $type, ?string $reason = null): void
+    private function messageLearner(string $academyId, object $order, array $item, string $type, ?string $reason = null): void
     {
         $isProduct = $item['type'] === 'PRODUCT';
         $template = match ($type) {
@@ -974,13 +975,11 @@ final class CourseOrders
             default => '/watch/'.$item['slug'],
         };
 
-        app(LmsMail::class)->learner(
-            $academyId,
-            (string) $order->buyer_email,
-            $template,
-            ['order' => (string) $order->order_number, 'item' => $item['title']],
-            ['facts' => $facts, 'note' => $reason, 'path' => $path],
-        );
+        $vars = ['order' => (string) $order->order_number, 'item' => $item['title']];
+        $opts = ['facts' => $facts, 'note' => $reason, 'path' => $path];
+
+        app(LmsMail::class)->learner($academyId, (string) $order->buyer_email, $template, $vars, $opts);
+        app(LmsWhatsApp::class)->order($academyId, $order, $template, $vars, $opts);
     }
 
     /** ISO-8601 UTC (or null) — the timestamp shape both clients expect. */

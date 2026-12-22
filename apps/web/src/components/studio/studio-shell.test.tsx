@@ -102,7 +102,8 @@ describe("StudioShell: nothing the old shell reached is lost", () => {
 
     // The old shell really did show this account its course pages (the comparison is not empty).
     expect(oldKeys).toEqual(expect.arrayContaining(OLD_COURSE_KEYS));
-    expect(STUDIO_NAV.map((item) => item.key).sort()).toEqual([...OLD_COURSE_KEYS].sort());
+    // The number has a page of its own here; the old shell has the school's.
+    expect(STUDIO_NAV.map((item) => item.key).filter((key) => key !== "lmsWhatsapp").sort()).toEqual([...OLD_COURSE_KEYS].sort());
 
     renderStudio(session);
     await screen.findByTestId("studio-shell");
@@ -110,6 +111,23 @@ describe("StudioShell: nothing the old shell reached is lost", () => {
 
     for (const href of oldHrefs) expect(studioHrefs).toContain(href);
     for (const key of oldKeys) expect(navKeys()).toContain(key);
+  });
+
+  it("lists WhatsApp only for the owner of a plan that has it", async () => {
+    const plan = [...STUDIO_CAPABILITIES, "whatsapp.automation"];
+    const owner = renderStudio(trainer({ permissions: [...TRAINER_PERMISSIONS, "settings.manage"], capabilities: plan }));
+    await screen.findByTestId("studio-shell");
+    expect(navHrefs()).toContain("/lms/whatsapp");
+    owner.unmount();
+
+    const helper = renderStudio(trainer({ capabilities: plan }));
+    await screen.findByTestId("studio-shell");
+    expect(navHrefs()).not.toContain("/lms/whatsapp");
+    helper.unmount();
+
+    renderStudio(trainer({ permissions: [...TRAINER_PERMISSIONS, "settings.manage"] }));
+    await screen.findByTestId("studio-shell");
+    expect(navHrefs()).not.toContain("/lms/whatsapp");
   });
 
   it("keeps the daily four and the two platform settings in view, and the rest one click down", async () => {

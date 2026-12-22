@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   Library,
   ListChecks,
+  MessageCircle,
   Newspaper,
   ShoppingBag,
   Store,
@@ -38,6 +39,7 @@ export type StudioNavKey =
   | "lmsSales"
   | "lmsSite"
   | "lmsPayments"
+  | "lmsWhatsapp"
   | "lmsCodes"
   | "lmsBooks"
   | "lmsBlog"
@@ -63,6 +65,7 @@ export const STUDIO_NAV: readonly StudioNavItem[] = [
 
   { key: "lmsSite", href: "/lms/site", icon: Store, group: "platform", permission: "course.read" },
   { key: "lmsPayments", href: "/lms/payments", icon: Wallet, group: "platform", permission: ["course_order.read", "payment_method.manage"], capability: "lms" },
+  { key: "lmsWhatsapp", href: "/lms/whatsapp", icon: MessageCircle, group: "platform", permission: "settings.manage", capability: "whatsapp.automation" },
 
   { key: "lmsCodes", href: "/lms/codes", icon: KeyRound, group: "tools", permission: "access_code.manage" },
   { key: "lmsBooks", href: "/lms/books", icon: Library, group: "tools", permission: "course.read", capability: "lms" },

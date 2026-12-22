@@ -637,7 +637,7 @@ export const CLIENT_TYPE_MODULES: Record<ClientType, ModuleCode[]> = {
   MANAGEMENT: ["MANAGEMENT", "VIDEO", "WHATSAPP"],
   VIDEO: ["VIDEO"],
   WHATSAPP: ["WHATSAPP"],
-  LMS: ["LMS"],
+  LMS: ["LMS", "WHATSAPP"],
 };
 
 /** One module's live subscription as returned by the client endpoints. */

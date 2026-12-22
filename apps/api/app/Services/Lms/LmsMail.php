@@ -186,12 +186,12 @@ final class LmsMail
     }
 
     /**
-     * The site as its emails show it: the name and colour the trainer chose, its address, and where
+     * The site as its messages show it: the name and colour the trainer chose, its address, and where
      * a reply goes.
      *
      * @return array{name: string, color: string, on_color: string, url: string, reply_to: ?string}
      */
-    private function site(string $academyId): array
+    public function site(string $academyId): array
     {
         $academy = DB::table('academies')->where('id', $academyId)->first(['name', 'brand_display_name', 'subdomain']);
         $stored = DB::table('lms_site_profiles')->where('academy_id', $academyId)->value('content');

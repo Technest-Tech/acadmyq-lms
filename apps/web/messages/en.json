@@ -15134,6 +15134,7 @@
       "lmsSales": "Orders",
       "lmsSite": "Customise my site",
       "lmsPayments": "Payment methods",
+      "lmsWhatsapp": "WhatsApp",
       "lmsCodes": "Access codes",
       "lmsBooks": "Books & PDFs",
       "lmsQuizzes": "Quizzes",
@@ -15758,6 +15759,28 @@
         "sees": "When buying, they see only your active accounts, in the order shown here. They transfer the amount to one and upload the receipt. You review it and the course opens for them.",
         "notNeeded": "Free courses and access codes need no account."
       }
+    },
+    "whatsapp": {
+      "title": "WhatsApp",
+      "subtitle": "Order messages reach the buyer from your own number.",
+      "number": "Your number",
+      "notLinked": "Link the WhatsApp number you write to your learners from. You scan a code with your phone once.",
+      "link": "Link the number",
+      "keepPhone": "Keep this phone online so messages keep going out.",
+      "unlinkBody": "Order messages on WhatsApp stop until you link a number again. Emails carry on as they are.",
+      "messages": "Order messages",
+      "switch": "Send the steps of an order on WhatsApp",
+      "switchHint": "Emails always go out; this is on top of them.",
+      "needsNumber": "Saved. Nothing is sent until you link your number.",
+      "list": {
+        "placed": "When an order is placed: the amount, the account to pay into, and the link to upload the receipt.",
+        "approved": "When you accept the payment: the link to the course or the file.",
+        "rejected": "When you reject a receipt: the reason, and the link to upload another.",
+        "refunded": "When you record a refund."
+      },
+      "phoneNote": "Only buyers who gave a phone number with their account get these.",
+      "saveFailed": "The change was not saved. Check your connection and try again.",
+      "loadFailed": "The setting could not be loaded. Try again."
     }
   }
 }

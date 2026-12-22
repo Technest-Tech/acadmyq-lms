@@ -103,6 +103,7 @@ use App\Http\Controllers\Lms\BookingFormController as LmsBookingFormController;
 use App\Http\Controllers\Lms\BookingRequestController as LmsBookingRequestController;
 use App\Http\Controllers\Lms\CodeController;
 use App\Http\Controllers\Lms\CourseController;
+use App\Http\Controllers\Lms\CourseMessagesController;
 use App\Http\Controllers\Lms\DashboardController as LmsDashboardController;
 use App\Http\Controllers\Lms\LearnerAdminController;
 use App\Http\Controllers\Lms\LessonController;
@@ -1394,6 +1395,13 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         // learner-site template. Literal, so it must precede the whereUuid'd `/courses/{id}`.
         Route::get('/courses/site', [LmsSiteProfileController::class, 'show']);
         Route::put('/courses/site', [LmsSiteProfileController::class, 'update']);
+
+        // The trainer's switch for order messages from their own WhatsApp number. Only for a client
+        // holding the WhatsApp module; the number is paired on `/academy/whatsapp`.
+        Route::middleware('entitled:whatsapp.automation')->group(function () {
+            Route::get('/courses/whatsapp-messages', [CourseMessagesController::class, 'show']);
+            Route::put('/courses/whatsapp-messages', [CourseMessagesController::class, 'update']);
+        });
 
         // The sales desk (docs/lms/10 §4) — the order queue, the receipts awaiting a decision and
         // the money the catalogue made. `course_order.read` opens it; every decision that moves

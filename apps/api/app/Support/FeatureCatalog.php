@@ -146,7 +146,8 @@ final class FeatureCatalog
     /**
      * The four CLIENT TYPES (docs/superadmin-modules/05-MODULES-NOT-PACKAGES §2) and the modules each
      * may hold. The type is a hard constraint, not a hint: a MANAGEMENT client can add Video and
-     * WhatsApp but never the course platform, and every single-module client stays single-module.
+     * WhatsApp but never the course platform, and a course platform can add WhatsApp for its order
+     * messages (App\Services\Lms\LmsWhatsApp) and nothing else.
      *
      * @var array<string, list<string>>
      */
@@ -154,7 +155,7 @@ final class FeatureCatalog
         'MANAGEMENT' => ['MANAGEMENT', 'VIDEO', 'WHATSAPP'],
         'VIDEO' => ['VIDEO'],
         'WHATSAPP' => ['WHATSAPP'],
-        'LMS' => ['LMS'],
+        'LMS' => ['LMS', 'WHATSAPP'],
     ];
 
     /** The module a client of each type must always hold (its identity module). */

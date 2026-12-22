@@ -2,26 +2,17 @@
 
 import { CheckCircle2, Loader2, MessageCircle, QrCode, RefreshCw, Unlink, WifiOff } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { SectionCard } from "@/components/settings/section-card";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
-import {
-  ApiError,
-  type AcademyWhatsApp,
-  connectAcademyWhatsApp,
-  getAcademyWhatsApp,
-  logoutAcademyWhatsApp,
-} from "@/lib/api";
+import { useWhatsAppNumber } from "@/components/whatsapp/use-whatsapp-number";
+import { connectAcademyWhatsApp, getAcademyWhatsApp, logoutAcademyWhatsApp } from "@/lib/api";
 
 /** The academy's own number. Super Admin passes the platform's instead. */
 const ACADEMY = { get: getAcademyWhatsApp, connect: connectAcademyWhatsApp, logout: logoutAcademyWhatsApp };
 type Text = "cardTitle" | "cardDesc" | "connectedHint" | "disconnectedBody" | "unlinkBody";
-
-/** States in which the gateway is still working towards a connection — keep polling. */
-const IN_PROGRESS = new Set(["qr", "connecting"]);
-const POLL_MS = 3000;
 
 /**
  * The WhatsApp page's first step: the academy links its own number by scanning a QR, instead of
@@ -45,84 +36,8 @@ export function WhatsAppManager({
 } = {}) {
   const words = useTranslations("settings.whatsapp");
   const t = (key: Parameters<typeof words>[0]) => text?.[key as Text] ?? words(key);
-  const [wa, setWa] = useState<AcademyWhatsApp | null>(null);
-  const [busy, setBusy] = useState(false);
-  // Set once the user asks to pair, so a reconnecting session keeps being watched until it settles.
-  const [pairing, setPairing] = useState(false);
+  const { wa, state, connected, watching, busy, error, dismissError, load, connect, unlink } = useWhatsAppNumber(api, onStateChange);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const fail = (err: unknown) => setError(err instanceof ApiError ? err.message : String(err));
-
-  const load = useCallback(async () => {
-    try {
-      setWa(await api.get());
-    } catch (err) {
-      fail(err);
-    }
-  }, [api]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const state = wa?.state ?? null;
-  const connected = state === "connected";
-
-  // Told on a change only, so a poll that finds the same state is not news.
-  const notify = useRef(onStateChange);
-  useEffect(() => {
-    notify.current = onStateChange;
-  });
-  useEffect(() => {
-    if (state !== null) notify.current?.(state);
-  }, [state]);
-  const watching = !connected && (IN_PROGRESS.has(state ?? "") || pairing);
-
-  // The QR rotates every ~20s and the phone links at any moment: poll while a pairing is under way.
-  useEffect(() => {
-    if (!watching) return;
-    const id = setInterval(() => {
-      api
-        .get()
-        .then((next) => {
-          setWa(next);
-          if (next.state === "connected") setPairing(false);
-        })
-        .catch(() => {
-          /* keep polling */
-        });
-    }, POLL_MS);
-    return () => clearInterval(id);
-  }, [watching, api]);
-
-  async function connect() {
-    setBusy(true);
-    setError(null);
-    try {
-      const next = await api.connect();
-      setWa(next);
-      setPairing(next.state !== "connected");
-    } catch (err) {
-      fail(err);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function unlink() {
-    setBusy(true);
-    setError(null);
-    try {
-      setWa(await api.logout());
-      setPairing(false);
-      setConfirmUnlink(false);
-    } catch (err) {
-      fail(err);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <SectionCard
@@ -134,7 +49,7 @@ export function WhatsAppManager({
     >
       {error && (
         <div className="mb-4">
-          <AlertBanner variant="error" message={error} onDismiss={() => setError(null)} />
+          <AlertBanner variant="error" message={error} onDismiss={dismissError} />
         </div>
       )}
 
@@ -233,7 +148,7 @@ export function WhatsAppManager({
             <Button variant="outline" disabled={busy} onClick={() => setConfirmUnlink(false)}>
               {t("cancel")}
             </Button>
-            <Button variant="destructive" disabled={busy} onClick={() => void unlink()} data-testid="whatsapp-unlink-confirm">
+            <Button variant="destructive" disabled={busy} onClick={() => void unlink().then((done) => done && setConfirmUnlink(false))} data-testid="whatsapp-unlink-confirm">
               {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
               {t("unlink")}
             </Button>

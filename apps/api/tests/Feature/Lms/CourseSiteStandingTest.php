@@ -557,3 +557,37 @@ it('backfills the kind of each existing suspension from what is known, and leave
     // Run again, nothing left to do.
     expect($migration->fill())->toBe(0);
 });
+
+it('is not kept open, or brought back, by the WhatsApp that carries its messages', function () {
+    $this->asSuperAdmin();
+    $this->createModuleSubscription($this->academy, 'WHATSAPP');
+    $this->clearTenantContext();
+    $course = standingCourse('Physics');
+    $status = function (): string {
+        $this->asSuperAdmin();
+        $status = (string) DB::table('academies')->where('id', $this->academy)->value('status');
+        $this->clearTenantContext();
+
+        return $status;
+    };
+
+    // The course platform is not renewed; WhatsApp is still paid for. The site lapses all the same.
+    standingAs($this->admin);
+    $this->postJson("/api/admin/clients/{$this->academy}/modules/lms/subscription/pause")->assertOk();
+    expect($status())->toBe('SUSPENDED');
+    standingRegister('late@example.com')->assertStatus(422)->assertJsonPath('code', SiteStanding::REFUSAL_CODE);
+
+    // Selling the add-on again does not reopen what was not renewed.
+    standingAs($this->admin);
+    $this->postJson("/api/admin/clients/{$this->academy}/modules/whatsapp/subscription", ['mode' => 'active'])->assertCreated();
+    expect($status())->toBe('SUSPENDED');
+
+    // Renewing the course platform does, and stopping only WhatsApp takes nothing else away.
+    standingAs($this->admin);
+    $this->postJson("/api/admin/clients/{$this->academy}/modules/lms/subscription", ['mode' => 'active'])->assertCreated();
+    expect($status())->toBe('ACTIVE');
+    $this->postJson("/api/admin/clients/{$this->academy}/modules/whatsapp/subscription/pause")->assertOk();
+    expect($status())->toBe('ACTIVE');
+    standingRegister('welcome@example.com')->assertCreated();
+    expect($course['slug'])->not->toBeEmpty();
+});

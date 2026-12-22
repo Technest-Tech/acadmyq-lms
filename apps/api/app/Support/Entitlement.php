@@ -231,8 +231,9 @@ final class Entitlement
             return $capabilities;
         }
 
-        if (array_diff($capabilities, ['lms', 'lms.only']) === []) {
-            return $capabilities; // the LMS is the entire product → keep the workspace marker
+        // WhatsApp only carries the site's messages: with it the LMS is still the entire product.
+        if (array_diff($capabilities, ['lms', 'lms.only'], FeatureCatalog::MODULE_CAPABILITIES['WHATSAPP']) === []) {
+            return $capabilities; // keep the workspace marker
         }
 
         return array_values(array_filter($capabilities, static fn (string $c): bool => $c !== 'lms.only'));

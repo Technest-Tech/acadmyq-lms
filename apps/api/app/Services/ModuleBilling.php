@@ -1080,7 +1080,7 @@ final class ModuleBilling
      */
     private function restoreAccess(string $academyId): void
     {
-        $active = $this->all($academyId)->where('status', 'ACTIVE');
+        $active = $this->sustaining($academyId);
         if ($active->isEmpty()) {
             return;
         }
@@ -1093,13 +1093,26 @@ final class ModuleBilling
     }
 
     /**
+     * The active subs that keep this client open. Any of them does, except for a course platform:
+     * its WhatsApp only carries the site's messages, so on its own it neither keeps a lapsed site
+     * selling nor brings one back.
+     *
+     * @return Collection<int, object>
+     */
+    private function sustaining(string $academyId): Collection
+    {
+        $active = $this->all($academyId)->where('status', 'ACTIVE');
+
+        return $this->clientType($academyId) === 'LMS' ? $active->where('module', 'LMS') : $active;
+    }
+
+    /**
      * Suspend the client when NO active module remains (scoped suspension's outer edge), recording
      * whether that is the plan's lifecycle or a person's decision (AcademySuspension).
      */
     private function suspendIfNothingActive(string $academyId, string $reason, string $kind): bool
     {
-        $anyActive = $this->all($academyId)->contains(fn (object $s): bool => $s->status === 'ACTIVE');
-        if ($anyActive) {
+        if ($this->sustaining($academyId)->isNotEmpty()) {
             return false;
         }
 

@@ -75,3 +75,15 @@ export interface StudioOverview {
 export function getStudioOverview(days: StudioOverviewDays): Promise<StudioOverview> {
   return apiFetch(`/api/courses/overview?days=${days}`);
 }
+
+/**
+ * Order messages from the trainer's own WhatsApp number: on or off. Needs `settings.manage` and a
+ * plan with WhatsApp.
+ */
+export function getCourseMessages(): Promise<{ enabled: boolean }> {
+  return apiFetch("/api/courses/whatsapp-messages");
+}
+
+export function setCourseMessages(enabled: boolean): Promise<{ enabled: boolean }> {
+  return apiFetch("/api/courses/whatsapp-messages", { method: "PUT", body: JSON.stringify({ enabled }) });
+}
