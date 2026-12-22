@@ -59,6 +59,15 @@
   --input: var(--ln-rule-strong);
 }
 
+/* The canvas behind the page (the scrollbar's strip, the overscroll) on a device set to dark. */
+html:has(.learn-new) {
+  color-scheme: light;
+}
+html:has(.learn-new),
+html:has(.learn-new) body {
+  background: #ffffff;
+}
+
 .learn-new ::selection {
   background: var(--ln-tint-strong);
   color: var(--ln-ink);

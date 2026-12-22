@@ -73,7 +73,7 @@ function CoverChips({ course, enrolled }: { course: LearnCourseCard; enrolled: b
         )
       )}
       {duration && (
-        <LearnChip tone="onPhoto" icon={Clock} className="absolute start-3 bottom-3">
+        <LearnChip tone="onPhoto" icon={Clock} className="absolute end-3 bottom-3">
           {duration}
         </LearnChip>
       )}

@@ -167,7 +167,7 @@ function Cover({ page, course }: { page: CoursePage; course: Course }) {
         eager
         className="transition-transform duration-500 group-hover:scale-[1.02]"
       />
-      <span className="bg-learn-ground text-learn-ink absolute start-4 bottom-4 flex min-h-12 items-center gap-3 rounded-full py-1.5 ps-1.5 pe-5 font-bold sm:start-6 sm:bottom-6">
+      <span className="bg-learn-ground text-learn-ink absolute end-4 bottom-4 flex min-h-12 items-center gap-3 rounded-full py-1.5 ps-1.5 pe-5 font-bold sm:end-6 sm:bottom-6">
         <span className="bg-learn-brand text-learn-on-brand flex size-9 items-center justify-center rounded-full">
           <Play className="size-4 fill-current" aria-hidden />
         </span>
