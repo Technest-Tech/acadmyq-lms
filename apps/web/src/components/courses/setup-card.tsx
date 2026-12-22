@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Check, CircleHelp, Copy, ExternalLink, Rocket, X } from "lucide-react";
+import { ArrowLeft, Check, CircleHelp, Copy, ExternalLink, X } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useContext, useEffect, useState } from "react";
@@ -23,7 +23,8 @@ import { cn } from "@/lib/utils";
  * method". Closing the card is remembered on this device; it leaves by itself when all is done.
  *
  * Self-contained on purpose: the answer comes in as props and nothing here leans on the dashboard
- * that mounts it, so a redesigned screen can mount it unchanged.
+ * that mounts it. Drawn flat, in the shared kit's colours: the course studio points those at its own
+ * (app/studio-look.css), so the card needs no second version there.
  */
 
 interface StepDef {
@@ -122,19 +123,12 @@ export function LmsSetupCard({
     <section
       data-testid="lms-setup"
       aria-label={t("title")}
-      className="bg-card ring-foreground/[0.07] relative overflow-hidden rounded-2xl shadow-sm ring-1"
+      className="bg-card border-border rounded-[15px] border"
     >
-      <span
-        aria-hidden
-        className="from-primary/[0.07] pointer-events-none absolute inset-0 bg-gradient-to-br via-transparent to-transparent"
-      />
-      <div className="relative p-4 sm:p-5">
+      <div className="p-4 md:p-6">
         <div className="flex items-start gap-3">
-          <span className="bg-primary text-primary-foreground flex size-11 shrink-0 items-center justify-center rounded-2xl shadow-sm">
-            <Rocket className="size-5" aria-hidden />
-          </span>
           <div className="min-w-0 flex-1">
-            <h2 className="text-base leading-tight font-extrabold sm:text-lg">{t("title")}</h2>
+            <h2 className="text-[17px] leading-[1.6] font-extrabold md:text-[18px]">{t("title")}</h2>
             <p className="text-muted-foreground mt-0.5 text-sm">{t("subtitle")}</p>
           </div>
           <button
@@ -142,7 +136,7 @@ export function LmsSetupCard({
             onClick={dismiss}
             aria-label={t("dismiss")}
             title={t("dismiss")}
-            className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring/60 -me-1 -mt-1 shrink-0 rounded-xl p-2 transition-colors outline-none focus-visible:ring-2"
+            className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring/60 -me-2 -mt-1 inline-flex size-10 shrink-0 items-center justify-center rounded-[9px] transition-colors outline-none focus-visible:ring-2"
           >
             <X className="size-4" aria-hidden />
           </button>
@@ -155,7 +149,7 @@ export function LmsSetupCard({
             aria-valuemax={steps.length}
             aria-valuenow={doneCount}
             aria-label={progress}
-            className="bg-muted h-2 min-w-0 flex-1 overflow-hidden rounded-full"
+            className="bg-muted h-1.5 min-w-0 flex-1 overflow-hidden rounded-full"
           >
             <div
               className="bg-primary h-full rounded-full transition-[width] duration-500"
@@ -167,7 +161,7 @@ export function LmsSetupCard({
           </span>
         </div>
 
-        <ol className="mt-4 grid grid-cols-1 gap-2">
+        <ol className="divide-border mt-2 grid grid-cols-1 divide-y">
           {steps.map((item, index) => {
             const done = setup.done[item.step];
             const current = item === next;
@@ -175,8 +169,8 @@ export function LmsSetupCard({
             // The last step is not done on a page of ours: it is done by sending the link out.
             const copies = item.step === "learner" && setup.share !== null;
             const actionClass = cn(
-              "inline-flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
-              current ? "bg-primary text-primary-foreground hover:opacity-90" : "text-primary hover:bg-primary/10",
+              "focus-visible:ring-ring/60 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[10px] px-4 text-sm font-bold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+              current ? "bg-primary text-primary-foreground hover:bg-primary/90" : "text-primary hover:bg-primary/10",
             );
 
             return (
@@ -185,19 +179,14 @@ export function LmsSetupCard({
                 data-step={item.step}
                 data-done={done}
                 data-current={current}
-                className={cn(
-                  "flex flex-col gap-3 rounded-xl p-3 ring-1 sm:flex-row sm:items-center",
-                  done && "bg-muted/40 ring-border/50",
-                  current && "bg-card ring-primary/40 shadow-sm",
-                  !done && !current && "ring-border/70",
-                )}
+                className="flex flex-col gap-2 py-3.5 last:pb-0 sm:flex-row sm:items-center sm:gap-3"
               >
                 <div className="flex min-w-0 flex-1 items-start gap-3">
                   <span
                     className={cn(
                       "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold tabular-nums",
                       done
-                        ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-400"
                         : current
                           ? "bg-primary text-primary-foreground"
                           : "bg-muted text-muted-foreground",
@@ -209,23 +198,23 @@ export function LmsSetupCard({
                     <p
                       className={cn(
                         "text-sm leading-snug font-bold break-words",
-                        done && "text-muted-foreground line-through decoration-1",
+                        done && "text-muted-foreground font-normal",
                       )}
                     >
                       {title}
                     </p>
                     {!done && (
-                      <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed break-words">
+                      <p className="text-muted-foreground mt-0.5 text-[13px] leading-relaxed break-words">
                         {bodyFor(item.step)}
                       </p>
                     )}
                     {done && item.step === "payment" && setup.payment_not_needed && (
-                      <p className="text-muted-foreground mt-0.5 text-xs leading-relaxed break-words">
+                      <p className="text-muted-foreground mt-0.5 text-[13px] leading-relaxed break-words">
                         {t("steps.payment.notNeeded")}
                       </p>
                     )}
                     {copies && !done && share.copied && (
-                      <p role="status" className="mt-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                      <p role="status" className="mt-1 text-[13px] font-semibold text-emerald-700 dark:text-emerald-400">
                         {t("copied")}
                       </p>
                     )}
@@ -251,7 +240,7 @@ export function LmsSetupCard({
                           rel="noreferrer"
                           aria-label={t("openCoursePage")}
                           title={t("openCoursePage")}
-                          className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring/60 inline-flex size-9 items-center justify-center rounded-lg transition-colors outline-none focus-visible:ring-2"
+                          className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring/60 inline-flex size-10 items-center justify-center rounded-[9px] transition-colors outline-none focus-visible:ring-2"
                         >
                           <ExternalLink className="size-4" aria-hidden />
                         </a>
@@ -275,7 +264,7 @@ export function LmsSetupCard({
                       onClick={() => openHelp(item.help[0], item.help[1])}
                       aria-label={t("how", { step: title })}
                       title={t("howShort")}
-                      className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring/60 inline-flex min-h-9 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold transition-colors outline-none focus-visible:ring-2"
+                      className="text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-ring/60 inline-flex min-h-10 items-center gap-1 rounded-[9px] px-2.5 text-[13px] font-semibold transition-colors outline-none focus-visible:ring-2"
                     >
                       <CircleHelp className="size-3.5" aria-hidden />
                       <span>{t("howShort")}</span>

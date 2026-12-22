@@ -106,6 +106,14 @@ export function CoursesManager() {
     if (variant === "success") setTimeout(() => setAlert(null), 4000);
   }
 
+  // `?new=1` (the studio's "create course" button) opens the form at once. The mark is taken off the
+  // address, so a reload or the back button does not open it again.
+  useEffect(() => {
+    if (!canManage || !new URLSearchParams(window.location.search).has("new")) return;
+    setCreating(true);
+    window.history.replaceState(window.history.state, "", window.location.pathname);
+  }, [canManage]);
+
   // Summary (unfiltered counts) — independent of the list filter.
   useEffect(() => {
     void getCourseSummary()

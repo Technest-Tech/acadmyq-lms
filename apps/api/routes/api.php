@@ -108,6 +108,7 @@ use App\Http\Controllers\Lms\LessonController;
 use App\Http\Controllers\Lms\MediaController;
 use App\Http\Controllers\Lms\MediaDeliveryController;
 use App\Http\Controllers\Lms\OrderController as LmsOrderController;
+use App\Http\Controllers\Lms\OverviewController as LmsOverviewController;
 use App\Http\Controllers\Lms\PaymentMethodController as LmsPaymentMethodController;
 use App\Http\Controllers\Lms\ProductController as LmsProductController;
 use App\Http\Controllers\Lms\QuizController;
@@ -1383,6 +1384,9 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         // The course platform's own dashboard — the LMS client's home screen (literal, so it must
         // precede/avoid `{id}`, which is whereUuid'd).
         Route::get('/courses/dashboard', [LmsDashboardController::class, 'show']);
+        // The money half of the trainer's first screen (docs/lms/v1 V1-08): sales by day for 7 or 30
+        // days, receipts awaiting review, what sold. Read-only, `course_order.read`. Literal segment.
+        Route::get('/courses/overview', [LmsOverviewController::class, 'show']);
         // The client's public-site content (docs/lms/09) — the only per-client half of the shared
         // learner-site template. Literal, so it must precede the whereUuid'd `/courses/{id}`.
         Route::get('/courses/site', [LmsSiteProfileController::class, 'show']);

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, BellRing, EyeOff, ReceiptText, VideoOff } from "lucide-react";
+import { ArrowLeft, EyeOff, ReceiptText, VideoOff } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
@@ -16,7 +16,7 @@ import { formatNumber } from "@/lib/money";
  *
  * Renders nothing at all when nothing waits: an empty "all good" box on every visit teaches people
  * to stop reading it. Self-contained: the counts come in as props (App\Services\Lms\TrainerSetup),
- * and a redesigned dashboard can mount it unchanged.
+ * drawn flat in the shared kit's colours, which the course studio points at its own.
  */
 
 const REASONS: Record<CourseSaleBlocker, string> = {
@@ -44,19 +44,13 @@ export function LmsNeedsYou({ attention }: { attention: LmsAttention }) {
     <section
       data-testid="lms-needs-you"
       aria-labelledby="lms-needs-you-title"
-      className="bg-card overflow-hidden rounded-2xl shadow-sm ring-1 ring-amber-500/30"
+      className="bg-card border-border rounded-[15px] border p-4 md:p-6"
     >
-      <h2
-        id="lms-needs-you-title"
-        className="flex items-center gap-2 border-b px-4 py-3 text-sm font-bold tracking-tight sm:px-5"
-      >
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
-          <BellRing className="size-3.5" aria-hidden />
-        </span>
+      <h2 id="lms-needs-you-title" className="text-[17px] leading-[1.6] font-extrabold md:text-[18px]">
         {t("title")}
       </h2>
 
-      <ul className="divide-y">
+      <ul className="divide-border mt-1 -mb-3 divide-y">
         {receipts > 0 && (
           <Need kind="receipts" Icon={ReceiptText} href="/lms/sales" action={t("receiptsAction")}>
             {t("receipts", { count: receipts, shown: formatNumber(receipts, locale) })}
@@ -120,14 +114,14 @@ function Need({
   children: ReactNode;
 }) {
   return (
-    <li data-need={kind} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-3 sm:px-5">
-      <div className="flex min-w-0 flex-1 items-start gap-2.5">
-        <Icon className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+    <li data-need={kind} className="flex flex-col gap-1 py-3 sm:flex-row sm:items-center sm:gap-3">
+      <div className="flex min-w-0 flex-1 items-start gap-3">
+        <Icon className="mt-0.5 size-[18px] shrink-0 text-amber-700 dark:text-amber-400" aria-hidden />
         <p className="min-w-0 flex-1 text-sm leading-relaxed break-words">{children}</p>
       </div>
       <Link
         href={href}
-        className="text-primary hover:bg-primary/10 ms-6 inline-flex min-h-9 shrink-0 items-center gap-1 self-start rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors sm:ms-0 sm:self-auto"
+        className="text-primary hover:bg-primary/10 focus-visible:ring-ring/60 ms-5 inline-flex min-h-10 shrink-0 items-center gap-1 self-start rounded-[9px] px-2.5 text-[13px] font-bold transition-colors outline-none focus-visible:ring-2 sm:ms-0 sm:self-auto"
       >
         {action}
         <ArrowLeft className="size-3.5 ltr:rotate-180" aria-hidden />

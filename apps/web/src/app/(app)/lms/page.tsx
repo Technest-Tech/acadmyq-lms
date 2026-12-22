@@ -1,5 +1,5 @@
-import { LmsDashboardScreen } from "./screen";
+import { LmsHome } from "./home";
 
 export default function LmsHomePage() {
-  return <LmsDashboardScreen />;
+  return <LmsHome />;
 }
