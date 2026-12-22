@@ -514,6 +514,38 @@ export function learnRedeem(academy: string, code: string): Promise<LearnRedeemR
   });
 }
 
+/** A course this learner can open in the player, whether or not it is still on the site. */
+export interface LearnMyCourse {
+  id: string;
+  title: string;
+  slug: string;
+  subtitle: string | null;
+  cover_image_path: string | null;
+  lesson_count: number;
+  duration_seconds: number;
+  /** False once the trainer took it off the site: it has no sales page, only the player. */
+  on_site: boolean;
+  enrolled_at: string | null;
+  last_studied_at: string | null;
+  certificate_issued_at: string | null;
+}
+
+/** One of this learner's own codes that still has something for them. */
+export interface LearnWaitingCode {
+  code: string;
+  /** Courses on it that are not open yet. Counted, never named: a draft is not public. */
+  pending_count: number;
+  /** Courses on it that opened since. Entering the same code again adds them, at no extra use. */
+  ready_count: number;
+}
+
+/** What the learner's library is made of; the course studied last comes first. */
+export function learnMyCourses(
+  academy: string,
+): Promise<{ courses: LearnMyCourse[]; waiting_codes: LearnWaitingCode[] }> {
+  return learnFetch(academy, "/my-courses");
+}
+
 /** Self-enroll in a FREE course — no code, just a signed-in learner (the API re-checks the price). */
 export function learnEnrollFree(
   academy: string,

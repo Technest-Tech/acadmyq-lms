@@ -7811,6 +7811,23 @@
         "summary": "Order details",
         "optional": "optional",
         "chooseAnother": "Choose another file"
+      },
+      "library": {
+        "signIn": "Sign in to see your courses and books",
+        "continue": "Pick up where you left off",
+        "start": "Start here",
+        "next": "Next lesson: {title}",
+        "others": "Your other courses",
+        "empty": "You have no courses or books yet",
+        "emptyHint": "Everything you join or buy will show up here.",
+        "browse": "Browse the courses",
+        "code": "Code {code}",
+        "codeReady": "{count, plural, one {A new course has opened on this code.} other {# new courses have opened on this code.}}",
+        "codeWaiting": "{count, plural, one {One course on this code is not open yet.} other {# courses on this code are not open yet.}} A button to add them will appear here once they open.",
+        "codeAdd": "Add to my courses",
+        "booksFailed": "We could not load your books",
+        "certificateOf": "Certificate for \"{title}\"",
+        "lastOrders": "Your latest orders"
       }
     },
     "lapsed": {

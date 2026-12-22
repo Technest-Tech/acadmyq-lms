@@ -18,23 +18,23 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { AuthShell } from "@/components/learn/auth-forms";
 import { BookGrid } from "@/components/learn/book-card";
-import { useLearn } from "@/components/learn/context";
+import { useLearn, useLearnLook } from "@/components/learn/context";
 import {
   CourseThumb,
   ProgressBar,
   ProgressRing,
   useFormatDuration,
 } from "@/components/learn/course-bits";
+import { LearnLibrary } from "@/components/learn/new/library";
 import { Container, CtaButton } from "@/components/learn/sections";
+import { courseProgress } from "@/components/learn/use-library";
 import {
   learnCatalog,
   learnLibrary,
-  learnPlayer,
   type LearnCourseCard,
   type LearnLesson,
   type LearnProductCard,
 } from "@/lib/learn-api";
-import { completedCount, lessonsOf, resumeLesson } from "@/lib/learn-format";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -47,6 +47,9 @@ import { cn } from "@/lib/utils";
  * learner's per-lesson progress map. That is one request per enrolled course — fine, because a
  * learner holds a handful of them, and it beats a summary endpoint that would have to duplicate the
  * player's rules about what counts as complete. A course whose fetch fails is shown without a bar.
+ *
+ * This file is the classic drawing. The course platform's is components/learn/new/library.tsx, on
+ * the learner's own list (use-library.ts) rather than the public catalogue.
  */
 
 interface Enrolled {
@@ -60,6 +63,10 @@ interface Enrolled {
 type Tab = "progress" | "completed" | "all" | "certificates" | "library";
 
 export default function MyLearningPage() {
+  return useLearnLook() === "new" ? <LearnLibrary /> : <ClassicLibrary />;
+}
+
+function ClassicLibrary() {
   const t = useTranslations("learn");
   const locale = useLocale();
   const {
@@ -108,18 +115,7 @@ export default function MyLearningPage() {
       const withProgress = await Promise.all(
         courses.map(async (course): Promise<Enrolled> => {
           try {
-            const data = await learnPlayer(academy, course.slug);
-            const lessons = lessonsOf(data.sections);
-            const done = completedCount(lessons, data.progress);
-            return {
-              course,
-              done,
-              total: lessons.length,
-              next:
-                done < lessons.length
-                  ? resumeLesson(lessons, data.progress)
-                  : undefined,
-            };
+            return { course, ...(await courseProgress(academy, course.slug)) };
           } catch {
             return { course, done: 0, total: course.lesson_count };
           }

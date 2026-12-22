@@ -51,19 +51,18 @@ export function LearnSignInFirst({ title }: { title: string }) {
   );
 }
 
-/** Holds the place of a page that is one column of blocks. */
-export function LearnPageSkeleton({ className }: { className?: string }) {
+/** Holds the place of a page that is one column of blocks; `bare` inside a page that has begun. */
+export function LearnPageSkeleton({ bare = false }: { bare?: boolean }) {
   const t = useTranslations("learn");
-  return (
-    <LearnContainer className="py-10 sm:py-14">
-      <div role="status" className={cn("space-y-5", className)}>
-        <span className="sr-only">{t("catalog.loading")}</span>
-        <LearnSkeleton className="h-10 w-3/5 max-w-sm" />
-        <LearnSkeleton className="h-24 w-full" />
-        <LearnSkeleton className="h-56 w-full" />
-      </div>
-    </LearnContainer>
+  const body = (
+    <div role="status" className="space-y-5">
+      <span className="sr-only">{t("catalog.loading")}</span>
+      <LearnSkeleton className="h-10 w-3/5 max-w-sm" />
+      <LearnSkeleton className="h-24 w-full" />
+      <LearnSkeleton className="h-56 w-full" />
+    </div>
   );
+  return bare ? body : <LearnContainer className="py-10 sm:py-14">{body}</LearnContainer>;
 }
 
 /**
