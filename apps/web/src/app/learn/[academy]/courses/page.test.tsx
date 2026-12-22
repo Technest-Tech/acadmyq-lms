@@ -2,7 +2,12 @@ import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import * as learnApi from "@/lib/learn-api";
 import type { LearnCourseCard } from "@/lib/learn-api";
-import { describeBothLooks, renderInSite, type LearnFixture } from "@/test/learn-site";
+import {
+  describeBothLooks,
+  lookUnderTest,
+  renderInSite,
+  type LearnFixture,
+} from "@/test/learn-site";
 import enMessages from "../../../../../messages/en.json";
 import CatalogPage from "./page";
 
@@ -74,7 +79,8 @@ describeBothLooks("the catalogue of a trainer with one course", () => {
     expect(shown.filters).toEqual([]);
     expect(shown.layout).toBeNull();
     expect(shown.counted).toBeNull();
-    expect(screen.getByText(L.subtitleOne)).toBeInTheDocument();
+    // The new look opens on the title alone; the classic one adds a line under it.
+    if (lookUnderTest() === "classic") expect(screen.getByText(L.subtitleOne)).toBeInTheDocument();
     expect(screen.queryByText(L.subtitle)).toBeNull();
   });
 
@@ -93,7 +99,7 @@ describeBothLooks("the catalogue of a trainer with one course", () => {
     await screen.findByRole("link", { name: /Course 3/ });
     expect(tools().search).toBeNull();
     expect(tools().sort).toBeNull();
-    expect(screen.getByText(L.subtitle)).toBeInTheDocument();
+    if (lookUnderTest() === "classic") expect(screen.getByText(L.subtitle)).toBeInTheDocument();
   });
 });
 
@@ -134,8 +140,14 @@ describeBothLooks("a catalogue with courses to look through", () => {
     expect(shown.sort).not.toBeNull();
     expect(shown.filters.length).toBeGreaterThan(0);
     expect(shown.layout).not.toBeNull();
-    expect(shown.counted).not.toBeNull();
-    await waitFor(() => expect(screen.getByText(L.subtitle)).toBeInTheDocument());
+    // The counts and the line under the title are the classic look's; the new one goes straight to the courses.
+    if (lookUnderTest() === "classic") {
+      expect(shown.counted).not.toBeNull();
+      await waitFor(() => expect(screen.getByText(L.subtitle)).toBeInTheDocument());
+    } else {
+      expect(shown.counted).toBeNull();
+      expect(screen.queryByText(L.subtitle)).toBeNull();
+    }
   });
 
   it("goes by the courses that arrived when the count it was told is stale", async () => {

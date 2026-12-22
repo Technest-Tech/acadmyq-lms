@@ -23,6 +23,7 @@ import {
 } from "@/components/learn/new/sections";
 import {
   LearnButton,
+  LearnChoice,
   LearnEmpty,
   LearnFailed,
   LearnHeading,
@@ -31,7 +32,6 @@ import {
 } from "@/components/learn/new/ui";
 import { useSiteHome } from "@/components/learn/use-site-home";
 import type { LearnCourseCard, LearnPostCard } from "@/lib/learn-api";
-import { cn } from "@/lib/utils";
 
 /**
  * The landing page in the new look: a photograph and a headline, then the courses, then whatever the
@@ -155,20 +155,9 @@ function Courses({ all, featured }: { all: LearnCourseCard[]; featured: LearnCou
         className="mb-6 flex flex-wrap gap-2"
       >
         {[null, ...subjects].map((value) => (
-          <button
-            key={value ?? ""}
-            type="button"
-            aria-pressed={subject === value}
-            onClick={() => setSubject(value)}
-            className={cn(
-              "learn-focus learn-press rounded-learn-control min-h-10 border px-4 py-1.5 text-[0.9375rem] font-semibold",
-              subject === value
-                ? "bg-learn-ink border-learn-ink text-white"
-                : "border-learn-rule-strong hover:border-learn-ink",
-            )}
-          >
+          <LearnChoice key={value ?? ""} on={subject === value} onPick={() => setSubject(value)}>
             <span dir="auto">{value ?? t("catalog.categoryAny")}</span>
-          </button>
+          </LearnChoice>
         ))}
       </div>
       <LearnCourseGrid courses={shown} />

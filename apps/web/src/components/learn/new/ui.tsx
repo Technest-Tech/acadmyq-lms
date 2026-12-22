@@ -106,7 +106,7 @@ export function LearnHeading({
   );
 }
 
-/** What every page but the home and the course page opens with: a tinted band and the title. */
+/** What every page but the home and the course page opens with: its title, and straight to work. */
 export function LearnPageHeader({
   title,
   hint,
@@ -117,11 +117,11 @@ export function LearnPageHeader({
   children?: ReactNode;
 }) {
   return (
-    <section className="bg-learn-tint">
-      <LearnContainer className="py-10 sm:py-14">
+    <section>
+      <LearnContainer className="pt-8 pb-6 sm:pt-12 sm:pb-8">
         <h1
           dir="auto"
-          className="max-w-3xl text-[2rem] leading-[1.35] font-bold break-words text-balance sm:text-[2.75rem]"
+          className="max-w-3xl text-[1.875rem] leading-[1.35] font-bold break-words text-balance sm:text-[2.5rem]"
         >
           {title}
         </h1>
@@ -450,10 +450,10 @@ export function LearnChoice({
       aria-pressed={on}
       onClick={onPick}
       className={cn(
-        "learn-focus learn-press min-h-10 rounded-full border px-4 py-1.5 text-[0.9375rem] font-bold",
+        "learn-focus learn-press rounded-learn-control min-h-10 border px-4 py-1.5 text-[0.9375rem] font-semibold",
         on
-          ? "border-learn-accent bg-learn-tint text-learn-accent"
-          : "border-learn-rule-strong hover:border-learn-accent hover:text-learn-accent",
+          ? "border-learn-ink bg-learn-ink text-white"
+          : "border-learn-rule-strong hover:border-learn-ink",
       )}
     >
       {children}

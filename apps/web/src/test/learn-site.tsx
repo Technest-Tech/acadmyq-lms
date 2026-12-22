@@ -56,6 +56,11 @@ export function siteFixture(patch?: Deep<LearnSiteContent>): LearnSiteContent {
 
 let currentLook: LearnLook = "classic";
 
+/** Which drawing the running test is on, for the few lines where the two differ on purpose. */
+export function lookUnderTest(): LearnLook {
+  return currentLook;
+}
+
 /**
  * `describe`, run once per look. The rules of a page (what it offers, what it never says) are the
  * same whichever drawing a site gets, so they are written once and hold for both.

@@ -11,7 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useId, type ReactNode } from "react";
 import { useLearn } from "@/components/learn/context";
 import { CourseCover } from "@/components/learn/new/art";
@@ -40,13 +40,11 @@ import {
   type CatalogueSort,
 } from "@/components/learn/use-catalogue";
 import type { LearnCourseCard } from "@/lib/learn-api";
-import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
 /** The catalogue in the new look. What it lists and which tools it offers: ../use-catalogue.ts. */
 export function LearnCatalogue() {
   const t = useTranslations("learn");
-  const locale = useLocale();
   const { commerce, openRedeem, learner } = useLearn();
   const list = useCatalogue();
   const { courses, failed, visible, browseTools, courseCount } = list;
@@ -54,42 +52,20 @@ export function LearnCatalogue() {
 
   return (
     <>
-      <LearnPageHeader
-        title={t("catalog.title")}
-        // "Browse and choose" is said to a visitor who has something to choose between.
-        hint={
-          courseCount === 0
-            ? undefined
-            : courseCount === 1
-              ? t("catalog.subtitleOne")
-              : t("catalog.subtitle")
-        }
-      >
+      <LearnPageHeader title={t("catalog.title")}>
         {browseTools && (
-          <>
-            <LearnSearchField
-              label={t("catalog.search")}
-              value={list.query}
-              onChange={list.setQuery}
-            />
-            <dl className="mt-5 flex flex-wrap gap-x-8 gap-y-2">
-              <Count
-                label={t("catalog.courseCountLabel")}
-                value={courses === null ? null : formatNumber(list.all.length, locale)}
-              />
-              <Count
-                label={t("catalog.lessonCountLabel")}
-                value={courses === null ? null : formatNumber(list.totalLessons, locale)}
-              />
-            </dl>
-          </>
+          <LearnSearchField
+            label={t("catalog.search")}
+            value={list.query}
+            onChange={list.setQuery}
+          />
         )}
       </LearnPageHeader>
 
       {/* Pick up where you left off: the first thing a returning learner looks for. */}
       {learner && list.mine.length > 0 && <Resume courses={list.mine} />}
 
-      <LearnContainer className="py-8 sm:py-12 lg:pb-20">
+      <LearnContainer className="pt-2 pb-12 lg:pb-20">
         {browseTools && <Toolbar list={list} />}
 
         {failed ? (
@@ -113,15 +89,6 @@ export function LearnCatalogue() {
 
       <LearnClosingCta onPrimary={commerce.codes ? openRedeem : undefined} />
     </>
-  );
-}
-
-function Count({ label, value }: { label: string; value: string | null }) {
-  return (
-    <div className="flex items-baseline gap-2">
-      <dt className="text-learn-muted order-2 text-[0.9375rem]">{label}</dt>
-      <dd className="font-learn text-xl font-bold">{value ?? "–"}</dd>
-    </div>
   );
 }
 

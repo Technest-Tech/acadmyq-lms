@@ -375,13 +375,22 @@ function AccountMenu() {
 // ── footer ────────────────────────────────────────────────────────────────────
 
 const footerLinkClass =
-  "learn-focus text-learn-muted hover:text-learn-accent inline-flex min-h-10 items-center rounded text-start text-[0.9375rem] break-words transition-colors";
+  "learn-focus text-learn-muted hover:text-learn-ink inline-flex min-h-10 items-center rounded text-start text-[0.9375rem] break-words transition-colors";
 
-function FooterColumn({ title, children }: { title: string; children: ReactNode }) {
+/** `split`: a long list stands in two columns, so one tall column does not stretch the footer. */
+function FooterColumn({
+  title,
+  split = false,
+  children,
+}: {
+  title: string;
+  split?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div className="min-w-0">
-      <h2 className="mb-1.5 text-base font-bold">{title}</h2>
-      <ul>{children}</ul>
+      <h2 className="text-learn-ink mb-3 text-[0.9375rem] font-bold">{title}</h2>
+      <ul className={cn(split && "grid grid-cols-2 gap-x-8")}>{children}</ul>
     </div>
   );
 }
@@ -393,30 +402,35 @@ export function LearnFooter() {
   const socials = useSocialLinks();
   const { note, legalName, contactRows, legalLinks } = useFooterFacts();
   const base = `/learn/${academy}`;
+  const splitExplore = items.length + site.footer.links.length > 4;
 
   return (
     <footer
       id="site-footer"
-      className="bg-learn-sunken border-learn-rule border-t"
+      // Dark, like the ground the opening photograph stands on: the page closes the way it opens.
+      className="learn-night"
       // The course page's bottom bar says how tall it is (useBottomBarInset).
       style={{ paddingBottom: "var(--learn-bottom-bar, 0px)" }}
     >
       <LearnContainer>
         <div
           className={cn(
-            "grid grid-cols-1 gap-x-10 gap-y-9 py-12 sm:grid-cols-2 lg:py-16",
+            "grid grid-cols-1 gap-x-12 gap-y-10 pt-14 pb-12 sm:grid-cols-2 lg:pt-20 lg:pb-16",
             contactRows.length > 0
-              ? "lg:grid-cols-[1.5fr_1fr_1fr_1.3fr]"
-              : "lg:grid-cols-[2fr_1fr_1fr]",
+              ? "lg:grid-cols-[1.6fr_1.5fr_0.9fr_1.3fr]"
+              : "lg:grid-cols-[1.8fr_1.5fr_0.9fr]",
           )}
         >
           <div className="min-w-0">
             <Brand size={48} />
-            <p dir="auto" className="text-learn-muted mt-3 max-w-sm leading-[1.85] break-words">
+            <p
+              dir="auto"
+              className="text-learn-muted mt-4 max-w-sm text-[0.9375rem] leading-[1.9] break-words"
+            >
               {note}
             </p>
             {socials.length > 0 && (
-              <ul className="mt-4 -ms-2.5 flex flex-wrap">
+              <ul className="mt-6 flex flex-wrap gap-2.5">
                 {socials.map(({ key, href, Icon, label }) => (
                   <li key={key}>
                     <a
@@ -424,9 +438,9 @@ export function LearnFooter() {
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={label}
-                      className="learn-focus learn-press text-learn-muted hover:text-learn-accent hover:bg-learn-tint rounded-learn-control flex size-11 items-center justify-center"
+                      className="learn-focus learn-press border-learn-rule text-learn-muted hover:border-learn-rule-strong hover:bg-learn-sunken hover:text-learn-ink flex size-11 items-center justify-center rounded-full border"
                     >
-                      <Icon className="size-5" />
+                      <Icon className="size-[1.125rem]" />
                     </a>
                   </li>
                 ))}
@@ -434,7 +448,7 @@ export function LearnFooter() {
             )}
           </div>
 
-          <FooterColumn title={t("footer.explore")}>
+          <FooterColumn title={t("footer.explore")} split={splitExplore}>
             {items.map((item) => (
               <li key={item.href}>
                 <Link href={item.href} className={footerLinkClass}>
@@ -537,14 +551,14 @@ export function LearnFooter() {
           )}
         </div>
 
-        <div className="border-learn-rule text-learn-muted flex flex-col gap-x-8 gap-y-2 border-t pt-4 pb-24 text-sm sm:pb-6 lg:flex-row lg:items-center">
+        <div className="border-learn-rule text-learn-muted flex flex-col gap-x-8 gap-y-2 border-t pt-5 pb-24 text-[0.8125rem] sm:pb-7 lg:flex-row lg:items-center">
           {legalLinks.length > 0 && (
             <nav aria-label={t("footer.legalHeading")} className="flex flex-wrap gap-x-6">
               {legalLinks.map(({ doc, label }) => (
                 <Link
                   key={doc}
                   href={`${base}/legal/${doc}`}
-                  className="learn-focus hover:text-learn-accent inline-flex min-h-10 items-center rounded transition-colors"
+                  className="learn-focus hover:text-learn-ink inline-flex min-h-10 items-center rounded transition-colors"
                 >
                   {label}
                 </Link>
@@ -557,14 +571,14 @@ export function LearnFooter() {
           )}
           {/* Clear of the WhatsApp button, which floats over the end corner. */}
           <p className="lg:ms-auto lg:pe-20">
-            <span className="me-3">{t("footer.rights", { name: legalName })}</span>
+            <span className="me-4">{t("footer.rights", { name: legalName })}</span>
             {t.rich("footer.poweredByRich", {
               a: (chunks) => (
                 <a
                   href="https://acadmyq.com"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="learn-focus text-learn-ink rounded font-bold underline underline-offset-4"
+                  className="learn-focus text-learn-ink hover:text-learn-accent rounded font-bold transition-colors"
                 >
                   {chunks}
                 </a>
