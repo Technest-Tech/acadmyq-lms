@@ -9,10 +9,10 @@ import { QuizBuilder } from "@/components/courses/quiz-builder";
 import { useCourseEditor, type CourseEditorState } from "@/components/courses/use-course-editor";
 import { COURSE_LEVELS, ensureLessonQuestions, type CourseLevel, type CourseSection, type Lesson } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
-import { cn } from "@/lib/utils";
 import { StudioButton, StudioIconButton } from "../button";
 import { StudioEmpty, StudioNote, StudioSkeleton } from "../feedback";
 import { StudioPageHeader, StudioPanel } from "../panel";
+import { StudioSaveBar, type SaveBarLine } from "../save-bar";
 import { useStudioData } from "../studio-data";
 import { ConfirmDialog } from "./confirm-dialog";
 import { CourseContent } from "./course-content";
@@ -415,7 +415,7 @@ function SaveBar({ editor, onPublish }: { editor: CourseEditorState; onPublish: 
   const { status } = data.course;
   const published = status === "PUBLISHED";
 
-  const line =
+  const line: SaveBarLine | null =
     alert !== null
       ? { tone: alert.variant === "error" ? "bad" : "ok", text: alert.message }
       : form.title.trim() === ""
@@ -441,22 +441,7 @@ function SaveBar({ editor, onPublish }: { editor: CourseEditorState; onPublish: 
   );
 
   return (
-    <div
-      data-testid="save-bar"
-      className="bg-studio-surface border-studio-rule sticky bottom-3 z-10 mt-[14px] flex flex-wrap items-center justify-end gap-2.5 rounded-[14px] border p-[13px] md:mt-5"
-    >
-      <p
-        role={line?.tone === "bad" ? "alert" : "status"}
-        className={cn(
-          "min-w-0 flex-1 basis-52 text-sm leading-[1.7] font-bold empty:hidden",
-          line?.tone === "bad" && "text-studio-bad",
-          line?.tone === "ok" && "text-studio-ok",
-          line?.tone === "wait" && "text-studio-wait",
-          line?.tone === "muted" && "text-studio-muted font-normal",
-        )}
-      >
-        {line?.text}
-      </p>
+    <StudioSaveBar line={line}>
       {published ? (
         <>
           <StudioButton icon={Undo2} disabled={busy} onClick={() => void editor.changeStatus("DRAFT", "alerts.unpublished")} className="max-sm:flex-1">
@@ -484,7 +469,7 @@ function SaveBar({ editor, onPublish }: { editor: CourseEditorState; onPublish: 
           </StudioButton>
         </>
       )}
-    </div>
+    </StudioSaveBar>
   );
 }
 

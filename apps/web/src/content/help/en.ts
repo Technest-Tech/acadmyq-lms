@@ -1020,9 +1020,9 @@ const en: HelpContent = {
       identity: {
         title: "How do I put my name, logo and colour on the site?",
         steps: [
-          "Open the [[Brand]] section in the list of sections.",
-          "Type the [[Site name]] and a [[Tagline]], upload your [[Logo]] and pick your [[Brand colour]].",
-          "Press [[Save changes]]. The preview beside the form shows your site before you save.",
+          "Go to the [[Brand]] section.",
+          "Type the [[Site name]], paste a link to your [[Logo]] image and pick your [[Brand colour]].",
+          "Press [[Save changes]]. The preview shows your site with your edits before you save.",
         ],
         note: "A field you leave empty gets ready-made text, so your site never looks unfinished.",
       },

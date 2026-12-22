@@ -11,8 +11,8 @@
  *     globals.css maps them into Tailwind (`bg-studio-tint`, `text-studio-ink`, `rounded-studio`…),
  *     and the primitives in components/studio are written in those utilities only.
  *  2. The shared kit's tokens (`--background`, `--primary`, `--border`…) pointed at the same values,
- *     so a screen that has not been redrawn yet (the course editor, the order queue, the site
- *     builder) already sits in the studio's colours inside the new frame.
+ *     so a screen that has not been redrawn yet (the order queue, the learners,
+ *     the access codes) already sits in the studio's colours inside the new frame.
  *
  * `data-look="modern"` is kept on purpose: it brings the modern kit's calmer cards, buttons and
  * tables to those older screens. What the studio does not want from that kit (its enlarged type
@@ -57,9 +57,6 @@ html[data-look="modern"][data-palette="studio"]:not([data-profile="centre"]) {
   --studio-ease: cubic-bezier(0.16, 0.8, 0.2, 1);
   --studio-speed: 180ms;
   --studio-shadow-pop: 0 24px 75px #00000024; /* dialogs and menus only; cards are flat */
-
-  /* The site builder's sticky preview, under this frame's 74px top bar. */
-  --lms-preview-room: 10.125rem;
 
   color-scheme: light;
 

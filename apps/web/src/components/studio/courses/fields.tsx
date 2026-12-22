@@ -184,12 +184,17 @@ export function StudioLines({
  * A card that starts closed: what most courses never need, one press away. Its name and one line
  * saying what is inside (or what is already set) stay visible. A native `<details>`, so it opens
  * from the keyboard and to the browser's own "find in page".
+ *
+ * `row` draws it as one line of a card that holds several (put them in a `divide-y` card): no border
+ * of its own and a smaller name. `aside` sits before the arrow: a count, a chip.
  */
 export function StudioDisclosure({
   title,
   summary,
   children,
   open,
+  row = false,
+  aside,
   className,
   ...props
 }: {
@@ -198,20 +203,23 @@ export function StudioDisclosure({
   children: ReactNode;
   /** Start open: something inside needs an answer. */
   open?: boolean;
+  row?: boolean;
+  aside?: ReactNode;
   className?: string;
   "data-testid"?: string;
 }) {
   return (
     <details
       open={open}
-      className={cn("group/more bg-studio-surface border-studio-rule rounded-studio min-w-0 border", className)}
+      className={cn("group/more min-w-0", !row && "bg-studio-surface border-studio-rule rounded-studio border", className)}
       {...props}
     >
-      <summary className="studio-focus rounded-studio flex min-h-14 cursor-pointer list-none items-center gap-3 p-4 md:px-6 md:py-5 [&::-webkit-details-marker]:hidden">
+      <summary className={cn("studio-focus rounded-studio flex min-h-14 cursor-pointer list-none items-center gap-3 p-4 md:px-6 [&::-webkit-details-marker]:hidden", row ? "py-3 md:py-3.5" : "md:py-5")}>
         <span className="min-w-0 flex-1">
-          <StudioHeading>{title}</StudioHeading>
+          {row ? <h3 className="text-studio-ink text-[15px] leading-[1.6] font-bold">{title}</h3> : <StudioHeading>{title}</StudioHeading>}
           {summary && <span className="text-studio-muted block text-[13px] leading-[1.7]">{summary}</span>}
         </span>
+        {aside}
         <ChevronDown
           aria-hidden
           strokeWidth={1.85}

@@ -11162,7 +11162,7 @@
         },
         "stats": {
           "title": "Numbers",
-          "desc": "Leave empty to show your real course and student counts"
+          "desc": "Your own figures, like your years of teaching"
         },
         "features": {
           "title": "Why learn here",
@@ -11294,7 +11294,7 @@
         "link": "Add a link"
       },
       "empty": {
-        "stats": "Empty — your site shows its real course and student counts.",
+        "stats": "No numbers added, so this section is hidden on your site.",
         "features": "Empty — your site shows six ready-made selling points.",
         "steps": "Empty — your site shows the three standard steps.",
         "instructors": "No teachers added, so this section is hidden on your site.",
@@ -15287,6 +15287,70 @@
         "copy": "Copy link",
         "copied": "Copied",
         "open": "Open site"
+      }
+    },
+    "site": {
+      "failed": "Could not load your site. Check your connection and try again.",
+      "words": {
+        "title": "What a visitor reads first",
+        "line": "The line under it",
+        "image": "Banner image",
+        "about": "About you",
+        "aboutHint": "Shown on the home page and the About page. Leave it empty to use the ready-made text."
+      },
+      "color": {
+        "other": "Another colour",
+        "code": "Colour code",
+        "names": {
+          "12836a": "Emerald",
+          "0f766e": "Teal",
+          "1d4ed8": "Blue",
+          "2918bc": "Deep indigo",
+          "4f46e5": "Indigo",
+          "7c3aed": "Violet",
+          "be123c": "Red",
+          "ea580c": "Orange",
+          "ca8a04": "Gold",
+          "15803d": "Green",
+          "0f172a": "Navy"
+        }
+      },
+      "image": {
+        "notALink": "Start the link with https:// or it will not be saved.",
+        "broken": "This link shows no image. Check that it points to the image itself."
+      },
+      "preview": {
+        "title": "Live preview",
+        "full": "Preview the whole site",
+        "fullHint": "Your site with your current edits, even before you save them.",
+        "address": "Your site address"
+      },
+      "rest": {
+        "title": "The rest of your site"
+      },
+      "panel": {
+        "brand": "Tagline and icons",
+        "brandDesc": "A line under the name, a compact logo and the browser icon",
+        "heroDesc": "The banner's style, button and badges, and the small line above the headline",
+        "aboutDesc": "The section's heading and image, your mission and how you teach"
+      },
+      "show": "Show this section on your site",
+      "hidden": "Hidden",
+      "items": "{count, plural, one {# item} other {# items}}",
+      "otherSite": "Another website",
+      "icons": {
+        "sparkles": "Sparkles",
+        "video": "Video",
+        "award": "Award",
+        "clock": "Clock",
+        "infinity": "Infinity",
+        "smartphone": "Phone",
+        "users": "People",
+        "shield": "Shield",
+        "book": "Book",
+        "headphones": "Headphones",
+        "download": "Download",
+        "check": "Check mark"
       }
     }
   }
