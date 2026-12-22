@@ -167,6 +167,25 @@ const renewal = (reference: string) => ({
   replayed: false,
 });
 
+describe("ClientLmsTab — the caps of a trial", () => {
+  it("names the trial's own caps in the empty fields, and says nothing of a trial for a paid client", async () => {
+    const onTrial = detail(undefined, 5);
+    onTrial.academy.lms_limits = { maxCourses: 2, maxLearners: 25, maxStorageGb: 5 };
+    onTrial.academy.lms_trial_limits = { maxCourses: 2, maxLearners: 25, maxStorageGb: 5 };
+    vi.mocked(api.getLmsAcademy).mockResolvedValue(onTrial);
+    const first = render(wrap());
+    expect(await screen.findByTestId("lms-limits-trial")).toBeInTheDocument();
+    expect(screen.getByTestId("lms-limit-maxLearners")).toHaveAttribute("placeholder", "Trial: 25");
+    expect(screen.getByTestId("lms-limit-maxLearners")).toHaveValue(null);
+    first.unmount();
+
+    vi.mocked(api.getLmsAcademy).mockResolvedValue(detail(undefined, 5));
+    render(wrap());
+    expect(await screen.findByTestId("lms-limit-maxLearners")).toHaveAttribute("placeholder", "Inherit");
+    expect(screen.queryByTestId("lms-limits-trial")).toBeNull();
+  });
+});
+
 describe("ClientLmsTab — paid period and renewal", () => {
   beforeEach(() => vi.clearAllMocks());
 

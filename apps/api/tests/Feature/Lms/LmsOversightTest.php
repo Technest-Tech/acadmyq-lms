@@ -211,6 +211,34 @@ it('overrides a client capacity caps and feeds the entitlement resolver', functi
     expect($this->getJson("/api/admin/lms/academies/{$this->A}")->json('academy.lms_overrides'))->toBeNull();
 });
 
+it('shows the caps a running trial carries, lets the office raise one, and drops them on activation', function () {
+    $this->asAcademy($this->A);
+    DB::table('module_subscriptions')->where('academy_id', $this->A)->where('module', 'LMS')->update([
+        'is_trial' => true,
+        'trial_end' => DB::raw("now() + interval '5 days'"),
+        'overrides' => json_encode(['trialLimits' => ['maxCourses' => 2, 'maxLearners' => 25, 'maxStorageGb' => 5]]),
+    ]);
+    $this->clearTenantContext();
+    Sanctum::actingAs($this->admin);
+
+    // What the trainer is held to is what the office sees, and that it is the trial's.
+    $this->getJson("/api/admin/lms/academies/{$this->A}")->assertOk()
+        ->assertJsonPath('academy.lms_limits', ['maxCourses' => 2, 'maxLearners' => 25, 'maxStorageGb' => 5])
+        ->assertJsonPath('academy.lms_trial_limits.maxLearners', 25)
+        ->assertJsonPath('academy.lms_overrides', null);
+
+    $this->postJson("/api/admin/lms/academies/{$this->A}/limits", ['limits' => ['maxLearners' => 60]])->assertOk()
+        ->assertJsonPath('academy.lms_limits.maxLearners', 60)
+        ->assertJsonPath('academy.lms_limits.maxCourses', 2);
+
+    $this->asAcademy($this->A);
+    DB::table('module_subscriptions')->where('academy_id', $this->A)->where('module', 'LMS')->update(['is_trial' => false]);
+    $this->clearTenantContext();
+    $paid = $this->getJson("/api/admin/lms/academies/{$this->A}")->assertOk()->json('academy');
+    expect($paid['lms_trial_limits'])->toBeNull()
+        ->and($paid['lms_limits'])->toBe(['maxLearners' => 60]);
+});
+
 it('refuses a caps override for a client with no LMS module', function () {
     Sanctum::actingAs($this->admin);
 

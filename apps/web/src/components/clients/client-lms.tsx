@@ -456,6 +456,7 @@ function LimitsCard({
     return submit({}, t("detail.limits.cleared"));
   };
 
+  const trialLimits = detail.academy.lms_trial_limits ?? null;
   const used: Record<LimitKey, number> = {
     maxCourses: detail.stats.courses_published,
     maxLearners: detail.stats.learners,
@@ -469,10 +470,16 @@ function LimitsCard({
         <h2 className="text-sm font-semibold">{t("detail.limits.title")}</h2>
       </div>
       <p className="text-muted-foreground mb-4 text-xs">{t("detail.limits.hint")}</p>
+      {trialLimits && (
+        <p className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-500/10 dark:text-amber-200" data-testid="lms-limits-trial">
+          {t("detail.limits.trialNote")}
+        </p>
+      )}
 
       <div className="space-y-3">
         {LIMIT_KEYS.map((k) => {
           const effective = detail.academy.lms_limits[k] ?? null;
+          const trialCap = trialLimits?.[k];
           const pct = capPct(used[k], effective);
           return (
             <div key={k}>
@@ -496,7 +503,11 @@ function LimitsCard({
                   min={0}
                   value={form[k]}
                   onChange={(e) => setForm((f) => ({ ...f, [k]: e.target.value }))}
-                  placeholder={t("detail.limits.inherit")}
+                  placeholder={
+                    trialCap === undefined || trialCap === null
+                      ? t("detail.limits.inherit")
+                      : t("detail.limits.trialCap", { cap: formatNumber(trialCap, locale) })
+                  }
                   className="bg-background w-32 rounded-lg border px-3 py-1.5 text-sm tabular-nums"
                   data-testid={`lms-limit-${k}`}
                 />
@@ -534,7 +545,9 @@ function LimitsCard({
             {t("detail.limits.clear")}
           </button>
         ) : (
-          <span className="text-muted-foreground text-[11px]">{t("detail.limits.inheriting")}</span>
+          <span className="text-muted-foreground text-[11px]">
+            {t(trialLimits ? "detail.limits.onTrial" : "detail.limits.inheriting")}
+          </span>
         )}
       </div>
     </section>

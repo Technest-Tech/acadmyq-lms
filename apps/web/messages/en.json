@@ -6804,7 +6804,10 @@
         "failed": "Could not update the capacity caps.",
         "clear": "Clear overrides",
         "inherit": "Inherit",
-        "inheriting": "Following the plan's limits."
+        "inheriting": "Following the plan's limits.",
+        "onTrial": "Following the trial's caps.",
+        "trialCap": "Trial: {cap}",
+        "trialNote": "This client is on a trial with its own caps. They go when it is activated. A number you type here wins over the trial's cap and stays after activation."
       },
       "period": {
         "title": "Paid period",

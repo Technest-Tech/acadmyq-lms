@@ -11,6 +11,7 @@ use App\Services\ModuleBilling;
 use App\Support\Audit;
 use App\Support\AuthContext;
 use App\Support\CustomDomain;
+use App\Support\Entitlement;
 use App\Support\FeatureCatalog;
 use App\Support\Lms\PeriodOversight;
 use App\Support\Lms\StorageOversight;
@@ -280,6 +281,14 @@ final class LmsOversightController extends Controller
         // nobody uploaded to, so the headline number is replaced with the counted one.
         $data['storage'] = $this->inAcademyContext($id, static fn (): array => LmsMedia::usage($id));
         $data['stats']['storage_bytes'] = $data['storage']['used_bytes'];
+        // The caps in force, from the one place that decides them: the SQL reader knows the office's
+        // caps and the plan's, but not the ones a trial opened from the public site carries. Those are
+        // also sent apart, so the page can say which cap is the trial's and goes when it is activated.
+        $data['academy']['lms_limits'] = (object) $this->inAcademyContext($id, static fn (): array => array_intersect_key(
+            Entitlement::resolveFromModules($id)['limits'],
+            array_flip(FeatureCatalog::limitKeysOfModule('LMS')),
+        ) + (array) ($data['academy']['lms_limits'] ?? []));
+        $data['academy']['lms_trial_limits'] = $this->trialLimits($id);
         // The period the client paid for, read as the trainer's dashboard reads it, the subscription
         // row that governs the module (what the renew button names) and the latest renewals.
         $data['period'] = $this->inAcademyContext($id, function () use ($id): ?array {
@@ -322,6 +331,24 @@ final class LmsOversightController extends Controller
         if (! $exists) {
             abort(404, 'Academy not found.');
         }
+    }
+
+    /**
+     * The caps this client's running trial carries, null when it has none (it is paid, or the office
+     * opened it).
+     *
+     * @return array<string,int>|null
+     */
+    private function trialLimits(string $id): ?array
+    {
+        $sub = $this->inAcademyContext($id, fn () => $this->billing->container($id, 'LMS'));
+        if ($sub === null || ! (bool) $sub->is_trial) {
+            return null;
+        }
+        $overrides = is_string($sub->overrides) ? json_decode($sub->overrides, true) : $sub->overrides;
+        $limits = is_array($overrides) ? ($overrides['trialLimits'] ?? null) : null;
+
+        return is_array($limits) && $limits !== [] ? array_map('intval', $limits) : null;
     }
 
     /**

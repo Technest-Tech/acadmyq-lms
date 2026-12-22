@@ -1840,6 +1840,8 @@ export interface LmsAcademyDetail {
     lms_limits: LmsLimits;
     /** Raw per-academy override (null ⇒ inheriting the plan's caps). */
     lms_overrides: LmsLimits | null;
+    /** Caps that belong to the client's running trial and go when it is activated (null ⇒ none). */
+    lms_trial_limits?: LmsLimits | null;
   };
   subscription: {
     status: string;
