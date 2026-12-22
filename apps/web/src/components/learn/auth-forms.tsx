@@ -4,8 +4,9 @@ import { Eye, EyeOff, Loader2, Ticket } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useContext, useId, useState, type ReactNode } from "react";
-import { LearnContext } from "@/components/learn/context";
+import { LearnContext, useLearnLook } from "@/components/learn/context";
 import { learnError } from "@/components/learn/learn-errors";
+import { learnButtonClass, learnFieldClass } from "@/components/learn/new/ui";
 import { AlertBanner } from "@/components/ui/alert";
 import {
   learnErrorCode,
@@ -36,11 +37,18 @@ import { cn } from "@/lib/utils";
  *    the floor.
  */
 
-export const fieldClass =
+const fieldClass =
   "border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-11 w-full rounded-xl border px-3.5 text-sm outline-none transition-shadow focus-visible:ring-4";
 
-export const submitClass =
+const submitClass =
   "bg-primary text-primary-foreground focus-visible:ring-ring/60 focus-visible:ring-offset-background inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl px-5 text-sm font-semibold transition-all hover:brightness-[1.06] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60";
+
+/** The field and the submit button in this site's look. Every form on the public site takes them here. */
+export function useFormClasses(): { field: string; submit: string } {
+  return useLearnLook() === "new"
+    ? { field: learnFieldClass, submit: learnButtonClass({ className: "w-full" }) }
+    : { field: fieldClass, submit: submitClass };
+}
 
 export type AuthMode = "login" | "register";
 
@@ -54,6 +62,20 @@ export function AuthShell({
   subtitle?: string;
   children: ReactNode;
 }) {
+  if (useLearnLook() === "new") {
+    return (
+      <div className="bg-learn-tint px-5 py-10 sm:py-20">
+        <div className="bg-learn-ground rounded-learn mx-auto w-full max-w-md p-6 sm:p-9">
+          <h1 className="text-[1.75rem] leading-[1.4] font-bold text-balance">{title}</h1>
+          {subtitle && (
+            <p className="text-learn-muted mt-1 leading-relaxed">{subtitle}</p>
+          )}
+          <div className="mt-6">{children}</div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="relative isolate">
       <div
@@ -90,9 +112,13 @@ function Field({
   hint?: string;
   children: ReactNode;
 }) {
+  const look = useLearnLook();
   return (
     <div className="space-y-1.5">
-      <label htmlFor={id} className="block text-sm font-medium">
+      <label
+        htmlFor={id}
+        className={look === "new" ? "block text-[0.9375rem] font-bold" : "block text-sm font-medium"}
+      >
         {label}
       </label>
       {children}
@@ -121,6 +147,8 @@ function PasswordField({
   autoComplete: string;
 }) {
   const t = useTranslations("learn");
+  const { field } = useFormClasses();
+  const look = useLearnLook();
   const [shown, setShown] = useState(false);
 
   return (
@@ -128,7 +156,7 @@ function PasswordField({
       <div className="relative">
         <input
           id={id}
-          className={cn(fieldClass, "pe-11")}
+          className={cn(field, look === "new" ? "pe-13" : "pe-11")}
           type={shown ? "text" : "password"}
           value={value}
           onChange={(e) => onChange(e.target.value)}
@@ -141,7 +169,10 @@ function PasswordField({
           onClick={() => setShown((v) => !v)}
           aria-label={shown ? t("auth.hidePassword") : t("auth.showPassword")}
           aria-pressed={shown}
-          className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/60 absolute end-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          className={cn(
+            "text-muted-foreground hover:text-foreground focus-visible:ring-ring/60 absolute end-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg transition-colors focus-visible:ring-2 focus-visible:outline-none",
+            look === "new" && "end-1 size-10",
+          )}
         >
           {shown ? (
             <EyeOff className="size-4" aria-hidden />
@@ -177,6 +208,8 @@ export function AuthForm({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { field, submit: submitButton } = useFormClasses();
+  const look = useLearnLook();
   // Read without `useLearn`, which throws: these forms also render outside a site's provider.
   const lapsed = useContext(LearnContext)?.lapsed ?? false;
 
@@ -251,7 +284,7 @@ export function AuthForm({
         <Field id={`${ids}-name`} label={t("auth.fullName")}>
           <input
             id={`${ids}-name`}
-            className={fieldClass}
+            className={field}
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
             autoComplete="name"
@@ -263,7 +296,7 @@ export function AuthForm({
       <Field id={`${ids}-email`} label={t("auth.email")}>
         <input
           id={`${ids}-email`}
-          className={fieldClass}
+          className={field}
           type="email"
           inputMode="email"
           value={email}
@@ -277,7 +310,7 @@ export function AuthForm({
         <Field id={`${ids}-phone`} label={t("auth.phone")}>
           <input
             id={`${ids}-phone`}
-            className={fieldClass}
+            className={field}
             type="tel"
             inputMode="tel"
             value={phone}
@@ -296,7 +329,7 @@ export function AuthForm({
         autoComplete={mode === "login" ? "current-password" : "new-password"}
       />
 
-      <button type="submit" className={submitClass} disabled={busy}>
+      <button type="submit" className={submitButton} disabled={busy}>
         {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
         {mode === "login" ? t("auth.signIn") : t("auth.register")}
       </button>
@@ -306,7 +339,10 @@ export function AuthForm({
       {mode === "login" && (
         <Link
           href={`/learn/${academy}/forgot-password`}
-          className="text-muted-foreground hover:text-foreground block rounded text-center text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none"
+          className={cn(
+            "text-muted-foreground hover:text-foreground block rounded text-center text-sm transition-colors focus-visible:ring-2 focus-visible:outline-none",
+            look === "new" && "py-2.5",
+          )}
         >
           {t("forgot.link")}
         </Link>
@@ -322,7 +358,10 @@ export function AuthForm({
           </span>{" "}
           <button
             type="button"
-            className="text-primary rounded font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none"
+            className={cn(
+              "text-primary rounded font-semibold hover:underline focus-visible:ring-2 focus-visible:outline-none",
+              look === "new" && "min-h-10 px-1",
+            )}
             onClick={() => {
               onModeChange(mode === "login" ? "register" : "login");
               setError(null);
@@ -369,6 +408,7 @@ export function RedeemForm({
 }) {
   const t = useTranslations("learn");
   const id = useId();
+  const { field, submit: submitButton } = useFormClasses();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -413,7 +453,7 @@ export function RedeemForm({
             {t("redeem.pending", { count: pending })}
           </p>
         )}
-        <button type="button" className={submitClass} onClick={onDone}>
+        <button type="button" className={submitButton} onClick={onDone}>
           {doneLabel ?? t("redeem.done")}
         </button>
       </div>
@@ -434,7 +474,7 @@ export function RedeemForm({
         <input
           id={id}
           className={cn(
-            fieldClass,
+            field,
             "text-center font-mono text-base tracking-[0.25em] uppercase",
           )}
           placeholder="XXXX-XXXX"
@@ -449,7 +489,7 @@ export function RedeemForm({
       </Field>
       <button
         type="submit"
-        className={submitClass}
+        className={submitButton}
         disabled={busy || !code.trim()}
       >
         {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}

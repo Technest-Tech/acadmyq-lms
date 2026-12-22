@@ -2,8 +2,10 @@
 
 import { useTranslations } from "next-intl";
 import { useLearn } from "@/components/learn/context";
+import { newLookVars } from "@/components/learn/new/theme";
 import { brandVars } from "@/components/learn/theme";
 import { Modal, type ModalProps } from "@/components/ui/modal";
+import { cn } from "@/lib/utils";
 
 /**
  * A dialog that belongs to the public course site (docs/lms/09).
@@ -22,7 +24,8 @@ export function SiteModal(
   props: Omit<ModalProps, "themeClassName" | "themeStyle" | "closeLabel">,
 ) {
   const t = useTranslations("learn");
-  const { site } = useLearn();
+  const { site, look } = useLearn();
+  const fresh = look === "new";
 
   return (
     <Modal
@@ -31,8 +34,8 @@ export function SiteModal(
       // `text-foreground` alongside the palette class: custom properties inherit across the portal
       // but `color` does not — without it the fields keep the dark body's near-white ink and the
       // form is white-on-white.
-      themeClassName="learn-site text-foreground"
-      themeStyle={brandVars(site.brand.color)}
+      themeClassName={cn("learn-site text-foreground", fresh && "learn-new")}
+      themeStyle={fresh ? newLookVars(site.brand.color) : brandVars(site.brand.color)}
     />
   );
 }

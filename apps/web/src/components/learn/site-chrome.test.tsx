@@ -1,5 +1,7 @@
 import { act, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { useLearnLook } from "@/components/learn/context";
+import { LearnFooter, LearnHeader } from "@/components/learn/new/chrome";
 import {
   SiteFooter,
   SiteHeader,
@@ -8,7 +10,7 @@ import {
   whatsappHref,
 } from "@/components/learn/site-chrome";
 import { LEARN_NOTIFICATIONS_READ_EVENT } from "@/lib/learn-api";
-import { renderInSite } from "@/test/learn-site";
+import { describeBothLooks, renderInSite } from "@/test/learn-site";
 import enMessages from "../../../messages/en.json";
 
 const notifications = vi.hoisted(() => ({ learnNotifications: vi.fn() }));
@@ -33,6 +35,10 @@ vi.mock("next/navigation", () => ({
  *  - the footer never advertises what the client HASN'T configured. A public page that says
  *    "contact details haven't been added yet" tells every visitor the shop is unfinished.
  */
+
+/** The site's header and footer, in the look the test is running for. */
+const Header = () => (useLearnLook() === "new" ? <LearnHeader /> : <SiteHeader />);
+const Footer = () => (useLearnLook() === "new" ? <LearnFooter /> : <SiteFooter />);
 
 function renderButton(whatsapp: string) {
   renderInSite(<SiteWhatsappButton />, { site: { contact: { whatsapp } } });
@@ -116,9 +122,9 @@ describe("useRequestCodeHref", () => {
   });
 });
 
-describe("SiteFooter", () => {
+describeBothLooks("the footer", () => {
   it("lists only the contact channels the client filled in", () => {
-    renderInSite(<SiteFooter />, {
+    renderInSite(<Footer />, {
       site: { contact: { email: "hello@noor.test", phone: "", whatsapp: "" } },
     });
 
@@ -127,7 +133,7 @@ describe("SiteFooter", () => {
   });
 
   it("says nothing about missing contact details when none are configured", () => {
-    renderInSite(<SiteFooter />);
+    renderInSite(<Footer />);
 
     // The whole column disappears rather than announcing the gap to every visitor.
     expect(screen.queryByText(/haven't been added/i)).toBeNull();
@@ -137,7 +143,7 @@ describe("SiteFooter", () => {
   });
 
   it("credits the platform with a real link", () => {
-    renderInSite(<SiteFooter />);
+    renderInSite(<Footer />);
 
     expect(screen.getByRole("link", { name: "Acadmyq" })).toHaveAttribute(
       "href",
@@ -146,19 +152,19 @@ describe("SiteFooter", () => {
   });
 
   it("only promises payment confirmation when checkout is actually open", () => {
-    renderInSite(<SiteFooter />, { commerce: { checkout: true, paid: true } });
+    renderInSite(<Footer />, { commerce: { checkout: true, paid: true } });
     expect(screen.getByText(/Payments are confirmed by Noor/)).toBeInTheDocument();
   });
 
   it("omits the payment note on a site that sells nothing online", () => {
-    renderInSite(<SiteFooter />);
+    renderInSite(<Footer />);
     expect(screen.queryByText(/Payments are confirmed/)).toBeNull();
   });
 
   // The Blog link (docs/lms/12) turns on the published-post count that rides the site document, so
   // a client who never wrote an article never shows a link to an empty page.
   it("links the blog only once a post is published", () => {
-    renderInSite(<SiteFooter />, {
+    renderInSite(<Footer />, {
       value: { stats: { courses: 0, lessons: 0, learners: 0, certificates: 0, posts: 2 } },
     });
     expect(screen.getByRole("link", { name: enMessages.learn.nav.blog })).toHaveAttribute(
@@ -168,18 +174,18 @@ describe("SiteFooter", () => {
   });
 
   it("hides the blog link from a client with no published posts", () => {
-    renderInSite(<SiteFooter />);
+    renderInSite(<Footer />);
     expect(screen.queryByRole("link", { name: enMessages.learn.nav.blog })).toBeNull();
   });
 });
 
-describe("an order that moved", () => {
+describeBothLooks("an order that moved", () => {
   const LEARNER = { id: "l1", full_name: "Mona Ahmed", email: "mona@example.com", phone: null };
   const NEW = enMessages.learn.orders.noticesTitle;
 
   it("is marked on the account button before the menu is opened, and clears once read", async () => {
     notifications.learnNotifications.mockResolvedValue({ notifications: [], unread: 2 });
-    renderInSite(<SiteHeader />, { value: { learner: LEARNER } });
+    renderInSite(<Header />, { value: { learner: LEARNER } });
 
     expect(await screen.findByRole("button", { name: new RegExp(NEW) })).toBeInTheDocument();
 
@@ -190,7 +196,7 @@ describe("an order that moved", () => {
 
   it("marks nothing when there is no news", async () => {
     notifications.learnNotifications.mockResolvedValue({ notifications: [], unread: 0 });
-    renderInSite(<SiteHeader />, { value: { learner: LEARNER } });
+    renderInSite(<Header />, { value: { learner: LEARNER } });
 
     await vi.waitFor(() => expect(notifications.learnNotifications).toHaveBeenCalled());
     expect(screen.queryByText(NEW)).not.toBeInTheDocument();

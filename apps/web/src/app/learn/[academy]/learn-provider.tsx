@@ -23,6 +23,7 @@ import {
   SiteHeader,
   SiteWhatsappButton,
 } from "@/components/learn/site-chrome";
+import { LearnFrame } from "@/components/learn/new/frame";
 import { useSitePreview } from "@/components/learn/preview-bridge";
 import { SiteTheme } from "@/components/learn/theme";
 import { SiteModal } from "@/components/learn/site-modal";
@@ -196,30 +197,34 @@ export function LearnProvider({
 
   return (
     <LearnContext.Provider value={value}>
-      <SiteTheme color={site.brand.color}>
-        {bare ? (
-          <main className="min-h-screen">{children}</main>
-        ) : (
-          <div className="flex min-h-screen flex-col">
-            <SiteHeader />
-            {/* Said once, above every page: the visitor who came to buy learns why there is no
-                Buy button, and a learner who already has courses learns they can still sign in. */}
-            {lapsed && (
-              <p
-                role="status"
-                className="bg-muted text-muted-foreground border-b px-4 py-2.5 text-center text-sm"
-              >
-                {t("lapsed.banner")}
-              </p>
-            )}
-            <main className="flex-1">{children}</main>
-            <SiteFooter />
-            {/* Everywhere but the player: a floating CTA over a lesson video is exactly the kind of
-                chrome the bare branch exists to remove. */}
-            <SiteWhatsappButton />
-          </div>
-        )}
-      </SiteTheme>
+      {look === "new" ? (
+        <LearnFrame bare={bare}>{children}</LearnFrame>
+      ) : (
+        <SiteTheme color={site.brand.color}>
+          {bare ? (
+            <main className="min-h-screen">{children}</main>
+          ) : (
+            <div className="flex min-h-screen flex-col">
+              <SiteHeader />
+              {/* Said once, above every page: the visitor who came to buy learns why there is no
+                  Buy button, and a learner who already has courses learns they can still sign in. */}
+              {lapsed && (
+                <p
+                  role="status"
+                  className="bg-muted text-muted-foreground border-b px-4 py-2.5 text-center text-sm"
+                >
+                  {t("lapsed.banner")}
+                </p>
+              )}
+              <main className="flex-1">{children}</main>
+              <SiteFooter />
+              {/* Everywhere but the player: a floating CTA over a lesson video is exactly the kind of
+                  chrome the bare branch exists to remove. */}
+              <SiteWhatsappButton />
+            </div>
+          )}
+        </SiteTheme>
+      )}
 
       {authMode !== null && (
         <SiteModal

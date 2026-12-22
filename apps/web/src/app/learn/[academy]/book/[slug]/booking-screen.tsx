@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
-import { fieldClass, submitClass } from "@/components/learn/auth-forms";
+import { useFormClasses } from "@/components/learn/auth-forms";
 import { useLearn } from "@/components/learn/context";
 import { Container, CtaButton, PageHero } from "@/components/learn/sections";
 import { whatsappHref } from "@/components/learn/site-chrome";
@@ -57,6 +57,7 @@ export function BookingScreen({
   const tLearn = useTranslations("learn");
   const { academy, site, siteName, learner } = useLearn();
   const uid = useId();
+  const { field: fieldClass, submit: submitClass } = useFormClasses();
 
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");

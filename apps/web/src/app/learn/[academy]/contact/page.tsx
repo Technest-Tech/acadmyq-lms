@@ -5,7 +5,8 @@ import type { LucideIcon } from "lucide-react";
 import { notFound } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useState, type ComponentType } from "react";
-import { useLearn } from "@/components/learn/context";
+import { useFormClasses } from "@/components/learn/auth-forms";
+import { useLearn, useLearnLook } from "@/components/learn/context";
 import {
   Container,
   CtaButton,
@@ -16,6 +17,7 @@ import {
 import { useSocialLinks, whatsappHref } from "@/components/learn/site-chrome";
 import { WhatsappIcon } from "@/components/learn/social-icons";
 import { learnCatalog, type LearnCourseCard } from "@/lib/learn-api";
+import { cn } from "@/lib/utils";
 
 /**
  * How to reach the academy (docs/lms/09 §7).
@@ -35,6 +37,7 @@ export default function ContactPage() {
   const t = useTranslations("learn");
   const { academy, site, siteName, commerce, openRedeem } = useLearn();
   const socials = useSocialLinks();
+  const look = useLearnLook();
 
   if (!site.pages.contact) notFound();
 
@@ -88,7 +91,7 @@ export default function ContactPage() {
 
       <Section>
         {channels.length > 0 ? (
-          <ul className="grid gap-5 sm:grid-cols-2">
+          <ul className={cn("grid gap-5 sm:grid-cols-2", look === "new" && "grid-cols-1")}>
             {channels.map(({ Icon, label, value, href }) => {
               const body = (
                 <>
@@ -209,6 +212,8 @@ function AskAboutCourse() {
   const { academy, site, siteName } = useLearn();
   const [courses, setCourses] = useState<LearnCourseCard[] | null>(null);
   const [slug, setSlug] = useState("");
+  const look = useLearnLook();
+  const form = useFormClasses();
 
   useEffect(() => {
     learnCatalog(academy)
@@ -244,7 +249,11 @@ function AskAboutCourse() {
               value={slug}
               onChange={(e) => setSlug(e.target.value)}
               disabled={courses === null}
-              className="border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-11 w-full rounded-xl border px-3.5 text-sm outline-none transition-shadow focus-visible:ring-4 disabled:opacity-60"
+              className={
+                look === "new"
+                  ? form.field
+                  : "border-input bg-background focus-visible:border-ring focus-visible:ring-ring/50 h-11 w-full rounded-xl border px-3.5 text-sm outline-none transition-shadow focus-visible:ring-4 disabled:opacity-60"
+              }
             >
               <option value="">
                 {courses === null

@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Suspense, useState, type FormEvent } from "react";
-import { AuthShell, fieldClass } from "@/components/learn/auth-forms";
-import { useLearn, useLearnHref } from "@/components/learn/context";
+import { AuthShell, useFormClasses } from "@/components/learn/auth-forms";
+import { useLearn, useLearnHref, useLearnLook } from "@/components/learn/context";
 import { learnError } from "@/components/learn/learn-errors";
 import { AlertBanner } from "@/components/ui/alert";
 import { learnResetPassword } from "@/lib/learn-api";
@@ -27,6 +27,8 @@ export default function ResetPasswordPage() {
 function ResetPasswordForm() {
   const t = useTranslations("learn");
   const href = useLearnHref();
+  const look = useLearnLook();
+  const form = useFormClasses();
   const { academy } = useLearn();
   const params = useSearchParams();
   const token = params.get("token") ?? "";
@@ -93,7 +95,7 @@ function ResetPasswordForm() {
       <form onSubmit={submit} className="space-y-3.5">
         {error && <AlertBanner variant="error" message={error} />}
         <input
-          className={fieldClass}
+          className={form.field}
           type="password"
           required
           minLength={8}
@@ -103,7 +105,7 @@ function ResetPasswordForm() {
           onChange={(e) => setPassword(e.target.value)}
         />
         <input
-          className={fieldClass}
+          className={form.field}
           type="password"
           required
           autoComplete="new-password"
@@ -115,7 +117,11 @@ function ResetPasswordForm() {
         <button
           type="submit"
           disabled={busy || password.length < 8 || mismatch}
-          className="bg-primary text-primary-foreground inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all disabled:opacity-60"
+          className={
+            look === "new"
+              ? form.submit
+              : "bg-primary text-primary-foreground inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all disabled:opacity-60"
+          }
         >
           {busy ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />

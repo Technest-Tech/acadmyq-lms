@@ -4,7 +4,7 @@ import { bookingWhatsappHref } from "@/components/courses/bookings-manager";
 import { BookingBand } from "@/components/learn/booking-band";
 import { useHeroCta } from "@/components/learn/storefront";
 import { LearnApiError, type LearnBookingForm, type LearnSiteBooking } from "@/lib/learn-api";
-import { renderInSite } from "@/test/learn-site";
+import { describeBothLooks, renderInSite } from "@/test/learn-site";
 import { BookingScreen } from "./booking-screen";
 
 /**
@@ -57,7 +57,7 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
-describe("BookingScreen", () => {
+describeBothLooks("BookingScreen", () => {
   it("asks only what the form asks, under the client's own name", () => {
     renderInSite(
       <BookingScreen
@@ -164,7 +164,7 @@ function HeroProbe() {
   );
 }
 
-describe("booking on the storefront", () => {
+describeBothLooks("booking on the storefront", () => {
   it("puts the form in the hero under its own name when the client chose it", () => {
     renderInSite(<HeroProbe />, {
       site: { hero: { primary_cta: "booking" } },

@@ -4,8 +4,8 @@ import { CheckCircle2, Loader2, Mail } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState, type FormEvent } from "react";
-import { AuthShell, fieldClass } from "@/components/learn/auth-forms";
-import { useLearn, useLearnHref } from "@/components/learn/context";
+import { AuthShell, useFormClasses } from "@/components/learn/auth-forms";
+import { useLearn, useLearnHref, useLearnLook } from "@/components/learn/context";
 import { learnError } from "@/components/learn/learn-errors";
 import { AlertBanner } from "@/components/ui/alert";
 import { LearnApiError, learnErrorCode, learnForgotPassword } from "@/lib/learn-api";
@@ -21,6 +21,8 @@ import { LearnApiError, learnErrorCode, learnForgotPassword } from "@/lib/learn-
 export default function ForgotPasswordPage() {
   const t = useTranslations("learn");
   const href = useLearnHref();
+  const look = useLearnLook();
+  const form = useFormClasses();
   const { academy, siteName } = useLearn();
 
   const [email, setEmail] = useState("");
@@ -64,7 +66,7 @@ export default function ForgotPasswordPage() {
       <form onSubmit={submit} className="space-y-3.5">
         {error && <AlertBanner variant="error" message={error} />}
         <input
-          className={fieldClass}
+          className={form.field}
           type="email"
           required
           dir="ltr"
@@ -76,7 +78,11 @@ export default function ForgotPasswordPage() {
         <button
           type="submit"
           disabled={busy || email.trim() === ""}
-          className="bg-primary text-primary-foreground inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all disabled:opacity-60"
+          className={
+            look === "new"
+              ? form.submit
+              : "bg-primary text-primary-foreground inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold transition-all disabled:opacity-60"
+          }
         >
           {busy ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />

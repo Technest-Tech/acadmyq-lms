@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LearnApiError, type LearnRedeemResult } from "@/lib/learn-api";
-import { renderInSite } from "@/test/learn-site";
+import { describeBothLooks, renderInSite } from "@/test/learn-site";
 import arMessages from "../../../messages/ar.json";
 import enMessages from "../../../messages/en.json";
 import { AuthForm, RedeemForm, redeemBanner } from "./auth-forms";
@@ -53,7 +53,7 @@ beforeEach(() => {
   api.learnLogin.mockReset();
 });
 
-describe("RedeemForm", () => {
+describeBothLooks("RedeemForm", () => {
   it("lists what the code unlocked", async () => {
     api.learnRedeem.mockResolvedValue(result());
 
@@ -177,7 +177,7 @@ describe("redeemBanner", () => {
 });
 
 // ── an account (V1-08): a refusal says which thing is wrong and what to do about it ──
-describe("AuthForm refusals", () => {
+describeBothLooks("AuthForm refusals", () => {
   const AUTH_AR = arMessages.learn.auth;
 
   function fill(mode: "login" | "register") {
@@ -256,7 +256,7 @@ describe("AuthForm refusals", () => {
 });
 
 // ── a lapsed site (V1-07): learners keep signing in, nobody new gets in, and the site says why ──
-describe("the forms on a lapsed site", () => {
+describeBothLooks("the forms on a lapsed site", () => {
   const lapsedRefusal = () =>
     new LearnApiError(422, "This site is not taking new sign-ups or orders right now.", {
       code: "site_lapsed",

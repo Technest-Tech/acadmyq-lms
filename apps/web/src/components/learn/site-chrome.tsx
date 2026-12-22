@@ -90,12 +90,13 @@ export function SiteLogo({
   );
 }
 
-interface NavItem {
+export interface NavItem {
   href: string;
   label: string;
 }
 
-function useNavItems(): NavItem[] {
+/** The site's menu, for the header, the footer and the phone menu of both looks. */
+export function useNavItems(): NavItem[] {
   const t = useTranslations("learn.nav");
   const { academy, site, commerce, stats } = useLearn();
   const base = `/learn/${academy}`;
@@ -333,14 +334,10 @@ export function SiteHeader() {
   );
 }
 
-function AccountMenu({ onLogout }: { onLogout: () => void }) {
-  const t = useTranslations("learn");
+/** How many order notices the signed-in learner has not read. 0 for a visitor. */
+export function useUnreadNotices(): number {
   const { academy, learner } = useLearn();
-  const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
-  const pathname = usePathname();
-
-  useEffect(() => setOpen(false), [pathname]);
 
   // The one place the learner is told an order moved without opening it. Fetched once per mount
   // rather than polled: an order decision is minutes-to-hours work, not a live feed.
@@ -357,6 +354,18 @@ function AccountMenu({ onLogout }: { onLogout: () => void }) {
     window.addEventListener(LEARN_NOTIFICATIONS_READ_EVENT, clear);
     return () => window.removeEventListener(LEARN_NOTIFICATIONS_READ_EVENT, clear);
   }, []);
+
+  return learner ? unread : 0;
+}
+
+function AccountMenu({ onLogout }: { onLogout: () => void }) {
+  const t = useTranslations("learn");
+  const { academy, learner } = useLearn();
+  const [open, setOpen] = useState(false);
+  const unread = useUnreadNotices();
+  const pathname = usePathname();
+
+  useEffect(() => setOpen(false), [pathname]);
 
   if (!learner) return null;
   const first = learner.full_name.trim().split(/\s+/)[0] ?? "";
@@ -562,6 +571,58 @@ export function useSocialLinks(): {
     }));
 }
 
+export interface SiteContactRow {
+  Icon: ComponentType<{ className?: string }>;
+  text: string;
+  href: string | null;
+}
+
+/**
+ * What the footer says, whichever look draws it: the trainer's note, only the contact details they
+ * filled in, the name the buyer deals with, and the policy pages (which are never dead links).
+ */
+export function useFooterFacts(): {
+  note: string;
+  legalName: string;
+  contactRows: SiteContactRow[];
+  legalLinks: { doc: "terms" | "refund" | "privacy"; label: string }[];
+} {
+  const t = useTranslations("learn");
+  const { site, siteName } = useLearn();
+  const { contact } = site;
+
+  return {
+    note: site.footer.note || site.brand.tagline || t("footer.description", { name: siteName }),
+    legalName: site.legal?.business_name?.trim() || siteName,
+    contactRows: [
+      contact.email && {
+        Icon: Mail,
+        text: contact.email,
+        href: `mailto:${contact.email}`,
+      },
+      contact.phone && {
+        Icon: Phone,
+        text: contact.phone,
+        href: `tel:${contact.phone.replace(/[^\d+]/g, "")}`,
+      },
+      contact.whatsapp && {
+        Icon: WhatsappIcon,
+        text: contact.whatsapp,
+        href: whatsappHref(contact.whatsapp),
+      },
+      contact.address && { Icon: MapPin, text: contact.address, href: null },
+      contact.hours && { Icon: Clock, text: contact.hours, href: null },
+    ].filter(Boolean) as SiteContactRow[],
+    legalLinks:
+      site.legal?.show === false
+        ? []
+        : (["terms", "refund", "privacy"] as const).map((doc) => ({
+            doc,
+            label: t(`legal.${doc}.title`),
+          })),
+  };
+}
+
 /**
  * The site's closing frame (docs/lms/09 §10).
  *
@@ -578,45 +639,7 @@ export function SiteFooter() {
   const { site, siteName, academy, commerce, learner, openRedeem } = useLearn();
   const items = useNavItems();
   const socials = useSocialLinks();
-  const { contact } = site;
-  const footerNote =
-    site.footer.note ||
-    site.brand.tagline ||
-    t("footer.description", { name: siteName });
-  const legalName = site.legal?.business_name?.trim() || siteName;
-
-  const contactRows = [
-    contact.email && {
-      Icon: Mail,
-      text: contact.email,
-      href: `mailto:${contact.email}`,
-    },
-    contact.phone && {
-      Icon: Phone,
-      text: contact.phone,
-      href: `tel:${contact.phone.replace(/[^\d+]/g, "")}`,
-    },
-    contact.whatsapp && {
-      Icon: WhatsappIcon,
-      text: contact.whatsapp,
-      href: whatsappHref(contact.whatsapp),
-    },
-    contact.address && { Icon: MapPin, text: contact.address, href: null },
-    contact.hours && { Icon: Clock, text: contact.hours, href: null },
-  ].filter(Boolean) as {
-    Icon: ComponentType<{ className?: string }>;
-    text: string;
-    href: string | null;
-  }[];
-
-  const legalLinks =
-    site.legal?.show === false
-      ? []
-      : ([
-          ["terms", t("legal.terms.title")],
-          ["refund", t("legal.refund.title")],
-          ["privacy", t("legal.privacy.title")],
-        ] as const);
+  const { note: footerNote, legalName, contactRows, legalLinks } = useFooterFacts();
 
   return (
     <footer id="site-footer" className="relative isolate mt-16 overflow-hidden rounded-t-[2rem] bg-[oklch(0.15_0.025_245)] text-white sm:mt-20 sm:rounded-t-[2.75rem]">
@@ -774,7 +797,7 @@ export function SiteFooter() {
             aria-label={t("footer.legalHeading")}
             className="flex flex-wrap justify-center gap-x-5 gap-y-2 border-t border-white/10 pt-6 text-xs text-white/45 sm:justify-start"
           >
-            {legalLinks.map(([doc, label]) => (
+            {legalLinks.map(({ doc, label }) => (
               <Link
                 key={doc}
                 href={`/learn/${academy}/legal/${doc}`}
