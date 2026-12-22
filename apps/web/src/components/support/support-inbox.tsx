@@ -327,8 +327,11 @@ function InboxRow({ row, showClient, onOpen }: { row: SupportRequestRow; showCli
   );
 }
 
-/** One request, the team's view: everything including internal notes, plus the moves. */
-function AdminRequestView({ id, inClientPage, onBack }: { id: string; inClientPage: boolean; onBack: () => void }) {
+/**
+ * One request, the team's view: everything including internal notes, plus the moves. Opened from the inbox,
+ * and from the client's own file.
+ */
+export function AdminRequestView({ id, inClientPage, onBack }: { id: string; inClientPage: boolean; onBack: () => void }) {
   const t = useTranslations("adminSupport");
   const ts = useTranslations("support");
   const locale = useLocale();
@@ -547,7 +550,7 @@ function AdminRequestView({ id, inClientPage, onBack }: { id: string; inClientPa
  * Log something onto a client's page on its behalf: a problem we fixed, a change we made, a request
  * it made by phone. It shows on the client's Support page as raised by the support team.
  */
-function LogRequestModal({
+export function LogRequestModal({
   open,
   academyId,
   academyName,

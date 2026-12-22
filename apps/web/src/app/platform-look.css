@@ -50,6 +50,13 @@ html[data-look="modern"][data-palette="platform"]:not([data-profile="centre"]) {
   --pf-avatar: #d8eceb;
   --pf-avatar-ink: #14675d;
   --pf-dot: #f35c66;
+  --pf-cell-line: #e9edf3; /* a table's lines and its head */
+  --pf-cell-head: #f7f9fc;
+  --pf-cell-head-ink: #647590;
+  --pf-meter: #ebeff5;
+  --pf-switch: #b7c3d3;
+  --pf-notice: #e7f4ef;
+  --pf-notice-ink: #285c56;
   --pf-cash: #103e42;
   --pf-cash-mut: #b0d9d6;
   --pf-cash-line: #69e5cb;
@@ -63,6 +70,12 @@ html[data-look="modern"][data-palette="platform"]:not([data-profile="centre"]) {
   --pf-green-ink: #067c65;
   --pf-orange: #fff2df;
   --pf-orange-ink: #ac590b;
+  --pf-picked: #f3f7ff;
+  --pf-danger: #fff5f5;
+  --pf-danger-line: #ffd5dc;
+  --pf-danger-ink: #bd2442;
+  --pf-danger-on: #ffe2e6;
+  --pf-danger-on-line: #ffb6c2;
   --pf-red: #ffebee;
   --pf-red-ink: #c33446;
   --pf-violet: #f1ebff;
@@ -168,6 +181,13 @@ html.dark[data-look="modern"][data-palette="platform"]:not([data-profile="centre
   --pf-ask-ink: #a5ebdd;
   --pf-avatar: #1f4a47;
   --pf-avatar-ink: #a5ebdd;
+  --pf-cell-line: #213438;
+  --pf-cell-head: #182a2d;
+  --pf-cell-head-ink: #9bb1b6;
+  --pf-meter: #26393e;
+  --pf-switch: #48616a;
+  --pf-notice: #17352f;
+  --pf-notice-ink: #a8dccf;
   --pf-cash: #103e42;
   --pf-veil: #02080999;
 
@@ -177,6 +197,12 @@ html.dark[data-look="modern"][data-palette="platform"]:not([data-profile="centre
   --pf-green-ink: #7fdfc4;
   --pf-orange: #43300f;
   --pf-orange-ink: #f3c07a;
+  --pf-picked: #163038;
+  --pf-danger: #3a1a21;
+  --pf-danger-line: #6b2f3b;
+  --pf-danger-ink: #ffa9b4;
+  --pf-danger-on: #4a1f28;
+  --pf-danger-on-line: #8a3f4d;
   --pf-red: #4a1f28;
   --pf-red-ink: #ffa9b4;
   --pf-violet: #332757;
@@ -223,6 +249,36 @@ html[data-look="modern"][data-palette="platform"] .bg-card.border[class*="rounde
   box-shadow: none;
 }
 
+/* The forms the panel shares with the rest of the system (a payment, an agreement, a ticket) in the design's dialog. */
+html[data-palette="platform"] [data-slot="modal-backdrop"] {
+  background: #091b3b63;
+}
+html[data-palette="platform"] [data-slot="modal-place"] {
+  align-items: center;
+  padding: 0;
+}
+html[data-palette="platform"] [data-slot="modal"] {
+  width: 93vw;
+  max-height: 90dvh;
+  border-radius: 18px;
+  box-shadow: 0 24px 80px #08193238;
+}
+html[data-palette="platform"] [data-slot="modal-head"] {
+  padding: 15px 22px;
+}
+html[data-palette="platform"] [data-slot="modal-head"] h2 {
+  font-size: 17px;
+  font-weight: 700;
+}
+html[data-palette="platform"] [data-slot="modal-foot"] {
+  padding: 15px 22px;
+  border-radius: 0 0 18px 18px;
+  background: var(--pf-surface);
+}
+/* Cancel first, then what the dialog is for, at the end of the line. */
+html[data-palette="platform"] [data-slot="modal-foot"] [data-slot="button"][data-variant="default"] {
+  order: 1;
+}
 html[data-look="modern"][data-palette="platform"] [data-slot="button"] {
   border-radius: 9px;
   font-weight: 500;
@@ -653,9 +709,13 @@ html[dir="ltr"] .pf-flip {
   border-color: var(--pf-accent-strong);
 }
 .pf-btn.pf-danger {
-  background: var(--pf-red);
-  border-color: color-mix(in srgb, var(--pf-red-ink) 25%, var(--pf-red));
-  color: var(--pf-red-ink);
+  background: var(--pf-danger);
+  border-color: var(--pf-danger-line);
+  color: var(--pf-danger-ink);
+}
+.pf-btn.pf-danger:hover:not(:disabled) {
+  background: var(--pf-danger-on);
+  border-color: var(--pf-danger-on-line);
 }
 .pf-link {
   gap: 5px;
@@ -812,7 +872,7 @@ html[dir="ltr"] .pf-flip {
   margin-bottom: 19px;
   border-bottom: 1px solid var(--pf-line);
 }
-.pf-tabs a {
+.pf-tabs :is(a, button) {
   min-height: 41px;
   padding: 6px 3px 13px;
   border-bottom: 3px solid transparent;
@@ -820,8 +880,8 @@ html[dir="ltr"] .pf-flip {
   font-size: 13px;
   font-weight: 500;
 }
-.pf-tabs a:hover,
-.pf-tabs a[aria-current] {
+.pf-tabs :is(a, button):hover,
+.pf-tabs :is(a, button)[aria-current] {
   border-color: var(--pf-accent);
   color: var(--pf-accent);
 }
@@ -1033,6 +1093,512 @@ html[dir="ltr"] .pf-flip {
   margin-inline-start: auto;
 }
 
+/* ── Lists: the tools over a table, the table, its pages ──────────────────────────────────── */
+
+.pf-tools,
+.pf-saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.pf-tools {
+  padding: 16px 19px;
+}
+.pf-tools.pf-plain {
+  padding: 10px 0;
+}
+.pf-tools .pf-select select {
+  min-height: 40px;
+}
+.pf-tools .pf-query {
+  min-width: 225px;
+}
+.pf-saved {
+  padding: 10px 18px;
+}
+.pf-saved + .pf-tools {
+  padding-top: 2px;
+}
+.pf-saved button {
+  padding: 6px 11px;
+  border: 1px solid var(--pf-line);
+  border-radius: 8px;
+  background: var(--pf-surface);
+  font-size: 12px;
+}
+.pf-saved button:hover {
+  background: var(--pf-hover);
+  color: var(--pf-hover-ink);
+}
+.pf-saved button[aria-pressed="true"] {
+  background: var(--pf-count-on);
+  color: #fff;
+}
+.pf-saved > span {
+  display: inline-flex;
+}
+.pf-saved > span > button:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+.pf-saved > span > button:last-child {
+  margin-inline-start: -1px;
+  padding-inline: 6px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  color: var(--pf-mut);
+}
+.pf-notice {
+  padding: 12px 16px;
+  border-radius: 9px;
+  background: var(--pf-notice);
+  color: var(--pf-notice-ink);
+  font-size: 12px;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+.pf-scroll {
+  overflow: auto;
+  border-radius: 12px;
+  scrollbar-width: thin;
+}
+.pf-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  text-align: start;
+  white-space: nowrap;
+}
+.pf-scroll th {
+  background: var(--pf-cell-head);
+  color: var(--pf-cell-head-ink);
+  font-size: 12px;
+  font-weight: 500;
+}
+.pf-scroll td:first-child {
+  font-weight: 500;
+}
+.pf-scroll td > small {
+  font-size: 11px;
+  font-weight: 400;
+}
+.pf-scroll td .pf-btn {
+  min-height: 34px;
+  font-size: 12px;
+}
+.pf-scroll tr[data-click] {
+  cursor: pointer;
+}
+.pf-scroll tr[data-click]:hover {
+  background: var(--pf-hover);
+  color: var(--pf-hover-ink);
+}
+.pf-scroll tr:focus-visible {
+  outline: 3px solid var(--pf-focus);
+  outline-offset: -3px;
+}
+.pf-end-col > svg {
+  color: var(--pf-faint);
+}
+.pf-paging {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 18px;
+  border-top: 1px solid var(--pf-line);
+  color: var(--pf-mut);
+  font-size: 12px;
+}
+.pf-paging > span:first-child {
+  margin-inline-end: auto;
+}
+.pf-ui input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  accent-color: var(--pf-accent);
+  vertical-align: middle;
+}
+.pf-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.pf-person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  text-align: start;
+}
+.pf-person > span:last-child {
+  min-width: 0;
+}
+.pf-person b {
+  display: block;
+  font-size: 13px;
+  font-weight: 550;
+}
+.pf-person small {
+  direction: ltr;
+  font-size: 11px;
+  text-align: end;
+}
+html[dir="ltr"] .pf-person small {
+  text-align: start;
+}
+.pf-person .pf-avatar {
+  overflow: hidden;
+}
+.pf-person .pf-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.pf-meter {
+  min-width: 89px;
+  direction: ltr;
+  text-align: right;
+}
+.pf-meter div {
+  overflow: hidden;
+  margin-top: 5px;
+  border-radius: 4px;
+  background: var(--pf-meter);
+}
+.pf-meter i {
+  display: block;
+  height: 5px;
+  background: #0d9b88;
+}
+.pf-meter i[data-level="near"] {
+  background: #ed9c38;
+}
+.pf-meter i[data-level="full"] {
+  background: #dc475b;
+}
+
+/* ── ملف العميل ────────────────────────────────────────────────────────────────────────────── */
+
+.pf-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.pf-metric {
+  display: flex !important;
+  flex-direction: column;
+  align-items: stretch !important;
+  justify-content: space-between !important;
+  gap: 8px;
+  min-width: 0;
+  padding: 17px 19px;
+  border: 1px solid var(--pf-line);
+  border-radius: 15px;
+  background: var(--pf-surface);
+  text-align: start;
+  white-space: normal !important;
+}
+.pf-metric:is(a, button):hover:not(:disabled) {
+  border-color: #92beb6;
+  background: var(--pf-hover);
+}
+.pf-metric > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--pf-nav);
+  font-size: 13px;
+  font-weight: 500;
+}
+.pf-metric .pf-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+.pf-metric strong {
+  font-size: 21px;
+  letter-spacing: -0.6px;
+  line-height: 1.35;
+}
+.pf-metric strong .pf-soon,
+.pf-detail > b .pf-soon {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 7px;
+  background: var(--pf-count);
+  color: var(--pf-count-ink);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.pf-metric small {
+  font-size: 11.5px;
+}
+.pf-two {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 19px;
+}
+.pf-pad {
+  padding: 15px 21px 20px;
+}
+.pf-pad > .pf-warn,
+.pf-pad > .pf-explain {
+  margin-block: 8px;
+}
+.pf-pad .pf-detail {
+  padding-block: 13px;
+  overflow-wrap: anywhere;
+}
+.pf-detail > span:first-child small {
+  margin-top: 1px;
+  font-size: 11px;
+}
+.pf-detail > b .pf-tag + .pf-tag {
+  margin-inline-start: 5px;
+}
+.pf-detail .pf-btn {
+  min-height: 33px;
+  padding: 5px 12px;
+  font-size: 12px;
+}
+.pf-detail > :is(.pf-btn, .pf-switch, .pf-acts):nth-child(2) {
+  margin-inline-start: auto;
+}
+.pf-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+.pf-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 19px 22px;
+  font-size: 12.5px;
+}
+.pf-identity .pf-person b {
+  font-size: 16px;
+}
+.pf-identity .pf-avatar {
+  width: 48px;
+  height: 48px;
+}
+.pf-identity .pf-person a {
+  color: inherit;
+}
+.pf-identity .pf-person a:hover {
+  text-decoration: underline;
+}
+.pf-switch {
+  width: 42px;
+  height: 23px;
+  padding: 3px;
+  border-radius: 20px;
+  background: var(--pf-switch);
+  justify-content: flex-start !important;
+}
+.pf-switch i {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #fff;
+}
+.pf-switch[aria-checked="true"] {
+  background: var(--pf-accent);
+  justify-content: flex-end !important;
+}
+.pf-log {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 21px;
+  border-top: 1px solid var(--pf-cell-line);
+  overflow-wrap: anywhere;
+}
+.pf-log > div {
+  flex: 1;
+  min-width: 0;
+}
+.pf-log b {
+  font-size: 13px;
+  font-weight: 500;
+}
+.pf-log small {
+  margin-top: 2px;
+  font-size: 11.5px;
+}
+.pf-group {
+  margin: 14px 0 2px;
+  color: var(--pf-mut);
+  font-size: 12px;
+  font-weight: 600;
+}
+.pf-service + div > .pf-group:first-child,
+section > div:first-child > .pf-group:first-child {
+  margin-top: 2px;
+}
+/* A name and what it does, then its switch: the text wraps, the switch stays at the end of the line. */
+.pf-detail:has(> .pf-switch, > .pf-small-input) {
+  flex-wrap: nowrap;
+}
+.pf-detail:has(> .pf-switch) > span:first-child,
+.pf-detail:has(> .pf-small-input) > span:first-child {
+  min-width: 0;
+}
+.pf-detail > .pf-switch,
+.pf-detail > .pf-small-input {
+  flex: none;
+}
+.pf-fold {
+  margin-top: 14px;
+  border-top: 1px solid var(--pf-line-soft);
+}
+.pf-fold summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 0;
+  color: var(--pf-mut);
+  font-size: 12px;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+.pf-fold summary::-webkit-details-marker {
+  display: none;
+}
+.pf-fold summary small {
+  margin-top: 1px;
+  font-weight: 400;
+}
+.pf-fold[open] summary svg {
+  transform: rotate(180deg);
+}
+.pf-service {
+  margin-top: 18px;
+  font-size: 14px;
+  font-weight: 700;
+}
+section:first-child > .pf-service {
+  margin-top: 0;
+}
+.pf-small-input {
+  width: 104px;
+  margin-inline-start: auto;
+  padding: 6px 10px;
+  border: 1px solid var(--pf-control-line);
+  border-radius: 8px;
+  background: var(--pf-surface);
+  color: var(--pf-ink);
+  font-size: 12.5px;
+}
+.pf-savebar {
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--pf-line);
+  border-radius: 10px;
+  background: var(--pf-surface);
+  box-shadow: 0 6px 20px rgb(23 45 57 / 12%);
+}
+.pf-savebar > span {
+  margin-inline-end: auto;
+  color: var(--pf-mut);
+  font-size: 12px;
+}
+.pf-more-row {
+  padding: 14px 21px;
+  border-top: 1px solid var(--pf-cell-line);
+}
+.pf-locked {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.pf-back {
+  align-self: flex-start;
+  font-size: 13px;
+}
+.pf-dialog.pf-wide {
+  width: min(700px, 95vw);
+}
+
+/* ── إضافة عميل: the steps and the choices ─────────────────────────────────────────────────── */
+
+.pf-steps {
+  display: flex;
+  gap: 10px;
+  padding: 15px 23px 0;
+}
+.pf-steps > * {
+  flex: 1;
+  justify-content: flex-start;
+  padding: 5px;
+  border-bottom: 3px solid var(--pf-line);
+  color: var(--pf-mut);
+  font-size: 12px;
+}
+.pf-steps > [data-done="true"] {
+  border-color: var(--pf-accent);
+  color: var(--pf-accent);
+}
+.pf-option {
+  justify-content: flex-start !important;
+  width: 100%;
+  padding: 11px 14px;
+  border: 1px solid var(--pf-line);
+  border-radius: 10px;
+  text-align: start;
+  white-space: normal !important;
+}
+.pf-option:hover {
+  background: var(--pf-hover);
+  border-color: #92beb6;
+}
+.pf-option[aria-checked="true"],
+.pf-option[aria-pressed="true"] {
+  background: var(--pf-picked);
+  border-color: var(--pf-accent);
+  color: var(--pf-accent);
+}
+.pf-option > svg:last-child {
+  margin-inline-start: auto;
+}
+.pf-tick {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.pf-field > small {
+  font-weight: 400;
+}
+.pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
+  direction: ltr;
+}
+html[dir="rtl"] .pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
+  text-align: right;
+}
+.pf-field textarea {
+  resize: vertical;
+}
+
 /* ── Dialogs: a card in the middle, or a drawer from the far side ──────────────────────────── */
 
 .pf-dialog {
@@ -1158,9 +1724,6 @@ html[dir="ltr"] .pf-flip {
   border-top: 1px solid var(--pf-line-soft);
   font-size: 12.5px;
 }
-.pf-detail:first-child {
-  border-top: 0;
-}
 .pf-detail > span:first-child {
   color: var(--pf-mut);
 }
@@ -1191,6 +1754,9 @@ html[dir="ltr"] .pf-flip {
   min-width: 0;
   background: transparent;
   color: var(--pf-ink);
+}
+.pf-query input::placeholder {
+  color: #6e7d94;
 }
 .pf-ui .pf-query input:focus-visible {
   outline: 0;
@@ -1319,6 +1885,24 @@ html[dir="ltr"] .pf-flip {
     min-width: 92px;
     font-size: 11px;
   }
+  .pf-metric {
+    padding: 14px;
+  }
+  .pf-metric > span {
+    gap: 7px;
+    font-size: 12px;
+  }
+  .pf-metric strong {
+    font-size: 18px;
+  }
+  .pf-metrics,
+  .pf-two {
+    gap: 13px;
+  }
+  .pf-log {
+    gap: 9px;
+    padding-inline: 16px;
+  }
 }
 /* The row's uneven sides live in ranges that never meet the phone's even ones: the build gives an uneven
    logical padding a heavier selector than an even one, so it could not be undone lower down. */
@@ -1343,8 +1927,55 @@ html[dir="ltr"] .pf-flip {
     width: 32px;
     height: 32px;
   }
+  .pf-scroll :is(td, th) {
+    padding: 12px 8px;
+    font-size: 11.5px;
+  }
+  .pf-scroll td.pf-end-col {
+    padding-inline: 3px;
+  }
+  .pf-meter {
+    min-width: 70px;
+  }
+  .pf-person b {
+    font-size: 12px;
+  }
+  .pf-person small {
+    font-size: 10px;
+  }
+}
+/* A table's own lines and spaces: on a phone its rows are cards, which take none of this. */
+@media (min-width: 751px) {
+  .pf-scroll :is(td, th) {
+    border-bottom: 1px solid var(--pf-cell-line);
+    text-align: start;
+  }
+  .pf-scroll tbody tr:last-child td {
+    border-bottom: none;
+  }
+  .pf-end-col span {
+    display: none;
+  }
+}
+@media (min-width: 1171px) {
+  .pf-scroll :is(td, th) {
+    padding: 13px 17px;
+  }
 }
 @media (max-width: 930px) {
+  .pf-metric {
+    padding: 12px;
+  }
+  .pf-metric > span {
+    font-size: 11.5px;
+  }
+  .pf-metric .pf-badge {
+    width: 27px;
+    height: 27px;
+  }
+  .pf-two {
+    grid-template-columns: 1fr;
+  }
   .pf-shell {
     --pf-side: 235px;
   }
@@ -1455,7 +2086,7 @@ html[dir="ltr"] .pf-flip {
   .pf-tabs {
     gap: 5px 12px;
   }
-  .pf-tabs a {
+  .pf-tabs :is(a, button) {
     min-height: 43px;
     padding: 7px 3px;
     font-size: 11px;
@@ -1541,6 +2172,108 @@ html[dir="ltr"] .pf-flip {
   .pf-fields {
     padding: 16px;
   }
+  .pf-tools {
+    gap: 8px;
+    padding: 12px;
+  }
+  .pf-tools .pf-query {
+    flex-basis: 100%;
+    min-width: 140px;
+  }
+  .pf-saved {
+    padding: 8px;
+  }
+  .pf-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .pf-metric > span {
+    font-size: 12px;
+  }
+  .pf-metric strong {
+    font-size: 16px;
+  }
+  .pf-metric small {
+    font-size: 10px;
+  }
+  .pf-pad {
+    padding: 13px 16px;
+  }
+  .pf-identity .pf-person {
+    flex: 1;
+  }
+  .pf-identity .pf-grow {
+    display: none;
+  }
+  .pf-log {
+    flex-wrap: wrap;
+  }
+  /* A table's row becomes a card: its first cell across the top, the rest two by two under their names. */
+  .pf-scroll :is(table, tbody) {
+    display: block;
+  }
+  .pf-scroll thead {
+    display: none;
+  }
+  .pf-scroll tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px 15px;
+    border-bottom: 1px solid var(--pf-line);
+  }
+  .pf-scroll td {
+    display: flex;
+    flex-direction: column;
+    align-items: start;
+    gap: 2px;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .pf-scroll td:first-child {
+    grid-column: 1/-1;
+    margin-bottom: 3px;
+    font-weight: 600;
+  }
+  .pf-scroll td:not(:first-child, .pf-end-col)::before {
+    content: attr(data-col);
+    color: var(--pf-cell-head-ink);
+    font-size: 10.5px;
+  }
+  .pf-scroll td.pf-end-col {
+    grid-column: 2;
+    flex-direction: row;
+    align-items: center;
+    align-self: end;
+    justify-content: end;
+    gap: 4px;
+    color: var(--pf-accent);
+    font-size: 11px;
+  }
+  .pf-scroll td .pf-btn {
+    min-height: 36px;
+    white-space: normal;
+  }
+  .pf-scroll table[data-picks] td:first-child {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .pf-scroll table[data-picks] td:nth-child(2) {
+    grid-row: 1;
+    grid-column: 1/-1;
+    padding-inline-start: 35px;
+    pointer-events: none;
+  }
+  .pf-scroll table[data-picks] td:nth-child(2)::before {
+    display: none;
+  }
+  .pf-field textarea {
+    font-size: 14px;
+  }
 }
 @media (max-width: 510px) {
   .pf-page-head small {
@@ -1554,6 +2287,26 @@ html[dir="ltr"] .pf-flip {
   }
   .pf-foot {
     padding: 14px;
+  }
+  .pf-metric > span {
+    gap: 6px;
+    font-size: 11px;
+  }
+  .pf-metric .pf-badge {
+    width: 28px;
+    height: 28px;
+  }
+  .pf-tools .pf-select select {
+    font-size: 11.5px;
+  }
+  .pf-pad .pf-detail {
+    font-size: 12px;
+  }
+  .pf-identity {
+    padding: 14px;
+  }
+  .pf-identity .pf-person {
+    min-width: 100%;
   }
 }
 @media (max-width: 370px) {

@@ -34,6 +34,17 @@ export function dayText(day: string, locale: string, options: Intl.DateTimeForma
   );
 }
 
+/** The calendar day of a moment in the business's own timezone (Cairo); a plain day stays the day it is. */
+export function dayOf(moment: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(moment)) return moment;
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Cairo" }).format(new Date(moment));
+}
+
+/** "28 ديسمبر 2026", from a day or a moment; a dash without one. */
+export function longDay(moment: string | null | undefined, locale: string): string {
+  return moment ? dayText(dayOf(moment), locale, { day: "numeric", month: "long", year: "numeric" }) : "—";
+}
+
 /** The design's smooth line through a row of numbers, as an SVG path over a width × height box. */
 export function smoothPath(values: readonly number[], width = 100, height = 37): string {
   const max = Math.max(...values);

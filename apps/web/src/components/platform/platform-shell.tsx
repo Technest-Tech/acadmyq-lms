@@ -15,7 +15,7 @@ import { formatNumber } from "@/lib/money";
 import { roleLabel } from "@/lib/roles";
 import { AccountDialog } from "./account-dialog";
 import { Finder } from "./finder";
-import { locate, SECTION_GROUPS, sectionsFor, type VisibleSection } from "./nav";
+import { isClientFile, locate, SECTION_GROUPS, sectionsFor, type VisibleSection } from "./nav";
 import { PfDialog, PfSelect, PfSoon } from "./parts";
 import { PlatformDataProvider, usePlatformData } from "./platform-data";
 import { ProofReview } from "./proof-review";
@@ -249,7 +249,11 @@ function PlatformFrame({ children }: { children: ReactNode }) {
                 data-testid="scope"
                 value={effective}
                 disabled={!scoped}
-                onChange={(e) => setScope(e.target.value as Scope)}
+                onChange={(e) => {
+                  setScope(e.target.value as Scope);
+                  // One client's file has one scope: choosing another is asking for that scope's clients.
+                  if (isClientFile(pathname)) router.push("/admin/clients");
+                }}
               >
                 {SCOPES.map((value) => (
                   <option key={value} value={value}>

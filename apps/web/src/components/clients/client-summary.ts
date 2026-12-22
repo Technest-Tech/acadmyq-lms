@@ -1,5 +1,4 @@
 import type { AccountSummary, ClientDetail, FinanceInterval, ModuleCode, ModuleSubscription } from "@/lib/api";
-import { formatMoney } from "@/lib/money";
 import { numeralLocale } from "@/lib/numerals";
 import { daysUntil } from "@/lib/time";
 
@@ -60,26 +59,20 @@ export function initials(name: string): string {
     .toUpperCase();
 }
 
-/**
- * What a client pays, in words, from its account: "EGP 1,000 / month", "EGP 10,200 / year (15% off)".
- * Empty when it has no recurring line — the caller shows the agreement's name or a dash.
- */
-export function agreementPrice(
-  account: Pick<AccountSummary, "recurring"> | null | undefined,
-  locale: string,
-  per: (interval: NonNullable<AccountSummary["recurring"]>["interval"]) => string,
-): string {
-  const r = account?.recurring;
-  if (!r) return "";
-  return `${formatMoney({ amount: r.amount_minor, currency: r.currency }, locale, { trimZeroDecimals: true })} / ${per(r.interval)}`;
+export type RecurringAccount = Pick<AccountSummary, "recurring" | "cycles">;
+export type CyclePrice = NonNullable<AccountSummary["cycles"]>[number];
+
+/** All that a client pays again and again: its panel at 999 and WhatsApp at 300 are 1,299 a month. */
+export function cyclesOf(account: RecurringAccount | null | undefined): readonly CyclePrice[] {
+  if (account?.cycles !== undefined && account.cycles.length > 0) return account.cycles;
+  return account?.recurring ? [account.recurring] : [];
 }
 
+const MONTHS: Record<FinanceInterval, number> = { MONTHLY: 1, QUARTERLY: 3, SEMI_ANNUAL: 6, YEARLY: 12 };
+
 /** The recurring price normalised to a month (for sorting by revenue). */
-export function monthlyOf(account: Pick<AccountSummary, "recurring"> | null | undefined): number {
-  const r = account?.recurring;
-  if (!r) return 0;
-  const months = { MONTHLY: 1, QUARTERLY: 3, SEMI_ANNUAL: 6, YEARLY: 12 }[r.interval] ?? 1;
-  return r.amount_minor / months;
+export function monthlyOf(account: RecurringAccount | null | undefined): number {
+  return cyclesOf(account).reduce((sum, line) => sum + line.amount_minor / (MONTHS[line.interval] ?? 1), 0);
 }
 
 /** What the clients on one billing cycle pay, per currency — never added across currencies. */
@@ -97,7 +90,7 @@ export interface PlanTotals {
  * still adds up to the rows the card opens.
  */
 export function planTotals(
-  clients: readonly { status: string; account?: Pick<AccountSummary, "recurring"> | null }[],
+  clients: readonly { status: string; account?: RecurringAccount | null }[],
 ): Record<FinanceInterval, PlanTotals> {
   const empty = (): PlanTotals => ({ clients: 0, suspended: 0, perCycle: {}, perMonth: {} });
   const out: Record<FinanceInterval, PlanTotals> = {
@@ -107,16 +100,18 @@ export function planTotals(
     YEARLY: empty(),
   };
   for (const c of clients) {
-    const r = c.account?.recurring;
-    if (!r) continue;
-    const bucket = out[r.interval];
+    const lines = cyclesOf(c.account);
     if (c.status === "SUSPENDED") {
-      bucket.suspended += 1;
+      // Once, whatever it paid: it is a client that stopped, not a line.
+      if (lines[0] !== undefined) out[lines[0].interval].suspended += 1;
       continue;
     }
-    bucket.clients += 1;
-    bucket.perCycle[r.currency] = (bucket.perCycle[r.currency] ?? 0) + r.amount_minor;
-    bucket.perMonth[r.currency] = (bucket.perMonth[r.currency] ?? 0) + monthlyOf(c.account);
+    for (const interval of new Set(lines.map((line) => line.interval))) out[interval].clients += 1;
+    for (const line of lines) {
+      const bucket = out[line.interval];
+      bucket.perCycle[line.currency] = (bucket.perCycle[line.currency] ?? 0) + line.amount_minor;
+      bucket.perMonth[line.currency] = (bucket.perMonth[line.currency] ?? 0) + line.amount_minor / MONTHS[line.interval];
+    }
   }
   return out;
 }
@@ -276,39 +271,57 @@ export function fmtDate(
 export type ClientRecord = ClientDetail["client"];
 
 /**
- * The sections of the client page; `?tab=` on the URL names one so links can land on it.
+ * The tabs of a client's file; `?tab=` on the URL names one, so a link can land on it.
  *
- *   overview      what needs a decision, is it being used, the facts for a call
- *   subscription  what it holds (modules, trials) and pays — its account in the book
- *   features      the per-client switches, grouped by job, opt-in extras first
- *   connections   WhatsApp, the payment gateway, the domains
- *   support       the client's problems and change requests, and what we did for it
- *   deleted       everything the client deleted, and restoring what can come back
- *   settings      identity, owner login, danger zone
+ *   overview      what it pays, what is waiting, who runs it
+ *   services      what it holds, its limits, WhatsApp, its address and payment gateway, its features
+ *   subscription  the agreement, the paid period, what it owes and paid
+ *   support       its tickets, and what we did to its account
+ *   settings      its owner, its status, maintenance, what it deleted, deleting it
+ *   courses       only for a client that holds the course platform: its courses and learners
  */
-/** `lms` exists only for a client that holds the course platform; `tools` only for one that runs lessons. */
-export type ClientTab =
-  | "overview"
-  | "subscription"
-  | "features"
-  | "lms"
-  | "connections"
-  | "tools"
-  | "support"
-  | "deleted"
-  | "settings";
+export const CLIENT_TABS = ["overview", "services", "subscription", "support", "settings", "courses"] as const;
+export type ClientTab = (typeof CLIENT_TABS)[number];
 
-/** The eight-tab page's names, so a bookmark or an old link still lands in the right place. */
-export const LEGACY_CLIENT_TABS: Record<string, ClientTab> = {
-  modules: "subscription",
-  billing: "subscription",
-  payments: "connections",
-  whatsapp: "connections",
-  video: "connections",
+/** What opens INSIDE a tab, named by `?view=`: the big forms, each with its way back to the tab. */
+const VIEW_TAB = {
+  groups: "services",
+  gateway: "services",
+  domains: "services",
+  brand: "settings",
+  tools: "settings",
+  deleted: "settings",
+} as const satisfies Record<string, ClientTab>;
+export type ClientView = keyof typeof VIEW_TAB;
+
+/** The names the page's tabs had before, so an old link or bookmark still lands in the right place. */
+const OLD_TABS: Record<string, { tab: ClientTab; view?: ClientView }> = {
+  modules: { tab: "services" },
+  features: { tab: "services" },
+  connections: { tab: "services" },
+  whatsapp: { tab: "services" },
+  video: { tab: "services" },
+  payments: { tab: "services", view: "gateway" },
+  billing: { tab: "subscription" },
+  lms: { tab: "courses" },
+  tools: { tab: "settings", view: "tools" },
+  deleted: { tab: "settings", view: "deleted" },
 };
 
+/** Which tab, and what is open in it, an address asks for. Anything unknown is the overview. */
+export function clientPlace(tab: string | null, view: string | null): { tab: ClientTab; view: ClientView | null } {
+  const asked = tab ?? "";
+  const old = Object.hasOwn(OLD_TABS, asked) ? OLD_TABS[asked] : undefined;
+  if (old !== undefined) return { tab: old.tab, view: old.view ?? null };
+  const known = CLIENT_TABS.find((key) => key === asked) ?? "overview";
+  const open = view !== null && Object.hasOwn(VIEW_TAB, view) ? (view as ClientView) : null;
+  return { tab: known, view: open !== null && VIEW_TAB[open] === known ? open : null };
+}
+
 export function clientTabHref(clientId: string, tab: ClientTab): string {
-  return tab === "overview"
-    ? `/admin/clients/${clientId}`
-    : `/admin/clients/${clientId}?tab=${tab}`;
+  return tab === "overview" ? `/admin/clients/${clientId}` : `/admin/clients/${clientId}?tab=${tab}`;
+}
+
+export function clientViewHref(clientId: string, view: ClientView): string {
+  return `/admin/clients/${clientId}?tab=${VIEW_TAB[view]}&view=${view}`;
 }

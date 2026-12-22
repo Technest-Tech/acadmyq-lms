@@ -789,8 +789,27 @@ export function listDeletedClients(): Promise<{ clients: ClientDirectoryEntry[] 
  * Delete a client in a way that can be undone (academy.delete): it leaves the lists and nobody at
  * the client signs in, and every row stays until `restoreClient`.
  */
-export function trashClient(id: string): Promise<{ ok: boolean }> {
-  return apiFetch(`/api/admin/clients/${id}/trash`, { method: "POST" });
+export function trashClient(id: string, reason?: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/admin/clients/${id}/trash`, {
+    method: "POST",
+    ...(reason ? { body: JSON.stringify({ reason }) } : {}),
+  });
+}
+
+/** One thing the platform did to a client's account. */
+export interface ClientActivityRow {
+  id: string;
+  action: string;
+  /** Null for something the system did by itself. */
+  actor: string | null;
+  module: ModuleCode | null;
+  reason: string | null;
+  created_at: string;
+}
+
+/** What the platform did to this client's account, newest first. */
+export function getClientActivity(id: string, limit = 50): Promise<{ rows: ClientActivityRow[] }> {
+  return apiFetch(`/api/admin/clients/${id}/activity?limit=${limit}`);
 }
 
 /** Bring a deleted client back, on the status it had. */
@@ -1938,10 +1957,12 @@ export function getLmsActivity(
 export function setLmsLimits(
   id: string,
   limits: LmsLimits,
+  /** Kept in the client's activity log. */
+  reason?: string,
 ): Promise<{ ok: boolean } & LmsAcademyDetail> {
   return apiFetch(`/api/admin/lms/academies/${id}/limits`, {
     method: "POST",
-    body: JSON.stringify({ limits }),
+    body: JSON.stringify({ limits, ...(reason ? { reason } : {}) }),
   });
 }
 
@@ -6751,7 +6772,7 @@ export function getAcademyOwner(
  */
 export function updateAcademyOwner(
   academyId: string,
-  input: { email?: string; password?: string },
+  input: { full_name?: string; phone?: string | null; email?: string; password?: string },
 ): Promise<{ ok: boolean; changed: string[] }> {
   return apiFetch(`/api/admin/academies/${academyId}/owner`, {
     method: "PATCH",
@@ -11510,6 +11531,8 @@ export interface AccountSummary {
     interval: FinanceInterval;
     currency: string;
   } | null;
+  /** All that recurs, one figure per cycle and currency; `recurring` is only the line the agreement manages. */
+  cycles?: { interval: FinanceInterval; currency: string; amount_minor: number }[];
   next_due_on: string | null;
   next_due_minor: number | null;
   next_due_currency: string | null;

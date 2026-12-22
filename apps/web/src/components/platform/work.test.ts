@@ -17,7 +17,7 @@ import {
   usage,
   whatsappModule,
 } from "./testing";
-import { buildWork, clientsIn, collected, deptsOf, duesIn, filterWork, renewingThisWeek, type WorkSources } from "./work";
+import { buildWork, clientsIn, collected, deptsOf, duesIn, filterWork, type WorkSources } from "./work";
 
 const quran = client("q", { modules: [whatsappModule()] });
 const centre = client("c", { profile: "CENTRE" });
@@ -86,7 +86,6 @@ describe("the day's work: what is on it", () => {
     const work = buildWork(sources({ clients, dues: dues({ week }) }), "all", NOW);
 
     expect(work.map((item) => [item.kind, item.clientId])).toEqual([["renewal", "q"]]);
-    expect(renewingThisWeek(dues({ week }), clients, "all")).toBe(2);
   });
 
   it("leaves out a request that is waiting for the client, until the client writes again", () => {

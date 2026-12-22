@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Plus } from "lucide-react";
+import { ArrowRight, Check, Plus } from "lucide-react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useEffect, useState, type ReactNode } from "react";
@@ -8,7 +8,20 @@ import { useAuth } from "@/components/auth-provider";
 import { readStartScreen, saveStartScreen, type StartScreen } from "./start-screen";
 
 /** The top of a rebuilt page: its name, one line under it, and what the page is mostly for. */
-export function PageHead({ title, sub, start, newClient = false }: { title: string; sub: ReactNode; start?: StartScreen; newClient?: boolean }) {
+export function PageHead({
+  title,
+  sub,
+  start,
+  newClient = false,
+  back,
+}: {
+  title: string;
+  sub: ReactNode;
+  start?: StartScreen;
+  newClient?: boolean;
+  /** The list this page was opened from: «رجوع». */
+  back?: string;
+}) {
   const t = useTranslations("platform");
   const { can } = useAuth();
   const [opensOn, setOpensOn] = useState<StartScreen | null>(null);
@@ -41,6 +54,12 @@ export function PageHead({ title, sub, start, newClient = false }: { title: stri
               t("start.set")
             )}
           </button>
+        )}
+        {back !== undefined && (
+          <Link href={back} className="pf-btn" data-testid="back-to-list">
+            <ArrowRight size={17} className="pf-flip" aria-hidden />
+            {t("back")}
+          </Link>
         )}
         {newClient && can("academy.create") && (
           <Link href="/admin/clients/new" className="pf-btn pf-primary" data-testid="new-client">

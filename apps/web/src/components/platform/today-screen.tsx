@@ -19,12 +19,13 @@ import { useLocale, useTranslations } from "next-intl";
 import { useId, useMemo, useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { formatNumber } from "@/lib/money";
+import { clientRows, inPeriodTab } from "./clients";
 import { dayText, moneyParts, moneyText, smoothPath } from "./format";
 import { PageHead } from "./page-head";
 import { PfBadge, PfSelect, PfSoon } from "./parts";
 import { deskToday, usePlatformData, type SourceKey } from "./platform-data";
 import { belongsTo, SERVICE_SCOPES, type ServiceScope } from "./scope";
-import { buildWork, clientsIn, collected, deptsOf, duesIn, filterWork, renewingThisWeek, sumMoney, type WorkDept } from "./work";
+import { buildWork, clientsIn, collected, deptsOf, duesIn, filterWork, sumMoney, type WorkDept } from "./work";
 import { useWorkActions } from "./work-actions";
 import { WorkRow } from "./work-row";
 
@@ -83,11 +84,16 @@ export function TodayScreen() {
 function Stats() {
   const t = useTranslations("platform.today");
   const locale = useLocale();
-  const { sources, known, settled, scope, work, setFilter } = usePlatformData();
+  const { sources, known, settled, now, scope, work, setFilter } = usePlatformData();
   const owed = useMemo(
     () => sumMoney(duesIn(sources.dues?.late ?? [], sources.clients, scope).map((d) => ({ currency: d.currency, minor: d.remaining_minor }))),
     [sources, scope],
   );
+  // The same question as the subscriptions list's tab, so the number here is the number of its rows.
+  const renewals = useMemo(() => {
+    const today = sources.dues?.today ?? deskToday(now);
+    return clientRows(sources.clients, null, []).filter((row) => belongsTo(row.client, scope) && inPeriodTab(row, "week", today)).length;
+  }, [sources, scope, now]);
   const n = (value: number) => formatNumber(value, locale);
   // A number nobody has read yet is a dash, never a zero.
   const from = (source: SourceKey, value: ReactNode) => (known.has(source) ? value : "—");
@@ -113,8 +119,8 @@ function Stats() {
       <Link href="/admin/accounts" data-stat="proofs">
         {body(t("stat.proofs"), from("dues", n(work.filter((item) => item.kind === "proof").length)), ReceiptText, "orange")}
       </Link>
-      <Link href="/admin/accounts/contracts" data-stat="renewals">
-        {body(t("stat.renewals"), from("dues", n(renewingThisWeek(sources.dues, sources.clients, scope))), CalendarClock, "violet")}
+      <Link href="/admin/subscriptions?tab=week" data-stat="renewals">
+        {body(t("stat.renewals"), from("clients", n(renewals)), CalendarClock, "violet")}
       </Link>
       <Link href="/admin/accounts" data-stat="owed">
         {body(
@@ -311,7 +317,7 @@ function ServicesCard() {
         : STATUSES.map((status) => {
             const mine = new Set(clients.filter((c) => c.status === status && belongsTo(c, scope)).map((c) => c.id));
             return (
-              <Link href="/admin/clients" className="pf-line" key={status} data-status={status}>
+              <Link href={`/admin/clients?status=${status}`} className="pf-line" key={status} data-status={status}>
                 {square(scope)}
                 <span>
                   {t(`today.status.${status}`)}

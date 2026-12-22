@@ -26,7 +26,7 @@ export function ProofReview({
 }: {
   proof: PaymentProof;
   /** Every open due of this client, in any scope. */
-  dues: OpenDue[];
+  dues: ReadonlyArray<Pick<OpenDue, "id" | "service" | "due_on" | "currency" | "remaining_minor">>;
   onClose: () => void;
   onDone: () => void;
 }) {

@@ -1,4 +1,4 @@
-import { clientTabHref, type ClientTab } from "@/components/clients/client-summary";
+import { clientTabHref, clientViewHref, type ClientTab } from "@/components/clients/client-summary";
 import type { PayerFacts } from "@/components/finance/client-payment-modal";
 import { accountHref } from "@/components/finance/account-format";
 import { belongsTo, homeScope, LEAD_SCOPE, moneyScope, type Scope } from "./scope";
@@ -103,16 +103,16 @@ export interface WorkSources {
 }
 
 /** Where each of the server's client problems is put right. `bills_overdue` is not here: the dues say it. */
-const ATTENTION: Partial<Record<AttentionCode, { kind: WorkKind; tab: ClientTab; count?: string }>> = {
-  whatsapp_disconnected: { kind: "whatsapp_disconnected", tab: "connections" },
-  whatsapp_failing: { kind: "whatsapp_failing", tab: "connections", count: "failed" },
+const ATTENTION: Partial<Record<AttentionCode, { kind: WorkKind; tab: ClientTab | "tools"; count?: string }>> = {
+  whatsapp_disconnected: { kind: "whatsapp_disconnected", tab: "services" },
+  whatsapp_failing: { kind: "whatsapp_failing", tab: "services", count: "failed" },
   lessons_stopped: { kind: "lessons_stopped", tab: "tools" },
   overdue_lessons: { kind: "overdue_lessons", tab: "overview", count: "count" },
   trial_ended: { kind: "trial_ended", tab: "subscription", count: "days" },
   trial_ending: { kind: "trial_ending", tab: "subscription", count: "days" },
-  storage_full: { kind: "storage_full", tab: "lms" },
-  storage_near: { kind: "storage_near", tab: "lms", count: "percent" },
-  lms_period_ended: { kind: "lms_period_ended", tab: "lms", count: "days" },
+  storage_full: { kind: "storage_full", tab: "services" },
+  storage_near: { kind: "storage_near", tab: "services", count: "percent" },
+  lms_period_ended: { kind: "lms_period_ended", tab: "subscription", count: "days" },
   inactive: { kind: "inactive", tab: "overview", count: "days" },
   never_signed_in: { kind: "never_signed_in", tab: "overview", count: "days" },
 };
@@ -209,7 +209,7 @@ export function buildWork(sources: WorkSources, scope: Scope, now: Date): WorkIt
         weight: rule.kind === "trial_ending" ? -(count ?? 0) : (count ?? 0),
         name: client.name,
         clientId: client.id,
-        href: clientTabHref(client.id, rule.tab),
+        href: rule.tab === "tools" ? clientViewHref(client.id, "tools") : clientTabHref(client.id, rule.tab),
         count,
       });
     }
@@ -223,7 +223,7 @@ export function buildWork(sources: WorkSources, scope: Scope, now: Date): WorkIt
       weight: row.media_failed,
       name: row.academy_name,
       clientId: row.academy_id,
-      href: clientTabHref(row.academy_id, "lms"),
+      href: clientTabHref(row.academy_id, "courses"),
       count: row.media_failed,
     });
   }
@@ -379,13 +379,4 @@ export function collected(
     return rows.filter((p) => p.currency === lead && p.paid_on === day).reduce((sum, p) => sum + p.amount_minor, 0);
   });
   return { sums, days };
-}
-
-/** Clients whose subscription falls due inside the next seven days. */
-export function renewingThisWeek(dues: DuesPayload | null, clients: ClientDirectoryEntry[], scope: Scope): number {
-  return new Set(
-    duesIn(dues?.week ?? [], clients, scope)
-      .filter((d) => d.kind === "SUBSCRIPTION")
-      .map((d) => d.client_id),
-  ).size;
 }

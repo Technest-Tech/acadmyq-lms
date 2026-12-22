@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import ar from "../../../messages/ar.json";
-import { locate, SECTION_KEYS, SECTIONS, sectionsFor } from "./nav";
+import { followsScope, isPanelList, locate, SECTION_KEYS, SECTIONS, sectionsFor } from "./nav";
 
 const everything = sectionsFor(() => true);
 const at = (path: string) => {
@@ -23,11 +23,24 @@ describe("the panel's eleven sections", () => {
     expect(at("/admin/automation/abc")).toBe("products/whatsapp");
     expect(at("/admin/accounts")).toBe("accounts/accounts");
     expect(at("/admin/accounts/payments")).toBe("accounts/accounts");
-    expect(at("/admin/accounts/contracts")).toBe("subscriptions/contracts");
-    expect(at("/admin/accounts/some-account")).toBe("subscriptions/contracts");
+    expect(at("/admin/accounts/contracts")).toBe("accounts/accounts");
+    expect(at("/admin/accounts/some-account")).toBe("accounts/accounts");
+    expect(at("/admin/clients/deleted")).toBe("clients/clients");
+    expect(at("/admin/subscriptions")).toBe("subscriptions/subscriptions");
     expect(at("/admin/demo-requests")).toBe("sales/demos");
     expect(at("/audit")).toBe("operations/audit");
     expect(at("/help")).toBeNull();
+  });
+
+  it("follows the chosen scope on the rebuilt pages only", () => {
+    for (const path of ["/admin", "/admin/clients", "/admin/clients/new", "/admin/clients/deleted", "/admin/subscriptions"]) {
+      expect(isPanelList(path)).toBe(true);
+      expect(followsScope(path)).toBe(true);
+    }
+    // One client's file has a scope of its own: the client's.
+    expect(isPanelList("/admin/clients/abc")).toBe(false);
+    expect(followsScope("/admin/clients/abc")).toBe(true);
+    expect(followsScope("/admin/accounts")).toBe(false);
   });
 
   it("leaves out what this person may not open, and sends a section to the first page they may", () => {

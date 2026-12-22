@@ -139,6 +139,7 @@ export function Modal({
     <div className={cn("contents", themeClassName)} style={themeStyle}>
       {/* Backdrop — rendered in document.body, always covers full viewport */}
       <div
+        data-slot="modal-backdrop"
         className="animate-in fade-in fixed inset-0 z-50 bg-black/40 duration-150"
         aria-hidden
         onClick={onClose}
@@ -147,10 +148,11 @@ export function Modal({
       <div className="fixed inset-0 z-50 overflow-y-auto">
         {/* On a phone the dialog is a bottom sheet: full width, docked to the thumb's edge, with
             the page still peeking above it. From `sm` up it is the centred card. */}
-        <div className="flex min-h-full items-end justify-center pt-8 sm:items-center sm:p-6">
+        <div data-slot="modal-place" className="flex min-h-full items-end justify-center pt-8 sm:items-center sm:p-6">
           <div
             ref={dialogRef}
             role="dialog"
+            data-slot="modal"
             aria-modal
             aria-labelledby={titleId}
             tabIndex={-1}
@@ -164,7 +166,7 @@ export function Modal({
             )}
           >
             {/* Header */}
-            <div className="flex shrink-0 items-start justify-between gap-4 border-b px-4 py-3.5 sm:px-6 sm:py-4">
+            <div data-slot="modal-head" className="flex shrink-0 items-start justify-between gap-4 border-b px-4 py-3.5 sm:px-6 sm:py-4">
               <div className="min-w-0">
                 <h2
                   id={titleId}
@@ -202,7 +204,7 @@ export function Modal({
 
             {/* Footer */}
             {footer && (
-              <div className="bg-muted/30 flex shrink-0 sm:rounded-b-2xl flex-wrap items-center justify-end gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
+              <div data-slot="modal-foot" className="bg-muted/30 flex shrink-0 sm:rounded-b-2xl flex-wrap items-center justify-end gap-2 border-t px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-4">
                 {footer}
               </div>
             )}

@@ -83,7 +83,7 @@ export const SECTIONS: readonly Section[] = [
     key: "subscriptions",
     icon: CalendarCheck,
     group: "business",
-    pages: [{ key: "contracts", href: "/admin/accounts/contracts", permission: MANAGE, also: ["/admin/accounts/"] }],
+    pages: [{ key: "subscriptions", href: "/admin/subscriptions", permission: MANAGE }],
   },
   {
     key: "sales",
@@ -98,14 +98,8 @@ export const SECTIONS: readonly Section[] = [
     key: "accounts",
     icon: Wallet,
     group: "business",
-    pages: [
-      {
-        key: "accounts",
-        href: "/admin/accounts",
-        permission: MANAGE,
-        also: ["/admin/accounts/payments", "/admin/accounts/settings"],
-      },
-    ],
+    // Dues, contracts, payments and settings carry their own tabs inside, until this section is rebuilt.
+    pages: [{ key: "accounts", href: "/admin/accounts", permission: MANAGE }],
   },
   {
     key: "support",
@@ -145,8 +139,15 @@ export const SECTIONS: readonly Section[] = [
 
 export const SECTION_GROUPS = ["workspace", "business", "company"] as const;
 
-/** The page that shows the numbers of the chosen scope. Everywhere else still shows the whole company. */
-export const SCOPED_PATHS: ReadonlySet<string> = new Set(["/admin"]);
+/** The pages that follow the chosen scope. Everywhere else still shows the whole company. */
+const SCOPED_PATHS: ReadonlySet<string> = new Set(["/admin", "/admin/clients", "/admin/clients/deleted", "/admin/clients/new", "/admin/subscriptions"]);
+/** A client's own file: it belongs to one client, so the scope is kept while reading it and picks a list, not a file. */
+const CLIENT_FILE = /^\/admin\/clients\/[^/]+$/;
+
+export const isClientFile = (pathname: string) => CLIENT_FILE.test(pathname) && !SCOPED_PATHS.has(pathname);
+export const followsScope = (pathname: string) => SCOPED_PATHS.has(pathname) || isClientFile(pathname);
+/** The pages drawn from the panel's shared reads: coming to one from elsewhere reads them again. */
+export const isPanelList = (pathname: string) => SCOPED_PATHS.has(pathname);
 
 export interface VisibleSection extends Section {
   href: string;
@@ -161,7 +162,7 @@ export function sectionsFor(can: (permission: string) => boolean): VisibleSectio
   });
 }
 
-/** How exactly a page claims a path: the longest claim wins, so /admin/accounts/payments is not the contracts'. */
+/** How exactly a page claims a path: the longest claim wins, so /admin/demo-requests is never /admin's. */
 function claim(page: SectionPage, pathname: string): number {
   let best = 0;
   for (const base of [page.href, ...(page.also ?? [])]) {

@@ -1,3 +1,5 @@
+import { vi } from "vitest";
+import type { AccountPayload, AccountSummary, ClientDetail, LmsAcademyDetail, ModuleSubscription } from "@/lib/api";
 import type {
   ClientDirectoryEntry,
   DemoBooking,
@@ -105,3 +107,166 @@ export const sources = (over: Partial<WorkSources> = {}): WorkSources => ({
   lms: [],
   ...over,
 });
+
+/** A module of `@/lib/*-api` with everything that would go to the server replaced; the test says what each answers. */
+export const offline = <T extends object>(actual: T): T =>
+  Object.fromEntries(
+    Object.entries(actual).map(([name, value]) => [
+      name,
+      typeof value === "function" && /apiFetch|fetch\(/.test(String(value))
+        ? vi.fn(async () => {
+            throw new Error(`${name} has no answer in this test`);
+          })
+        : value,
+    ]),
+  ) as T;
+
+/** jsdom has <dialog> but not its methods. */
+export function withDialogs() {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+}
+
+/** What a client pays, as the lists carry it: 1,000 a month, nothing late. */
+export const account = (over: Partial<AccountSummary> = {}): AccountSummary => ({
+  id: "acc-c1",
+  plan: "MONTHLY",
+  pay_token: "tok",
+  recurring: { deal_id: "d1", amount_minor: 100_000, list_amount_minor: null, interval: "MONTHLY", currency: "EGP" },
+  next_due_on: "2027-01-10",
+  next_due_minor: 100_000,
+  next_due_currency: "EGP",
+  has_overdue: false,
+  overdue: {},
+  outstanding: {},
+  pending_proofs: 0,
+  active_deals: 1,
+  ...over,
+});
+
+export const service = (over: Partial<ModuleSubscription> = {}): ModuleSubscription => ({
+  id: `sub-${over.module ?? "MANAGEMENT"}`,
+  module: "MANAGEMENT",
+  status: "ACTIVE",
+  is_trial: false,
+  trial_start: null,
+  trial_end: null,
+  activated_at: "2026-01-01T00:00:00Z",
+  current_period_start: null,
+  current_period_end: null,
+  billing_interval: "MONTHLY",
+  base_price_minor: 100_000,
+  addons_price_minor: 0,
+  total_cost_minor: 100_000,
+  currency: "EGP",
+  overrides: null,
+  plan_id: null,
+  ...over,
+});
+
+/** One client as its own page reads it: a school that pays monthly and signed in today. */
+export const detail = (over: Partial<Omit<ClientDetail, "client">> & { client?: Partial<ClientDetail["client"]> } = {}): ClientDetail => ({
+  profile: "QURAN",
+  account: account(),
+  catalog: {
+    clientType: "MANAGEMENT",
+    allowedModules: ["MANAGEMENT", "VIDEO", "WHATSAPP"],
+    modules: {
+      MANAGEMENT: {
+        capabilities: { invoicing: "Invoicing", certificates: "Certificates", accounting: "Accounting" },
+        limits: { maxStudents: "Max students" },
+        opt_in: ["accounting"],
+      },
+    },
+  },
+  modules: [service()],
+  addOns: [],
+  ...over,
+  summary: {
+    owner: { id: "u1", full_name: "Omar Salem", email: "o@bright.test", phone: "+20 100 123 4567", is_active: true },
+    student_count: 120,
+    teacher_count: 8,
+    usage: { last_login_at: NOW.toISOString(), lessons_this_month: 64 },
+    ...over.summary,
+  },
+  client: {
+    id: "c1",
+    name: "Bright Steps",
+    client_type: "MANAGEMENT",
+    status: "ACTIVE",
+    suspended_at: null,
+    suspended_reason: null,
+    plan_id: null,
+    default_currency: "EGP",
+    timezone: "Africa/Cairo",
+    invoice_grouping: "PER_GUARDIAN",
+    billing_day: 1,
+    brand_display_name: null,
+    brand_logo_url: null,
+    subdomain: "bright",
+    created_at: "2026-03-01T00:00:00Z",
+    ...over.client,
+  },
+});
+
+/** Its account, opened: one running line with one due, and one payment. */
+export const book = (over: Partial<AccountPayload> = {}): AccountPayload =>
+  ({
+    account: { id: "acc-c1", name: "Bright Steps", phone: "+201001234567", plan: "MONTHLY", received: { EGP: 300_000 } },
+    deals: [
+      {
+        id: "d1",
+        title: "Monthly plan",
+        service: "MANAGEMENT_SYSTEM",
+        kind: "SUBSCRIPTION",
+        billing_interval: "MONTHLY",
+        amount_minor: 100_000,
+        list_amount_minor: null,
+        currency: "EGP",
+        status: "ACTIVE",
+        outstanding_minor: 100_000,
+        ends_on: null,
+        schedule: [{ id: "i1", deal_id: "d1", seq: 1, due_on: "2026-12-10", amount_minor: 100_000, paid_minor: 0, remaining_minor: 100_000, status: "OVERDUE" }],
+      },
+    ],
+    payments: [{ ...payment("acc-c1", "2026-11-10", 100_000), deal_title: "Monthly plan", method: "INSTAPAY", reference: "TRX-1", note: null, created_at: "2026-11-10T09:00:00Z" }],
+    submissions: [],
+    pay_url: "https://pay.test/tok",
+    ...over,
+  }) as unknown as AccountPayload;
+
+type Courses = LmsAcademyDetail;
+/** Its course platform: 2 GB of 5, 20 learners who may sign in, 3 courses on sale. */
+export const coursePlatform = (over: Partial<Omit<Courses, "academy">> & { academy?: Partial<Courses["academy"]> } = {}): Courses =>
+  ({
+    subscription: null,
+    stats: {
+      courses_total: 4,
+      courses_published: 3,
+      courses_draft: 1,
+      lessons: 40,
+      learners: 25,
+      active_learners: 20,
+      enrollments: 30,
+      active_enrollments: 28,
+      codes: 50,
+      active_codes: 20,
+      redeemed_codes: 30,
+      storage_bytes: 2 * 1024 ** 3,
+      media_processing: 0,
+      media_failed: 0,
+      certificates: 5,
+      quiz_attempts: 12,
+      completed_lessons: 90,
+    },
+    courses: [],
+    learners: [],
+    recent_enrollments: [],
+    site: { subdomain: "bright", url: "https://bright.test", root_domain: "test", configured: true },
+    ...over,
+    academy: { id: "c1", name: "Bright Steps", lms_status: "ACTIVE", lms_enabled: true, lms_limits: { maxStorageGb: 5 }, lms_overrides: { maxStorageGb: 5 }, ...over.academy },
+  }) as Courses;

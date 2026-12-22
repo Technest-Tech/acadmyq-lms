@@ -139,7 +139,7 @@ describe("SystemHealthScreen", () => {
     expect(within(first).getByText("Dropped Number")).toHaveAttribute("href", "/admin/clients/c1");
     expect(within(first).getByText(H.item.whatsapp_disconnected_live)).toHaveAttribute(
       "href",
-      "/admin/clients/c1?tab=connections",
+      "/admin/clients/c1?tab=services",
     );
     expect(within(first).getByText(/Owes us .*999.*overdue/)).toHaveAttribute(
       "href",
@@ -204,19 +204,19 @@ describe("SystemHealthScreen", () => {
       within(over).getByText(
         "Course media storage is 200 MB over its cap (5.2 GB of 5.0 GB) — new uploads are being refused.",
       ),
-    ).toHaveAttribute("href", "/admin/clients/c1?tab=lms");
+    ).toHaveAttribute("href", "/admin/clients/c1?tab=services");
 
     expect(
       within(screen.getByTestId("attention-c2")).getByText(
         "Course media storage is full (5.0 GB of 5.0 GB) — new uploads are being refused.",
       ),
-    ).toHaveAttribute("href", "/admin/clients/c2?tab=lms");
+    ).toHaveAttribute("href", "/admin/clients/c2?tab=services");
 
     expect(
       within(screen.getByTestId("attention-c3")).getByText(
         "Course media storage is close to its cap: 4.3 GB of 5.0 GB (86%).",
       ),
-    ).toHaveAttribute("href", "/admin/clients/c3?tab=lms");
+    ).toHaveAttribute("href", "/admin/clients/c3?tab=services");
   });
 
   // The course platform's paid period (docs/lms/v1 V1-07): ran out without a renewal is a warning,
@@ -241,7 +241,7 @@ describe("SystemHealthScreen", () => {
       within(await screen.findByTestId("attention-c9")).getByText(
         "The course platform's paid period ended 12 days ago and has not been renewed.",
       ),
-    ).toHaveAttribute("href", "/admin/clients/c9?tab=lms");
+    ).toHaveAttribute("href", "/admin/clients/c9?tab=subscription");
   });
 
   it("names the nightly storage clean-up in words on the system tab", async () => {

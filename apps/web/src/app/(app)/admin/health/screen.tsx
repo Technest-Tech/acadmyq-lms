@@ -29,7 +29,7 @@ import { StatTile } from "@/components/admin/stat-tile";
 import { StatusChip, type ChipTone } from "@/components/admin/status-chip";
 import { Th, TR_HEAD } from "@/components/admin/table";
 import { useAuth } from "@/components/auth-provider";
-import { clientTabHref, type ClientTab } from "@/components/clients/client-summary";
+import { clientTabHref, clientViewHref, type ClientTab } from "@/components/clients/client-summary";
 import { fmtBytes } from "@/components/clients/lms-format";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -78,9 +78,9 @@ const KNOWN_TASKS = new Set([
 ]);
 
 /** Where on the client page each problem gets fixed. */
-const FIX_TAB: Record<AttentionCode, ClientTab> = {
-  whatsapp_disconnected: "connections",
-  whatsapp_failing: "connections",
+const FIX_TAB: Record<AttentionCode, ClientTab | "tools"> = {
+  whatsapp_disconnected: "services",
+  whatsapp_failing: "services",
   lessons_stopped: "tools",
   overdue_lessons: "overview",
   bills_overdue: "subscription",
@@ -88,10 +88,15 @@ const FIX_TAB: Record<AttentionCode, ClientTab> = {
   trial_ending: "subscription",
   inactive: "overview",
   never_signed_in: "overview",
-  storage_near: "lms",
-  storage_full: "lms",
-  lms_period_ended: "lms",
+  storage_near: "services",
+  storage_full: "services",
+  lms_period_ended: "subscription",
 };
+
+function fixHref(clientId: string, code: AttentionCode): string {
+  const tab = FIX_TAB[code];
+  return tab === "tools" ? clientViewHref(clientId, "tools") : clientTabHref(clientId, tab);
+}
 
 const TASK_TONE: Record<ScheduledTask["state"], ChipTone> = {
   OK: "good",
@@ -606,7 +611,7 @@ function AttentionTab({ data }: { data: ClientAttention | null }) {
                     )}
                     aria-hidden
                   />
-                  <Link href={clientTabHref(client.id, FIX_TAB[item.code])} className="hover:underline">
+                  <Link href={fixHref(client.id, item.code)} className="hover:underline">
                     {itemText(item)}
                   </Link>
                 </li>

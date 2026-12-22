@@ -26,7 +26,7 @@ import {
 } from "@/lib/api";
 import { listSalesLeads } from "@/lib/sales-api";
 import { getSupportInbox } from "@/lib/support-api";
-import { SCOPED_PATHS } from "./nav";
+import { followsScope, isPanelList } from "./nav";
 import type { Scope } from "./scope";
 import type { FinanceLedgerRow } from "./types";
 import { buildWork, type WorkFilter, type WorkItem, type WorkSources } from "./work";
@@ -99,14 +99,14 @@ const SEEN_KEY = "platform.alertsSeen";
 const MAX_PAGES = 20;
 
 /** Every row of a paged list: the first page says how many there are, the rest are read together. */
-async function everyPage<T>(read: (page: number) => Promise<{ rows: T[]; total: number; pageSize: number }>): Promise<T[]> {
+export async function everyPage<T>(read: (page: number) => Promise<{ rows: T[]; total: number; pageSize: number }>): Promise<T[]> {
   const first = await read(1);
   const pages = Math.min(MAX_PAGES, Math.ceil(first.total / Math.max(1, first.pageSize)));
   const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => read(i + 2)));
   return [first, ...rest].flatMap((page) => page.rows);
 }
 
-const listed = <T,>(result: ListResult<T>) => ({ rows: result.rows, total: result.total, pageSize: result.pageSize });
+const pageOf = <T,>(result: ListResult<T>) => ({ rows: result.rows, total: result.total, pageSize: result.pageSize });
 
 /** The books' own day (Cairo), which the server also answers with the dues. */
 export function deskToday(now: Date): string {
@@ -152,10 +152,10 @@ export function PlatformDataProvider({ children }: { children: ReactNode }) {
             health: getSystemHealth,
             dues: getDues,
             tickets: () => everyPage((page) => getSupportInbox({ status: "OPEN", page })),
-            leads: () => everyPage((page) => listSalesLeads({ filter: { due: "1" }, page, pageSize: 100 }).then(listed)),
+            leads: () => everyPage((page) => listSalesLeads({ filter: { due: "1" }, page, pageSize: 100 }).then(pageOf)),
             bookings: () => listDemoBookings().then((r) => r.bookings),
             lms: () => getLmsUsage().then((r) => r.academies),
-            payments: () => everyPage((page) => listFinancePayments({ filter: { month }, page, pageSize: 100 }).then(listed)),
+            payments: () => everyPage((page) => listFinancePayments({ filter: { month }, page, pageSize: 100 }).then(pageOf)),
           }
         : {}),
     };
@@ -196,20 +196,20 @@ export function PlatformDataProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh]);
 
-  // Coming back to the first page re-reads it: what was just dealt with elsewhere is gone from the list.
-  const home = pathname === "/admin";
-  const wasHome = useRef(home);
+  // Coming back to a list from somewhere else re-reads it: what was just dealt with there is gone from it.
+  const listed = isPanelList(pathname);
+  const wasListed = useRef(listed);
   useEffect(() => {
-    if (home && !wasHome.current) refresh();
-    wasHome.current = home;
-  }, [home, refresh]);
+    if (listed && !wasListed.current) refresh();
+    wasListed.current = listed;
+  }, [listed, refresh]);
 
   const setScope = useCallback((next: Scope) => {
     setScopeState(next);
     setFilter(NO_FILTER);
   }, []);
 
-  const scoped = SCOPED_PATHS.has(pathname);
+  const scoped = followsScope(pathname);
   const everything = useMemo(() => buildWork(sources, "all", now), [sources, now]);
   const work = useMemo(
     () => (scoped && scope !== "all" ? buildWork(sources, scope, now) : everything),
