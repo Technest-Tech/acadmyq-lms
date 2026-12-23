@@ -692,7 +692,7 @@
         "loading": "Loading…",
         "statusOn": "On",
         "statusOff": "Off",
-        "offHint": "Switch “AI assistant” on in the features list above to show it in the client's panel. Settings saved here are kept from now.",
+        "offHint": "Switch “AI assistant” on in the features list on this page to show it in the client's panel. Settings saved here are kept from now.",
         "model": "Model",
         "modelHint": "The cheapest is enough for most questions. A dearer one handles a compound question better and costs several times more.",
         "modelPrice": "{input} in · {output} out per million tokens",
