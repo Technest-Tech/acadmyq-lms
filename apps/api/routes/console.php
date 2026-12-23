@@ -197,6 +197,15 @@ Schedule::command('crm:reminders')->everyMinute()->name('crm-reminders')->withou
     ->onFailure(fn () => JobRuns::failed('crm-reminders', 'The command exited with an error — see the schedule log.'));
 
 /*
+| Sales WhatsApp lines — every minute: Claude reads the conversations that went quiet, each section's
+| staff group is told which customers have waited too long for an answer, and the day's report goes
+| out at the desk's hour. Only for academies with a linked line; nothing is sent to a customer.
+*/
+Schedule::command('crm:inbox')->everyMinute()->name('crm-inbox')->withoutOverlapping(10)->runInBackground()
+    ->onSuccess(fn () => JobRuns::ok('crm-inbox'))
+    ->onFailure(fn () => JobRuns::failed('crm-inbox', 'The command exited with an error — see the schedule log.'));
+
+/*
 | Calls booked on acadmyq.com: every minute, WhatsApp the confirmations and reminders that have come
 | due, from Acadmyq's own number. Nothing goes out until that number is linked.
 */

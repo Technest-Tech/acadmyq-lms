@@ -46,6 +46,7 @@ import {
   Vault,
   Scale,
   Settings,
+  Sparkles,
   Users,
   UsersRound,
   UserCheck,
@@ -104,6 +105,7 @@ import { cn } from "@/lib/utils";
 type NavKey =
   | "dashboard"
   | "notifications"
+  | "assistant"
   | "guardians"
   | "students"
   | "groups"
@@ -378,6 +380,15 @@ const NAV: ReadonlyArray<{
     icon: BellRing,
     permission: "notification.read",
     href: "/notifications",
+    group: "general",
+  },
+  // المساعد الذكي: ask about the academy's own data in plain words. Shown only where the opt-in
+  // `ai.assistant` is switched on for the client (see the filter below).
+  {
+    key: "assistant",
+    icon: Sparkles,
+    permission: "assistant.use",
+    href: "/assistant",
     group: "general",
   },
 
@@ -1320,6 +1331,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return false;
     // A centre writes no lesson report unless it opted into the structured one (attendance-report.tsx).
     if (item.key === "lessonReports" && centre && !(capabilities?.includes("lesson_report") ?? false)) return false;
+    // The assistant is an add-on: its link exists only where the client has it switched on.
+    if (item.key === "assistant" && !(capabilities?.includes("ai.assistant") ?? false)) return false;
     // The Audit Log link is Super-Admin-only in the sidebar. Academy owners retain
     // audit.read (the page and API stay reachable) — this just keeps it out of the
     // owner panel's navigation.

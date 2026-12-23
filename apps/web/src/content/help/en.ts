@@ -985,6 +985,29 @@ const en: HelpContent = {
       },
     },
   },
+  assistant: {
+    title: "AI assistant",
+    summary: "Ask about your students, lessons and bills in plain words. The answer comes from your academy's own records.",
+    tasks: {
+      ask: {
+        title: "How do I ask the assistant?",
+        steps: [
+          "Type your question in the box at the bottom of the page the way you would ask a colleague, for example: Who has not paid yet?",
+          "Press Enter or the send button and wait a few seconds for the answer.",
+          "Ask a follow-up in the same conversation, or press [[New conversation]] for another subject.",
+        ],
+        note: "The assistant only reads: it marks no lesson and edits no bill, and it sees only what your permissions allow.",
+      },
+      allowance: {
+        title: "What is the percentage at the top of the page?",
+        steps: [
+          "Each academy has a monthly allowance for the assistant. The percentage shows how much of it is used.",
+          "When the allowance runs out, the assistant stops until the first of the next month.",
+          "To raise the allowance, send a request from the Support page.",
+        ],
+      },
+    },
+  },
   support: {
     title: "Support & requests",
     summary: "Send us any problem you hit or change you need, and follow each one here until it is done.",

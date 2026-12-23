@@ -1,0 +1,503 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Services\Ai\AiUnavailable;
+use App\Services\Ai\Claude;
+use App\Services\Ai\ClaudeReply;
+use App\Services\Crm\InboxAlerts;
+use App\Services\ModuleBilling;
+use Carbon\CarbonImmutable;
+use Database\Seeders\DemoAcademySeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpRequest;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
+use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\CreatesAuthUsers;
+use Tests\Concerns\CreatesTenantData;
+use Tests\Concerns\InteractsWithTenancy;
+
+uses(RefreshDatabase::class, InteractsWithTenancy::class, CreatesTenantData::class, CreatesAuthUsers::class);
+
+/**
+ * خطوط المبيعات (`crm_inbox`): a sales rep's own WhatsApp number, linked for reading only. The
+ * gateway and Claude are stand-ins; what is under test is the books kept from the messages: who
+ * becomes a lead, who is waiting and since when, what the staff group is told, and what Claude's
+ * reading may and may not change. The clock starts at 11:00 in Cairo (08:00 UTC), a Friday.
+ */
+final class ReadingClaude implements Claude
+{
+    /** @var list<array<string, mixed>|Throwable> */
+    public array $readings = [];
+
+    /** @var list<array{model: string, system: string, prompt: string, effort: string}> */
+    public array $calls = [];
+
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort): ClaudeReply
+    {
+        $this->calls[] = ['model' => $model, 'system' => $system, 'prompt' => (string) $messages[0]['content'], 'effort' => $effort];
+        $next = array_shift($this->readings) ?? throw new RuntimeException('ReadingClaude ran out of readings.');
+        if ($next instanceof Throwable) {
+            throw $next;
+        }
+
+        return new ClaudeReply('tool_use', [], '', [['id' => 'call_1', 'name' => 'record_reading', 'input' => $next]], 1800, 120);
+    }
+}
+
+beforeEach(function () {
+    Carbon::setTestNow('2026-05-15 08:00:00');
+    config()->set('services.whatsapp_gateway.webhook_secret', 'webhook-secret-for-tests');
+    config()->set('services.whatsapp_gateway.base_url', 'http://gateway.test');
+    $this->seed(DemoAcademySeeder::class);
+    $this->clearTenantContext();
+    $this->academy = $this->createAcademy(overrides: [
+        'default_currency' => 'EGP', 'timezone' => 'Africa/Cairo',
+        'plan_id' => DB::table('plans')->where('code', 'PRO')->value('id'),
+    ]);
+    inboxSwitch($this->academy, true);
+    $this->owner = $this->makeUser($this->academy, 'ACADEMY_OWNER', ['email' => 'owner-inbox@test.local']);
+
+    $this->asAcademy($this->academy);
+    $roleId = (string) Str::uuid();
+    $role = 'CR_'.str_replace('-', '', $roleId);
+    DB::table('academy_roles')->insert(['id' => $roleId, 'academy_id' => $this->academy, 'code' => $role, 'name' => 'Sales', 'is_active' => true]);
+    foreach (['crm.read', 'crm.manage'] as $permission) {
+        DB::table('academy_role_permissions')->insert([
+            'academy_id' => $this->academy, 'role_id' => $roleId, 'permission_id' => DB::table('permissions')->where('code', $permission)->value('id'),
+        ]);
+    }
+    $this->french = $this->makeUser($this->academy, $role, ['email' => 'fr-inbox@test.local', 'full_name' => 'Mona French']);
+    $this->english = $this->makeUser($this->academy, $role, ['email' => 'en-inbox@test.local', 'full_name' => 'Sara English']);
+    $this->clearTenantContext();
+    giveWhatsAppToken($this->academy, 'tok-inbox');
+
+    // The gateway: pairing answers, and every message the academy's own number is asked to send.
+    $this->sent = [];
+    $this->gateway = [];
+    Http::fake([
+        '*/api/send-message' => function (HttpRequest $r) {
+            $this->sent[] = ['to' => $r['to'], 'text' => $r['text']];
+
+            return Http::response(['data' => ['msgId' => 'wamid.'.count($this->sent)]], 200);
+        },
+        'gateway.test/sessions' => function (HttpRequest $r) {
+            $this->gateway[] = ['create' => $r->data()];
+
+            return Http::response(['sessionId' => 'line-sess-'.count($this->gateway), 'token' => null], 201);
+        },
+        'gateway.test/sessions/*/qr' => Http::response(['state' => 'qr', 'qr' => 'data:image/png;base64,QR'], 200),
+        'gateway.test/sessions/*/status' => Http::response(['state' => 'qr'], 200),
+        'gateway.test/sessions/*' => function (HttpRequest $r) {
+            $this->gateway[] = ['delete' => $r->url()];
+
+            return Http::response(['ok' => true], 200);
+        },
+    ]);
+
+    Sanctum::actingAs($this->owner);
+    $this->putJson('/api/crm/workspace/team', [
+        'departments' => [
+            ['code' => 'fr', 'name' => 'القسم الفرنسي', 'members' => [$this->french->id], 'group_jid' => '111-1@g.us', 'group_name' => 'Sales FR'],
+            ['code' => 'en', 'name' => 'القسم الإنجليزي', 'members' => [$this->english->id], 'group_jid' => '222-2@g.us', 'group_name' => 'Sales EN'],
+        ],
+        'reminders' => ['enabled' => false, 'times' => [], 'group_jid' => '999-9@g.us', 'group_name' => 'Sales all'],
+    ])->assertOk();
+    $this->line = $this->postJson('/api/crm/inbox/lines', ['name' => 'خط منى', 'department' => 'fr', 'user_id' => $this->french->id])->assertCreated()->json('id');
+    $this->postJson("/api/crm/inbox/lines/{$this->line}/connect")->assertOk()->assertJsonPath('qr', 'data:image/png;base64,QR');
+    inboxHook($this->academy, 'connection.update', ['lineId' => $this->line, 'state' => 'CONNECTED', 'phoneJid' => '201000000099:4@s.whatsapp.net'], 'line-sess-1');
+    // The database stamps the line with the real day; the test's clock is in May. What was already
+    // unanswered when a number was linked is not a wait, so the line is as old as the test's day.
+    $this->asAcademy($this->academy);
+    DB::table('crm_inbox_lines')->where('id', $this->line)->update(['created_at' => '2026-05-15 07:00:00+00']);
+    $this->clearTenantContext();
+
+    $this->claude = new ReadingClaude;
+    app()->instance(Claude::class, $this->claude);
+});
+
+afterEach(fn () => Carbon::setTestNow());
+
+function inboxSwitch(string $academyId, bool $on): void
+{
+    test()->enterAcademyAsSuperAdmin($academyId);
+    app(ModuleBilling::class)->setDisabledFeatures($academyId, 'MANAGEMENT', [], $on ? ['crm_inbox'] : []);
+    test()->clearTenantContext();
+}
+
+/** One signed webhook from the gateway. */
+function inboxHook(string $academyId, string $event, array $data, string $sessionId = 'line-sess-1'): void
+{
+    test()->clearTenantContext();
+    $body = json_encode(['event' => $event, 'academyId' => $academyId, 'sessionId' => $sessionId, 'data' => $data]);
+    test()->call('POST', '/api/internal/wa/webhook', [], [], [], [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_X_WA_SIGNATURE' => 'sha256='.hash_hmac('sha256', $body, 'webhook-secret-for-tests'),
+    ], $body)->assertOk();
+}
+
+/**
+ * A private message of the line, at an hour of the test's day (Cairo time). `$from` is 'in' for
+ * the customer and 'out' for the rep. The server's clock moves to that minute.
+ */
+function inboxSay(string $phone, string $from, string $at, string $text, array $extra = []): void
+{
+    static $n = 0;
+    $sentAt = CarbonImmutable::parse('2026-05-15 '.$at, 'Africa/Cairo');
+    if (! ($extra['late'] ?? false)) {
+        Carbon::setTestNow($sentAt->utc()->toDateTimeString());
+    }
+    inboxHook(test()->academy, 'chat.message', [
+        'lineId' => $extra['line'] ?? test()->line, 'msgId' => $extra['id'] ?? 'MSG-'.(++$n), 'fromMe' => $from === 'out',
+        'phone' => ltrim($phone, '+'), 'lid' => $extra['lid'] ?? null, 'name' => $from === 'in' ? ($extra['name'] ?? 'أم يوسف') : null,
+        'kind' => $extra['kind'] ?? 'text', 'text' => $text, 'sentAt' => $sentAt->utc()->toIso8601ZuluString(),
+    ]);
+}
+
+function inboxRows(string $table, array $where = []): Collection
+{
+    test()->asAcademy(test()->academy);
+    $rows = DB::table($table)->where('academy_id', test()->academy)->where($where)->orderBy('created_at')->get();
+    test()->clearTenantContext();
+
+    return $rows;
+}
+
+function inboxSweep(string $at, string $day = '2026-05-15'): array
+{
+    test()->clearTenantContext();
+    $now = CarbonImmutable::parse($day.' '.$at, 'Africa/Cairo')->utc();
+    Carbon::setTestNow($now->toDateTimeString());
+
+    return app(InboxAlerts::class)->sweep($now)[test()->academy] ?? [];
+}
+
+function inboxSettings(array $values): void
+{
+    Sanctum::actingAs(test()->owner);
+    test()->putJson('/api/crm/inbox/settings', $values + [
+        'reply_minutes' => 15, 'escalate_minutes' => 60, 'from' => '10:00', 'to' => '22:00', 'alerts' => true,
+        'auto_lead' => true, 'ai' => false, 'report' => false, 'report_time' => '22:00', 'keep_days' => 30,
+    ])->assertOk();
+}
+
+// ── from a message to a lead ─────────────────────────────────────────────────
+
+it('opens a lead for a number nobody knows, and follows the conversation: answered, then waiting again', function () {
+    inboxSay('+201055550001', 'in', '11:00', 'السلام عليكم، عايزة أعرف أسعار التحفيظ');
+
+    $lead = inboxRows('crm_leads')->sole();
+    expect($lead)->full_name->toBe('أم يوسف')->whatsapp_phone->toBe('+201055550001')->source->toBe('WHATSAPP')
+        ->department->toBe('fr')->assignee_id->toBe($this->french->id)->status->toBe('NEW')->next_action->toBe('REPLY');
+    $chat = inboxRows('crm_chats')->sole();
+    expect($chat)->lead_id->toBe($lead->id)->messages->toBe(1);
+    expect(CarbonImmutable::parse($chat->waiting_since)->utc()->format('H:i'))->toBe('08:00');
+
+    // The same message delivered twice is one message.
+    inboxSay('+201055550001', 'in', '11:00', 'السلام عليكم، عايزة أعرف أسعار التحفيظ', ['id' => 'MSG-1']);
+    expect(inboxRows('crm_chat_messages'))->toHaveCount(1);
+
+    Sanctum::actingAs($this->owner);
+    $home = $this->getJson('/api/crm/inbox')->assertOk()->json();
+    expect($home['lines'][0])->toMatchArray(['name' => 'خط منى', 'status' => 'CONNECTED', 'phone' => '+201000000099', 'waiting' => 1, 'today' => 1]);
+    expect($home['waiting'][0])->toMatchArray(['name' => 'أم يوسف', 'lead_id' => $lead->id, 'line_name' => 'خط منى']);
+
+    // The rep answers from her phone: the wait ends, the contact is on the lead, the next look is tomorrow.
+    inboxSay('+201055550001', 'out', '11:05', 'وعليكم السلام، الشهر ب 800 جنيه');
+    expect(inboxRows('crm_chats')->sole()->waiting_since)->toBeNull();
+    $lead = inboxRows('crm_leads')->sole();
+    expect($lead)->status->toBe('CONTACTED')->next_action->toBe('CONTACT')->follow_up_at->toBe('2026-05-16');
+    $contact = json_decode((string) inboxRows('crm_lead_activities', ['type' => 'FOLLOW_UP_SET'])->last()->meta, true);
+    expect($contact)->toMatchArray(['event' => 'CONTACT', 'result' => 'CONTACTED', 'via' => 'whatsapp']);
+    $this->getJson('/api/crm/inbox')->assertJsonPath('waiting', []);
+
+    // She writes back: at the top of the queue again, with no second lead.
+    inboxSay('+201055550001', 'in', '11:20', 'طيب والتجريبي بكام؟');
+    expect(inboxRows('crm_leads')->sole())->next_action->toBe('REPLY')->follow_up_at->toBe('2026-05-15')->status->toBe('CONTACTED');
+    expect(inboxRows('crm_chats')->sole()->waiting_since)->not->toBeNull();
+
+    $shown = $this->getJson("/api/crm/leads/{$lead->id}/chats")->assertOk()->json('chats.0');
+    expect($shown['line_name'])->toBe('خط منى');
+    expect(array_column($shown['messages'], 'from_me'))->toBe([false, true, false]);
+    expect($shown['messages'][1]['body'])->toBe('وعليكم السلام، الشهر ب 800 جنيه');
+});
+
+it('knows a parent, a teacher and an old lead by their number, and waits for a stranger to answer before opening a lead', function () {
+    $this->createGuardian($this->academy, ['full_name' => 'Khaled Parent', 'whatsapp_phone' => '+201055550010']);
+    $this->createTeacher($this->academy, ['full_name' => 'Mona Teacher', 'phone' => '+201055550011']);
+    Sanctum::actingAs($this->owner);
+    $old = $this->postJson('/api/crm/leads', ['full_name' => 'Old Lead', 'whatsapp_phone' => '+201055550012', 'source' => 'FACEBOOK', 'department' => 'en'])->assertCreated()->json('leadId');
+
+    inboxSay('+201055550010', 'in', '11:00', 'ابني هيغيب بكرة', ['name' => 'Khaled']);
+    inboxSay('+201055550011', 'in', '11:01', 'الحصة اتلغت', ['name' => 'Mona']);
+    inboxSay('+201055550012', 'in', '11:02', 'لسه مهتم', ['name' => 'Old']);
+    // The rep writes first to a number nobody knows: not a lead until they answer.
+    inboxSay('+201055550013', 'out', '11:03', 'أهلا، حضرتك سألت عن الكورس؟');
+    // Her own notes to herself are nobody's conversation.
+    inboxSay('+201000000099', 'out', '11:04', 'note to self');
+
+    $chats = inboxRows('crm_chats')->keyBy('contact_phone');
+    expect($chats)->toHaveCount(4);
+    expect($chats['+201055550010'])->known_as->toBe('GUARDIAN')->lead_id->toBeNull();
+    expect($chats['+201055550011'])->known_as->toBe('TEACHER')->lead_id->toBeNull();
+    expect($chats['+201055550012'])->lead_id->toBe($old);
+    expect($chats['+201055550013'])->lead_id->toBeNull()->known_as->toBeNull();
+    expect(inboxRows('crm_leads'))->toHaveCount(1);
+    // The old lead keeps its own section; it is back as "answer now".
+    expect(inboxRows('crm_leads')->sole())->department->toBe('en')->next_action->toBe('REPLY');
+
+    inboxSay('+201055550013', 'in', '11:10', 'أيوه', ['name' => 'Stranger']);
+    expect(inboxRows('crm_leads'))->toHaveCount(2);
+
+    // With "open leads by themselves" off, a stranger is only a conversation.
+    inboxSettings(['auto_lead' => false]);
+    inboxSay('+201055550014', 'in', '11:12', 'السلام عليكم', ['name' => 'Another']);
+    expect(inboxRows('crm_leads'))->toHaveCount(2);
+});
+
+it('works out the wait from the messages\' own times, and files a person seen under two ids as one', function () {
+    inboxSay('+201055550001', 'in', '11:00', 'السعر كام؟');
+    inboxSay('+201055550001', 'out', '11:02', '800');
+    // Delivered late: sent before the answer, so nobody is waiting.
+    inboxSay('+201055550001', 'in', '10:58', 'السلام عليكم', ['late' => true]);
+    $chat = inboxRows('crm_chats')->sole();
+    expect($chat->waiting_since)->toBeNull();
+    expect($chat->messages)->toBe(3);
+    expect(inboxRows('crm_leads')->sole()->next_action)->toBe('CONTACT');
+
+    // WhatsApp first shows a person by an id with no number, then by both.
+    inboxSay('', 'in', '11:30', 'مرحبا', ['lid' => '99887766', 'name' => 'Hidden']);
+    expect(inboxRows('crm_chats'))->toHaveCount(2);
+    expect(inboxRows('crm_leads'))->toHaveCount(1); // no number, no lead yet
+    inboxSay('+201055550002', 'in', '11:31', 'عايز أسأل', ['lid' => '99887766', 'name' => 'Hidden']);
+    $chats = inboxRows('crm_chats');
+    expect($chats)->toHaveCount(2);
+    expect($chats->firstWhere('contact_lid', '99887766'))->contact_phone->toBe('+201055550002')->messages->toBe(2)->lead_id->not->toBeNull();
+});
+
+// ── telling the group ────────────────────────────────────────────────────────
+
+it('tells the section\'s group once when a customer has waited too long, once more, and then stops', function () {
+    inboxSettings([]);
+    inboxSay('+201055550001', 'in', '11:00', 'السلام عليكم');
+
+    expect(inboxSweep('11:14'))->toBe([]);
+    expect(inboxSweep('11:15'))->toMatchArray(['alerts' => 1]);
+    expect($this->sent)->toHaveCount(1);
+    expect($this->sent[0]['to'])->toBe('111-1@g.us');
+    expect($this->sent[0]['text'])->toContain('عملاء كتبوا ومستنيين رد (1)', 'أم يوسف', '15 دقيقة', 'خط منى', '/crm');
+    expect($this->sent[0]['text'])->not->toContain('201055550001');
+    expect(inboxSweep('11:16'))->toBe([]);
+    expect(inboxSweep('11:59'))->toBe([]);
+
+    expect(inboxSweep('12:00'))->toMatchArray(['alerts' => 1]);
+    expect($this->sent[1]['text'])->toContain('لسه محدش رد عليهم (1)', 'ساعة');
+    expect(inboxSweep('13:30'))->toBe([]);
+    expect($this->sent)->toHaveCount(2);
+    expect(inboxRows('crm_reminder_log')->pluck('status')->all())->toBe(['SENT', 'SENT']);
+
+    // Answered; the next wait starts its own count.
+    inboxSay('+201055550001', 'out', '13:40', 'وعليكم السلام');
+    inboxSay('+201055550001', 'in', '13:45', 'عايزة تجريبي');
+    expect(inboxSweep('13:50'))->toBe([]);
+    expect(inboxSweep('14:00'))->toMatchArray(['alerts' => 1]);
+    expect($this->sent)->toHaveCount(3);
+});
+
+it('counts a wait on working hours only, and leaves parents in but colleagues out', function () {
+    inboxSettings([]);
+    $this->createTeacher($this->academy, ['full_name' => 'Mona Teacher', 'phone' => '+201055550011']);
+    $this->createGuardian($this->academy, ['full_name' => 'Khaled Parent', 'whatsapp_phone' => '+201055550010']);
+
+    // 23:30: the desk is closed.
+    inboxSay('+201055550001', 'in', '23:30', 'السلام عليكم');
+    expect(inboxSweep('23:50'))->toBe([]);
+    // Next morning: the wait counts from 10:00.
+    expect(inboxSweep('10:10', '2026-05-16'))->toBe([]);
+    expect(inboxSweep('10:15', '2026-05-16'))->toMatchArray(['alerts' => 1]);
+    expect($this->sent)->toHaveCount(1);
+
+    Carbon::setTestNow('2026-05-15 08:00:00');
+    inboxSay('+201055550011', 'in', '11:00', 'الحصة اتلغت', ['name' => 'Mona']);
+    inboxSay('+201055550010', 'in', '11:00', 'ابني هيغيب', ['name' => 'Khaled']);
+    $this->sent = [];
+    inboxSweep('12:00', '2026-05-16');
+    expect($this->sent)->toHaveCount(1);
+    expect($this->sent[0]['text'])->toContain('Khaled')->not->toContain('Mona');
+});
+
+it('sends the day in a few lines at the desk\'s hour, once to each group', function () {
+    inboxSettings(['report' => true, 'report_time' => '21:00', 'alerts' => false]);
+    inboxSay('+201055550001', 'in', '11:00', 'السلام عليكم');
+    inboxSay('+201055550001', 'out', '11:05', 'وعليكم السلام');
+    inboxSay('+201055550002', 'in', '18:00', 'عايز أسأل', ['name' => 'أبو علي']);
+
+    expect(inboxSweep('20:59'))->toBe([]);
+    expect(inboxSweep('21:00'))->toMatchArray(['report' => 2]);
+    expect(inboxSweep('21:01'))->toBe([]);
+
+    $byGroup = collect($this->sent)->keyBy('to');
+    expect($byGroup->keys()->all())->toEqualCanonicalizing(['111-1@g.us', '999-9@g.us']);
+    expect($byGroup['111-1@g.us']['text'])->toContain('تقرير واتساب المبيعات · القسم الفرنسي', 'محادثات النهارده: 2', 'ليدز جديدة من الواتساب: 2', 'لسه مستنيين رد (1)', 'أبو علي');
+    expect($byGroup['111-1@g.us']['text'])->not->toContain('أم يوسف');
+});
+
+// ── Claude's reading ─────────────────────────────────────────────────────────
+
+it('has Claude read a quiet conversation: the reading goes on the card, a closing word ends the wait, a named day sets the follow-up', function () {
+    inboxSettings(['ai' => true]);
+    inboxSay('+201055550001', 'in', '11:00', 'كام سعر الشهر؟');
+    inboxSay('+201055550001', 'out', '11:02', 'الشهر ب 800 جنيه');
+    inboxSay('+201055550001', 'in', '11:03', 'تمام شكرا، هرد عليكم يوم السبت');
+    $this->claude->readings[] = [
+        'summary' => 'بتسأل عن سعر الشهر واتقالها 800. هترد السبت.', 'stage' => 'WILL_REPLY', 'awaiting_reply' => false,
+        'next_step' => 'تتابع معاها السبت', 'next_date' => '2026-05-16',
+    ];
+
+    // Still being written in: not read yet.
+    expect(inboxSweep('11:10'))->toBe([]);
+    expect(inboxSweep('11:13'))->toMatchArray(['read' => 1, 'alerts' => 0]);
+
+    $call = $this->claude->calls[0];
+    expect($call)->model->toBe('claude-haiku-5-5')->effort->toBe('low');
+    expect($call['prompt'])->toContain('CUSTOMER: كام سعر الشهر؟', 'ACADEMY: الشهر ب 800 جنيه', '[2026-05-15 11:03]', 'Friday 2026-05-15');
+    // The model gets the words, never who said them.
+    expect($call['prompt'].$call['system'])->not->toContain('201055550001')->not->toContain('أم يوسف');
+
+    $chat = inboxRows('crm_chats')->sole();
+    expect($chat)->stage->toBe('WILL_REPLY')->next_on->toBe('2026-05-16')->awaiting_reply->toBeFalse()->waiting_since->toBeNull();
+    $lead = inboxRows('crm_leads')->sole();
+    expect($lead)->next_action->toBe('CONTACT')->follow_up_at->toBe('2026-05-16')->follow_up_time->toStartWith('10:00');
+    $activities = inboxRows('crm_lead_activities');
+    expect($activities->firstWhere('type', 'NOTE')->body)->toContain('قراءة واتساب', 'هترد السبت');
+    expect(json_decode((string) $activities->where('type', 'FOLLOW_UP_SET')->last()->meta, true))->toMatchArray(['event' => 'CONTACT', 'result' => 'LATER']);
+    expect(inboxRows('ai_usage')->sole())->feature->toBe('crm_inbox')->model->toBe('claude-haiku-5-5');
+
+    // Nobody is waiting and nothing new was said: no alert, no second reading.
+    expect(inboxSweep('11:30'))->toBe([]);
+    expect($this->sent)->toBe([]);
+    expect($this->claude->calls)->toHaveCount(1);
+
+    Sanctum::actingAs($this->french);
+    $this->getJson("/api/crm/leads/{$lead->id}/chats")->assertOk()
+        ->assertJsonPath('chats.0.summary', 'بتسأل عن سعر الشهر واتقالها 800. هترد السبت.')
+        ->assertJsonPath('chats.0.reading_current', true);
+});
+
+it('never lets a reading overwrite a day the rep chose, hold an alert back when it fails, or run past the month\'s allowance', function () {
+    inboxSettings(['ai' => true]);
+    inboxSay('+201055550001', 'in', '11:00', 'كام السعر؟');
+    inboxSay('+201055550001', 'out', '11:02', '800');
+    $lead = inboxRows('crm_leads')->sole();
+    // The rep sets her own follow-up by hand.
+    Sanctum::actingAs($this->french);
+    $this->postJson("/api/crm/leads/{$lead->id}/follow-up", ['version' => $lead->work_version, 'result' => 'LATER', 'next_action' => 'CONTACT', 'due' => '2026-05-20T12:00'])->assertOk();
+    inboxSay('+201055550001', 'in', '11:03', 'هكلمكم بكرة');
+    // A customer's word puts the lead back as "answer now"; the rep answers and picks her day again.
+    inboxSay('+201055550001', 'out', '11:04', 'تمام');
+    $lead = inboxRows('crm_leads')->sole();
+    $this->postJson("/api/crm/leads/{$lead->id}/follow-up", ['version' => $lead->work_version, 'result' => 'LATER', 'next_action' => 'CONTACT', 'due' => '2026-05-20T12:00'])->assertOk();
+
+    $this->claude->readings[] = ['summary' => 'هتكلمهم بكرة.', 'stage' => 'WILL_REPLY', 'awaiting_reply' => false, 'next_step' => 'تتابع بكرة', 'next_date' => '2026-05-16'];
+    expect(inboxSweep('11:20'))->toMatchArray(['read' => 1]);
+    expect(inboxRows('crm_chats')->sole()->next_on)->toBe('2026-05-16');
+    expect(inboxRows('crm_leads')->sole()->follow_up_at)->toBe('2026-05-20');
+
+    // Claude cannot be reached: the customer who waits is still announced.
+    inboxSay('+201055550002', 'in', '12:00', 'السلام عليكم', ['name' => 'أبو علي']);
+    $this->claude->readings[] = new AiUnavailable('overloaded');
+    expect(inboxSweep('12:15'))->toMatchArray(['read' => 0, 'alerts' => 1]);
+    expect($this->sent[0]['text'])->toContain('أبو علي');
+
+    // The month's allowance is spent: nothing is sent to the model at all.
+    $this->asAcademy($this->academy);
+    DB::table('ai_usage')->insert(['academy_id' => $this->academy, 'feature' => 'assistant', 'model' => 'claude-haiku-5-5', 'cost_micros' => 3_000_000]);
+    $this->clearTenantContext();
+    $calls = count($this->claude->calls);
+    inboxSweep('12:30');
+    expect($this->claude->calls)->toHaveCount($calls);
+    Sanctum::actingAs($this->owner);
+    $this->getJson('/api/crm/inbox')->assertOk()->assertJsonPath('ai_paused', true);
+});
+
+// ── the lines themselves ─────────────────────────────────────────────────────
+
+it('lets only a manager link a number, as a second session the gateway only reads', function () {
+    // beforeEach linked the line: the gateway was asked for a session tied to it.
+    expect($this->gateway[0]['create'])->toBe(['academyId' => $this->academy, 'lineId' => $this->line]);
+    // The academy's own number is untouched by a line's events.
+    expect(inboxRows('academy_automation_settings')->sole()->wasender_session_status)->toBe('connected');
+
+    Sanctum::actingAs($this->french);
+    $this->postJson('/api/crm/inbox/lines', ['name' => 'Mine'])->assertForbidden();
+    $this->postJson("/api/crm/inbox/lines/{$this->line}/connect")->assertForbidden();
+    $this->deleteJson("/api/crm/inbox/lines/{$this->line}")->assertForbidden();
+    $this->putJson('/api/crm/inbox/settings', [])->assertForbidden();
+
+    Sanctum::actingAs($this->owner);
+    $this->postJson('/api/crm/inbox/lines', ['name' => 'Bad', 'department' => 'nope'])->assertUnprocessable();
+    $this->patchJson("/api/crm/inbox/lines/{$this->line}", ['name' => 'خط الفرنسي', 'department' => 'fr', 'user_id' => null])->assertOk();
+    $this->getJson('/api/crm/inbox')->assertOk()->assertJsonPath('lines.0.name', 'خط الفرنسي')->assertJsonPath('manager', true);
+});
+
+it('tells the group when a linked number drops, and listens only to the line\'s current session', function () {
+    // A replaced session's late goodbye says nothing about the line.
+    inboxHook($this->academy, 'connection.update', ['lineId' => $this->line, 'state' => 'LOGGED_OUT'], 'old-session');
+    expect(inboxRows('crm_inbox_lines')->sole()->status)->toBe('CONNECTED');
+    expect($this->sent)->toBe([]);
+
+    inboxHook($this->academy, 'connection.update', ['lineId' => $this->line, 'state' => 'DISCONNECTED', 'downMinutes' => 12]);
+    expect(inboxRows('crm_inbox_lines')->sole()->status)->toBe('DISCONNECTED');
+    expect($this->sent)->toHaveCount(1);
+    expect($this->sent[0]['to'])->toBe('111-1@g.us');
+    expect($this->sent[0]['text'])->toContain('خط منى', 'اتفصل');
+    expect(inboxRows('academy_automation_settings')->sole()->wasender_session_status)->toBe('connected');
+});
+
+it('forgets a line\'s messages when it is removed, and keeps the leads', function () {
+    inboxSay('+201055550001', 'in', '11:00', 'السلام عليكم');
+    Sanctum::actingAs($this->owner);
+    $this->deleteJson("/api/crm/inbox/lines/{$this->line}")->assertOk();
+
+    expect(collect($this->gateway)->pluck('delete')->filter()->first())->toContain('/sessions/line-sess-1');
+    expect(inboxRows('crm_chat_messages'))->toHaveCount(0);
+    expect(inboxRows('crm_leads'))->toHaveCount(1);
+    $this->getJson('/api/crm/inbox')->assertOk()->assertJsonPath('lines', [])->assertJsonPath('waiting', []);
+    // A message that still arrives for the removed line is dropped.
+    inboxSay('+201055550002', 'in', '11:10', 'مرحبا');
+    expect(inboxRows('crm_leads'))->toHaveCount(1);
+});
+
+it('shows a rep the lines of her own sections only, and lets her say no answer is needed', function () {
+    inboxSay('+201055550001', 'in', '11:00', 'شكرا');
+    $chat = inboxRows('crm_chats')->sole();
+
+    Sanctum::actingAs($this->english);
+    $this->getJson('/api/crm/inbox')->assertOk()->assertJsonPath('lines', [])->assertJsonPath('waiting', [])->assertJsonPath('manager', false);
+    $this->getJson("/api/crm/inbox/chats/{$chat->id}")->assertNotFound();
+    $this->postJson("/api/crm/inbox/chats/{$chat->id}/settle")->assertNotFound();
+    $this->getJson("/api/crm/leads/{$chat->lead_id}/chats")->assertNotFound();
+
+    Sanctum::actingAs($this->french);
+    $this->getJson('/api/crm/inbox')->assertOk()->assertJsonCount(1, 'waiting');
+    $this->postJson("/api/crm/inbox/chats/{$chat->id}/settle")->assertOk();
+    $this->getJson('/api/crm/inbox')->assertOk()->assertJsonPath('waiting', []);
+    expect(inboxRows('crm_leads')->sole())->next_action->toBe('CONTACT')->follow_up_at->toBe('2026-05-16');
+    // What she writes next is a new wait, counted from that message.
+    inboxSay('+201055550001', 'in', '11:30', 'عندي سؤال');
+    expect(CarbonImmutable::parse(inboxRows('crm_chats')->sole()->waiting_since)->utc()->format('H:i'))->toBe('08:30');
+});
+
+it('is closed, and deaf, for an academy that was not switched on', function () {
+    inboxSwitch($this->academy, false);
+    Sanctum::actingAs($this->owner);
+    $this->getJson('/api/crm/inbox')->assertStatus(402);
+    inboxSay('+201055550001', 'in', '11:00', 'السلام عليكم');
+    expect(inboxRows('crm_chats'))->toHaveCount(0);
+    expect(inboxRows('crm_leads'))->toHaveCount(0);
+    expect(inboxSweep('12:00'))->toBe([]);
+});

@@ -21,6 +21,7 @@ use App\Http\Controllers\Admin\AcademyController;
 use App\Http\Controllers\Admin\AcademyLogoController;
 use App\Http\Controllers\Admin\AcademySubscriptionController;
 use App\Http\Controllers\Admin\ClientActivityController;
+use App\Http\Controllers\Admin\ClientAiController;
 use App\Http\Controllers\Admin\ClientController;
 use App\Http\Controllers\Admin\ClientDeletedController;
 use App\Http\Controllers\Admin\ClientDomainController;
@@ -48,6 +49,7 @@ use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\Admin\VideoOversightController;
 use App\Http\Controllers\Admin\WhatsAppGroupController;
 use App\Http\Controllers\Api\WhatsAppApiController;
+use App\Http\Controllers\AssistantController;
 use App\Http\Controllers\AuditController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\BillingModeController;
@@ -58,6 +60,7 @@ use App\Http\Controllers\Centre\TermBreakController;
 use App\Http\Controllers\CentreDashboardController;
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\ClientErrorController;
+use App\Http\Controllers\Crm\InboxController;
 use App\Http\Controllers\Crm\IntakeController;
 use App\Http\Controllers\Crm\LeadController;
 use App\Http\Controllers\Crm\WorkController;
@@ -645,6 +648,11 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // card" option on that client's public invoices.
     Route::get('/admin/clients/{id}/payments/xpay', [ClientPaymentController::class, 'showXpay']);
     Route::put('/admin/clients/{id}/payments/xpay', [ClientPaymentController::class, 'updateXpay']);
+    // Super Admin → client → AI: the client's Claude model, its monthly cap and what it has spent
+    // (ClientAiController). The platform-wide list of this month's spend is /admin/ai/usage.
+    Route::get('/admin/clients/{id}/ai', [ClientAiController::class, 'show'])->whereUuid('id');
+    Route::put('/admin/clients/{id}/ai', [ClientAiController::class, 'update'])->whereUuid('id');
+    Route::get('/admin/ai/usage', [ClientAiController::class, 'usage']);
     Route::post('/admin/clients/{id}/payments/xpay/test', [ClientPaymentController::class, 'testXpay']);
 
     // Domains → the addresses a client answers on (docs/custom-domains). Adding one is a platform
@@ -1092,6 +1100,15 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::get('/lesson-reminders/log', [LessonReminderController::class, 'log']);
     });
 
+    // المساعد الذكي: ask about the academy's own data in plain words; Claude answers from the panel's
+    // own read endpoints, as the person asking. Opt-in per client; `assistant.use` inside. Each
+    // question calls a paid API, so asking is throttled per person on top of the academy's cap.
+    Route::middleware('entitled:ai.assistant')->group(function () {
+        Route::get('/assistant', [AssistantController::class, 'show']);
+        Route::get('/assistant/conversations/{id}', [AssistantController::class, 'conversation'])->whereUuid('id');
+        Route::post('/assistant/ask', [AssistantController::class, 'ask'])->middleware('throttle:20,1');
+    });
+
     // WhatsApp page → مساعد واتساب: one group made from the panel that gets the day's summary at
     // the academy's hours and answers typed requests. Opt-in per client; settings.manage inside.
     Route::middleware('entitled:whatsapp.assistant')->group(function () {
@@ -1425,6 +1442,22 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::post('/crm/leads/{id}/trial', [LeadController::class, 'bookTrial']);
         Route::post('/crm/leads/{id}/convert', [LeadController::class, 'convert']);
         Route::delete('/crm/leads/{id}', [LeadController::class, 'destroy']);
+
+        // خطوط المبيعات: the reps' own WhatsApp numbers, linked for reading only (opt-in
+        // `crm_inbox`). Linking and the desk's choices are the managers'; a rep sees the lines of
+        // her sections. Nothing here sends a message.
+        Route::middleware('entitled:crm_inbox')->group(function () {
+            Route::get('/crm/inbox', [InboxController::class, 'index']);
+            Route::put('/crm/inbox/settings', [InboxController::class, 'configure']);
+            Route::post('/crm/inbox/lines', [InboxController::class, 'store']);
+            Route::patch('/crm/inbox/lines/{id}', [InboxController::class, 'update'])->whereUuid('id');
+            Route::delete('/crm/inbox/lines/{id}', [InboxController::class, 'destroy'])->whereUuid('id');
+            Route::post('/crm/inbox/lines/{id}/connect', [InboxController::class, 'connect'])->whereUuid('id')->middleware('throttle:12,1');
+            Route::get('/crm/inbox/lines/{id}/status', [InboxController::class, 'status'])->whereUuid('id');
+            Route::get('/crm/inbox/chats/{id}', [InboxController::class, 'show'])->whereUuid('id');
+            Route::post('/crm/inbox/chats/{id}/settle', [InboxController::class, 'settle'])->whereUuid('id');
+            Route::get('/crm/leads/{id}/chats', [InboxController::class, 'forLead'])->whereUuid('id');
+        });
     });
 
     // LMS / Courses (LMS module, docs/lms). Staff build on-demand courses — sections of lessons

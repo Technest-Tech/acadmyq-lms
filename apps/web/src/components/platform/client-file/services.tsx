@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { ManageModal } from "@/components/clients/whatsapp-manage-modal";
 import { useAuth } from "@/components/auth-provider";
+import { ClientAiCard } from "@/components/clients/client-ai-card";
 import { ClientDomainsCard } from "@/components/clients/client-domains-card";
 import {
   clientTabHref,
@@ -73,6 +74,14 @@ export function ServicesTab({ view }: { view: ClientView | null }) {
       <div className="pf-pile">
         <ServicesPanel />
         {type === "MANAGEMENT" && <ManagementPanel />}
+        {/* How dear the assistant may be for this client; whether it has it is a switch in the features beside.
+            Keyed by the stored switches, so it reads again once one of them is saved. */}
+        {type === "MANAGEMENT" && (
+          <ClientAiCard
+            key={JSON.stringify(data.modules.find((m) => m.module === "MANAGEMENT")?.overrides ?? null)}
+            clientId={id}
+          />
+        )}
         {courses !== null && <UsagePanel />}
         {data.modules.some((m) => m.module === "WHATSAPP") && <WhatsappPanel />}
         {type !== "WHATSAPP" && <AddressPanel />}

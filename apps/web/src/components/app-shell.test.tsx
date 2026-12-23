@@ -268,6 +268,28 @@ describe("AppShell header", () => {
     expect(push).toHaveBeenCalledWith("/invoices");
   });
 
+  it("links the assistant only where the client has it and the person may use it", async () => {
+    // The add-on is on for this client and this person may ask.
+    const { unmount } = renderShell("ACADEMY_OWNER", {
+      permissions: ["assistant.use"],
+      capabilities: ["ai.assistant"],
+    });
+    await ready();
+    expect(navKeys()).toContain("assistant");
+    unmount();
+
+    // Not switched on for the client: no link, whatever the person's role holds.
+    const off = renderShell("ACADEMY_OWNER", { permissions: ["assistant.use"], capabilities: ["invoicing"] });
+    await ready();
+    expect(navKeys()).not.toContain("assistant");
+    off.unmount();
+
+    // On for the client, but this person (a teacher, say) was not given it.
+    renderShell("TEACHER", { permissions: ["session.read"], capabilities: ["ai.assistant"] });
+    await ready();
+    expect(navKeys()).not.toContain("assistant");
+  });
+
   it("does not offer a feature we switched off for this client", async () => {
     const user = userEvent.setup();
     // No `invoicing` capability → we switched Invoices off for this client. There is no tier to

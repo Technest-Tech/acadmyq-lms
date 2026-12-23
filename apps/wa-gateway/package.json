@@ -13,7 +13,8 @@
     "start": "node dist/server.js",
     "migrate": "node dist/migrate.js",
     "migrate:dev": "node --import tsx src/migrate.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "baileys": "7.2.2",

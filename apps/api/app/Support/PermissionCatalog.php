@@ -140,6 +140,9 @@ final class PermissionCatalog
         // The academy's Support page: raise a problem or a change request with the platform team,
         // follow where each one stands and answer the team's questions on it.
         'support.manage',
+        // Ask the AI assistant (opt-in `ai.assistant`). It reads for a person only what that person's
+        // other capabilities already let them read, so this is "may ask", not "may see everything".
+        'assistant.use',
         'staff.read', 'staff.create', 'staff.update', 'staff.deactivate',
         // See and set an employee's salary. Without it the staff list and file never carry one.
         'staff.set_salary',
@@ -227,6 +230,7 @@ final class PermissionCatalog
         ['key' => 'access', 'kind' => 'operations', 'view' => [], 'manage' => ['user.invite', 'role.assign', 'role.manage']],
         ['key' => 'audit', 'kind' => 'operations', 'view' => ['audit.read'], 'manage' => []],
         ['key' => 'support', 'kind' => 'operations', 'view' => [], 'manage' => ['support.manage']],
+        ['key' => 'assistant', 'kind' => 'operations', 'view' => [], 'manage' => ['assistant.use']],
 
         ['key' => 'invoices', 'kind' => 'financial', 'view' => ['invoice.read'], 'manage' => ['invoice.create', 'invoice.close', 'invoice.mark_paid', 'invoice.send_link']],
         ['key' => 'receipts', 'kind' => 'financial', 'view' => [], 'manage' => ['receipt.void']],
@@ -269,6 +273,7 @@ final class PermissionCatalog
         'student_report' => 'student_reports',
         'staff' => 'staff',
         'supervision' => 'supervision',
+        'assistant' => 'ai.assistant',
     ];
 
     /** Single capabilities whose feature differs from their domain's. */
@@ -411,6 +416,8 @@ final class PermissionCatalog
             'audit.read',
             // Raise and follow support requests with the platform team.
             'support.manage',
+            // Ask the AI assistant; what it reads for them is their own capabilities' reach.
+            'assistant.use',
             'staff.read', 'staff.create', 'staff.update', 'staff.deactivate',
             'staff.set_salary',
             // Video classroom — the owner provisions/manages rooms and views recordings (V-CTL-1),
@@ -459,6 +466,7 @@ final class PermissionCatalog
                 'course_order.read', 'course_order.manage',
                 // The totals too, as before the split; an academy that wants them withheld unticks it.
                 'finance.overview', 'finance.expenses',
+                'assistant.use',
             ],
             // The front desk: enrol students and families, book their timetable, move a lesson,
             // run trials, leads and course-site bookings. No attendance, no cancellations (those
@@ -473,6 +481,8 @@ final class PermissionCatalog
                 'trial.read', 'trial.manage',
                 'crm.read', 'crm.manage',
                 'booking.read', 'booking.manage',
+                // The assistant reads for them only what this role already reads: no money.
+                'assistant.use',
             ],
             // Platform capabilities + the ability to act within an entered academy.
             // Onboarding (Sprint 3) is Super-Admin-only: provisioning the first owner login

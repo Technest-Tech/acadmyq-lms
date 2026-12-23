@@ -44,6 +44,8 @@ import {
 import { useAuth } from "@/components/auth-provider";
 import { TrialOutcomeForm } from "@/components/trials/trial-outcome-form";
 import { paymentText } from "./work-forms";
+import { LeadChats } from "./lead-chat";
+import { INBOX_CAPABILITY } from "@/lib/inbox-api";
 
 import { formatHm12, formatLocalDateTime } from "@/lib/time";
 import { Customer, Stage, NextStep, Contact } from "./customer";
@@ -376,6 +378,17 @@ export function LeadDetail({
             </div>
           )}
       </div>
+      {session?.capabilities?.includes(INBOX_CAPABILITY) && (
+        <LeadChats
+          leadId={lead.id}
+          refreshToken={refreshToken}
+          canManage={canManage}
+          onChanged={() => {
+            setReload((n) => n + 1);
+            onChanged();
+          }}
+        />
+      )}
       <div className={css.tabs}>
         <button aria-pressed={!details} onClick={() => setDetails(false)}>
           {t("work.profile.activity")} <span>{activities.length}</span>

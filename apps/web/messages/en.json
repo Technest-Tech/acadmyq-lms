@@ -388,6 +388,7 @@
     "groupsReportsCentre": "Group statistics",
     "whatsapp": "WhatsApp",
     "adminHelp": "Help videos",
+    "assistant": "AI assistant",
     "support": "Support & requests",
     "adminSupport": "Client requests"
   },
@@ -685,6 +686,37 @@
       "fieldLogoUrl": "Logo URL",
       "save": "Save",
       "saved": "Saved",
+      "ai": {
+        "title": "AI assistant",
+        "subtitle": "Which model answers this client, and the most it may cost in a month.",
+        "loading": "Loading…",
+        "statusOn": "On",
+        "statusOff": "Off",
+        "offHint": "Switch “AI assistant” on in the features list above to show it in the client's panel. Settings saved here are kept from now.",
+        "model": "Model",
+        "modelHint": "The cheapest is enough for most questions. A dearer one handles a compound question better and costs several times more.",
+        "modelPrice": "{input} in · {output} out per million tokens",
+        "cap": "Monthly ceiling in dollars",
+        "capHint": "The most this client may cost us in a month. Zero stops the assistant.",
+        "capInvalid": "Enter a number between 0 and 1000.",
+        "onCap": "Near the ceiling",
+        "onCapDowngrade": "Move to the cheapest model at {percent}%, stop at the ceiling",
+        "onCapStop": "Stay on the same model, stop at the ceiling",
+        "month": "This month ({label})",
+        "spent": "Spent",
+        "ofCap": "of {cap}",
+        "questions": "Questions",
+        "people": "People who asked",
+        "answering": "Answering now",
+        "state": {
+          "ok": "Working",
+          "saving": "On the cheapest model",
+          "capped": "Stopped: ceiling reached"
+        },
+        "costNote": "This is our cost. The client sees a percentage used and never an amount.",
+        "save": "Save",
+        "saved": "Saved"
+      },
       "xpay": {
         "title": "Card payments — XPay",
         "subtitle": "Academiq holds this client's XPay keys. The academy never sees them.",
@@ -5009,6 +5041,7 @@
     "upgradeBody": "This feature isn't included in your subscription. Talk to us and we'll switch it on.",
     "upgradeCta": "Contact us",
     "feature": {
+      "crm_inbox": "Sales WhatsApp lines — the sales reps' numbers linked for reading only: a new number becomes a lead, the section's group is alerted when a reply is late, and the AI assistant writes each conversation's summary and next step (needs CRM; customer chats pass through the server)",
       "staff": "Non-teaching staff management",
       "custom_roles": "Custom roles & permissions builder",
       "trials": "Free trials pipeline & availability matcher",
@@ -5019,6 +5052,9 @@
       },
       "report_field": {
         "custom": "Custom report fields"
+      },
+      "ai": {
+        "assistant": "AI assistant — a page in the panel where the academy's team asks about its data in plain words (read-only). The model and the monthly ceiling are on the assistant card further down this page"
       },
       "whatsapp": {
         "auto": "Automated WhatsApp",
@@ -7911,6 +7947,115 @@
     }
   },
   "crm": {
+    "inbox": {
+      "tab": "WhatsApp lines",
+      "waitingTitle": "Customers who wrote on WhatsApp and are waiting for a reply",
+      "since": "for {time}",
+      "waitingFor": "Waiting for {time}",
+      "minutes": "{n, plural, one {# minute} other {# minutes}}",
+      "hours": "{n, plural, one {# hour} other {# hours}}",
+      "days": "{n, plural, one {# day} other {# days}}",
+      "settle": "No reply needed",
+      "settleHint": "The customer's last message needs no answer (thanks, ok). They leave the waiting list, and any new message brings them back.",
+      "more": "Show {n} more",
+      "less": "Show fewer",
+      "unknown": "Unknown number",
+      "close": "Close",
+      "down": "The line \"{name}\" is disconnected and its messages are not being read. Tell the manager to link it again.",
+      "downManager": "The line \"{name}\" is disconnected and its messages are not being read. Link it again from Settings, WhatsApp lines.",
+      "known": {
+        "GUARDIAN": "Parent",
+        "STUDENT": "Student",
+        "TEACHER": "Teacher",
+        "STAFF": "Staff"
+      },
+      "chatTitle": "WhatsApp conversation",
+      "nextStep": "Next step",
+      "readByAi": "Summary written by the AI assistant from the conversation",
+      "readStale": "The summary is older than the latest messages and will update once the conversation goes quiet",
+      "notRead": "This conversation has not been summarised yet",
+      "showMessages": "Show the latest messages ({n})",
+      "hideMessages": "Hide messages",
+      "olderHidden": "Older messages are not shown",
+      "stage": {
+        "INQUIRY": "Inquiry",
+        "DISCUSSING": "Discussing details",
+        "TRIAL_AGREED": "Trial agreed",
+        "TRIAL_DONE": "Trial done",
+        "PAYMENT_PENDING": "Waiting for payment",
+        "PAID": "Says they paid",
+        "WILL_REPLY": "Will reply later",
+        "NOT_INTERESTED": "Not interested",
+        "NOT_A_LEAD": "Not a sales chat"
+      },
+      "kind": {
+        "image": "picture",
+        "video": "video",
+        "audio": "voice note",
+        "document": "file",
+        "sticker": "sticker",
+        "location": "location",
+        "contact": "contact",
+        "other": "message"
+      },
+      "loading": "Loading…",
+      "error": "That did not work. Try again.",
+      "gatewayDown": "The WhatsApp service cannot be reached right now. Try again in a minute.",
+      "full": "At most {n} lines. Remove one to add another.",
+      "linesTitle": "Linked sales numbers",
+      "linesHint": "Link the WhatsApp number a sales rep answers from, the way WhatsApp Web is linked. The system only reads the messages and never sends anything from this number; the rep keeps answering from the phone as usual. Link work numbers only: every private chat of the number passes through the system.",
+      "lineName": "Line name",
+      "lineNamePlaceholder": "e.g. Asmaa's line",
+      "lineRep": "The rep who owns the number",
+      "noRep": "No particular rep",
+      "lineSection": "Section",
+      "noSection": "No section",
+      "status": {
+        "NEW": "Not linked yet",
+        "QR": "Waiting for the code to be scanned",
+        "CONNECTED": "Connected",
+        "DISCONNECTED": "Disconnected",
+        "LOGGED_OUT": "Unlinked"
+      },
+      "connect": "Link the number",
+      "reconnect": "Link again",
+      "qrAlt": "Linking code",
+      "qrWaiting": "Preparing the code…",
+      "qrSteps": "On the rep's phone: WhatsApp, Linked devices, Link a device, then scan the code.",
+      "pairTimeout": "The code expired before it was scanned. Press \"Link the number\" again.",
+      "paired": "The number is linked and its messages are read from now on.",
+      "saveLine": "Save line",
+      "lineSaved": "Line saved.",
+      "addLine": "Add a line",
+      "addHint": "Save the line first, then press \"Link the number\" to see the code.",
+      "cancel": "Cancel",
+      "remove": "Remove line",
+      "removeConfirm": "Confirm removal",
+      "removeHint": "The number is unlinked and its stored messages are deleted. The leads and their follow-up history stay.",
+      "lineRemoved": "The line was removed and unlinked.",
+      "alertsTitle": "Late-reply alert",
+      "alertsHint": "When a customer writes and nobody answers, the academy's number alerts the section's group (chosen on the \"Sections and reminders\" tab). Nothing is ever sent to the customer.",
+      "alertsOn": "Alert the group when a reply is late",
+      "replyMinutes": "First alert after (minutes)",
+      "escalateMinutes": "Last alert after (minutes)",
+      "escalateAfter": "The last alert must come after the first.",
+      "hoursFrom": "Working hours start",
+      "hoursTo": "Working hours end",
+      "hoursHint": "On the academy's clock. A message that arrives outside working hours starts waiting at the first working hour, and no alerts are sent outside them.",
+      "reportOn": "A daily report to the group: conversations, new leads and who is waiting",
+      "reportTime": "Report time",
+      "leadsTitle": "New leads",
+      "autoLead": "An unknown number that writes to a line becomes a new lead by itself",
+      "autoLeadHint": "Filed under the line's section and its rep. Parents, students and teachers are recognised by their numbers and are not made leads.",
+      "aiTitle": "AI assistant reading",
+      "aiOn": "The AI assistant reads a conversation once it goes quiet and writes its summary and next step",
+      "aiHint": "Only the conversation's text is sent, with no names or numbers. Voice notes and pictures are not read. A customer's \"thanks\" or \"ok\" is not counted as waiting, and \"I'll reply on such a day\" sets the follow-up date.",
+      "aiPaused": "This month's AI allowance is used up, so summaries are paused until next month. Alerts work as usual.",
+      "keepDays": "Keep message text for (days)",
+      "keepDaysHint": "After that the message text is deleted; the summary and the follow-up history stay.",
+      "saveSettings": "Save settings",
+      "settingsSaved": "Line settings saved."
+    },
     "work": {
       "case": {
         "label": "Waiting on",
@@ -9392,6 +9537,10 @@
         "label": "Academy expenses",
         "hint": "Add, correct and delete the expenses on the financial statistics page (ad campaigns, subscriptions, rent)"
       },
+      "assistant": {
+        "label": "AI assistant",
+        "hint": "Ask the assistant about the academy's data. It answers only with what the person's other permissions allow"
+      },
       "support": {
         "label": "Support & requests",
         "hint": "Send a problem or change request to the support team, follow it and answer it"
@@ -9443,6 +9592,7 @@
       "receipt": "Receipts",
       "expense": "Expenses",
       "cashbox": "Cash box",
+      "assistant": "AI assistant",
       "support": "Support & requests"
     },
     "items": {
@@ -9857,6 +10007,10 @@
       "cashbox_close": {
         "label": "Close the day's cash",
         "desc": "Count an account and close the day (short / over recorded)"
+      },
+      "assistant_use": {
+        "label": "Use the AI assistant",
+        "desc": "Ask the assistant questions and read your own past conversations. It only reads, and sees only what the asker's permissions allow"
       },
       "support_manage": {
         "label": "Support & requests",
@@ -13697,6 +13851,39 @@
       "uploadFailed": "The upload failed. Try again."
     },
     "reportProblem": "Report a problem"
+  },
+  "assistant": {
+    "title": "AI assistant",
+    "subtitle": "Ask about your academy in plain words. The answer comes from its real records.",
+    "noPermission": "You do not have permission to use the assistant.",
+    "notEnabled": "The AI assistant is not switched on for your academy. Message support to enable it.",
+    "loadFailed": "The assistant could not be loaded. Refresh the page and try again.",
+    "newChat": "New conversation",
+    "usage": "Used this month",
+    "percent": "{percent}%",
+    "usageHint": "Your academy has a monthly allowance for the assistant. It renews on the first of each month.",
+    "emptyTitle": "Ask anything about your academy",
+    "emptyHint": "Or start with one of these:",
+    "suggestions": {
+      "unpaid": "Who has not paid yet?",
+      "tomorrow": "What lessons are on tomorrow?",
+      "unmarked": "Which lessons are still unmarked?",
+      "activeStudents": "How many active students do we have?"
+    },
+    "placeholder": "Type your question here…",
+    "send": "Send",
+    "thinking": "Looking through your data…",
+    "retry": "Try again",
+    "readOnly": "The assistant only reads and changes nothing, and it can be wrong at times. Check important figures on their own page before deciding.",
+    "note": {
+      "capped": "This month's assistant allowance is used up. It renews on the first of next month. Message support to raise it.",
+      "rateLimited": "Too many questions in a short time. Wait a little and try again.",
+      "refused": "The assistant cannot answer this question. Try wording it differently.",
+      "failed": "No answer could be given right now."
+    },
+    "past": "Your past conversations",
+    "pastHint": "Only you can see them.",
+    "pastEmpty": "No conversations yet."
   },
   "support": {
     "title": "Support & requests",

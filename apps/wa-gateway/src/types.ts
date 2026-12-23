@@ -4,6 +4,8 @@ export type SessionState = 'qr' | 'connecting' | 'connected' | 'disconnected' | 
 export interface SessionStatusView {
   sessionId: string
   academyId: string
+  /** Set on a sales line (read-only); null on the academy's own number. */
+  lineId: string | null
   state: SessionState
   phoneJid: string | null
   lastConnectedAt: string | null

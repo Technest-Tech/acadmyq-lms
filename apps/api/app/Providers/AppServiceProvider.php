@@ -6,6 +6,8 @@ namespace App\Providers;
 
 use App\Billing\BillingHook;
 use App\Payroll\PayoutHook;
+use App\Services\Ai\AnthropicClaude;
+use App\Services\Ai\Claude;
 use App\Services\Invoicing;
 use App\Services\Payroll;
 use App\Support\CustomDomain;
@@ -38,6 +40,9 @@ class AppServiceProvider extends ServiceProvider
         // The MVP InvoiceBillingHook (zero-amount placeholder) is superseded. The firing
         // conditions and guards in AttendanceService are unchanged; only the money implementation
         // swaps out (AC-7.1–7.7, AC-7.12).
+        // Every call to Claude goes through this one door (tests swap a scripted model in).
+        $this->app->singleton(Claude::class, AnthropicClaude::class);
+
         $this->app->bind(BillingHook::class, Invoicing::class);
         $this->app->singleton(Invoicing::class);
 
