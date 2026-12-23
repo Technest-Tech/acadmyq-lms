@@ -591,3 +591,55 @@ it('is not kept open, or brought back, by the WhatsApp that carries its messages
     standingRegister('welcome@example.com')->assertCreated();
     expect($course['slug'])->not->toBeEmpty();
 });
+
+// ── the office stops new sales on a live site ────────────────────────────────────────────────────
+
+it('stops new sales on a live site from the office, keeps what learners own, and resumes them', function () {
+    $s = standingShop();
+    $before = standingCounts();
+    $sales = "/api/admin/lms/academies/{$this->academy}/sales";
+
+    // Only the office, and only with a reason.
+    standingAs($this->owner);
+    $this->postJson($sales, ['paused' => true, 'reason' => 'x'])->assertForbidden();
+    standingAs($this->admin);
+    $this->postJson($sales, ['paused' => true])->assertUnprocessable();
+    $this->postJson($sales, ['paused' => true, 'reason' => 'A refund dispute'])->assertOk()
+        ->assertJsonPath('academy.lms_status', 'TRIAL');
+    expect($this->getJson("/api/admin/lms/academies/{$this->academy}")->json('academy.sales_paused_at'))->not->toBeNull();
+
+    // Visitors meet a site that takes nothing new…
+    standingSite()->getJson('/api/learn/site')->assertOk()
+        ->assertJsonPath('standing', 'LAPSED')
+        ->assertJsonPath('commerce.checkout', false);
+    standingRegister('carol@example.com')->assertUnprocessable()->assertJsonPath('code', 'site_lapsed');
+    standingSite($s['bob'])->postJson("/api/learn/courses/{$s['second']['slug']}/orders", ['accept_terms' => true])
+        ->assertUnprocessable()->assertJsonPath('code', 'site_lapsed');
+
+    // …while a buyer keeps the course, and nothing was written.
+    $alice = (string) standingLogin('alice@example.com')->assertOk()->json('token');
+    standingSite($alice)->getJson("/api/learn/courses/{$s['paid']['slug']}/content")->assertOk();
+    expect(standingCounts())->toBe($before);
+
+    // The trainer's own panel is as it was: the plan is live, and they still add content.
+    standingAs($this->owner);
+    $this->postJson('/api/courses', ['title' => 'Made meanwhile'])->assertCreated();
+
+    standingAs($this->admin);
+    $this->postJson($sales, ['paused' => false, 'reason' => 'Settled'])->assertOk()
+        ->assertJsonPath('academy.sales_paused_at', null);
+    standingSite()->getJson('/api/learn/site')->assertOk()->assertJsonPath('standing', 'OPEN');
+    standingRegister('carol@example.com')->assertCreated();
+
+    $this->enterAcademyAsSuperAdmin($this->academy);
+    expect(DB::table('audit_log')->where('academy_id', $this->academy)->whereIn('action', ['lms.sales_paused', 'lms.sales_resumed'])->count())->toBe(2);
+});
+
+it('keeps the capacity caps when sales are stopped, and the stop when the caps change', function () {
+    standingAs($this->admin);
+    $base = "/api/admin/lms/academies/{$this->academy}";
+    $this->postJson("{$base}/limits", ['limits' => ['maxCourses' => 7]])->assertOk();
+    $this->postJson("{$base}/sales", ['paused' => true, 'reason' => 'Check'])->assertOk()
+        ->assertJsonPath('academy.lms_overrides.maxCourses', 7);
+    expect($this->postJson("{$base}/limits", ['limits' => []])->assertOk()->json('academy.sales_paused_at'))->not->toBeNull();
+});

@@ -737,6 +737,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::get('/admin/lms/links', [LmsOversightController::class, 'links']);
     Route::get('/admin/lms/academies/{id}', [LmsOversightController::class, 'academy']);
     Route::post('/admin/lms/academies/{id}/limits', [LmsOversightController::class, 'setLimits']);
+    Route::post('/admin/lms/academies/{id}/sales', [LmsOversightController::class, 'setSales']);
     Route::put('/admin/lms/academies/{id}/subdomain', [LmsOversightController::class, 'setSubdomain']);
     Route::post('/admin/lms/academies/{id}/courses/{courseId}/status', [LmsOversightController::class, 'setCourseStatus']);
     Route::post('/admin/lms/academies/{id}/learners/{learnerId}/status', [LmsOversightController::class, 'setLearnerStatus']);
