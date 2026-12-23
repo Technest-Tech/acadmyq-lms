@@ -282,9 +282,11 @@ function PlatformFrame({ children }: { children: ReactNode }) {
               <Bell size={20} aria-hidden />
               {unseen > 0 && <i data-testid="bell-dot" aria-hidden />}
             </button>
-            <Link href="/admin/assistant" className="pf-ico" aria-label={t("section.assistant")} title={t("section.assistant")}>
-              <Sparkles size={20} aria-hidden />
-            </Link>
+            {sections.some((section) => section.key === "assistant") && (
+              <Link href="/admin/assistant" className="pf-ico" aria-label={t("section.assistant")} title={t("section.assistant")}>
+                <Sparkles size={20} aria-hidden />
+              </Link>
+            )}
           </header>
 
           <main className="pf-main">

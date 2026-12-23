@@ -32,6 +32,7 @@ import {
   getPlatformSettings,
   pauseClientModule,
   setLmsLimits,
+  setLmsSales,
   updateAcademyAutomation,
   type AutomationOverviewRow,
   type ClientDomains,
@@ -43,7 +44,7 @@ import {
 import { formatNumber } from "@/lib/money";
 import { daysUntil } from "@/lib/time";
 import { PfFormDialog, type PfField } from "../form-dialog";
-import { PfBack, PfDetail, PfDialog, PfMeter, PfPanel, PfSoon, PfTag, type Tone } from "../parts";
+import { PfBack, PfDetail, PfDialog, PfMeter, PfPanel, PfTag, type Tone } from "../parts";
 import { usePlatformData } from "../platform-data";
 import { useSubscriptionActions } from "../subscription-actions";
 import { useClientFile } from "./context";
@@ -362,6 +363,7 @@ function UsagePanel() {
   const { can } = useAuth();
   const { courses } = useClientFile();
   const [editing, setEditing] = useState(false);
+  const [selling, setSelling] = useState(false);
 
   if (!courses) {
     return (
@@ -372,6 +374,7 @@ function UsagePanel() {
   }
   const { stats, storage, academy } = courses;
   const limits = academy.lms_limits;
+  const paused = academy.sales_paused_at != null;
   // The limit is counted in binary gigabytes, so what is used is too: a full platform reads "5 / 5".
   const gb = (storage?.used_bytes ?? stats.storage_bytes) / 1024 ** 3;
 
@@ -401,12 +404,45 @@ function UsagePanel() {
         </PfDetail>
         {storage?.state === "full" && <p className="pf-warn">{t("usage.full")}</p>}
         {academy.lms_trial_limits && <p className="pf-explain">{tNote("trialNote")}</p>}
-        <PfDetail label={t("usage.sale")} hint={t("usage.saleSoon")}>
-          <PfSoon />
+        <PfDetail
+          label={t("usage.sale")}
+          action={
+            can("platform.manage") && (
+              <button type="button" className="pf-btn" onClick={() => setSelling(true)} data-testid="lms-sales-open">
+                {t(paused ? "usage.resume" : "usage.stop")}
+              </button>
+            )
+          }
+          data-testid="usage-sale"
+        >
+          {t(paused ? "usage.stopped" : "usage.open")}
         </PfDetail>
       </div>
       {editing && <LimitsDialog onClose={() => setEditing(false)} />}
+      {selling && <SalesDialog paused={paused} onClose={() => setSelling(false)} />}
     </PfPanel>
+  );
+}
+
+/** Stops new sales on the client's site, or lets them start again. Whoever bought keeps what they bought. */
+function SalesDialog({ paused, onClose }: { paused: boolean; onClose: () => void }) {
+  const t = useTranslations("platform.file.usage");
+  const toast = useToast();
+  const { id, data, reload } = useClientFile();
+  return (
+    <PfFormDialog
+      title={t("saleTitle")}
+      explain={`${data.client.name} · ${t(paused ? "resumeExplain" : "stopExplain")}`}
+      fields={[{ name: "reason", label: t("reason"), type: "area", maxLength: 500 }]}
+      submit={t(paused ? "resume" : "stop")}
+      onClose={onClose}
+      onSubmit={async ({ reason = "" }) => {
+        await setLmsSales(id, !paused, reason);
+        toast.success(t(paused ? "resumedDone" : "stoppedDone"));
+        reload();
+      }}
+      data-testid="sales-dialog"
+    />
   );
 }
 

@@ -38,7 +38,7 @@ const FIRST_ROWS = 7;
 export function TodayScreen() {
   const t = useTranslations("platform");
   const locale = useLocale();
-  const { session } = useAuth();
+  const { session, can } = useAuth();
   const { sources, failed, now, refresh } = usePlatformData();
   const today = sources.dues?.today ?? deskToday(now);
   const firstName = session?.user.fullName.trim().split(/\s+/)[0] ?? "";
@@ -71,11 +71,13 @@ export function TodayScreen() {
           <div className="pf-pile">
             <CashCard today={today} />
             <ServicesCard />
-            <Link href="/admin/assistant" className="pf-ask">
-              <Sparkles size={20} aria-hidden />
-              {t("today.ask")}
-              <ArrowLeft size={16} className="pf-flip" aria-hidden />
-            </Link>
+            {can("platform.manage") && (
+              <Link href="/admin/assistant" className="pf-ask">
+                <Sparkles size={20} aria-hidden />
+                {t("today.ask")}
+                <ArrowLeft size={16} className="pf-flip" aria-hidden />
+              </Link>
+            )}
           </div>
         </div>
       </div>

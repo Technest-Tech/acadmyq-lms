@@ -256,6 +256,22 @@ describe("a course platform's limits", () => {
     await waitFor(() => expect(api.setLmsLimits).toHaveBeenCalledWith("c1", { maxStorageGb: 5, maxLearners: 50 }, "Agreed on the phone"));
   });
 
+  it("stops new sales with a reason, and offers to resume them once stopped", async () => {
+    vi.mocked(api.setLmsSales).mockResolvedValue({} as never);
+    vi.mocked(api.getLmsAcademy).mockResolvedValue(coursePlatform());
+    await open(platform);
+    expect(screen.getByTestId("usage-sale")).toHaveTextContent(text.usage.open);
+    vi.mocked(api.getLmsAcademy).mockResolvedValue(coursePlatform({ academy: { sales_paused_at: "2026-12-22T10:00:00Z" } }));
+    await userEvent.click(screen.getByTestId("lms-sales-open"));
+    const dialog = within(screen.getByTestId("sales-dialog"));
+    expect(screen.getByTestId("sales-dialog")).toHaveTextContent(text.usage.stopExplain);
+    await userEvent.type(dialog.getByLabelText(new RegExp(text.usage.reason)), "A refund dispute");
+    await submit("sales-dialog");
+    await waitFor(() => expect(api.setLmsSales).toHaveBeenCalledWith("c1", true, "A refund dispute"));
+    await waitFor(() => expect(screen.getByTestId("usage-sale")).toHaveTextContent(text.usage.stopped));
+    expect(screen.getByTestId("lms-sales-open")).toHaveTextContent(text.usage.resume);
+  });
+
   it("names the limits a trial brought with it, which are not this client's own", async () => {
     const own = { maxCourses: 2, maxLearners: 25, maxStorageGb: 5 };
     vi.mocked(api.getLmsAcademy).mockResolvedValue(coursePlatform({ academy: { lms_limits: own, lms_overrides: null, lms_trial_limits: own } }));

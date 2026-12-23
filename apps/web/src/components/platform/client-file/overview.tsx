@@ -14,9 +14,10 @@ import {
 import { waLink } from "@/components/finance/account-format";
 import { formatNumber } from "@/lib/money";
 import { SUPPORT_OPEN } from "@/lib/support-api";
+import { ClientCostDialog } from "../client-cost";
 import { DraftsDialog, useDrafts, type Draft } from "../drafts-dialog";
 import { longDay, moneyText } from "../format";
-import { PfDetail, PfMetric, PfMore, PfPanel, PfSoon, PfTag } from "../parts";
+import { PfDetail, PfMetric, PfMore, PfPanel, PfTag } from "../parts";
 import { useCycleText, useLastLogin } from "../person";
 import { usePlatformData } from "../platform-data";
 import { stepOf, useSubscriptionActions } from "../subscription-actions";
@@ -62,6 +63,9 @@ function Metrics() {
   const received = sumMoney(Object.entries(account?.account.received ?? {}).map(([currency, minor]) => ({ currency, minor })));
   const open = tickets?.filter((ticket) => SUPPORT_OPEN.includes(ticket.status));
   const nothing = moneyText([{ currency: data.client.default_currency, minor: 0 }], locale);
+  const [costing, setCosting] = useState(false);
+  const desk = usePlatformData().sources.company;
+  const cost = desk?.client_costs.find((row) => row.client_id === id)?.monthly_minor;
 
   return (
     <div className="pf-metrics">
@@ -80,7 +84,14 @@ function Metrics() {
         href={money}
         data-testid="metric-received"
       />
-      <PfMetric label={t("metric.cost")} value={<PfSoon />} icon={Server} tone="orange" data-testid="metric-cost" />
+      <PfMetric
+        label={t("metric.cost")}
+        value={desk === null ? "—" : cost === undefined ? t("costUnknown") : moneyText([{ currency: "EGP", minor: cost }], locale)}
+        icon={Server}
+        tone="orange"
+        onPick={desk === null ? undefined : () => setCosting(true)}
+        data-testid="metric-cost"
+      />
       <PfMetric
         label={t("metric.tickets")}
         value={open === undefined ? "—" : n(open.length)}
@@ -89,6 +100,7 @@ function Metrics() {
         href={clientTabHref(id, "support")}
         data-testid="metric-tickets"
       />
+      {costing && <ClientCostDialog client={{ id, name: data.client.name }} onClose={() => setCosting(false)} />}
     </div>
   );
 }

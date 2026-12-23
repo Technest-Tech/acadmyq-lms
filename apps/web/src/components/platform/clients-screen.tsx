@@ -27,13 +27,14 @@ import { DraftsDialog, useDrafts, type Draft } from "./drafts-dialog";
 import { PfFormDialog } from "./form-dialog";
 import { longDay, moneyText } from "./format";
 import { PageHead } from "./page-head";
-import { PfDialog, PfEmpty, PfPanel, PfQuery, PfSelect, PfSoon, PfTabs } from "./parts";
+import { PfDialog, PfEmpty, PfPanel, PfQuery, PfSelect, PfTabs } from "./parts";
 import { HealthTag, PfPerson, useCycleText, useLastLogin, useServicesText } from "./person";
 import { usePlatformData } from "./platform-data";
 import { homeScope, type Scope } from "./scope";
 import { PfTable, type PfColumn } from "./table";
 import type { ClientDirectoryEntry } from "./types";
 import { keep, readKept, useAddress } from "./use-address";
+import { NewTaskDialog } from "./work-dialogs";
 
 /** Every column the list can show. The first five are the design's, and what it opens on. */
 const COLUMN_KEYS = [
@@ -99,12 +100,14 @@ export function ClientsScreen({ deleted = false }: { deleted?: boolean }) {
 function Directory() {
   const t = useTranslations("platform.clients");
   const tPanel = useTranslations("platform");
+  const toast = useToast();
+  const { can } = useAuth();
   const { sources, known, failed, scope, refresh } = usePlatformData();
   const [address, setAddress] = useAddress(["q", "product", "status", "sort", "page"]);
   const [columns, setColumns] = useState<ColumnKey[]>(FIRST_COLUMNS);
   const [lists, setLists] = useState<KeptList[]>([]);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const [dialog, setDialog] = useState<"columns" | "keep" | { drafts: Draft[] } | null>(null);
+  const [dialog, setDialog] = useState<"columns" | "keep" | "follow" | { drafts: Draft[] } | null>(null);
   const draftsOf = useDrafts();
   const cells = useCells();
 
@@ -228,10 +231,11 @@ function Directory() {
       {chosen.length > 0 && (
         <div className="pf-tools" data-testid="clients-picked">
           <b>{t("picked", { count: chosen.length, n: cells.number(chosen.length) })}</b>
-          <button type="button" className="pf-btn" disabled title={t("followSoon")}>
-            {t("follow")}
-            <PfSoon className="pf-tag pf-gray" />
-          </button>
+          {can("platform.manage") && (
+            <button type="button" className="pf-btn" onClick={() => setDialog("follow")} data-testid="clients-follow">
+              {t("follow")}
+            </button>
+          )}
           <button type="button" className="pf-btn" onClick={() => setDialog({ drafts: draftsOf(chosen) })} data-testid="clients-drafts">
             {t("drafts")}
           </button>
@@ -283,6 +287,16 @@ function Directory() {
           submit={t("kept.save")}
           onClose={() => setDialog(null)}
           onSubmit={async ({ name = "" }) => keepLists([...lists.filter((l) => l.name !== name || l.scope !== scope), { ...now, name, scope }])}
+        />
+      )}
+      {dialog === "follow" && (
+        <NewTaskDialog
+          clients={chosen.map((row) => row.client)}
+          onClose={() => setDialog(null)}
+          onAdded={() => {
+            toast.success(t("followed", { count: chosen.length, n: cells.number(chosen.length) }));
+            setPicked(new Set());
+          }}
         />
       )}
       {dialog !== null && typeof dialog === "object" && <DraftsDialog drafts={dialog.drafts} onClose={() => setDialog(null)} />}

@@ -151,6 +151,7 @@ const SCOPED_PATHS: ReadonlySet<string> = new Set([
   "/admin/sales",
   "/admin/support",
   "/admin/products",
+  "/admin/assistant",
 ]);
 /** A client's own file: it belongs to one client, so the scope is kept while reading it and picks a list, not a file. */
 const CLIENT_FILE = /^\/admin\/clients\/[^/]+$/;

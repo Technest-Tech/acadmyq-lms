@@ -6320,7 +6320,9 @@
       "lms_limits_set": "Capacity caps changed",
       "lms_subdomain_set": "Course site changed",
       "lms_course_moderated": "Course moderated",
-      "lms_learner_moderated": "Learner moderated"
+      "lms_learner_moderated": "Learner moderated",
+      "lms_sales_paused": "Sales stopped",
+      "lms_sales_resumed": "Sales resumed"
     },
     "detail": {
       "back": "Back to course platform",
@@ -15482,7 +15484,6 @@
     "home": "Today's work",
     "sections": "Panel sections",
     "close": "Close",
-    "soon": "Soon",
     "loading": "Loading…",
     "newClient": "Add client",
     "sectionWaiting": "{section}, {count, plural, one {{n} item} other {{n} items}}",
@@ -15690,10 +15691,6 @@
       "rejectAsk": "Rejecting leaves what is owed as it is, and records no payment.",
       "rejectConfirm": "Confirm rejection"
     },
-    "soonPage": {
-      "team": "The company team's salaries and tasks will be here. The system holds no data for it yet.",
-      "assistant": "An assistant that answers from the panel's own data will be here. It is not connected yet."
-    },
     "none": "No matching results",
     "open": "Open",
     "showDetails": "View details",
@@ -15788,7 +15785,6 @@
       "clear": "Clear filters",
       "picked": "{count, plural, one {{n} client selected} other {{n} clients selected}}",
       "follow": "Add to follow-up",
-      "followSoon": "Adding follow-up tasks of your own: coming soon",
       "drafts": "Reminder drafts",
       "unpick": "Cancel",
       "restore": "Restore",
@@ -15826,7 +15822,8 @@
       "noOwner": "No owner login",
       "neverIn": "Never signed in",
       "today": "Today",
-      "yesterday": "Yesterday"
+      "yesterday": "Yesterday",
+      "followed": "{count, plural, one {1 follow-up task added.} other {{n} follow-up tasks added.}}"
     },
     "drafts": {
       "title": "Drafts to review",
@@ -16012,7 +16009,6 @@
         "courses": "Published courses",
         "full": "New uploads are stopped until there is space. Published videos stay available.",
         "sale": "Sales",
-        "saleSoon": "Stopping and resuming sales from here",
         "limitsTitle": "Edit platform limits",
         "limitsExplain": "A limit below current use stops new additions and keeps what is there.",
         "limit": {
@@ -16026,7 +16022,16 @@
         "reason": "Reason for the change",
         "apply": "Apply limits",
         "wholeNumber": "Enter whole numbers",
-        "limitsSaved": "The limits were updated."
+        "limitsSaved": "The limits were updated.",
+        "open": "Open",
+        "stopped": "Stopped",
+        "stop": "Stop selling",
+        "resume": "Resume selling",
+        "saleTitle": "Change selling status",
+        "stopExplain": "Current buyers keep their access. Purchases, sign-ups, activation codes and bookings stop on the client’s site until you resume selling.",
+        "resumeExplain": "Purchases, sign-ups and activation codes work on the client’s site again.",
+        "stoppedDone": "Selling is stopped.",
+        "resumedDone": "Selling is resumed."
       },
       "management": {
         "title": "Management system",
@@ -16227,7 +16232,8 @@
         "of": "{part} of {whole}",
         "latest": "Latest enrolments",
         "noEnrollments": "No enrolments yet"
-      }
+      },
+      "costUnknown": "Not recorded"
     },
     "activity": {
       "academy_create": "Account opened",
@@ -16272,7 +16278,9 @@
       "lms_course_moderated": "Course status changed",
       "lms_learner_moderated": "Learner sign-in changed",
       "support_request_logged": "Support request logged",
-      "other": "Account changed"
+      "other": "Account changed",
+      "lms_sales_paused": "Course site sales stopped",
+      "lms_sales_resumed": "Course site sales resumed"
     },
     "addClient": {
       "title": "Add a client",
@@ -17672,6 +17680,89 @@
       "hint": "Leave it empty if it is not known.",
       "save": "Save",
       "wrong": "Enter a valid amount"
+    },
+    "team": {
+      "newMember": "New member",
+      "save": "Save",
+      "saved": "Saved",
+      "confirm": "Confirm",
+      "nameTaken": "Somebody here already has this name",
+      "wrongSalary": "Enter a valid amount",
+      "monthlySalary": "Monthly salary in EGP",
+      "mode": "How you work",
+      "modeSwitch": "Team mode",
+      "modeTeam": "Team mode · You can hand over tasks from the work list, and salaries count as company costs.",
+      "modeAlone": "Working alone · Every task is yours. The salaries below are left out of the costs.",
+      "modeTitle": "Change how you work",
+      "modeOn": "Team mode adds salaries to the company’s costs and lets you hand over tasks.",
+      "modeOff": "Working alone leaves salaries out of the estimate and shows every task as yours.",
+      "salaries": "Salaries for {month}",
+      "roles": "Roles and permissions",
+      "column": {
+        "name": "Name",
+        "member": "Employee",
+        "role": "Role",
+        "salary": "Salary",
+        "state": "Payment",
+        "act": "Action"
+      },
+      "paidOn": "Paid {day}",
+      "stopped": "Stopped",
+      "noSalary": "No salary",
+      "leftOut": "Not counted",
+      "owed": "Due",
+      "change": "Edit",
+      "pay": "Pay",
+      "undo": "Undo",
+      "nobody": "No team members yet",
+      "total": "Salaries counted",
+      "changeTitle": "Edit {name}’s salary",
+      "changeExplain": "It counts for what is not paid yet. What was paid stays at what it was.",
+      "payTitle": "Confirm the salary",
+      "payExplain": "A record only. The system does not move any money.",
+      "undoTitle": "Undo the payment",
+      "undoExplain": "The salary is due again for this month.",
+      "paid": "{name}’s salary was recorded",
+      "undone": "{name}’s salary is due again",
+      "otherMonth": "Show another month",
+      "notRecorded": "Not recorded"
+    },
+    "assistant": {
+      "title": "Management assistant",
+      "fromPanel": "From the panel’s data",
+      "about": "Answers from the panel’s data, by the words in the question. No AI model is asked and no message is sent.",
+      "placeholder": "Ask about collections or support…",
+      "send": "Ask",
+      "ask": {
+        "priorities": "What matters most today?",
+        "dues": "Who owes money?",
+        "best": "Which service earns the most?",
+        "trials": "Which trials need a follow-up?",
+        "tickets": "Sum up the support tickets",
+        "reminders": "Prepare the reminders"
+      },
+      "records": "Show the records",
+      "showDrafts": "Show the drafts",
+      "openClient": "Open the client’s file",
+      "more": "and {n} more",
+      "unread": "Could not load the data. Refresh the page and ask again.",
+      "unknown": "Try one of the suggested questions, or type a client’s name.",
+      "work": "{count, plural, one {1 task, {urgent} urgent.} other {{n} tasks, {urgent} urgent.}}",
+      "noWork": "Nothing is waiting now.",
+      "dues": "{count, plural, one {1 account is late, {amount} in all:} other {{n} accounts are late, {amount} in all:}}",
+      "noDues": "Nothing is late.",
+      "best": "{service} • an estimated surplus of {amount} before the company’s shared costs.",
+      "noIncome": "No service payments were recorded in {month}.",
+      "month": "Collected in {month}: {income}. Costs and expenses: {costs}. Estimated surplus: {net}.",
+      "trials": "{count, plural, one {1 trial account was never signed in to:} other {{n} trial accounts were never signed in to:}}",
+      "noTrials": "Every trial account has been signed in to.",
+      "tickets": "{count, plural, one {1 open request, {urgent} urgent:} other {{n} open requests, {urgent} urgent:}}",
+      "noTickets": "No support requests are waiting.",
+      "reminders": "{count, plural, one {1 draft can be prepared, for review only.} other {{n} drafts can be prepared, for review only.}}",
+      "clientOwes": "owes {amount}",
+      "clientClear": "nothing late",
+      "clientEnds": "the period ends on {day}",
+      "clientLast": "last sign-in: {when}"
     }
   }
 }

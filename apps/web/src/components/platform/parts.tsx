@@ -32,12 +32,6 @@ export function PfSelect({ children, ...rest }: SelectHTMLAttributes<HTMLSelectE
   );
 }
 
-/** «قريبًا»: said on anything the design draws and the product does not do yet. */
-export function PfSoon({ className }: { className?: string }) {
-  const t = useTranslations("platform");
-  return <span className={cn("pf-soon", className)}>{t("soon")}</span>;
-}
-
 /**
  * The design's dialog: a card in the middle, or a drawer from the side facing the menu. The browser's own
  * `<dialog>`, so the focus stays inside, Escape closes it and focus goes back where it came from.

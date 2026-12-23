@@ -126,7 +126,7 @@ describe("the team and what each role may do", () => {
     await userEvent.click(screen.getByText("Sara"));
     fireEvent.change(field("state"), { target: { value: "off" } });
     await submit();
-    await waitFor(() => expect(desk.changeMember).toHaveBeenCalledWith("m1", { role: "SALES", active: false }));
+    await waitFor(() => expect(desk.changeMember).toHaveBeenCalledWith("m1", { name: "Sara", role: "SALES", active: false }));
     await waitFor(() => expect(document.querySelector('[data-row="m1"]')).toHaveTextContent(text.team.stopped));
   });
 

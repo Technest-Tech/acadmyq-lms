@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ar from "../../../messages/ar.json";
 import { ClientsScreen } from "./clients-screen";
-import { account, attention, client, due, dues, NOW, service, trouble } from "./testing";
+import { account, attention, client, company, due, dues, NOW, service, trouble } from "./testing";
 import { quietDay } from "./testing-answers";
 import { InScope, openPanel } from "./testing-panel";
 import type { ClientDirectoryEntry } from "./types";
@@ -24,6 +24,7 @@ vi.mock("@/lib/accounting-export", () => ({ downloadAccountingSheet: vi.fn(async
 
 import { downloadAccountingSheet } from "@/lib/accounting-export";
 import * as api from "@/lib/api";
+import { addTask } from "@/lib/company-api";
 
 const text = ar.platform.clients;
 const listed = (id: string, name: string, over: Partial<ClientDirectoryEntry> = {}) =>
@@ -130,7 +131,6 @@ describe("the clients list", () => {
     await user.click(screen.getByRole("checkbox", { name: "Zzz Late" }));
     await user.click(screen.getByRole("checkbox", { name: "Mmm Trial" }));
     expect(screen.getByTestId("clients-picked")).toHaveTextContent("عميلين");
-    expect(screen.getByRole("button", { name: new RegExp(text.follow) })).toBeDisabled();
     await user.click(screen.getByTestId("clients-drafts"));
 
     const drafts = within(screen.getByTestId("drafts"));
@@ -141,6 +141,19 @@ describe("the clients list", () => {
     await user.clear(late!);
     await user.type(late!, "Hello");
     expect(drafts.getAllByRole("link")[0]).toHaveAttribute("href", "https://wa.me/201001234567?text=Hello");
+  });
+
+  it("adds a task for each ticked client", async () => {
+    vi.mocked(addTask).mockResolvedValue(company());
+    const user = userEvent.setup();
+    await open();
+    await user.click(screen.getByRole("checkbox", { name: "Zzz Late" }));
+    await user.click(screen.getByRole("checkbox", { name: "Mmm Trial" }));
+    await user.click(screen.getByTestId("clients-follow"));
+    await user.click(within(screen.getByRole("dialog")).getByTestId("form-submit"));
+    await waitFor(() => expect(addTask).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(addTask).mock.calls[0]![0]).toMatchObject({ client_ids: ["late", "trial"], due_on: "2026-12-22" });
+    await waitFor(() => expect(screen.queryByTestId("clients-picked")).toBeNull());
   });
 
   it("forgets what was ticked once the list is another list", async () => {

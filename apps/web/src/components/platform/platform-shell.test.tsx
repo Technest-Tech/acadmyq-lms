@@ -123,7 +123,6 @@ describe("the panel's frame", () => {
     const links = Array.from(document.querySelectorAll("[data-nav]"));
     expect(links.map((el) => el.getAttribute("data-nav"))).toEqual([...SECTION_KEYS]);
     expect(links.filter((el) => el.getAttribute("aria-current") === "page").map((el) => el.getAttribute("data-nav"))).toEqual(["today"]);
-    expect(links.filter((el) => el.textContent?.includes(text.soon))).toEqual([]);
     expect(document.documentElement.dataset.palette).toBe("platform");
   });
 
@@ -153,6 +152,7 @@ describe("the panel's frame", () => {
     expect(api.getDues).not.toHaveBeenCalled();
     expect(getSupportInbox).not.toHaveBeenCalled();
     expect(document.querySelector('[data-nav="accounts"]')).toBeNull();
+    expect(document.querySelector('a[href="/admin/assistant"]')).toBeNull();
     // Unknown is a dash, not a zero.
     expect(stat("owed")).toBe("—");
   });

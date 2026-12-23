@@ -1876,6 +1876,8 @@ export interface LmsAcademyDetail {
     lms_overrides: LmsLimits | null;
     /** Caps that belong to the client's running trial and go when it is activated (null ⇒ none). */
     lms_trial_limits?: LmsLimits | null;
+    /** When the office stopped new sales on the client's course site; null while it sells. */
+    sales_paused_at?: string | null;
   };
   subscription: {
     status: string;
@@ -1976,6 +1978,14 @@ export function setLmsLimits(
   return apiFetch(`/api/admin/lms/academies/${id}/limits`, {
     method: "POST",
     body: JSON.stringify({ limits, ...(reason ? { reason } : {}) }),
+  });
+}
+
+/** Stop (or resume) new sales on the client's course site; learners keep what they own. Audited. */
+export function setLmsSales(id: string, paused: boolean, reason: string): Promise<{ ok: boolean } & LmsAcademyDetail> {
+  return apiFetch(`/api/admin/lms/academies/${id}/sales`, {
+    method: "POST",
+    body: JSON.stringify({ paused, reason }),
   });
 }
 

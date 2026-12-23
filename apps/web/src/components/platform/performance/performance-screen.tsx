@@ -6,14 +6,14 @@ import { useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { exportRowsToExcel } from "@/lib/export-excel";
+import type { FxTable } from "@/lib/dashboard-money";
 import { formatNumber } from "@/lib/money";
 import { accountsHref, runRate } from "../accounts/books";
 import { useBooks } from "../accounts/use-books";
-import { useLedger } from "../accounts/use-ledger";
 import { dayText, moneyText } from "../format";
 import { PageHead } from "../page-head";
 import { PfDetail, PfDialog, PfMetric, PfPanel, PfTabs } from "../parts";
-import { deskToday, usePlatformData } from "../platform-data";
+import { usePlatformData } from "../platform-data";
 import { useLeads } from "../sales/use-leads";
 import { belongsTo } from "../scope";
 import { PfTable, type PfColumn } from "../table";
@@ -21,9 +21,9 @@ import { useAddress } from "../use-address";
 import type { MoneyLine } from "../work";
 import { ConversionTab } from "./conversion-tab";
 import { MarginTab } from "./margin-tab";
-import { funnel, HOME, inPounds, isForeign, monthOfServices, paymentsIn, PERFORMANCE_TABS, RANGES, renewals, type Books, type Figures, type PerformanceTab, type Range } from "./performance";
+import { funnel, HOME, inPounds, monthOfServices, paymentsIn, PERFORMANCE_TABS, RANGES, renewals, type Figures, type PerformanceTab, type Range } from "./performance";
 import { Trend } from "./trend";
-import { useRates } from "./use-rates";
+import { usePerformance } from "./use-performance";
 
 const tabHref = (tab: PerformanceTab) => (tab === "summary" ? "/admin/performance" : `/admin/performance?tab=${tab}`);
 
@@ -36,18 +36,10 @@ export function PerformanceScreen() {
   const { can } = useAuth();
   // Someone who may only read the clients is shown the clients' numbers, and no money.
   const manages = can("platform.manage");
-  const { sources, scope, now, refresh } = usePlatformData();
+  const { sources, scope, refresh } = usePlatformData();
   const [address, set] = useAddress(["tab", "q", "order", "range", "page"]);
   const tab: PerformanceTab = manages ? (PERFORMANCE_TABS.find((key) => key === address.tab) ?? "summary") : "summary";
-  const { ledger, failed } = useLedger(manages);
-  const { clients, company, dues } = sources;
-  const today = company?.today ?? dues?.today ?? deskToday(now);
-  const month = today.slice(0, 7);
-  const { fx, ready } = useRates(isForeign(ledger ?? []));
-  const books = useMemo<Books | null>(
-    () => (ledger === null || company === null || !ready ? null : { payments: ledger, clients, desk: company, fx }),
-    [ledger, company, clients, fx, ready],
-  );
+  const { books, ledger, fx, ready, today, month, failed } = usePerformance(manages);
   const figures = useMemo(() => (books === null ? null : monthOfServices(books, scope, month)), [books, scope, month]);
   const monthName = dayText(today, locale, { month: "long" });
   const nameOf = (key: Figures["key"]) => (key === "other" || key === "shared" ? t(`line.${key}`) : tPanel(`scope.${key}`));
@@ -90,7 +82,7 @@ export function PerformanceScreen() {
             data-testid="performance-tabs"
           />
         )}
-        {manages && books === null && failed && (
+        {manages && failed && (
           <div className="pf-note" role="alert" data-testid="performance-failed">
             <span>{t("failed")}</span>
             <button type="button" onClick={refresh}>
@@ -118,7 +110,7 @@ export function PerformanceScreen() {
             <div className={manages ? "pf-board" : undefined}>
               {manages && (
                 <Trend
-                  payments={books === null ? null : paymentsIn(books.payments, clients, scope)}
+                  payments={books === null ? null : paymentsIn(books.payments, sources.clients, scope)}
                   fx={fx}
                   today={today}
                   range={(RANGES.find((key) => key === address.range) ?? "30") as Range}
@@ -254,7 +246,7 @@ function ClientCounts() {
 }
 
 /** «مؤشرات النمو»: what is paid every month, what renews soon, who is trying, and how many leads subscribe. */
-function Growth({ fx, ready }: { fx: ReturnType<typeof useRates>["fx"]; ready: boolean }) {
+function Growth({ fx, ready }: { fx: FxTable | null; ready: boolean }) {
   const t = useTranslations("platform.performance.growth");
   const locale = useLocale();
   const { sources, known, scope } = usePlatformData();

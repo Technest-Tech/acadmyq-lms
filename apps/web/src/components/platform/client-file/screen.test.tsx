@@ -50,8 +50,8 @@ describe("the client's file: the first page", () => {
     expect(screen.getByTestId("metric-received")).toHaveTextContent("3,000");
     // Open ones only.
     expect(screen.getByTestId("metric-tickets")).toHaveTextContent("1");
-    // We do not know what a client costs us: the design's place says so.
-    expect(screen.getByTestId("metric-cost")).toHaveTextContent(ar.platform.soon);
+    // What a client costs us is known only once it is written down.
+    expect(screen.getByTestId("metric-cost")).toHaveTextContent(ar.platform.file.costUnknown);
     expect(screen.getByTestId("client-use")).toHaveTextContent("64");
     expect(screen.getByTestId("client-phone")).toHaveAttribute("href", expect.stringContaining("https://wa.me/201001234567"));
     expect(screen.getByTestId("client-facts")).toHaveTextContent("Omar Salem");

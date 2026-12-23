@@ -502,8 +502,7 @@ html[dir="ltr"] .pf-flip {
 .pf-nav a[aria-current] svg {
   color: var(--pf-accent);
 }
-.pf-nav b,
-.pf-nav .pf-soon {
+.pf-nav b {
   margin-inline-start: auto;
   padding: 0 8px;
   border-radius: 7px;
@@ -511,14 +510,6 @@ html[dir="ltr"] .pf-flip {
   color: var(--pf-count-ink);
   font-size: 12px;
   font-weight: 500;
-}
-.pf-nav .pf-soon {
-  font-size: 11px;
-}
-/* The same word on a control the design has and the product does not: it must not make the control taller. */
-.pf-tag.pf-soon {
-  padding: 0 7px;
-  font-size: 10.5px;
 }
 .pf-nav a[aria-current] b {
   background: var(--pf-count-on);
@@ -1477,17 +1468,6 @@ html[dir="ltr"] .pf-person small {
   letter-spacing: -0.6px;
   line-height: 1.35;
 }
-.pf-metric strong .pf-soon,
-.pf-detail > b .pf-soon {
-  display: inline-block;
-  padding: 2px 9px;
-  border-radius: 7px;
-  background: var(--pf-count);
-  color: var(--pf-count-ink);
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0;
-}
 .pf-metric small {
   font-size: 11.5px;
 }
@@ -1937,11 +1917,10 @@ html[dir="rtl"] .pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
 .pf-results small {
   overflow-wrap: anywhere;
 }
-.pf-soon-page {
-  min-height: 330px;
-}
-.pf-soon-page p {
-  max-width: 44ch;
+.pf-askline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .pf-spin {

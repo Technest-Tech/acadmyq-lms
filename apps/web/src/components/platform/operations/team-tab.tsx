@@ -10,6 +10,7 @@ import { PfFormDialog } from "../form-dialog";
 import { PfDialog, PfEmpty, PfMore, PfPanel, PfTag } from "../parts";
 import { usePlatformData } from "../platform-data";
 import { PfTable, type PfColumn } from "../table";
+import { isTaken } from "../team/rules";
 import type { CompanyMember } from "../types";
 import { RolePowers } from "./role-powers";
 
@@ -25,6 +26,7 @@ interface Row {
 /** «الفريق والصلاحيات»: who works here and at what, and what each built-in role may do inside the system. */
 export function TeamTab() {
   const t = useTranslations("platform.operations.team");
+  const tTeam = useTranslations("platform.team");
   const tPanel = useTranslations("platform");
   const toast = useToast();
   const { session } = useAuth();
@@ -85,6 +87,7 @@ export function TeamTab() {
           submit={t("save")}
           onClose={() => setAdding(false)}
           onSubmit={async ({ name = "", role }) => {
+            if (isTaken(sources.company?.members ?? [], name)) throw new Error(tTeam("nameTaken"));
             keepCompany(await addMember({ name, role: role as CompanyRole, salary_minor: 0 }));
             toast.success(t("added", { name }));
           }}
@@ -95,6 +98,7 @@ export function TeamTab() {
           title={t("edit", { name: open.name })}
           explain={t("explain")}
           fields={[
+            { name: "name", label: t("column.name"), maxLength: 120, value: open.name },
             { name: "role", label: t("column.role"), type: "select", options: roles, value: open.member.role },
             {
               name: "state",
@@ -109,8 +113,9 @@ export function TeamTab() {
           ]}
           submit={t("update")}
           onClose={() => setOpen(null)}
-          onSubmit={async ({ role, state }) => {
-            keepCompany(await changeMember(open.id, { role: role as CompanyRole, active: state === "on" }));
+          onSubmit={async ({ name = "", role, state }) => {
+            if (isTaken(sources.company?.members ?? [], name, open.id)) throw new Error(tTeam("nameTaken"));
+            keepCompany(await changeMember(open.id, { name, role: role as CompanyRole, active: state === "on" }));
             toast.success(t("saved"));
           }}
         />
