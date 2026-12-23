@@ -4,7 +4,7 @@ import { SlidersHorizontal } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
-import { ManageModal } from "@/app/(app)/admin/automation/manage-modal";
+import { ManageModal } from "@/components/clients/whatsapp-manage-modal";
 import { useAuth } from "@/components/auth-provider";
 import { ClientDomainsCard } from "@/components/clients/client-domains-card";
 import {

@@ -1816,6 +1816,19 @@ export function getLmsUsage(): Promise<{
   return apiFetch("/api/admin/lms/usage");
 }
 
+/** What a course platform is joined to. `payments`: no keys, keys switched off, or the mode in force. */
+export interface LmsLinks {
+  academy_id: string;
+  host: string | null;
+  host_status: "PENDING_DNS" | "VERIFIED" | "ISSUING" | "LIVE" | "FAILED" | null;
+  payments: "NONE" | "OFF" | "TEST" | "LIVE";
+}
+
+/** Each course platform's own address and payment gateway. A read of its own: few views ask for it. */
+export function getLmsLinks(): Promise<{ links: LmsLinks[] }> {
+  return apiFetch("/api/admin/lms/links");
+}
+
 /** The per-academy LMS capacity caps a Super Admin can override (null ⇒ inherit the plan). */
 export interface LmsLimits {
   maxCourses?: number | null;

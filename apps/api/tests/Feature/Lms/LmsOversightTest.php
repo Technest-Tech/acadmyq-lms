@@ -386,3 +386,33 @@ it('counts active learners per academy on signup and both paths to unblock', fun
     $this->postJson("$base/$other/status", ['status' => 'BLOCKED'])->assertOk();
     $this->postJson("$base/$learner/status", ['status' => 'ACTIVE'])->assertOk();
 });
+
+it('says what each platform is joined to: its own address and its payment gateway, never a key', function () {
+    $this->enterAcademyAsSuperAdmin($this->A);
+    DB::table('academy_domains')->insert([
+        ['academy_id' => $this->A, 'host' => 'waiting.example.com', 'kind' => 'LMS', 'status' => 'PENDING_DNS', 'is_primary' => true],
+        ['academy_id' => $this->A, 'host' => 'learn.example.com', 'kind' => 'LMS', 'status' => 'LIVE', 'is_primary' => false],
+    ]);
+    $this->clearTenantContext();
+
+    Sanctum::actingAs($this->admin);
+    $mine = fn () => collect($this->getJson('/api/admin/lms/links')->assertOk()->json('links'))->firstWhere('academy_id', $this->A);
+    expect($mine())->toBe(['academy_id' => $this->A, 'host' => 'learn.example.com', 'host_status' => 'LIVE', 'payments' => 'NONE']);
+
+    $this->enterAcademyAsSuperAdmin($this->A);
+    DB::table('academy_xpay_credentials')->insert(['academy_id' => $this->A, 'mode' => 'test', 'secret_key_enc' => 'sealed', 'secret_last4' => '1234']);
+    DB::table('academy_payment_settings')->insert([
+        'academy_id' => $this->A, 'method' => 'XPAY', 'is_active' => true, 'config' => json_encode(['mode' => 'test']),
+    ]);
+    $this->clearTenantContext();
+    expect($mine()['payments'])->toBe('TEST');
+
+    // Live is chosen but holds no keys, so nothing can be paid with it.
+    $this->enterAcademyAsSuperAdmin($this->A);
+    DB::table('academy_payment_settings')->where('method', 'XPAY')->update(['config' => json_encode(['mode' => 'live'])]);
+    $this->clearTenantContext();
+    expect($mine()['payments'])->toBe('OFF');
+
+    Sanctum::actingAs($this->ownerA);
+    $this->getJson('/api/admin/lms/links')->assertForbidden();
+});

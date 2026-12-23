@@ -75,7 +75,7 @@ export const SECTIONS: readonly Section[] = [
     key: "products",
     icon: Boxes,
     group: "business",
-    pages: [{ key: "whatsapp", href: "/admin/automation", permission: "automation.manage", also: ["/admin/video"] }],
+    pages: [{ key: "products", href: "/admin/products", permission: MANAGE, also: ["/admin/automation", "/admin/video"] }],
   },
   {
     key: "subscriptions",
@@ -138,6 +138,7 @@ const SCOPED_PATHS: ReadonlySet<string> = new Set([
   "/admin/accounts",
   "/admin/sales",
   "/admin/support",
+  "/admin/products",
 ]);
 /** A client's own file: it belongs to one client, so the scope is kept while reading it and picks a list, not a file. */
 const CLIENT_FILE = /^\/admin\/clients\/[^/]+$/;

@@ -16936,6 +16936,224 @@
         "uploading": "Uploading…",
         "removeExplain": "“{title}” goes back to “being recorded” for clients, with its written steps."
       }
+    },
+    "reload": "Refresh",
+    "products": {
+      "tab": {
+        "academies": "Academy management",
+        "courses": "Course platforms",
+        "whatsapp": "WhatsApp"
+      },
+      "view": {
+        "platforms": "Platforms",
+        "space": "Space",
+        "videos": "Videos",
+        "content": "Content",
+        "learners": "Learners",
+        "domains": "Domains",
+        "payments": "Payments",
+        "margin": "Margin",
+        "numbers": "Numbers",
+        "messages": "Latest messages",
+        "gateway": "Gateway and pace",
+        "guide": "Linking guide"
+      },
+      "kinds": {
+        "alone": "WhatsApp only {n}",
+        "school": "With management {n}",
+        "courses": "With courses {n}",
+        "all": "All accounts {n}"
+      },
+      "metric": {
+        "clients": "Clients",
+        "active": "Active accounts",
+        "students": "Students",
+        "centres": "Centres",
+        "courses": "Published courses",
+        "storage": "Storage used",
+        "connected": "Numbers connected",
+        "relink": "Need linking again"
+      },
+      "addClient": "Add a client",
+      "allStates": "All states",
+      "state": {
+        "ACTIVE": "Active",
+        "TRIAL": "On trial",
+        "SUSPENDED": "Suspended",
+        "quran": "Quran academy",
+        "centre": "Learning centre",
+        "near": "Nearly full",
+        "ended": "Period ended",
+        "connected": "Connected",
+        "relink": "Needs linking again",
+        "unlinked": "Not linked yet",
+        "arriving": "Messages not arriving"
+      },
+      "column": {
+        "client": "Client",
+        "status": "Status",
+        "kind": "School type",
+        "students": "Students",
+        "end": "Period ends",
+        "storage": "Storage (GB)",
+        "courses": "Courses",
+        "linkKind": "Service",
+        "link": "Link",
+        "sent": "Sent in 30 days",
+        "arrived": "Arrived in 7 days",
+        "platform": "Platform",
+        "fact": "Details",
+        "conversion": "Processing",
+        "manage": "Manage"
+      },
+      "manage": {
+        "links": "Links",
+        "review": "Review"
+      },
+      "lens": {
+        "videos": "Video processing",
+        "content": "Content review",
+        "learners": "Learner accounts",
+        "domains": "Domains",
+        "payments": "Payment gateways"
+      },
+      "videos": {
+        "failed": "{count, plural, one {1 video failed} other {{n} videos failed}}",
+        "working": "{count, plural, one {1 video processing} other {{n} videos processing}}",
+        "ready": "Ready",
+        "none": "No videos",
+        "jobs": "Failed jobs"
+      },
+      "content": {
+        "published": "{n} published",
+        "draft": "{n} draft",
+        "lessons": "{n} lessons"
+      },
+      "learners": {
+        "active": "{n} active",
+        "blocked": "{n} blocked"
+      },
+      "domain": {
+        "ours": "Platform address",
+        "live": "Own domain, live",
+        "waiting": "Own domain, being set up",
+        "failed": "Own domain, failed"
+      },
+      "payments": {
+        "NONE": "Not linked",
+        "OFF": "Switched off",
+        "TEST": "Test mode",
+        "LIVE": "Connected"
+      },
+      "unread": "Could not load",
+      "numbersFailed": "Could not load the numbers.",
+      "link": {
+        "connected": "Connected",
+        "pairing": "Waiting for the scan",
+        "down": "Not connected",
+        "out": "Logged out",
+        "none": "Not linked yet"
+      },
+      "reminds": {
+        "lessons": "Lesson reminders",
+        "bills": "Bill reminders"
+      },
+      "notSent": "{n} not sent",
+      "tooFew": "Too few messages to judge",
+      "export": {
+        "file": "whatsapp-numbers",
+        "failed": "Not sent (30 days)",
+        "tracked": "Messages in 7 days",
+        "arrived": "Arrived"
+      },
+      "messages": {
+        "title": "Latest messages",
+        "client": "Client",
+        "kind": "Kind",
+        "to": "To",
+        "status": "Status",
+        "at": "Time",
+        "all": "All messages",
+        "none": "No messages",
+        "failed": "Could not load the messages.",
+        "byNumber": "From the client’s number",
+        "byLink": "WhatsApp link",
+        "statuses": {
+          "SENT": "Sent",
+          "FAILED": "Failed",
+          "SKIPPED": "Skipped",
+          "QUEUED": "Queued"
+        },
+        "kinds": {
+          "TYPE1_BILLING": "Bills",
+          "TYPE2_LESSON": "Lessons",
+          "GROUP_ALERT": "Group alerts",
+          "GROUP_ABSENCE": "Group absence",
+          "SUBSTITUTE_WEEKLY": "Substitute statement",
+          "LMS": "Course platform",
+          "API": "Client’s own system",
+          "MANUAL": "By hand"
+        }
+      },
+      "guide": {
+        "states": "Link states",
+        "state": {
+          "connected": "Ready to send",
+          "pairing": "Waiting for the phone to scan the code",
+          "down": "Dropped for now, and usually comes back by itself",
+          "out": "Unlinked by the phone or by WhatsApp: scan the code again",
+          "none": "No number was linked"
+        },
+        "steps": "Linking a client’s number",
+        "step1": "Open the client, then “Services and links”, and choose “Manage link”.",
+        "step2": "On the client’s phone: WhatsApp, Linked devices, Link a device.",
+        "step3": "Scan the code. The state turns to “Connected”.",
+        "step4": "Send a test message to be sure it arrives.",
+        "api": "For the client’s own system",
+        "apiIntro": "The client’s system sends with an API key made under “Manage link” in its file."
+      },
+      "gateway": {
+        "title": "WhatsApp gateway",
+        "state": "State",
+        "up": "Up",
+        "down": "Down",
+        "downHint": "No message is sent until it is back",
+        "uptime": "Up for",
+        "daysHours": "{days} d {hours} h",
+        "hoursMinutes": "{hours} h {minutes} min",
+        "sessions": {
+          "connected": "Connected",
+          "connecting": "Connecting",
+          "qr": "Waiting for the scan",
+          "disconnected": "Not connected",
+          "logged_out": "Logged out",
+          "total": "All numbers"
+        },
+        "pace": "Sending pace",
+        "edit": "Edit",
+        "unread": "Could not load the gateway’s settings",
+        "wait": "Wait between messages",
+        "waitHint": "Slower sending lowers the risk of a ban",
+        "between": "{from} to {to} seconds",
+        "warmup": "New numbers",
+        "warmupHint": "Tighter limits in the first days after linking",
+        "field": {
+          "minIntervalMs": "Shortest wait between messages (seconds)",
+          "maxIntervalMs": "Longest wait between messages (seconds)",
+          "dailyCap": "Daily messages per number",
+          "warmupDays": "Warm-up days",
+          "warmupDailyCap": "Daily messages while warming up",
+          "warmupMinIntervalMs": "Shortest wait while warming up (seconds)",
+          "warmupMaxIntervalMs": "Longest wait while warming up (seconds)"
+        },
+        "editTitle": "Edit the sending pace",
+        "editExplain": "Applies at once to every linked number.",
+        "save": "Save",
+        "saved": "Sending pace saved",
+        "notSaved": "The gateway did not take the settings. Try again.",
+        "wrong": "Enter numbers above zero.",
+        "wrongRange": "The longest wait cannot be under the shortest."
+      }
     }
   }
 }

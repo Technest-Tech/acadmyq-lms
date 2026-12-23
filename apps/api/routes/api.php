@@ -734,6 +734,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // moderation) — module subscriptions stay the client page's job. All gated by platform.manage.
     Route::get('/admin/lms/usage', [LmsOversightController::class, 'usage']);
     Route::get('/admin/lms/activity', [LmsOversightController::class, 'activity']);
+    Route::get('/admin/lms/links', [LmsOversightController::class, 'links']);
     Route::get('/admin/lms/academies/{id}', [LmsOversightController::class, 'academy']);
     Route::post('/admin/lms/academies/{id}/limits', [LmsOversightController::class, 'setLimits']);
     Route::put('/admin/lms/academies/{id}/subdomain', [LmsOversightController::class, 'setSubdomain']);

@@ -13,6 +13,7 @@ use App\Support\AuthContext;
 use App\Support\CustomDomain;
 use App\Support\Entitlement;
 use App\Support\FeatureCatalog;
+use App\Support\Lms\LinkOversight;
 use App\Support\Lms\PeriodOversight;
 use App\Support\Lms\StorageOversight;
 use App\Support\LmsMedia;
@@ -35,6 +36,7 @@ use Illuminate\Validation\Rule;
  *
  * Reads:
  *   - usage()    — the LMS client roster: catalogue, learners, enrolments, redemption, storage vs cap.
+ *   - links()    — each platform's own address and whether its payment gateway takes money.
  *   - academy()  — one client's detail: subscription state, effective caps, courses, learners, activity.
  *   - activity() — the platform-wide LMS activity feed.
  *
@@ -97,6 +99,16 @@ final class LmsOversightController extends Controller
                 'storage_full' => $states['full'] ?? 0,
                 'period_ended' => count(array_filter($listed, fn (array $r): bool => $r['period_state'] === 'ended')),
             ],
+        ]);
+    }
+
+    /** GET /api/admin/lms/links — each course platform's own address and payment gateway, no keys. */
+    public function links(): JsonResponse
+    {
+        Gate::authorize('platform.manage');
+
+        return response()->json([
+            'links' => ClientTrash::without(LinkOversight::all(app(AuthContext::class)), 'academy_id'),
         ]);
     }
 

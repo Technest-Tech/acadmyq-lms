@@ -20,7 +20,7 @@ describe("the panel's eleven sections", () => {
     expect(at("/admin")).toBe("today/today");
     expect(at("/admin/performance")).toBe("performance/performance");
     expect(at("/admin/clients/abc")).toBe("clients/clients");
-    expect(at("/admin/automation/abc")).toBe("products/whatsapp");
+    expect(at("/admin/automation/abc")).toBe("products/products");
     expect(at("/admin/accounts")).toBe("accounts/accounts");
     expect(at("/admin/accounts/payments")).toBe("accounts/accounts");
     expect(at("/admin/accounts/contracts")).toBe("accounts/accounts");
@@ -34,7 +34,7 @@ describe("the panel's eleven sections", () => {
   });
 
   it("follows the chosen scope on the rebuilt pages only", () => {
-    for (const path of ["/admin", "/admin/clients", "/admin/clients/new", "/admin/clients/deleted", "/admin/subscriptions", "/admin/accounts", "/admin/sales", "/admin/support"]) {
+    for (const path of ["/admin", "/admin/clients", "/admin/clients/new", "/admin/clients/deleted", "/admin/subscriptions", "/admin/accounts", "/admin/sales", "/admin/support", "/admin/products"]) {
       expect(isPanelList(path)).toBe(true);
       expect(followsScope(path)).toBe(true);
     }

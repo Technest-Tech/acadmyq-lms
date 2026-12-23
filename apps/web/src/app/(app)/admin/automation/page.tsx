@@ -1,5 +1,6 @@
-import { AutomationOverviewScreen } from "./screen";
+import { redirect } from "next/navigation";
 
-export default function AutomationPage() {
-  return <AutomationOverviewScreen />;
+/** The numbers, their messages and the gateway are the WhatsApp tab of the products page now. */
+export default function AdminAutomationPage() {
+  redirect("/admin/products?tab=whatsapp");
 }
