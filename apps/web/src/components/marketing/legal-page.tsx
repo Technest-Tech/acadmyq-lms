@@ -1,4 +1,3 @@
-import { Container } from "@/components/marketing/ui";
 import { LEGAL_UPDATED, type LegalContent } from "@/content/marketing";
 import type { Locale } from "@/i18n/config";
 
@@ -25,12 +24,11 @@ export function LegalPage({
   }).format(new Date(`${LEGAL_UPDATED}T00:00:00Z`));
 
   return (
-    <Container className="py-16 sm:py-24">
+    <div className="v3-frame v3-form">
       <article className="mx-auto max-w-[65ch]">
-        <h1 className="text-3xl font-bold sm:text-4xl">{doc.title}</h1>
+        <h1 className="v3-title">{doc.title}</h1>
         <p className="text-muted-foreground mt-3 text-sm">
-          {doc.updatedLabel}:{" "}
-          <time dateTime={LEGAL_UPDATED}>{updated}</time>
+          {doc.updatedLabel}: <time dateTime={LEGAL_UPDATED}>{updated}</time>
         </p>
         <p className="text-muted-foreground mt-6 text-lg leading-relaxed">
           {doc.intro}
@@ -39,7 +37,7 @@ export function LegalPage({
         <div className="mt-12 flex flex-col gap-10">
           {doc.sections.map((section) => (
             <section key={section.heading}>
-              <h2 className="text-xl font-semibold">{section.heading}</h2>
+              <h2 className="text-2xl font-bold">{section.heading}</h2>
               <div className="mt-3 flex flex-col gap-3">
                 {section.paragraphs.map((paragraph) => (
                   <p
@@ -54,6 +52,6 @@ export function LegalPage({
           ))}
         </div>
       </article>
-    </Container>
+    </div>
   );
 }

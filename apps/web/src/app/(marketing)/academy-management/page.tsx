@@ -1,13 +1,14 @@
-import type { PriceQuery } from "@/content/marketing/selection";
+import { selectionFrom, type PriceQuery } from "@/content/marketing/selection";
 import type { Metadata } from "next";
 import { marketing, ROUTES } from "@/content/marketing";
-import { Showcase } from "@/components/marketing/showcase";
+import { AcademyPage } from "@/components/marketing/v3/product";
+import { siteCopy } from "@/content/marketing/v3";
 import { pageMetadata } from "../page-meta";
 export async function generateMetadata(): Promise<Metadata> {
-  const { locale, t } = await marketing();
+  const { locale } = await marketing();
 
   return pageMetadata({
-    meta: t.meta.academyManagement,
+    meta: siteCopy(locale).academyPage,
     path: ROUTES.academyManagement,
     ogImage: "/marketing/og-academy-management-v2.png",
     locale,
@@ -19,13 +20,13 @@ export default async function Page({
 }: {
   searchParams: Promise<PriceQuery>;
 }) {
-  const { t, locale } = await marketing();
+  const { locale } = await marketing();
+  const choice = selectionFrom(await searchParams);
   return (
-    <Showcase
-      query={await searchParams}
-      t={t}
-      locale={locale}
-      view="management"
+    <AcademyPage
+      t={siteCopy(locale)}
+      ar={locale === "ar"}
+      price={choice && { students: choice.students, annual: choice.annual }}
     />
   );
 }

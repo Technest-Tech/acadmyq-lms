@@ -22,8 +22,8 @@ export default async function BookingPage({
   const { locale } = await marketing();
 
   return (
-    <section className="aq-contact">
-      <div className="aq-width max-w-xl">
+    <section className="v3-frame v3-form">
+      <div className="mx-auto max-w-xl">
         <BookingManage token={(await params).token} ar={locale === "ar"} />
       </div>
     </section>

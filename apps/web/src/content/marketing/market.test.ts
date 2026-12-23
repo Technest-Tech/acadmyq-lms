@@ -1,5 +1,5 @@
 import { it, expect } from "vitest";
-import { market, priceFor, money } from "./market";
+import { market, priceFor, money, moneyParts } from "./market";
 it("prices each tier and each started extension block in minor units", () => {
   expect(
     [1, 50, 51, 100, 101, 200, 201, 400, 401, 500, 501].map(
@@ -20,4 +20,11 @@ it("keeps currency tied to market, independent of language", () => {
   expect(
     money(99900, "en", { ...market, country: "SA", currency: "SAR" }),
   ).toContain("SAR");
+});
+it("splits an amount from its currency mark", () => {
+  expect(moneyParts(99900, "ar")).toEqual({ amount: "999", currency: "ج.م" });
+  expect(moneyParts(2299000, "en")).toEqual({
+    amount: "22,990",
+    currency: "EGP",
+  });
 });

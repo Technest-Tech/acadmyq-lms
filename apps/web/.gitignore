@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Thmanyah Sans: licensed, and this repository is public. Never commit the files.
+/public/fonts/thmanyah/
