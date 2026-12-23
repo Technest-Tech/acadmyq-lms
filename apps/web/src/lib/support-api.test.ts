@@ -37,7 +37,6 @@ describe("support-api paths", () => {
 
   it("sends every inbox call under /api/admin/support", async () => {
     await support.getSupportInbox({ status: "OPEN", academyId: "a1" });
-    await support.getSupportInboxSummary();
     await support.getSupportInboxRequest("r1");
     await support.respondSupportRequest("r1", { body: "x", files: [] });
     await support.updateSupportRequest("r1", { priority: "URGENT" });
@@ -53,7 +52,6 @@ describe("support-api paths", () => {
 
     expect(paths()).toEqual([
       "/api/admin/support?filter%5Bstatus%5D=OPEN&filter%5Bacademy%5D=a1",
-      "/api/admin/support/summary",
       "/api/admin/support/r1",
       "/api/admin/support/r1/messages",
       "/api/admin/support/r1",

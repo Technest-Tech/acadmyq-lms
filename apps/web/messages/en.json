@@ -410,39 +410,6 @@
     "video": "Video Platform"
   },
   "clients": {
-    "loading": "Loading…",
-    "noOwner": "No owner login",
-    "open": "Open →",
-    "people": "{students} students · {teachers} teachers",
-    "modules": {
-      "MANAGEMENT": "Management",
-      "VIDEO": "Video",
-      "WHATSAPP": "WhatsApp",
-      "LMS": "Courses"
-    },
-    "table": {
-      "client": "Client",
-      "modules": "Modules",
-      "status": "Status",
-      "monthly": "Revenue",
-      "perMonth": "{amount}/mo",
-      "perYear": "{amount}/yr",
-      "people": "People"
-    },
-    "subs": {
-      "total": "Total {total}",
-      "renews": "Active · renews {date}",
-      "perMonthSuffix": "/mo",
-      "free": "Free",
-      "price": "Price ({currency})",
-      "interval": "Billed",
-      "monthly": "Monthly",
-      "yearly": "Yearly",
-      "perYearSuffix": "/yr",
-      "changePrice": "Price…",
-      "savePrice": "Save price",
-      "editorPrice": "Change price"
-    },
     "tools": {
       "title": "Maintenance",
       "hint": "Repairs for this client only. Each one lists what it would do before it changes anything.",
@@ -825,21 +792,6 @@
         "LMS": "Course site, learners and digital products"
       }
     },
-    "new": {
-      "title": "New client",
-      "subtitle": "Create the academy, pick its modules, and it starts configured from day one.",
-      "modulesTitle": "Also sell them",
-      "modulesHint": "Tick a module and set what this client pays for it. Everything the module includes is on by default.",
-      "enableFailed": "Could not enable {module}: {error}",
-      "waOnlyTitle": "WhatsApp client",
-      "waOnlyHint": "A name and a price — no owner login. Connect it by QR from its profile.",
-      "waOnlyStart": "Create WhatsApp-only…",
-      "waOnlyName": "Client name",
-      "waOnlyNamePlaceholder": "e.g. Sunrise Nursery",
-      "waOnlyCreate": "Create client",
-      "typeTitle": "What kind of client is this?",
-      "typeHint": "The type decides which modules it can hold. It cannot be changed later."
-    },
     "type": {
       "MANAGEMENT": "Management system",
       "VIDEO": "Video platform",
@@ -1033,38 +985,6 @@
       "startTrialHint": "Every module starts on the trial clock and pauses when it ends.",
       "startPaid": "Paid",
       "startPaidHint": "Modules open a paid period straight away — no free days."
-    },
-    "detail": {
-      "config": "Configuration",
-      "reportFields": "Report fields",
-      "save": "Save changes",
-      "saving": "Saving…",
-      "saved": "Saved.",
-      "suspend": "Suspend",
-      "reactivate": "Reactivate",
-      "suspendReason": "Reason (optional)",
-      "currencyWarning": "Changing the default currency does not affect existing subscriptions or closed invoices.",
-      "quickLinks": "Quick links",
-      "goToInvoices": "View invoices",
-      "goToStudents": "View students",
-      "goToAttendance": "View attendance",
-      "created": "Created",
-      "planSection": "Plan & add-ons",
-      "currentPlan": "Current plan",
-      "changePlan": "Plan",
-      "planChanged": "Plan updated.",
-      "addOns": "Add-ons",
-      "noAddOns": "No add-ons defined yet.",
-      "addOnGrant": "Grant",
-      "addOnRevoke": "Revoke",
-      "supportSection": "Support access",
-      "supportHint": "Enter this academy to view and act on its data. Every entry is audited.",
-      "enter": "Enter academy",
-      "entering": "Entering…",
-      "enterConfirmTitle": "Enter this academy?",
-      "enterConfirmBody": "You'll switch into this academy's context and see its data. This action is audited. Use \"Exit\" in the sidebar to return to the platform view.",
-      "enterConfirm": "Enter academy",
-      "cancel": "Cancel"
     },
     "fields": {
       "add": "Add field",
@@ -5138,129 +5058,15 @@
       "profit_draws": "Draws from the profit (owner only) — the owner takes money out of an account against a month's profit, not as an expense, and reads the month: income, expenses, profit and how it was spent"
     }
   },
-  "adminDashboard": {
-    "title": "Platform Overview",
-    "subtitle": "A bird's-eye view of every academy on the platform.",
-    "noPermission": "You don't have permission to view the platform overview.",
-    "loadError": "Could not load the platform overview. Please try again.",
-    "refresh": "Refresh",
-    "kpiAcademies": "Clients",
-    "kpiActive": "Active",
-    "kpiTrial": "Trial",
-    "kpiSuspended": "Suspended",
-    "kpiStudents": "Students",
-    "kpiTeachers": "Teachers",
-    "kpiGuardians": "Guardians",
-    "recentSignups": "{count} new in the last 30 days",
-    "statusBreakdown": "Academies by status",
-    "recentActivity": "Recent activity",
-    "viewAllActivity": "View full audit log",
-    "noActivity": "No activity recorded yet.",
-    "systemActor": "System",
-    "manageAcademies": "Manage clients",
-    "managePlans": "Pricing →",
-    "manageBilling": "Open Accounts",
-    "mrr": "Monthly revenue",
-    "mrrSub": "Recurring across active academies",
-    "outstanding": "Outstanding",
-    "outstandingSub": "{count, plural, =0 {All bills settled} one {# academy owes} other {# academies owe}}",
-    "pendingReviews": "Payment reviews",
-    "pendingReviewsSub": "Proofs awaiting approval",
-    "endingSoon": "Ending soon",
-    "endingSoonSub": "Within the next {days} days",
-    "endingSoonTitle": "Subscriptions ending soon",
-    "noEndingSoon": "No subscriptions or trials ending soon.",
-    "kindTrial": "Trial",
-    "kindRenewal": "Payment",
-    "overdueBy": "{count, plural, one {# day overdue} other {# days overdue}}",
-    "endsToday": "Ends today",
-    "inDays": "{count, plural, one {in # day} other {in # days}}",
-    "paymentsTitle": "Payments to review",
-    "reviewQueue": "Review queue",
-    "noPayments": "No payment proofs awaiting review.",
-    "moduleDistribution": "Modules in use",
-    "noModules": "No modules sold yet",
-    "moduleClients": "{count} clients",
-    "onTrial": "{count} on trial",
-    "modern": {
-      "hero": {
-        "greeting": "{greeting}, {name}",
-        "subtitle": "Here's your platform today.",
-        "newClient": "New client",
-        "billing": "Accounts"
-      },
-      "kpi": {
-        "clients": "Clients",
-        "newClients": "+{count} in 30 days",
-        "students": "Students",
-        "teachers": "{count, plural, one {{n} teacher} other {{n} teachers}}",
-        "mrr": "Monthly revenue",
-        "mrrOther": "+ {rest}",
-        "outstanding": "Late",
-        "reviews": "{count, plural, one {{n} proof to review} other {{n} proofs to review}}",
-        "owing": "{count, plural, =0 {Nobody late} one {{n} client late} other {{n} clients late}}"
-      },
-      "status": {
-        "title": "Clients by status",
-        "unit": "clients",
-        "empty": "No clients yet."
-      },
-      "income": {
-        "title": "Your income",
-        "period": "Last 6 months",
-        "thisMonth": "this month",
-        "empty": "Nothing recorded in the income book yet.",
-        "open": "Income book"
-      },
-      "modules": {
-        "plans": "Prices"
-      },
-      "ends": {
-        "overdueBy": "{count, plural, one {{n} day overdue} other {{n} days overdue}}",
-        "inDays": "{count, plural, one {in {n} day} other {in {n} days}}"
-      }
-    }
-  },
   "roleEditor": {
-    "title": "Roles & Permissions",
-    "subtitle": "Map capabilities to roles. Changes take effect on each user's next sign-in.",
-    "noPermission": "You don't have permission to edit roles.",
-    "loadError": "Could not load roles. Please try again.",
-    "capability": "Capability",
     "role": {
       "SUPER_ADMIN": "Super Admin",
       "ACADEMY_OWNER": "Owner",
       "TEACHER": "Teacher"
-    },
-    "noChanges": "No changes.",
-    "dirtyCount": "{count, plural, one {# role changed} other {# roles changed}}",
-    "discard": "Discard",
-    "save": "Save changes",
-    "saving": "Saving…",
-    "saved": "Roles updated.",
-    "confirmTitle": "Apply role changes?",
-    "confirmBody": "This rewrites capabilities for: {roles}. Affected users see the change on their next sign-in.",
-    "confirmSave": "Apply changes",
-    "cancel": "Cancel"
+    }
   },
   "adminHealth": {
-    "title": "System health",
-    "subtitle": "Which clients need you, and whether the machine behind them is running.",
-    "noPermission": "You do not have permission to view system health.",
-    "loadError": "Could not load everything. Try refreshing.",
-    "refresh": "Refresh",
     "never": "never",
-    "checkedAt": "Checked {time}",
-    "tabs": {
-      "attention": "Needs attention",
-      "system": "System"
-    },
-    "headline": {
-      "ok": "Everything is running: cron, queue, scheduled tasks and the WhatsApp gateway.",
-      "crit": "Something is down and clients are affected",
-      "warn": "Running, with something to look at",
-      "details": "Open the system tab"
-    },
     "problem": {
       "database_down": "The database is not answering.",
       "scheduler_never_ran": "The scheduled tasks have never run on this server.",
@@ -5271,37 +5077,6 @@
       "task_failed": "“{task}” failed on its last run.",
       "task_late": "“{task}” did not run when it was due.",
       "jobs_failed": "Jobs failed in the last 24 hours: {count}"
-    },
-    "vital": {
-      "scheduler": "Scheduler",
-      "schedulerSub": "Last heartbeat (every minute)",
-      "roll": "Nightly lesson roll",
-      "rollSub": "Last finished (daily, 00:30)",
-      "queue": "Jobs waiting",
-      "queueSub": "Nothing held up",
-      "queueOldest": "Oldest waiting {minutes} min",
-      "failed": "Failed jobs",
-      "failedSub": "{count} in the last 24 hours",
-      "gateway": "WhatsApp gateway",
-      "gatewayUp": "Up",
-      "gatewayDown": "Down",
-      "gatewaySessions": "{connected} of {total} numbers connected",
-      "deploy": "Running version"
-    },
-    "tasks": {
-      "title": "Scheduled tasks",
-      "hint": "Everything that runs by itself, against when it last actually finished — not when it was queued.",
-      "empty": "The scheduler has not published its tasks yet. They appear a minute after the cron first runs.",
-      "colTask": "Task",
-      "colState": "State",
-      "colLastOk": "Last finished",
-      "colNext": "Next run",
-      "state": {
-        "OK": "On time",
-        "LATE": "Late",
-        "FAILED": "Failed",
-        "WAITING": "Not seen yet"
-      }
     },
     "task": {
       "roll-session-window": "Create upcoming lessons (nightly roll)",
@@ -5326,102 +5101,12 @@
       "substitute-weekly-statements": "Weekly substitute statements"
     },
     "failed": {
-      "title": "Failed jobs",
-      "hint": "Jobs that died on the queue, with what killed them. Run one again once the cause is fixed, or dismiss it.",
-      "empty": "No failed jobs.",
-      "retry": "Run again",
-      "dismiss": "Dismiss",
       "retried": "The job is running again",
       "dismissed": "The job left the list",
       "actionError": "That did not work. Try again."
-    },
-    "attention": {
-      "empty": "No client needs you right now.",
-      "crit": "Affected now",
-      "critSub": "Clients being hurt today",
-      "warn": "To watch",
-      "warnSub": "Will hurt soon, or drifting",
-      "chipCrit": "Now",
-      "chipWarn": "Watch"
-    },
-    "item": {
-      "whatsapp_disconnected_live": "The WhatsApp number dropped while reminders are on — nothing is reaching parents or teachers.",
-      "whatsapp_disconnected": "The WhatsApp number is not connected.",
-      "whatsapp_failing": "{failed} WhatsApp messages failed in the last 24 hours ({sent} went through).",
-      "lessons_stopped": "No lessons in the coming week, although {schedules} timetables are live.",
-      "overdue_lessons": "{count} lessons left unmarked — the oldest {days} days ago.",
-      "bills_overdue": "Owes us {amount}, overdue.",
-      "bills_overdue_plain": "Has an overdue bill.",
-      "trial_ended": "The trial ended {days} days ago and it has not subscribed.",
-      "trial_ending": "The trial ends within {days} days.",
-      "inactive": "Nobody has signed in for {days} days.",
-      "never_signed_in": "Nobody has ever signed in — created {days} days ago.",
-      "storage_near": "Course media storage is close to its cap: {used} of {limit} ({percent}%).",
-      "storage_full": "Course media storage is full ({used} of {limit}) — new uploads are being refused.",
-      "storage_over": "Course media storage is {over} over its cap ({used} of {limit}) — new uploads are being refused.",
-      "lms_period_ended": "The course platform's paid period ended {days} days ago and has not been renewed."
     }
   },
-  "platformSettings": {
-    "title": "Platform Settings",
-    "subtitle": "Feature kill-switches, role permissions and staff departments for the whole platform.",
-    "noPermission": "You don't have permission to manage platform settings.",
-    "loadError": "Could not load platform settings. Please try again.",
-    "saved": "Saved.",
-    "tab": {
-      "flags": "Feature flags",
-      "roles": "Roles & permissions",
-      "departments": "Staff departments"
-    },
-    "flagsHint": "Turning a flag off disables that capability across every academy, even if their plan grants it.",
-    "noFlags": "No feature flags defined.",
-    "enabled": "On",
-    "disabled": "Off"
-  },
   "platformUsers": {
-    "title": "Users",
-    "subtitle": "Every user across all academies — roles, access, and account status.",
-    "noPermission": "You don't have permission to manage users.",
-    "loadError": "Could not load users. Please try again.",
-    "loading": "Loading…",
-    "search": "Search",
-    "searchPlaceholder": "Name or email",
-    "academy": "Academy",
-    "allAcademies": "All academies",
-    "roleLabel": "Role",
-    "allRoles": "All roles",
-    "status": "Status",
-    "allStatuses": "All statuses",
-    "active": "Active",
-    "inactive": "Inactive",
-    "apply": "Apply",
-    "colName": "Name",
-    "colAcademy": "Academy",
-    "colRoles": "Roles",
-    "colStatus": "Status",
-    "colActions": "Actions",
-    "empty": "No users match these filters.",
-    "manage": "Manage",
-    "countLabel": "{total} users",
-    "prev": "Previous",
-    "next": "Next",
-    "pageOf": "Page {page} of {total}",
-    "roles": "Roles",
-    "noRoles": "No roles assigned.",
-    "revoke": "Revoke",
-    "assignRole": "Assign a role",
-    "selectAcademy": "Select academy…",
-    "assign": "Assign",
-    "roleAssigned": "Role assigned.",
-    "roleRevoked": "Role revoked.",
-    "resetPassword": "Send password reset",
-    "resetSent": "Password reset link sent.",
-    "deactivate": "Deactivate",
-    "deactivated": "User deactivated.",
-    "reactivate": "Reactivate",
-    "reactivated": "User reactivated.",
-    "created": "Created {date}",
-    "resetNotSent": "The reset link could not be sent. Check the mail settings.",
     "role": {
       "SUPER_ADMIN": "Super Admin",
       "ACADEMY_OWNER": "Owner",
@@ -5935,41 +5620,6 @@
       "monthAria": "{month}: revenue {revenue}, costs {costs}"
     }
   },
-  "staffDepartments": {
-    "title": "Staff Departments",
-    "subtitle": "Platform-wide department catalog — academies select from this list when adding staff members.",
-    "noPermission": "You don't have permission to manage staff departments.",
-    "new": "New Department",
-    "newTitle": "New Department",
-    "editTitle": "Edit Department",
-    "empty": "No departments yet. Add one to get started.",
-    "active": "Active",
-    "inactive": "Inactive",
-    "edit": "Edit",
-    "delete": "Delete",
-    "created": "Department created successfully.",
-    "saved": "Department updated successfully.",
-    "deleted": "{name} has been deleted.",
-    "loadError": "Failed to load departments.",
-    "colName": "Name",
-    "colOrder": "Order",
-    "colStatus": "Status",
-    "deleteTitle": "Delete Department",
-    "deleteBody": "Are you sure you want to delete \"{name}\"? This action cannot be undone. Departments with active staff members cannot be deleted.",
-    "deleteCancel": "Cancel",
-    "deleteYes": "Delete",
-    "note": "Departments with active staff members cannot be deleted. Inactive departments are hidden from the staff form.",
-    "form": {
-      "name": "Department Name",
-      "namePlaceholder": "e.g. Operations",
-      "sortOrder": "Display Order",
-      "sortOrderHint": "Lower numbers appear first in dropdowns.",
-      "isActive": "Active (visible in staff form)",
-      "cancel": "Cancel",
-      "save": "Save Changes",
-      "create": "Create Department"
-    }
-  },
   "academySubscription": {
     "title": "Subscription",
     "trial": "Free trial",
@@ -6249,94 +5899,12 @@
     }
   },
   "adminLms": {
-    "subtitle": "Every client selling online courses — catalogue, learners and storage against their caps, plus the per-client controls.",
-    "refresh": "Refresh",
-    "totals": {
-      "clients": "LMS clients",
-      "publishedCourses": "Published courses",
-      "redeemed": "Codes redeemed"
-    },
-    "status": {
-      "ACTIVE": "Active",
-      "TRIAL": "Trial",
-      "EXPIRED": "Trial ended",
-      "PAUSED": "Paused",
-      "NONE": "Not enabled"
-    },
     "courseStatus": {
       "DRAFT": "Draft",
       "PUBLISHED": "Published",
       "ARCHIVED": "Archived"
     },
-    "clients": {
-      "title": "LMS clients",
-      "subtitle": "Usage per client. Select a row to open its statistics and controls.",
-      "manageOnClients": "Manage subscriptions →",
-      "colClient": "Client",
-      "colStatus": "LMS status",
-      "colSite": "Course site",
-      "colCourses": "Published courses",
-      "colLearners": "Learners",
-      "colEnrollments": "Active enrolments",
-      "colStorage": "Storage",
-      "empty": "No client is selling courses yet.",
-      "noSite": "Not set",
-      "publishedOf": "{used} of {total}",
-      "noSubdomain": "No subdomain"
-    },
-    "activity": {
-      "title": "Course platform activity",
-      "subtitle": "Course, lesson, learner, access-code and enrolment actions across every LMS client.",
-      "colClient": "Client",
-      "colAction": "Action",
-      "colActor": "Actor",
-      "colTime": "When",
-      "empty": "No LMS activity recorded yet.",
-      "platformBadge": "Platform",
-      "system": "System"
-    },
-    "action": {
-      "course_create": "Course created",
-      "course_update": "Course updated",
-      "course_set_status": "Course status changed",
-      "course_delete": "Course deleted",
-      "lesson_create": "Lesson added",
-      "lesson_update": "Lesson updated",
-      "lesson_delete": "Lesson deleted",
-      "learner_set_status": "Learner status changed",
-      "learner_add": "Add a learner",
-      "learner_import": "Import learners",
-      "learner_invite": "Send a learner a password link",
-      "learner_reset_devices": "Signed a learner out of all devices",
-      "course_watch_settings": "Changed the devices and video name setting",
-      "enrollment_set_status": "Enrolment changed",
-      "access_code_batch": "Access codes generated",
-      "access_code_update": "Access code updated",
-      "access_code_delete": "Access code deleted",
-      "course_coupon_create": "Coupon created",
-      "course_coupon_update": "Coupon updated",
-      "course_coupon_delete": "Coupon deleted",
-      "quiz_create": "Quiz created",
-      "lms_limits_set": "Capacity caps changed",
-      "lms_subdomain_set": "Course site changed",
-      "lms_course_moderated": "Course moderated",
-      "lms_learner_moderated": "Learner moderated",
-      "lms_sales_paused": "Sales stopped",
-      "lms_sales_resumed": "Sales resumed"
-    },
     "detail": {
-      "back": "Back to course platform",
-      "createdAt": "client since {date}",
-      "trialDaysLeft": "{days} days left",
-      "openClient": "Open client page →",
-      "site": {
-        "title": "Public course site",
-        "hint": "The subdomain learners use to reach this client's courses. Only you can change it — the client sees it read-only.",
-        "placeholder": "subdomain",
-        "saved": "Course site updated.",
-        "failed": "Could not update the course site.",
-        "notConfigured": "Subdomain routing is not configured on this deployment, so this handle resolves through the main domain path shown above. Set LMS_SITE_ROOT_DOMAIN (API) and NEXT_PUBLIC_ROOT_DOMAIN (web), plus wildcard DNS and a wildcard TLS certificate, to serve it as a real subdomain."
-      },
       "limits": {
         "trialNote": "This client is on a trial with its own caps. They go when it is activated. A number you type here wins over the trial's cap and stays after activation."
       },
@@ -6383,62 +5951,11 @@
     "retry": "Try again"
   },
   "adminAutomation": {
-    "title": "WhatsApp Automation",
-    "subtitle": "Each academy's WhatsApp connection and automation toggles.",
-    "loadError": "Couldn't load automation status.",
-    "noPermission": "You don't have access to this page.",
     "none": "No academies yet.",
-    "kpi": {
-      "academies": "Academies",
-      "connected": "Connected",
-      "needsAttention": "Needs attention",
-      "deliveryRate": "Arrival rate (7d)",
-      "type1": "Billing on",
-      "type2": "Reminders on",
-      "sends": "Sent (30d)"
-    },
-    "col": {
-      "academy": "Academy",
-      "status": "Status",
-      "token": "Token",
-      "whatsapp": "WhatsApp",
-      "type1": "Billing",
-      "type2": "Reminders",
-      "sends": "Sent / Failed",
-      "arrived": "Arrived (7d)",
-      "actions": "Actions"
-    },
-    "hasToken": "Connected",
-    "noToken": "Not connected",
-    "connect": "Connect",
     "connected": "Connected",
     "disconnected": "Not connected",
-    "qrPending": "Scan pending",
-    "logout": "Log out",
-    "loggingOut": "Logging out…",
-    "qrTitle": "Connect WhatsApp",
-    "qrInstructions": "On the academy's phone open WhatsApp → Linked devices → Link a device, then scan this code.",
-    "qrGenerating": "Generating QR code…",
-    "qrConnected": "Connected! This window will close automatically.",
     "qrError": "Couldn't start the WhatsApp session. The gateway may be unavailable.",
-    "connectError": "Connect failed.",
-    "tokenHint": "Click Manage on an academy, then Connect and scan the QR with that academy's WhatsApp phone (Linked devices). The session stays linked until you log out.",
-    "manageBtn": "Manage",
-    "pillOn": "On",
-    "pillOff": "Off",
-    "openClient": "Open client →",
-    "arrivedHint": "Messages that reached the recipient's phone, out of the last 7 days' messages. \"Sent\" only means they left our side.",
-    "arrivedTooFew": "Too few messages to judge.",
-    "search": "Search academies…",
-    "filterAll": "All",
-    "filterConnected": "Connected",
-    "filterAttention": "Needs attention",
     "status": {
-      "connected": "Connected",
-      "qr": "Scan pending",
-      "connecting": "Connecting…",
-      "disconnected": "Disconnected",
-      "logged_out": "Logged out",
       "none": "Not set up"
     },
     "manage": {
@@ -6449,7 +5966,6 @@
       "recentActivity": "Recent activity",
       "phone": "Number",
       "lastConnected": "Last connected",
-      "lastSeen": "Last seen",
       "queueDepth": "Queue",
       "reconnects": "Reconnects",
       "refresh": "Refresh",
@@ -6481,7 +5997,6 @@
       "logTime": "When",
       "qrInstructions": "On the academy's phone open WhatsApp → Linked devices → Link a device, then scan.",
       "qrGenerating": "Generating QR…",
-      "connectedFlash": "Connected!",
       "apiAccess": {
         "title": "API access",
         "desc": "Let this client's systems send WhatsApp messages over the API, and share a link so they can connect their own phone.",
@@ -6509,115 +6024,6 @@
         "STUDENTS": "Students only"
       },
       "privateOff": "No private messages are sent — only the selected group alerts."
-    },
-    "tabs": {
-      "overview": "Academies",
-      "activity": "Activity",
-      "apiClients": "API Clients",
-      "system": "System",
-      "guide": "Guide"
-    },
-    "apiClients": {
-      "intro": "Academies whose systems can use the WhatsApp service over the API. Open a client to issue API keys or a public connect link.",
-      "onlyWithKeys": "Only clients with keys",
-      "colClient": "Client",
-      "colConnection": "Connection",
-      "colKeys": "API keys",
-      "colAction": "",
-      "empty": "No academies match.",
-      "manageAccess": "Manage access"
-    },
-    "system": {
-      "title": "Gateway system",
-      "subtitle": "Live health of the WhatsApp gateway and platform-wide rate limits.",
-      "gatewayUp": "Gateway online",
-      "gatewayDown": "Gateway offline",
-      "online": "Online",
-      "offline": "Offline",
-      "gatewayDownHint": "The gateway service is unreachable. Messages can't be sent until it's back.",
-      "uptime": "Uptime",
-      "sessionsTitle": "Sessions",
-      "sTotal": "Total",
-      "sConnected": "Connected",
-      "sConnecting": "Connecting",
-      "sQr": "Scan pending",
-      "sDisconnected": "Disconnected",
-      "sLoggedOut": "Logged out",
-      "rateTitle": "Rate limiting (anti-ban)",
-      "rateSubtitle": "Slower sending lowers the risk WhatsApp flags or bans a number. Higher intervals + lower daily caps = safer.",
-      "minInterval": "Min gap between messages (ms)",
-      "maxInterval": "Max gap between messages (ms)",
-      "dailyCap": "Daily send cap per number",
-      "warmupTitle": "New-number warm-up",
-      "warmupHint": "Tighter limits for freshly-linked numbers for their first few days.",
-      "warmupDays": "Warm-up days",
-      "warmupDailyCap": "Warm-up daily cap",
-      "warmupMinInterval": "Warm-up min gap (ms)",
-      "warmupMaxInterval": "Warm-up max gap (ms)",
-      "save": "Save settings",
-      "saving": "Saving…",
-      "saved": "Settings saved — applied live.",
-      "saveError": "Couldn't save settings.",
-      "invalidRange": "Max gap must be ≥ min gap.",
-      "loadError": "Couldn't load gateway settings."
-    },
-    "toolbar": {
-      "sort": "Sort",
-      "sortName": "Name (A–Z)",
-      "sortStatus": "Status",
-      "sortSent": "Most sent",
-      "sortFailed": "Most failed",
-      "sortArrived": "Fewest arrived",
-      "autoRefresh": "Auto-refresh",
-      "updatedAgo": "Updated {sec}s ago",
-      "updatedNow": "Just updated",
-      "export": "Export CSV",
-      "refresh": "Refresh"
-    },
-    "bulk": {
-      "selected": "{n} selected",
-      "enableBilling": "Enable billing",
-      "disableBilling": "Disable billing",
-      "enableReminders": "Enable reminders",
-      "disableReminders": "Disable reminders",
-      "clear": "Clear",
-      "applying": "Applying…"
-    },
-    "filterDisconnected": "Disconnected",
-    "activity": {
-      "title": "Recent activity",
-      "subtitle": "Latest WhatsApp sends across every academy.",
-      "all": "All",
-      "sent": "Sent",
-      "failed": "Failed",
-      "skipped": "Skipped",
-      "colAcademy": "Academy",
-      "colType": "Type",
-      "colRecipient": "To",
-      "colTransport": "Via",
-      "colStatus": "Status",
-      "colTime": "When",
-      "empty": "No activity yet.",
-      "loadError": "Couldn't load activity."
-    },
-    "guide": {
-      "title": "How it works",
-      "statusesTitle": "Connection statuses",
-      "stepsTitle": "Connecting an academy",
-      "step1": "Click Manage on the academy, then Connect.",
-      "step2": "On that academy's phone: WhatsApp → Linked devices → Link a device.",
-      "step3": "Scan the QR. The badge turns green (Connected).",
-      "step4": "Use Send a test message to verify delivery.",
-      "reliabilityTitle": "Reliability",
-      "reliability": "A connected session reconnects automatically after restarts and network drops. WhatsApp can still force a logout or ban a number — those require re-scanning the QR and are flagged as Needs attention.",
-      "apiTitle": "External API (for developers)",
-      "apiIntro": "A client's own systems can send messages over the API using a key from the API Clients tab. Full reference: docs/whatsapp-api.",
-      "apiAuth": "Authenticate with the academy's API key",
-      "sConnected": "Linked and ready to send.",
-      "sQr": "Waiting for the QR to be scanned.",
-      "sDisconnected": "Temporarily offline; auto-reconnecting.",
-      "sLoggedOut": "Unlinked or banned — re-scan required.",
-      "sNone": "No session set up yet."
     }
   },
   "studentReportReviews": {
@@ -10967,158 +10373,8 @@
   "calendar": {
     "sessionsInView": "{count, plural, one {# lesson in view} other {# lessons in view}}"
   },
-  "adminSales": {
-    "title": "Sales",
-    "newLead": "New lead",
-    "searchPlaceholder": "Search name, academy or phone…",
-    "empty": "No leads yet. Add the first person who wrote to you.",
-    "tiles": {
-      "due": "Follow-up due"
-    },
-    "stage": {
-      "NEW": "New",
-      "QUALIFIED": "Qualified",
-      "TRIAL": "Trial",
-      "QUOTED": "Quoted",
-      "WON": "Subscribed",
-      "LOST": "Lost"
-    },
-    "kind": {
-      "QURAN": "Quran & Arabic",
-      "COURSES": "Courses & curricula",
-      "NURSERY": "Nursery",
-      "CUSTOM": "Custom work",
-      "UNKNOWN": "Not known yet"
-    },
-    "source": {
-      "FACEBOOK_AD": "Facebook ad",
-      "INSTAGRAM_AD": "Instagram ad",
-      "WEBSITE": "Website",
-      "REFERRAL": "Referral",
-      "OTHER": "Other"
-    },
-    "columns": {
-      "name": "Lead",
-      "kind": "Type",
-      "students": "Students",
-      "stage": "Stage",
-      "followUp": "Follow-up",
-      "lastContact": "Last contact",
-      "trial": "Trial account"
-    },
-    "filters": {
-      "stage": "Stage",
-      "kind": "Type",
-      "source": "Source",
-      "due": "Follow-up",
-      "dueYes": "Due today or earlier"
-    },
-    "trialState": {
-      "building": "Being built",
-      "ready": "Ready",
-      "failed": "Failed",
-      "neverOpened": "Never opened",
-      "lastLogin": "Opened {when}"
-    },
-    "form": {
-      "title": "New lead",
-      "name": "Name",
-      "academyName": "Academy name",
-      "phone": "Phone",
-      "handle": "Handle",
-      "handleHint": "For a contact who shows no number, e.g. @name.",
-      "kind": "Type",
-      "students": "Number of students",
-      "source": "Source",
-      "offer": "Price we told them",
-      "offerHint": "In words, e.g. 750 a month up to 50 students.",
-      "note": "Note",
-      "lostReason": "Why we lost them",
-      "save": "Save details",
-      "saving": "Saving…",
-      "create": "Add lead",
-      "creating": "Adding…",
-      "cancel": "Cancel",
-      "error": "Could not save. Try again.",
-      "nameRequired": "Enter the lead's name."
-    },
-    "detail": {
-      "title": "Lead",
-      "close": "Close",
-      "whatsapp": "Open WhatsApp",
-      "lastContact": "Last contact",
-      "never": "never",
-      "error": "Could not save. Try again.",
-      "loadError": "Could not load the timeline. Close and open the lead again.",
-      "fields": "Lead details",
-      "delete": "Delete lead",
-      "deleteConfirm": "Delete",
-      "deleteConfirmBody": "Delete this lead and its timeline?"
-    },
-    "followUp": {
-      "due": "due",
-      "tomorrow": "Tomorrow",
-      "in3": "In 3 days",
-      "in7": "In 7 days",
-      "clear": "Clear"
-    },
-    "timeline": {
-      "title": "Timeline",
-      "placeholder": "What was said, or what to remember…",
-      "add": "Add note",
-      "adding": "Adding…",
-      "contacted": "We contacted them",
-      "empty": "Nothing written yet.",
-      "kind": {
-        "NOTE": "Note",
-        "CONTACT": "Contact",
-        "STAGE": "Stage",
-        "TRIAL": "Trial account"
-      }
-    },
-    "trial": {
-      "title": "Trial account",
-      "openHint": "Opens an account under the lead's own academy name, filled with sample students, teachers, lessons, bills and salaries to try.",
-      "academyName": "Academy name",
-      "kindLabel": "Sample data",
-      "kind": {
-        "quran": "Quran academy",
-        "centre": "Learning centre"
-      },
-      "start": "Open trial account",
-      "starting": "Starting…",
-      "building": "Building the account for {name}…",
-      "buildingHint": "This takes a minute or two. You can close this window; the account keeps building.",
-      "failedTitle": "The account could not be built.",
-      "retry": "Try again",
-      "discard": "Discard",
-      "link": "Sign-in link",
-      "email": "Email",
-      "password": "Password",
-      "expires": "Runs until",
-      "lastLogin": "Last opened",
-      "neverOpened": "Never opened",
-      "message": "Message to send",
-      "copy": "Copy message",
-      "copied": "Copied",
-      "delete": "Delete trial account",
-      "deleteTitle": "Delete this trial account?",
-      "deleteBody": "The account and everything in it are removed for good, and the lead's link stops working.",
-      "deleteConfirm": "Delete the account",
-      "deleting": "Deleting…",
-      "nameRequired": "Enter the academy's name.",
-      "openError": "Could not start the trial account. Try again.",
-      "deleteError": "Could not delete the trial account. Try again."
-    },
-    "export": {
-      "fileName": "sales-leads",
-      "sheet": "Leads"
-    }
-  },
   "demoRequests": {
     "title": "Demo requests",
-    "subtitle": "Submissions from the public form on acadmyq.com.",
-    "empty": "No requests yet.",
     "searchPlaceholder": "Search name, phone or email…",
     "columns": {
       "name": "Name",
@@ -11142,16 +10398,7 @@
       "CUSTOM_BUILD": "Custom website or platform",
       "UNDECIDED": "Not sure"
     },
-    "filters": {
-      "status": "Status",
-      "product": "Product",
-      "all": "All"
-    },
-    "tiles": {
-      "total": "Total"
-    },
     "detail": {
-      "title": "Demo request",
       "role": "What they do",
       "message": "Message",
       "locale": "Submitted in",
@@ -11159,13 +10406,7 @@
       "received": "Received",
       "note": "Internal note",
       "notePlaceholder": "What happened on the follow-up?",
-      "statusLabel": "Status",
-      "save": "Save",
-      "saving": "Saving…",
-      "saved": "Saved",
-      "close": "Close",
-      "noMessage": "No message.",
-      "error": "Couldn't save. Try again."
+      "noMessage": "No message."
     },
     "export": {
       "fileName": "demo-requests",
@@ -14033,86 +13274,6 @@
     "noAccess": "You don't have access to this page."
   },
   "accounts": {
-    "title": "Accounts",
-    "subtitle": "All your clients' money in one place: who pays how, who owes what, and when.",
-    "newExternal": "New client (off our servers)",
-    "noPermission": "Accounts is for the platform admin only.",
-    "loadError": "Could not load Accounts.",
-    "retry": "Retry",
-    "tabs": {
-      "label": "Accounts",
-      "dues": "Dues",
-      "contracts": "Contracts",
-      "payments": "Payments",
-      "settings": "Settings"
-    },
-    "dues": {
-      "waGreeting": "Hello {name} 👋\nA reminder of your subscription dues:",
-      "waLink": "Pay and upload the transfer proof here: {url}",
-      "lines": "{title} × {n}",
-      "daysLate": "{count, plural, one {{n} day late} other {{n} days late}}",
-      "dueToday": "Due today",
-      "inDays": "{count, plural, one {Tomorrow} other {In {n} days}}",
-      "received": "Received",
-      "remind": "Remind",
-      "remindersOff": "WhatsApp reminders are not on yet — pick the number they are sent from.",
-      "remindersSetup": "Set up",
-      "kpi": {
-        "collected": "Collected this month",
-        "late": "Late",
-        "lateClients": "{count, plural, =0 {Nobody late} one {{n} client} other {{n} clients}}",
-        "upcoming": "Due in 30 days",
-        "runRate": "Subscriptions / month",
-        "perYear": "{amount} a year"
-      },
-      "nothing": "Nothing is due right now. All good 👌",
-      "proofs": "{count, plural, one {{n} payment proof waiting for you} other {{n} payment proofs waiting for you}}",
-      "late": "Late",
-      "lateHint": "Longest late first — today's calls.",
-      "week": "Due this week",
-      "month": "Due this month",
-      "trials": "Trials ending",
-      "trialsHint": "The moment to agree a price.",
-      "trialEnded": "Trial ended",
-      "trialLeft": "{count, plural, =0 {Last day} one {{n} day left} other {{n} days left}}",
-      "setAgreement": "Set agreement",
-      "unagreed": "Paying clients with no agreement",
-      "unagreedHint": "They run paid modules but have no agreement in Accounts, so nobody will remind them to pay.",
-      "modulesAt": "Modules priced at {amount} {per}",
-      "per": {
-        "MONTHLY": "a month",
-        "YEARLY": "a year"
-      }
-    },
-    "contracts": {
-      "subtitle": "Every paying client, one row: the agreement, what it pays, the next payment, what is late.",
-      "columns": {
-        "client": "Client",
-        "agreement": "Agreement",
-        "pays": "Pays",
-        "next": "Next payment",
-        "late": "Late",
-        "received": "Received"
-      },
-      "hosted": "On our servers",
-      "external": "Off our servers",
-      "noAgreement": "No agreement yet",
-      "off": "{pct}% off",
-      "search": "Search by name or phone…",
-      "empty": "No clients in Accounts yet.",
-      "filters": {
-        "plan": "Agreement",
-        "where": "Runs on",
-        "late": "Late",
-        "lateOnly": "Late only"
-      },
-      "export": {
-        "file": "contracts",
-        "sheet": "Contracts"
-      },
-      "back": "All contracts",
-      "notFound": "This account no longer exists."
-    },
     "agreement": {
       "newTitle": "New client off our servers",
       "changeTitle": "Change {name}'s agreement",
@@ -14178,33 +13339,7 @@
     "panel": {
       "receiveHint": "From {name} — pays the oldest dues first; any extra counts as paid ahead.",
       "owedNow": "Owed now: {amount}",
-      "title": "Agreement & money",
-      "emptyHint": "How this client pays, what it owes and when.",
-      "empty": "No agreement with this client yet, so nobody will remind it to pay.",
-      "setAgreement": "Set agreement",
-      "pays": "Pays",
-      "noRecurring": "No recurring payment",
-      "discount": "{pct}% off (instead of {list})",
-      "purchase": "{title}: {total} — {left} left",
-      "next": "Next payment",
-      "allPaid": "Nothing due",
-      "late": "Late",
-      "received": "Received from it: {amount}",
-      "changeAgreement": "Change agreement",
-      "copyLink": "Copy pay link",
-      "linkCopied": "Pay link copied.",
-      "sendWhatsapp": "Remind on WhatsApp",
-      "extraSale": "Extra work",
-      "proofs": "Proofs waiting for you",
-      "dues": "Dates",
-      "duesHint": "What it owes, oldest first.",
-      "lines": "Agreement lines",
-      "linesHint": "Each line and its money — open one to edit installments or delete a payment.",
-      "endsOn": "stops {date}",
-      "left": "{amount} left",
-      "details": "Details",
-      "payments": "Payments",
-      "waGreeting": "Hello {name} 👋\nA reminder of your subscription dues:",
+      "waGreeting": "Hello {name}\nA reminder of your subscription dues:",
       "waNothing": "Nothing due this week.",
       "waLink": "Pay and upload the transfer proof here: {url}"
     },
@@ -14213,38 +13348,7 @@
       "approved": "Payment recorded.",
       "rejected": "Proof rejected.",
       "view": "View screenshot",
-      "confirmAmount": "Amount ({currency})",
-      "approve": "Approve",
-      "reject": "Reject"
-    },
-    "settings": {
-      "subtitle": "Reminders, where clients pay, and default prices.",
-      "saved": "Saved.",
-      "testSent": "Test message sent — check WhatsApp.",
-      "testFailed": "The message did not go out. Make sure the sending number is connected.",
-      "reminders": "Payment reminders",
-      "remindersHint": "A WhatsApp message to the client before a payment and when it is late, and a digest to you every morning at 9.",
-      "remindersOn": "Reminders on",
-      "sender": "Send from",
-      "noSenders": "No client has a connected WhatsApp. Make yourself a WhatsApp-only client and connect it by QR.",
-      "senderHint": "Any client of ours with a connected WhatsApp — usually your own WhatsApp-only client.",
-      "pickSender": "Pick…",
-      "ownerPhone": "Your phone (morning digest)",
-      "ownerPhoneHint": "Every morning: who is late, who pays this week, proofs waiting.",
-      "rule1": "A week before a payment: one message.",
-      "rule2": "The day before (or on the day): another.",
-      "rule3": "Once late: on day 1, then every week (five at most).",
-      "rule4": "Being late never pauses a client by itself — pausing is your call, from its page.",
-      "save": "Save",
-      "test": "Send me a test",
-      "payTo": "Where clients pay",
-      "payToHint": "Shown to the client on its pay link.",
-      "instapayHandle": "InstaPay address",
-      "vodafoneNumber": "Vodafone Cash number",
-      "prices": "Default prices",
-      "pricesHint": "The agreement form's starting price per module — each client's price is set in its agreement.",
-      "perMonth": "Price per month",
-      "currency": "Currency"
+      "confirmAmount": "Amount ({currency})"
     }
   },
   "help": {
@@ -14321,23 +13425,9 @@
     },
     "admin": {
       "title": "Help videos",
-      "subtitle": "Every place in the system's help where a video can play. Upload your recording or paste its link and every client sees it at once.",
-      "forbidden": "This page is for the platform admin only.",
       "recorded": "videos ready out of all places",
       "hint": "Start with the page tours (the first row of each section), then the tasks people ask about most. A place with no video shows the client a “being recorded” card and the written steps.",
-      "filterLabel": "Show",
-      "filter": {
-        "all": "All",
-        "missing": "Not recorded",
-        "ready": "Ready"
-      },
       "tour": "Page tour",
-      "state": {
-        "missing": "Not recorded yet",
-        "upload": "Uploaded file",
-        "link": "Link"
-      },
-      "script": "Steps to record",
       "upload": "Upload video",
       "replace": "Replace",
       "uploading": "Uploading {percent}%",
@@ -14345,17 +13435,13 @@
       "linkLabel": "Video link",
       "linkHint": "A YouTube or Vimeo link, or a direct link to the video file.",
       "saveLink": "Save link",
-      "preview": "Preview",
       "play": "Play the video",
       "remove": "Remove video",
-      "confirmRemove": "Confirm removal",
-      "close": "Close",
       "saved": "Video saved. Every client sees it now.",
       "removed": "Video removed.",
       "notVideo": "Choose a video file.",
       "badLink": "Type a link that starts with https://",
-      "uploadFailed": "The upload failed. Try again.",
-      "saveFailed": "Could not save. Try again."
+      "uploadFailed": "The upload failed. Try again."
     },
     "reportProblem": "Report a problem"
   },
@@ -14457,71 +13543,6 @@
     }
   },
   "adminSupport": {
-    "title": "Client requests",
-    "subtitle": "Every client's problems and change requests in one place — review, accept or decline, and reply.",
-    "clientSubtitle": "Every problem and request from this client, and what we did for them.",
-    "noPermission": "You don't have access to client requests.",
-    "loadFailed": "Couldn't load the requests.",
-    "failed": "Couldn't save — try again.",
-    "saved": "Saved",
-    "refresh": "Refresh",
-    "tiles": {
-      "UNREAD": "Needs you",
-      "OPEN": "Open",
-      "NEW": "New",
-      "IN_PROGRESS": "In progress",
-      "WAITING": "Waiting for client",
-      "DONE": "Done",
-      "REJECTED": "Declined",
-      "ALL": "All"
-    },
-    "status": {
-      "NEW": "New",
-      "IN_PROGRESS": "In progress",
-      "WAITING": "Waiting for client",
-      "DONE": "Done",
-      "REJECTED": "Declined",
-      "CANCELLED": "Withdrawn"
-    },
-    "search": "Search title, details or client…",
-    "kindAll": "All types",
-    "empty": "No requests here.",
-    "col": {
-      "client": "Client",
-      "request": "Request",
-      "status": "Status",
-      "updated": "Last activity"
-    },
-    "loggedBy": "Logged by {name}",
-    "openClient": "Client page",
-    "back": "All requests",
-    "pager": {
-      "prev": "Previous",
-      "next": "Next",
-      "of": "Page {page} of {pages}"
-    },
-    "action": {
-      "accept": "Accept",
-      "ask": "Ask for details",
-      "done": "Mark done",
-      "reject": "Decline",
-      "reopen": "Reopen"
-    },
-    "reply": {
-      "placeholder": "Write your reply to the client… (you can press Accept or Mark done with it)",
-      "internalPlaceholder": "Internal note — the client never sees it…",
-      "internal": "Internal note (hidden from the client)",
-      "send": "Send reply",
-      "saveNote": "Save note"
-    },
-    "needsWords": {
-      "WAITING": "Write the question the client should answer, then press “Ask for details”.",
-      "REJECTED": "Write the reason — the client reads it — then press “Decline”."
-    },
-    "internalTag": "Internal",
-    "markUrgent": "Mark urgent",
-    "markNormal": "Not urgent",
-    "switchKind": "Change to {kind}",
     "event": {
       "NEW": "Back to review",
       "IN_PROGRESS": "Accepted",
@@ -14531,17 +13552,6 @@
       "CANCELLED": "Withdrawn by the client",
       "reopened": "Reopened by the client",
       "answered": "The client answered"
-    },
-    "log": {
-      "button": "Log work",
-      "title": "Log for a client",
-      "description": "Log a problem you fixed or a change you made for a client — it shows on their support page and lights their badge.",
-      "client": "Client",
-      "clientPlaceholder": "Choose the client",
-      "status": "Status",
-      "submit": "Log it",
-      "done": "Logged on {name}'s page",
-      "clientRequired": "Choose the client."
     }
   },
   "studio": {

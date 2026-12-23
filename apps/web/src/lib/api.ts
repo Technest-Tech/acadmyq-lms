@@ -345,21 +345,6 @@ export function enterAcademy(
 
 // ── Academy management surface (Sprint 3 §7) ─────────────────────────────────
 
-/** A row in the Super Admin platform list (audited app.admin_list_academies). */
-export interface AcademyListItem {
-  id: string;
-  name: string;
-  status: AcademyStatus;
-  plan_id: string | null;
-  plan_code: string | null;
-  default_currency: string;
-  timezone: string;
-  invoice_grouping: InvoiceGrouping;
-  subdomain: string | null;
-  student_count: number;
-  teacher_count: number;
-}
-
 export interface AcademyType {
   id: string;
   code: string;
@@ -436,10 +421,6 @@ export interface CreateAcademyInput {
   trial_days?: number;
   /** Opt-in management features on from day one (e.g. `modern_look`). */
   enable_features?: string[];
-}
-
-export function listAcademies(): Promise<{ academies: AcademyListItem[] }> {
-  return apiFetch("/api/admin/academies");
 }
 
 export function getAcademyTypes(): Promise<{ academyTypes: AcademyType[] }> {
@@ -6252,16 +6233,6 @@ export interface AdminDashboardStats {
   type_distribution: Array<{ client_type: ClientType; client_count: number }>;
 }
 
-/** The platform home's bundle. Money (MRR, owed, dues, proofs) is Accounts → Dues (getDues). */
-export interface AdminDashboard {
-  stats: AdminDashboardStats;
-  recentActivity: AuditEntry[];
-}
-
-export function getAdminDashboard(): Promise<AdminDashboard> {
-  return apiFetch("/api/admin/dashboard");
-}
-
 // ── Super Admin → System health (2026-11-15) ─────────────────────────────────────────────────
 // Is the machine running (cron, queue, scheduled tasks, WhatsApp gateway), and which clients need
 // stepping in for. Both reads are platform-scoped (platform.manage).
@@ -6811,13 +6782,6 @@ export interface AcademyOwner {
   full_name: string;
   email: string;
   is_active: boolean;
-}
-
-/** GET /api/admin/academies/{id}/owner — the current owner login, or null if none yet. */
-export function getAcademyOwner(
-  academyId: string,
-): Promise<{ owner: AcademyOwner | null }> {
-  return apiFetch(`/api/admin/academies/${academyId}/owner`);
 }
 
 /**
@@ -11447,30 +11411,6 @@ export interface FinanceUpcomingDue {
   currency: string;
   client_name: string;
   overdue: boolean;
-}
-
-export interface FinanceOverview {
-  /** The database's date — the one every "overdue" above was judged against. */
-  today: string;
-  totals: FinanceTotals[];
-  counts: {
-    clients: number;
-    active_deals: number;
-    active_subscriptions: number;
-    overdue_deals: number;
-  };
-  by_service: Array<{
-    service: FinanceService;
-    currency: string;
-    amount_minor: number;
-  }>;
-  monthly: Array<{ month: string; currency: string; amount_minor: number }>;
-  upcoming: FinanceUpcomingDue[];
-  recent_payments: FinanceLedgerRow[];
-}
-
-export function getFinanceOverview(): Promise<FinanceOverview> {
-  return apiFetch("/api/admin/finance/overview");
 }
 
 export function listFinanceClients(

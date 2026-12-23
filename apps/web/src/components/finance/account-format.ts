@@ -1,10 +1,4 @@
-import type { ChipTone } from "@/components/admin/status-chip";
-import type {
-  AccountPlan,
-  AccountSummary,
-  FinanceClientRow,
-  FinanceInterval,
-} from "@/lib/api";
+import type { AccountPlan, FinanceInterval } from "@/lib/api";
 import { money } from "./finance-format";
 
 /**
@@ -28,16 +22,6 @@ export const PLAN_INTERVAL: Partial<Record<AccountPlan, FinanceInterval>> = {
   YEARLY: "YEARLY",
 };
 
-export const PLAN_TONE: Record<AccountPlan, ChipTone> = {
-  MONTHLY: "info",
-  QUARTERLY: "info",
-  SEMI_ANNUAL: "accent",
-  YEARLY: "good",
-  ONE_TIME_SUPPORT: "warn",
-  OUTRIGHT: "neutral",
-  CUSTOM: "neutral",
-};
-
 /** Whole-percent discount of a cycle against its undiscounted price, or null without one. */
 export function discountPct(
   amountMinor: number | null | undefined,
@@ -46,42 +30,6 @@ export function discountPct(
   if (!amountMinor || !listMinor || listMinor <= amountMinor) return null;
 
   return Math.round((1 - amountMinor / listMinor) * 100);
-}
-
-/** The recurring facts of an account row or summary, in one shape. */
-export function recurringOf(
-  account: FinanceClientRow | AccountSummary,
-): {
-  amount: number;
-  list: number | null;
-  interval: FinanceInterval;
-  currency: string;
-} | null {
-  if ("recurring" in account) {
-    const r = account.recurring;
-    return r
-      ? {
-          amount: r.amount_minor,
-          list: r.list_amount_minor,
-          interval: r.interval,
-          currency: r.currency,
-        }
-      : null;
-  }
-  if (
-    account.rec_amount_minor === null ||
-    account.rec_interval === null ||
-    account.rec_currency === null
-  ) {
-    return null;
-  }
-
-  return {
-    amount: account.rec_amount_minor,
-    list: account.rec_list_amount_minor,
-    interval: account.rec_interval,
-    currency: account.rec_currency,
-  };
 }
 
 /**
@@ -95,17 +43,6 @@ export function cycleLabel(
   per: (interval: FinanceInterval) => string,
 ): string {
   return `${money(amountMinor, currency, locale)} / ${per(interval)}`;
-}
-
-/** Sum a currency → minor map into "EGP 3,000 · USD 50"; "" when empty. */
-export function sumLabel(
-  map: Record<string, number> | null | undefined,
-  locale: string,
-): string {
-  return Object.entries(map ?? {})
-    .filter(([, v]) => v > 0)
-    .map(([c, v]) => money(v, c, locale))
-    .join(" · ");
 }
 
 /** A WhatsApp click-to-chat link with the message typed in (manual reminder from the owner's phone). */

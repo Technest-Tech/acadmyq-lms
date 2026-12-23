@@ -1,5 +1,5 @@
 import type { ChipTone } from "@/components/admin/status-chip";
-import type { FinanceDealStatus, FinanceInstallmentStatus } from "@/lib/api";
+import type { FinanceDealStatus } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { numeralLocale } from "@/lib/numerals";
 
@@ -13,13 +13,6 @@ export const DEAL_TONE: Record<FinanceDealStatus, ChipTone> = {
   ACTIVE: "good",
   COMPLETED: "info",
   CANCELLED: "neutral",
-};
-
-export const INSTALLMENT_TONE: Record<FinanceInstallmentStatus, ChipTone> = {
-  PAID: "good",
-  PARTIAL: "warn",
-  OVERDUE: "crit",
-  PENDING: "neutral",
 };
 
 export function money(minor: number, currency: string, locale: string): string {
@@ -63,14 +56,6 @@ export function formatDay(
   return new Intl.DateTimeFormat(numeralLocale(locale), { dateStyle: "medium" }).format(
     parseDay(iso),
   );
-}
-
-/** "2026-09" → "Sep 2026". */
-export function formatMonth(ym: string, locale: string): string {
-  return new Intl.DateTimeFormat(numeralLocale(locale), {
-    month: "short",
-    year: "numeric",
-  }).format(parseDay(`${ym}-01`));
 }
 
 export function todayIso(): string {
@@ -122,28 +107,6 @@ export function fromMinor(minor: number): string {
   const major = minor / 100;
 
   return Number.isInteger(major) ? String(major) : major.toFixed(2);
-}
-
-/** Tone for a due date: past → crit, within a week → warn, else neutral. */
-export function dueTone(dueOn: string | null, today: string): ChipTone {
-  if (!dueOn) return "neutral";
-  const days = daysBetween(today, dueOn);
-  if (days < 0) return "crit";
-  if (days <= 7) return "warn";
-
-  return "neutral";
-}
-
-/** "YYYY-MM" keys for the ledger's month filter: this month and the ones before it, newest first. */
-export function recentMonths(count = 24): string[] {
-  const now = new Date();
-  const out: string[] = [];
-  for (let i = 0; i < count; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
-  }
-
-  return out;
 }
 
 /**

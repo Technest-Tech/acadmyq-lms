@@ -157,10 +157,6 @@ export function getSupportInbox(params: {
   return apiFetch<SupportInboxResult>(`/api/admin/support${qs ? `?${qs}` : ""}`);
 }
 
-export function getSupportInboxSummary(): Promise<{ unread: number; new: number }> {
-  return apiFetch<{ unread: number; new: number }>("/api/admin/support/summary");
-}
-
 export function getSupportInboxRequest(id: string): Promise<SupportRequestDetail> {
   return apiFetch<SupportRequestDetail>(`/api/admin/support/${id}`);
 }
