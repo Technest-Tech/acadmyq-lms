@@ -3,7 +3,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  capturePrinted,
+  captureCertificate,
   createCertificatePdf,
   safeFileName,
   saveBlob,
@@ -73,7 +73,7 @@ export function useCertificatePdf() {
           setDrawn({ certificate, images, lang });
         });
         await settleForCapture();
-        const canvas = await capturePrinted(stage.current!);
+        const canvas = await captureCertificate(stage.current!);
         if (index > 0) pdf.addPage([CERT_WIDTH, CERT_HEIGHT], "landscape");
         // One is kept lossless; fifty of those would be a file nobody can send.
         if (certificates.length === 1) pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, CERT_WIDTH, CERT_HEIGHT);

@@ -14,30 +14,16 @@ export async function settleForCapture(): Promise<void> {
 
 const SCALE = 2;
 
-export async function captureCertificate(node: HTMLElement, canvas?: HTMLCanvasElement): Promise<HTMLCanvasElement> {
-  const html2canvas = (await import("html2canvas-pro")).default;
-  return html2canvas(node, {
-    ...(canvas && { canvas }),
-    scale: SCALE,
-    width: CERT_WIDTH,
-    height: CERT_HEIGHT,
-    windowWidth: CERT_WIDTH,
-    windowHeight: CERT_HEIGHT,
-    backgroundColor: "#FFFFFF",
-    useCORS: true,
-    logging: false,
-  });
-}
-
 /**
- * {@link captureCertificate} for a course's certificate, with every line where the screen has it.
+ * Photographs a certificate, with every line where the screen has it.
  *
  * The library takes the height of a typeface's letters for its font size, whatever the typeface. Ours
  * are not built so: Tajawal came out some 7px too low on a name, low enough for the last line of a
  * paragraph to lose its tails, and Amiri as much too high. The canvas knows the real height, so each
  * line is put back by the difference as it is drawn.
  */
-export async function capturePrinted(node: HTMLElement): Promise<HTMLCanvasElement> {
+export async function captureCertificate(node: HTMLElement): Promise<HTMLCanvasElement> {
+  const html2canvas = (await import("html2canvas-pro")).default;
   const canvas = document.createElement("canvas");
   canvas.width = CERT_WIDTH * SCALE;
   canvas.height = CERT_HEIGHT * SCALE;
@@ -50,7 +36,17 @@ export async function capturePrinted(node: HTMLElement): Promise<HTMLCanvasEleme
       draw(text, x, assumed > 0 && ascent > 0 ? y - assumed + ascent : y);
     };
   }
-  return captureCertificate(node, canvas);
+  return html2canvas(node, {
+    canvas,
+    scale: SCALE,
+    width: CERT_WIDTH,
+    height: CERT_HEIGHT,
+    windowWidth: CERT_WIDTH,
+    windowHeight: CERT_HEIGHT,
+    backgroundColor: "#FFFFFF",
+    useCORS: true,
+    logging: false,
+  });
 }
 
 /** A landscape A4 document whose page box is the certificate's own pixel box. */

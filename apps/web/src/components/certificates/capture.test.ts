@@ -1,6 +1,6 @@
 import html2canvas from "html2canvas-pro";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { captureCertificate, capturePrinted } from "./export";
+import { captureCertificate } from "./export";
 import { CERT_HEIGHT, CERT_WIDTH } from "./kit";
 
 vi.mock("html2canvas-pro", () => ({ default: vi.fn() }));
@@ -28,30 +28,22 @@ const libraryWrites = () =>
 describe("capturing a certificate", () => {
   afterEach(() => vi.restoreAllMocks());
 
-  it("writes a course's lines where the typeface puts them, higher or lower than the library would", async () => {
+  it("writes each line where the typeface puts them, higher or lower than the library would", async () => {
     libraryWrites();
     const low = pen("700 60px Tajawal, sans-serif", 52);
-    const canvas = await capturePrinted(document.body);
+    const canvas = await captureCertificate(document.body);
     expect(low).toEqual([["سارة", 40, 152]]);
     expect([canvas.width, canvas.height]).toEqual([CERT_WIDTH * 2, CERT_HEIGHT * 2]);
 
     const high = pen("60px Amiri", 67);
-    await capturePrinted(document.body);
+    await captureCertificate(document.body);
     expect(high).toEqual([["سارة", 40, 167]]);
   });
 
   it("leaves the line alone in a browser that cannot say how high the letters are", async () => {
     libraryWrites();
     const drawn = pen("60px Amiri", undefined);
-    await capturePrinted(document.body);
-    expect(drawn).toEqual([["سارة", 40, 160]]);
-  });
-
-  it("captures the management system's certificates as it always did", async () => {
-    libraryWrites();
-    const drawn = pen("700 60px Tajawal, sans-serif", 52);
     await captureCertificate(document.body);
     expect(drawn).toEqual([["سارة", 40, 160]]);
-    expect(vi.mocked(html2canvas).mock.lastCall?.[1]).not.toHaveProperty("canvas");
   });
 });

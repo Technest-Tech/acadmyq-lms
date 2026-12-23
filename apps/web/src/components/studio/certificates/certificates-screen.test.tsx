@@ -13,7 +13,7 @@ vi.mock("@/lib/export-excel", () => ({ exportRowsToExcel: vi.fn() }));
 vi.mock("@/components/certificates/export", async (importActual) => ({
   ...(await importActual<typeof import("@/components/certificates/export")>()),
   settleForCapture: vi.fn(),
-  capturePrinted: vi.fn(),
+  captureCertificate: vi.fn(),
   createCertificatePdf: vi.fn(),
   saveBlob: vi.fn(),
 }));
@@ -128,7 +128,7 @@ beforeEach(() => {
     ],
   });
   vi.mocked(file.createCertificatePdf).mockResolvedValue(pages as never);
-  vi.mocked(file.capturePrinted).mockResolvedValue({ toDataURL: () => "data:image/png;base64,AA==" } as never);
+  vi.mocked(file.captureCertificate).mockResolvedValue({ toDataURL: () => "data:image/png;base64,AA==" } as never);
   vi.mocked(file.settleForCapture).mockResolvedValue(undefined);
   pages.output.mockReturnValue(new Blob(["pdf"]));
 });
@@ -217,7 +217,7 @@ describe("one certificate", () => {
     expect(dialog.getByText(/الرقم التسلسلي: C-TEST-TEST-0001/)).toBeInTheDocument();
 
     let inDialog: boolean | undefined;
-    vi.mocked(file.capturePrinted).mockImplementation(async (node) => {
+    vi.mocked(file.captureCertificate).mockImplementation(async (node) => {
       inDialog = node.closest("[role=dialog]") !== null;
       return { toDataURL: () => "data:image/png;base64,AA==" } as never;
     });
@@ -307,7 +307,7 @@ describe("a PDF of several", () => {
 
   it("ticks every one shown at once, and keeps them when the file could not be made", async () => {
     const user = setup();
-    vi.mocked(file.capturePrinted).mockRejectedValue(new Error("no canvas"));
+    vi.mocked(file.captureCertificate).mockRejectedValue(new Error("no canvas"));
     vi.spyOn(console, "error").mockImplementation(() => {});
     show();
     await user.click((await table()).getByRole("checkbox", { name: T.pickAll }));
