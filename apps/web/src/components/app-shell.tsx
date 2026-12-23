@@ -346,6 +346,12 @@ const CENTRE_BOTTOM_NAV: readonly NavKey[] = [
 /** The same phone bar for a Quran academy in the modern look: its day is lessons, not groups. */
 const MODERN_BOTTOM_NAV: readonly NavKey[] = ["dashboard", "attendance", "students", "schedule", "myPayroll"];
 
+/**
+ * Screens that take the whole main area and scroll inside themselves (a chat: its box stays at the bottom).
+ * No page padding, no width cap, no opening rule.
+ */
+const FILLS_THE_FRAME: ReadonlySet<string> = new Set(["/assistant"]);
+
 /** Items whose label a centre reads differently (`nav.<key>Centre`). */
 const CENTRE_LABEL_KEYS = new Set<NavKey>([
   "packages",
@@ -1419,6 +1425,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return pathname === href || (!isExactOnly(href) && pathname.startsWith(href));
   };
   /** A nav item that opens a dropdown: it has sub-pages among the visible items. */
+  const fills = FILLS_THE_FRAME.has(pathname);
+  const noticeGap = fills ? "m-3 mb-0" : "mb-3";
   const childrenOf = (key: NavKey) => items.filter((item) => item.parent === key);
   const activeItem =
     items.find((item) => item.parent !== undefined && matches(item.href)) ??
@@ -2205,7 +2213,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* The width cap stops tables from stretching to the far edge of a 27" display, where the
               eye has to travel the whole desk to tie a row back to its header. */}
-          <main className="scroll-ornate relative min-w-0 flex-1 overflow-auto">
+          <main className={cn("scroll-ornate relative min-w-0 flex-1", fills ? "flex min-h-0 flex-col overflow-hidden" : "overflow-auto")}>
             {/* The same lattice as the sidebar, at a whisper: enough to make the canvas feel like
                 part of the frame, faint enough that a table never fights it. Fixed to the viewport
                 so it does not slide around as the page scrolls. */}
@@ -2223,15 +2231,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
             <div
               key={pathname}
-              className={cn("relative mx-auto max-w-[1600px]", pathname === "/crm" ? "md:p-5" : "animate-page-enter p-4 md:p-6")}
+              className={
+                fills
+                  ? "relative flex min-h-0 w-full flex-1 flex-col"
+                  : cn("relative mx-auto max-w-[1600px]", pathname === "/crm" ? "md:p-5" : "animate-page-enter p-4 md:p-6")
+              }
             >
-              {pathname !== "/crm" && <OrnateRule className="ornament mb-4 md:mb-5" />}
+              {pathname !== "/crm" && !fills && <OrnateRule className="ornament mb-4 md:mb-5" />}
               {/* The device's clock disagrees with the academy's; a clock change is about to move lessons. */}
-              <DeviceClockNotice className="mb-3" />
-              <ClockChangeNotice pathname={pathname} className="mb-3" />
-              <WhatsAppDownNotice pathname={pathname} className="mb-3" />
+              <DeviceClockNotice className={noticeGap} />
+              <ClockChangeNotice pathname={pathname} className={noticeGap} />
+              <WhatsAppDownNotice pathname={pathname} className={noticeGap} />
               {/* Work is stopped between two terms, and the day it resumes (`term_break`). */}
-              <TermBreakNotice pathname={pathname} className="mb-4" />
+              <TermBreakNotice pathname={pathname} className={fills ? noticeGap : "mb-4"} />
               {children}
             </div>
           </main>

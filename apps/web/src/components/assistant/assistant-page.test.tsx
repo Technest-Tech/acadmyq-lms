@@ -51,6 +51,7 @@ const wrap = (permissions: string[] = ["assistant.use", "invoice.read", "session
 describe("AssistantPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.history.replaceState(null, "", "/assistant");
     vi.mocked(api.getAssistant).mockResolvedValue(home());
   });
 
@@ -151,6 +152,8 @@ describe("AssistantPage", () => {
     await user.click(within(note).getByRole("button", { name: T.retry }));
     expect(await screen.findByTestId("assistant-answer")).toBeInTheDocument();
     expect(api.askAssistant).toHaveBeenCalledTimes(2);
+    // Answered where it stood: the question is not on the page twice.
+    expect(screen.getAllByTestId("assistant-turn")).toHaveLength(1);
 
     vi.mocked(api.askAssistant).mockRejectedValueOnce(new ApiError(429, "Too Many Attempts."));
     await user.type(screen.getByTestId("assistant-input"), "Again?{Enter}");
@@ -181,6 +184,57 @@ describe("AssistantPage", () => {
 
     await user.type(screen.getByTestId("assistant-input"), "And this week?{Enter}");
     await waitFor(() => expect(api.askAssistant).toHaveBeenCalledWith("And this week?", "c-9"));
+  });
+
+  it("leads from an answer to the pages its numbers came from, and copies it", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.askAssistant).mockResolvedValue(reply({ sources: ["bills", "bills_summary", "salaries"] }));
+
+    render(wrap());
+    await screen.findByTestId("assistant-usage");
+    await user.type(screen.getByTestId("assistant-input"), "Who has not paid?{Enter}");
+
+    // One page for the two looks at the bills; none for salaries, which this person cannot open.
+    const links = within(await screen.findByTestId("assistant-sources")).getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/invoices"]);
+    await user.click(screen.getByTestId("assistant-copy"));
+    expect(await screen.findByText(T.copied)).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe("Three families still owe 1,540.00 EGP.");
+  });
+
+  it("comes back to the open conversation after a refresh, and forgets one that is gone", async () => {
+    window.history.replaceState(null, "", "/assistant?c=c-9");
+    vi.mocked(api.getAssistantConversation).mockResolvedValueOnce({
+      id: "c-9",
+      turns: [
+        { id: "t1", question: "Trials?", answer: null, status: "FAILED", created_at: "2026-12-22T10:00:00Z" },
+        { id: "t2", question: "Trials?", answer: "Two.", status: "ANSWERED", sources: ["trials"], created_at: "2026-12-22T10:01:00Z" },
+      ],
+    });
+    const first = render(wrap());
+    expect(await screen.findByTestId("assistant-answer")).toHaveTextContent("Two.");
+    // The try that failed before it is not told again.
+    expect(screen.getAllByTestId("assistant-turn")).toHaveLength(1);
+    first.unmount();
+
+    vi.mocked(api.getAssistantConversation).mockRejectedValueOnce(new ApiError(404, "Not found."));
+    render(wrap());
+    await waitFor(() => expect(window.location.search).toBe(""));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("groups past conversations by day and finds one by its words", async () => {
+    const user = userEvent.setup();
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    vi.mocked(api.getAssistant).mockResolvedValue(
+      home({ conversations: [0, 1, 3, 30, 31, 32, 33, 34].map((days, i) => ({ id: `c${i}`, title: `Question ${i}`, questions: 1, last_at: ago(days) })) }),
+    );
+    render(wrap());
+
+    const past = await screen.findByTestId("assistant-past");
+    await waitFor(() => expect(within(past).getAllByRole("heading").map((h) => h.textContent)).toEqual([T.group.today, T.group.yesterday, T.group.week, T.group.older]));
+    await user.type(screen.getByTestId("assistant-search"), "question 3");
+    expect(within(past).getAllByRole("button").map((b) => b.textContent)).toEqual(["Question 3"]);
   });
 
   it("does not send an empty or one-letter question", async () => {

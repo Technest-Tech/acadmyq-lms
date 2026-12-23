@@ -34,6 +34,8 @@ export interface AssistantTurn {
   question: string;
   answer: string | null;
   status: "ANSWERED" | "FAILED" | "REFUSED";
+  /** The look-ups it was answered from ("bills", "lessons", …). */
+  sources?: string[];
   created_at: string;
 }
 
@@ -45,6 +47,7 @@ export interface AskResult {
   error: string | null;
   conversation_id: string;
   turn_id: string | null;
+  sources?: string[];
   standing: AssistantStanding;
 }
 

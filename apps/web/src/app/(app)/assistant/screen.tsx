@@ -13,10 +13,10 @@ export function AssistantScreen() {
   const { can, session } = useAuth();
 
   if (!can("assistant.use")) {
-    return <p className="text-muted-foreground text-sm">{t("noPermission")}</p>;
+    return <p className="text-muted-foreground p-6 text-sm">{t("noPermission")}</p>;
   }
   if (!(session?.capabilities?.includes("ai.assistant") ?? false)) {
-    return <p className="text-muted-foreground text-sm">{t("notEnabled")}</p>;
+    return <p className="text-muted-foreground p-6 text-sm">{t("notEnabled")}</p>;
   }
 
   return <AssistantPage />;

@@ -995,11 +995,12 @@ const en: HelpContent = {
           "Type your question in the box at the bottom of the page the way you would ask a colleague, for example: Who has not paid yet?",
           "Press Enter or the send button and wait a few seconds for the answer.",
           "Ask a follow-up in the same conversation, or press [[New conversation]] for another subject.",
+          "To check a figure, open the page named under the answer, next to [[Check the figures in:]].",
         ],
         note: "The assistant only reads: it marks no lesson and edits no bill, and it sees only what your permissions allow.",
       },
       allowance: {
-        title: "What is the percentage at the top of the page?",
+        title: "What is the percentage under your conversations?",
         steps: [
           "Each academy has a monthly allowance for the assistant. The percentage shows how much of it is used.",
           "When the allowance runs out, the assistant stops until the first of the next month.",

@@ -40,7 +40,7 @@ final class AssistantController extends Controller
               where t.academy_id = ? and t.user_id = ?
               group by t.conversation_id
               order by max(t.created_at) desc
-              limit 15',
+              limit 40',
             [$ctx->academyId, $ctx->userId],
         );
 
@@ -64,7 +64,7 @@ final class AssistantController extends Controller
         $turns = DB::table('ai_assistant_turns')
             ->where('academy_id', $ctx->academyId)->where('user_id', $ctx->userId)->where('conversation_id', $id)
             ->orderBy('created_at')->orderBy('id')
-            ->get(['id', 'question', 'answer', 'status', 'created_at']);
+            ->get(['id', 'question', 'answer', 'status', 'tools', 'created_at']);
         if ($turns->isEmpty()) {
             abort(404);
         }
@@ -76,6 +76,7 @@ final class AssistantController extends Controller
                 'question' => (string) $t->question,
                 'answer' => $t->answer !== null ? (string) $t->answer : null,
                 'status' => (string) $t->status,
+                'sources' => json_decode((string) $t->tools, true) ?: [],
                 'created_at' => self::iso((string) $t->created_at),
             ])->all(),
         ]);
@@ -100,6 +101,7 @@ final class AssistantController extends Controller
             'error' => $result['error'],
             'conversation_id' => $result['conversation_id'],
             'turn_id' => $result['turn_id'],
+            'sources' => $result['sources'],
             'standing' => self::present($result['standing']),
         ]);
     }

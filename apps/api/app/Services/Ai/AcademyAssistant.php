@@ -38,7 +38,7 @@ final class AcademyAssistant
     /**
      * @return array{
      *   status: string, answer: ?string, conversation_id: string, turn_id: ?string,
-     *   error: ?string, standing: array<string, mixed>
+     *   error: ?string, sources: list<string>, standing: array<string, mixed>
      * } status: answered | capped | rate_limited | refused | failed
      */
     public function ask(AuthContext $ctx, string $question, ?string $conversationId, ?CarbonImmutable $now = null): array
@@ -49,9 +49,9 @@ final class AcademyAssistant
         $question = Str::limit(trim($question), self::QUESTION_MAX, '');
 
         $standing = $this->budget->standing($academyId, $now);
-        $result = fn (string $status, ?string $answer = null, ?string $error = null, ?string $turnId = null): array => [
+        $result = fn (string $status, ?string $answer = null, ?string $error = null, ?string $turnId = null, array $sources = []): array => [
             'status' => $status, 'answer' => $answer, 'conversation_id' => $conversationId, 'turn_id' => $turnId,
-            'error' => $error, 'standing' => $this->budget->standing($academyId, $now),
+            'error' => $error, 'sources' => $sources, 'standing' => $this->budget->standing($academyId, $now),
         ];
 
         if ($standing['state'] === 'capped') {
@@ -130,6 +130,7 @@ final class AcademyAssistant
         }
 
         $turnId = (string) Str::uuid7();
+        $sources = array_values(array_unique($used));
         DB::table('ai_assistant_turns')->insert([
             'id' => $turnId,
             'academy_id' => $academyId,
@@ -142,12 +143,12 @@ final class AcademyAssistant
                 'refused' => 'REFUSED',
                 default => 'FAILED',
             },
-            'tools' => json_encode(array_values(array_unique($used))),
+            'tools' => json_encode($sources),
             'model' => $model,
             'cost_micros' => $cost,
         ]);
 
-        return $result($status, $answer, $error, $turnId);
+        return $result($status, $answer, $error, $turnId, $sources);
     }
 
     /**

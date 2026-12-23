@@ -1,67 +1,87 @@
 "use client";
 
-import { History, Loader2, Plus, RotateCcw, SendHorizontal, Sparkles } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { ArrowDown, Banknote, CalendarClock, CalendarDays, CalendarX2, ClipboardList, PanelRight, SquarePen, Users } from "lucide-react";
+import { useTranslations } from "next-intl";
+import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { Button } from "@/components/ui/button";
+import { academyNow } from "@/lib/academy-clock";
 import { ApiError } from "@/lib/api";
 import {
-  ASSISTANT_QUESTION_MAX,
   askAssistant,
   getAssistant,
   getAssistantConversation,
+  type AskStatus,
   type AssistantConversation,
   type AssistantStanding,
+  type AssistantTurn,
 } from "@/lib/assistant-api";
-import { formatNumber } from "@/lib/money";
-import { formatRelativeTime } from "@/lib/time";
-import { cn } from "@/lib/utils";
-
-/** Why a question has no answer under it. Each is a sentence in the `assistant.note` messages. */
-type Note = "capped" | "rateLimited" | "refused" | "failed";
-
-interface Item {
-  key: string;
-  question: string;
-  answer: string | null;
-  note: Note | null;
-  pending: boolean;
-}
+import { Composer, onTouch } from "./composer";
+import { ConversationRail } from "./conversation-rail";
+import { AssistantMark, TurnView, type Note, type Turn } from "./turn";
 
 /** Starters, each shown only to someone who may read what it asks about. */
-const SUGGESTIONS: readonly { key: string; permission: string }[] = [
-  { key: "unpaid", permission: "invoice.read" },
-  { key: "tomorrow", permission: "session.read" },
-  { key: "unmarked", permission: "session.read" },
-  { key: "activeStudents", permission: "student.read" },
+const SUGGESTIONS: readonly { key: string; permission: string; icon: ComponentType<{ className?: string }> }[] = [
+  { key: "unpaid", permission: "invoice.read", icon: Banknote },
+  { key: "tomorrow", permission: "session.read", icon: CalendarDays },
+  { key: "unmarked", permission: "session.read", icon: ClipboardList },
+  { key: "cancelled", permission: "session.read", icon: CalendarX2 },
+  { key: "trials", permission: "trial.read", icon: CalendarClock },
+  { key: "activeStudents", permission: "student.read", icon: Users },
 ];
+
+const NOTES: Record<Exclude<AskStatus, "answered">, Note> = {
+  capped: "capped",
+  rate_limited: "rateLimited",
+  refused: "refused",
+  failed: "failed",
+};
+
+/** The open conversation is in the address, so a refresh or a page opened and closed comes back to it. */
+const PARAM = "c";
+const inAddress = () => new URLSearchParams(window.location.search).get(PARAM);
+function toAddress(id: string | null) {
+  const url = new URL(window.location.href);
+  if (id === null) url.searchParams.delete(PARAM);
+  else url.searchParams.set(PARAM, id);
+  window.history.replaceState(window.history.state, "", url);
+}
 
 let counter = 0;
 const nextKey = () => `q${++counter}`;
+
+/** A question that failed and was then asked again is told once, by its last try. */
+const kept = (turns: AssistantTurn[]) =>
+  turns.filter((turn, i) => turn.status === "ANSWERED" || turns[i + 1]?.question !== turn.question);
 
 /**
  * المساعد الذكي (/assistant): a person asks about their academy in their own words and is answered
  * from its real records. It only reads: nothing here can mark a lesson or touch a bill, and it sees
  * exactly what the asker's own role may see (the server decides both).
  *
+ * The page fills the shell's main area (see `FILLS_THE_FRAME` in app-shell): the conversation scrolls,
+ * the question box and the list of conversations stay put.
+ *
  * The month's share used is shown as a percentage. The money behind it is the platform's cost and
  * never appears in an academy's panel.
  */
 export function AssistantPage() {
   const t = useTranslations("assistant");
-  const locale = useLocale();
   const { can } = useAuth();
 
   const [standing, setStanding] = useState<AssistantStanding | null>(null);
   const [past, setPast] = useState<AssistantConversation[]>([]);
   const [loadError, setLoadError] = useState(false);
+  const [openError, setOpenError] = useState(false);
   const [conversationId, setConversationId] = useState<string | null>(null);
-  const [items, setItems] = useState<Item[]>([]);
+  const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState<string | null>(null);
-  const endRef = useRef<HTMLDivElement | null>(null);
+  const [railOpen, setRailOpen] = useState(false);
+  const [away, setAway] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -74,308 +94,228 @@ export function AssistantPage() {
     }
   }, []);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  /** Only the conversation moves, never the page around it. */
+  const toEnd = useCallback((behavior: ScrollBehavior) => {
+    requestAnimationFrame(() => scroller.current?.scrollTo?.({ top: scroller.current.scrollHeight, behavior }));
+  }, []);
+
+  /** To where the last turn begins: a long answer is read from its first line, a short one shows whole. */
+  const toLastTurn = useCallback(() => {
+    requestAnimationFrame(() => {
+      const last = scroller.current?.querySelector<HTMLElement>("article:last-of-type");
+      if (last) scroller.current?.scrollTo?.({ top: last.offsetTop - 24, behavior: "smooth" });
+    });
+  }, []);
+
+  const open = useCallback(
+    async (id: string) => {
+      setOpening(id);
+      setOpenError(false);
+      try {
+        const conversation = await getAssistantConversation(id);
+        setConversationId(conversation.id);
+        toAddress(conversation.id);
+        setTurns(
+          kept(conversation.turns).map((turn) => ({
+            key: turn.id,
+            question: turn.question,
+            answer: turn.status === "ANSWERED" ? turn.answer : null,
+            note: turn.status === "ANSWERED" ? null : turn.status === "REFUSED" ? "refused" : "failed",
+            pending: false,
+            at: turn.created_at,
+            sources: turn.sources ?? [],
+          })),
+        );
+        setRailOpen(false);
+        toEnd("auto");
+      } catch (e) {
+        // One that is no longer there is simply not reopened; the address forgets it.
+        if (e instanceof ApiError && e.status === 404) toAddress(null);
+        else setOpenError(true);
+      } finally {
+        setOpening(null);
+      }
+    },
+    [toEnd],
+  );
 
   useEffect(() => {
-    endRef.current?.scrollIntoView?.({ block: "end", behavior: "smooth" });
-  }, [items]);
+    void refresh();
+    const id = inAddress();
+    if (id !== null) void open(id);
+  }, [refresh, open]);
+
+  useEffect(() => {
+    if (!railOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setRailOpen(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [railOpen]);
 
   const capped = standing?.state === "capped";
 
-  const send = async (raw: string) => {
+  /** Ask; `again` is the unanswered turn being retried, which is answered where it stands. */
+  const send = async (raw: string, again?: string) => {
     const question = raw.trim();
-    if (question.length < 2 || busy || capped) return;
+    if (question.length < 2 || busy || capped || opening !== null) return;
 
-    const key = nextKey();
+    const key = again ?? nextKey();
+    const asked: Turn = { key, question, answer: null, note: null, pending: true, at: academyNow().toISOString(), sources: [] };
     setBusy(true);
-    setDraft("");
-    setItems((list) => [...list, { key, question, answer: null, note: null, pending: true }]);
+    setOpenError(false);
+    if (again === undefined) {
+      setDraft("");
+      setTurns((list) => [...list, asked]);
+      toEnd("smooth");
+    } else {
+      setTurns((list) => list.map((turn) => (turn.key === key ? asked : turn)));
+    }
 
-    const settle = (patch: Partial<Item>) =>
-      setItems((list) => list.map((item) => (item.key === key ? { ...item, pending: false, ...patch } : item)));
+    const settle = (patch: Partial<Turn>) =>
+      setTurns((list) => list.map((turn) => (turn.key === key ? { ...turn, pending: false, ...patch } : turn)));
 
     try {
       const result = await askAssistant(question, conversationId);
-      setConversationId(result.conversation_id);
       setStanding(result.standing);
-      if (result.status === "answered" && result.answer !== null) {
-        settle({ answer: result.answer });
+      // A question that was turned away before it was asked leaves no conversation behind to come back to.
+      if (result.turn_id !== null) {
+        setConversationId(result.conversation_id);
+        toAddress(result.conversation_id);
         void refresh();
-      } else {
-        settle({
-          note:
-            result.status === "capped"
-              ? "capped"
-              : result.status === "rate_limited"
-                ? "rateLimited"
-                : result.status === "refused"
-                  ? "refused"
-                  : "failed",
-        });
       }
+      if (result.status === "answered" && result.answer !== null) settle({ answer: result.answer, sources: result.sources ?? [] });
+      else settle({ note: result.status === "answered" ? "failed" : NOTES[result.status] });
     } catch (e) {
       settle({ note: e instanceof ApiError && e.status === 429 ? "rateLimited" : "failed" });
     } finally {
       setBusy(false);
-    }
-  };
-
-  const open = async (id: string) => {
-    if (busy || opening !== null) return;
-    setOpening(id);
-    try {
-      const conversation = await getAssistantConversation(id);
-      setConversationId(conversation.id);
-      setItems(
-        conversation.turns.map((turn) => ({
-          key: turn.id,
-          question: turn.question,
-          answer: turn.status === "ANSWERED" ? turn.answer : null,
-          note: turn.status === "ANSWERED" ? null : turn.status === "REFUSED" ? "refused" : "failed",
-          pending: false,
-        })),
-      );
-    } catch {
-      setLoadError(true);
-    } finally {
-      setOpening(null);
+      if (again === undefined) toLastTurn();
+      if (!onTouch()) input.current?.focus({ preventScroll: true });
     }
   };
 
   const startNew = () => {
     if (busy) return;
     setConversationId(null);
-    setItems([]);
-    setDraft("");
-  };
-
-  const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    // Enter sends, Shift+Enter breaks the line. Not while an input method is still composing a word.
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-      e.preventDefault();
-      void send(draft);
-    }
+    toAddress(null);
+    setTurns([]);
+    setOpenError(false);
+    setAway(false);
+    setRailOpen(false);
+    if (!onTouch()) input.current?.focus({ preventScroll: true });
   };
 
   const suggestions = SUGGESTIONS.filter((s) => can(s.permission));
-  const percent = standing?.used_percent ?? 0;
+  const empty = turns.length === 0;
 
   return (
-    <div className="space-y-4" data-testid="assistant-page">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="flex items-center gap-2 text-lg font-bold">
-            <span className="bg-primary/10 text-primary flex size-8 shrink-0 items-center justify-center rounded-lg">
-              <Sparkles className="size-4" aria-hidden />
-            </span>
-            {t("title")}
-          </h1>
-          <p className="text-muted-foreground mt-1 max-w-2xl text-sm">{t("subtitle")}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {standing !== null && (
-            <div className="min-w-36" title={t("usageHint")} data-testid="assistant-usage">
-              <p className="text-muted-foreground flex items-center justify-between gap-3 text-xs">
-                <span>{t("usage")}</span>
-                <span className="text-foreground font-semibold tabular-nums">
-                  {t("percent", { percent: formatNumber(percent, locale) })}
-                </span>
-              </p>
-              <div
-                className="bg-muted mt-1 h-1.5 overflow-hidden rounded-full"
-                role="progressbar"
-                aria-label={t("usage")}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={percent}
-              >
-                <div
-                  className={cn(
-                    "h-full rounded-full transition-[width]",
-                    capped ? "bg-destructive" : standing.state === "saving" ? "bg-amber-500" : "bg-emerald-500",
-                  )}
-                  style={{ width: `${Math.max(percent, 2)}%` }}
-                />
-              </div>
-            </div>
-          )}
-          {items.length > 0 && (
-            <Button variant="outline" onClick={startNew} disabled={busy} data-testid="assistant-new">
-              <Plus aria-hidden />
-              {t("newChat")}
+    <div className="flex min-h-0 flex-1" data-testid="assistant-page">
+      <ConversationRail
+        open={railOpen}
+        onClose={() => setRailOpen(false)}
+        conversations={past}
+        loaded={standing !== null}
+        currentId={conversationId}
+        openingId={opening}
+        busy={busy}
+        standing={standing}
+        onNew={startNew}
+        onPick={(id) => {
+          if (id === conversationId) setRailOpen(false);
+          else void open(id);
+        }}
+      />
+
+      <section className="relative flex min-w-0 flex-1 flex-col">
+        <h1 className="sr-only">{t("title")}</h1>
+        <div className="border-border bg-card/80 flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2 xl:hidden">
+          <Button variant="ghost" size="sm" onClick={() => setRailOpen(true)} aria-expanded={railOpen} data-testid="assistant-history">
+            <PanelRight className="ltr:-scale-x-100" aria-hidden />
+            {t("past")}
+          </Button>
+          {!empty && (
+            <Button variant="ghost" size="icon" onClick={startNew} disabled={busy} aria-label={t("newChat")} title={t("newChat")}>
+              <SquarePen aria-hidden />
             </Button>
           )}
         </div>
-      </header>
 
-      {loadError && <p className="text-destructive text-sm">{t("loadFailed")}</p>}
-
-      {capped && (
-        <p
-          className="rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-100 dark:ring-amber-900"
-          data-testid="assistant-capped"
+        <div
+          ref={scroller}
+          onScroll={(e) => {
+            const box = e.currentTarget;
+            setAway(box.scrollHeight - box.scrollTop - box.clientHeight > 240);
+          }}
+          className="scroll-ornate relative min-h-0 flex-1 overflow-y-auto overscroll-contain"
+          data-testid="assistant-thread"
         >
-          {t("note.capped")}
-        </p>
-      )}
-
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
-        <section className="bg-card flex min-h-[26rem] flex-col rounded-xl shadow-sm ring-1 ring-foreground/[0.06]">
-          <div className="flex-1 space-y-4 p-4 sm:p-5" aria-live="polite">
-            {items.length === 0 ? (
-              <div className="flex h-full min-h-64 flex-col items-center justify-center text-center">
-                <span className="bg-primary/10 text-primary mb-3 flex size-12 items-center justify-center rounded-full">
-                  <Sparkles className="size-5" aria-hidden />
-                </span>
-                <p className="text-sm font-semibold">{t("emptyTitle")}</p>
-                {suggestions.length > 0 && !capped && (
-                  <>
-                    <p className="text-muted-foreground mt-1 text-xs">{t("emptyHint")}</p>
-                    <div className="mt-4 flex max-w-xl flex-wrap justify-center gap-2">
-                      {suggestions.map((s) => (
-                        <button
-                          key={s.key}
-                          type="button"
-                          onClick={() => void send(t(`suggestions.${s.key}`))}
-                          disabled={busy}
-                          className="hover:bg-muted rounded-full border px-3.5 py-2 text-sm transition-colors disabled:opacity-60"
-                          data-testid={`assistant-suggestion-${s.key}`}
-                        >
-                          {t(`suggestions.${s.key}`)}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-            ) : (
-              items.map((item) => (
-                <div key={item.key} className="space-y-2.5" data-testid="assistant-turn">
-                  <div className="flex justify-end">
-                    <p
-                      dir="auto"
-                      className="bg-primary text-primary-foreground max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-ee-md px-3.5 py-2 text-sm leading-relaxed"
+          {empty ? (
+            <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center px-4 py-8 sm:px-6">
+              <AssistantMark className="size-12" />
+              <p className="mt-4 text-2xl leading-snug font-bold text-balance sm:text-[1.75rem]">{t("emptyTitle")}</p>
+              <p className="text-muted-foreground mt-2 text-[0.9375rem]">{t("subtitle")}</p>
+              {suggestions.length > 0 && !capped && (
+                <div className="mt-7 grid gap-2 sm:grid-cols-2">
+                  {suggestions.map(({ key, icon: Icon }) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => void send(t(`suggestions.${key}`))}
+                      disabled={busy || opening !== null}
+                      className="border-border bg-card hover:border-primary/40 hover:bg-primary/[0.04] focus-visible:ring-ring/50 flex min-h-12 items-center gap-3 rounded-2xl border px-4 py-3 text-start text-sm font-medium outline-none transition-colors focus-visible:ring-2 disabled:opacity-60"
+                      data-testid={`assistant-suggestion-${key}`}
                     >
-                      {item.question}
-                    </p>
-                  </div>
-                  <div className="flex justify-start">
-                    {item.pending ? (
-                      <p className="bg-muted text-muted-foreground flex items-center gap-2 rounded-2xl rounded-es-md px-3.5 py-2 text-sm">
-                        <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                        {t("thinking")}
-                      </p>
-                    ) : item.answer !== null ? (
-                      <p
-                        dir="auto"
-                        className="bg-muted max-w-[92%] whitespace-pre-wrap break-words rounded-2xl rounded-es-md px-3.5 py-2.5 text-sm leading-relaxed"
-                        data-testid="assistant-answer"
-                      >
-                        {item.answer}
-                      </p>
-                    ) : (
-                      <div
-                        className="max-w-[92%] rounded-2xl rounded-es-md bg-amber-50 px-3.5 py-2.5 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-100 dark:ring-amber-900"
-                        data-testid="assistant-note"
-                      >
-                        <p>{t(`note.${item.note ?? "failed"}`)}</p>
-                        {item.note === "failed" && !capped && (
-                          <button
-                            type="button"
-                            onClick={() => void send(item.question)}
-                            disabled={busy}
-                            className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold underline-offset-2 hover:underline disabled:opacity-60"
-                          >
-                            <RotateCcw className="size-3" aria-hidden />
-                            {t("retry")}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
+                      <Icon className="text-primary size-4 shrink-0" aria-hidden />
+                      {t(`suggestions.${key}`)}
+                    </button>
+                  ))}
                 </div>
-              ))
-            )}
-            <div ref={endRef} />
-          </div>
-
-          <form
-            className="border-t p-3 sm:p-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void send(draft);
-            }}
-          >
-            <div className="flex items-end gap-2">
-              <textarea
-                dir="auto"
-                rows={2}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={onKeyDown}
-                maxLength={ASSISTANT_QUESTION_MAX}
-                disabled={capped}
-                placeholder={t("placeholder")}
-                aria-label={t("placeholder")}
-                className="border-input bg-background placeholder:text-muted-foreground/60 focus-visible:ring-ring/50 max-h-40 min-h-11 w-full resize-none rounded-lg border px-3 py-2 text-sm leading-relaxed outline-none transition-shadow focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-60"
-                data-testid="assistant-input"
-              />
-              <Button
-                type="submit"
-                disabled={busy || capped || draft.trim().length < 2}
-                aria-label={t("send")}
-                data-testid="assistant-send"
-              >
-                {busy ? (
-                  <Loader2 className="animate-spin" aria-hidden />
-                ) : (
-                  <SendHorizontal className="rtl:-scale-x-100" aria-hidden />
-                )}
-                <span className="hidden sm:inline">{t("send")}</span>
-              </Button>
+              )}
             </div>
-            <p className="text-muted-foreground mt-2 text-xs">{t("readOnly")}</p>
-          </form>
-        </section>
-
-        <aside className="bg-card rounded-xl p-4 shadow-sm ring-1 ring-foreground/[0.06]">
-          <h2 className="flex items-center gap-2 text-sm font-bold">
-            <History className="text-muted-foreground size-4" aria-hidden />
-            {t("past")}
-          </h2>
-          <p className="text-muted-foreground mt-1 text-xs">{t("pastHint")}</p>
-          {past.length === 0 ? (
-            <p className="text-muted-foreground mt-4 text-sm">{t("pastEmpty")}</p>
           ) : (
-            <ul className="mt-3 space-y-1" data-testid="assistant-past">
-              {past.map((c) => (
-                <li key={c.id}>
-                  <button
-                    type="button"
-                    onClick={() => void open(c.id)}
-                    disabled={busy || opening !== null}
-                    aria-current={c.id === conversationId ? "true" : undefined}
-                    className={cn(
-                      "hover:bg-muted w-full rounded-lg px-2.5 py-2 text-start transition-colors disabled:opacity-60",
-                      c.id === conversationId && "bg-muted",
-                    )}
-                  >
-                    <span dir="auto" className="line-clamp-2 block text-sm">
-                      {c.title}
-                    </span>
-                    <span className="text-muted-foreground mt-0.5 flex items-center gap-1.5 text-xs">
-                      {opening === c.id && <Loader2 className="size-3 animate-spin" aria-hidden />}
-                      {formatRelativeTime(c.last_at, locale)}
-                    </span>
-                  </button>
-                </li>
+            <div className="mx-auto w-full max-w-3xl space-y-9 px-4 py-6 sm:px-6 sm:py-8">
+              {turns.map((turn) => (
+                <TurnView key={turn.key} turn={turn} busy={busy || capped} onRetry={() => void send(turn.question, turn.key)} />
               ))}
-            </ul>
+            </div>
           )}
-        </aside>
-      </div>
+        </div>
+
+        <div className="relative mx-auto w-full max-w-3xl shrink-0 px-3 pt-2 pb-3 sm:px-6 sm:pb-4">
+          {away && !empty && (
+            <button
+              type="button"
+              onClick={() => toEnd("smooth")}
+              aria-label={t("toLatest")}
+              title={t("toLatest")}
+              className="bg-card border-border hover:text-primary focus-visible:ring-ring/50 absolute start-1/2 -top-10 flex size-9 -translate-x-1/2 items-center justify-center rounded-full border shadow-md outline-none focus-visible:ring-2 rtl:translate-x-1/2"
+              data-testid="assistant-to-latest"
+            >
+              <ArrowDown className="size-4" aria-hidden />
+            </button>
+          )}
+          {(loadError || openError) && (
+            <p className="text-destructive mb-2 flex flex-wrap items-center justify-center gap-x-2 text-sm" role="alert">
+              {t(openError ? "openFailed" : "loadFailed")}
+              {!openError && (
+                <button type="button" onClick={() => void refresh()} className="font-semibold underline underline-offset-4">
+                  {t("retry")}
+                </button>
+              )}
+            </p>
+          )}
+          {capped && (
+            <p
+              className="mb-2 rounded-2xl bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
+              role="status"
+              data-testid="assistant-capped"
+            >
+              {t("note.capped")}
+            </p>
+          )}
+          <Composer value={draft} onChange={setDraft} onSend={() => void send(draft)} busy={busy} disabled={capped} inputRef={input} />
+        </div>
+      </section>
     </div>
   );
 }

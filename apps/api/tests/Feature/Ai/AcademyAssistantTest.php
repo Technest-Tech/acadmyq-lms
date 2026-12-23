@@ -103,6 +103,7 @@ it('answers a question from a look-up, as the person asking, and meters every ca
     $res = $this->postJson('/api/assistant/ask', ['question' => 'مين لسه مدفعش؟'])->assertOk()
         ->assertJsonPath('status', 'answered')
         ->assertJsonPath('answer', 'Khaled Parent still owes 1040.00 EGP.')
+        ->assertJsonPath('sources', ['bills'])
         ->assertJsonPath('standing.state', 'ok');
 
     // The look-up handed over the bill as the page shows it, in whole currency units.
@@ -230,7 +231,7 @@ it('reminds the model of the conversation, and keeps one person\'s conversations
         ->assertJsonPath('conversations.0.id', $conversation)
         ->assertJsonPath('conversations.0.questions', 2)
         ->assertJsonPath('conversations.0.title', 'How many lessons tomorrow?');
-    $this->getJson("/api/assistant/conversations/{$conversation}")->assertOk()->assertJsonCount(2, 'turns');
+    $this->getJson("/api/assistant/conversations/{$conversation}")->assertOk()->assertJsonCount(2, 'turns')->assertJsonPath('turns.0.sources', []);
 
     // The front desk cannot read it, and a question "in" it starts from nothing.
     $this->app['auth']->forgetGuards();
