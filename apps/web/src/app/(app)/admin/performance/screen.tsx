@@ -293,7 +293,7 @@ export function AdminDashboardScreen() {
               Icon={Wallet}
               title={tm("income.title")}
               end={
-                <Link href="/admin/accounts/payments" className="text-muted-foreground hover:text-foreground text-xs font-semibold transition-colors">
+                <Link href="/admin/accounts?tab=payments" className="text-muted-foreground hover:text-foreground text-xs font-semibold transition-colors">
                   {tm("income.open")}
                 </Link>
               }
@@ -428,7 +428,7 @@ export function AdminDashboardScreen() {
         <ListCard
           Icon={Layers}
           title={t("moduleDistribution")}
-          footerHref="/admin/accounts/settings"
+          footerHref="/admin/accounts?tab=settings"
           footerLabel={tm("modules.plans")}
           empty={!loading && stats !== null && stats.module_distribution.length === 0 ? t("noModules") : undefined}
           testId="module-distribution"

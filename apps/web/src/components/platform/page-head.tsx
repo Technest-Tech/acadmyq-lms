@@ -14,6 +14,7 @@ export function PageHead({
   start,
   newClient = false,
   back,
+  action,
 }: {
   title: string;
   sub: ReactNode;
@@ -21,6 +22,8 @@ export function PageHead({
   newClient?: boolean;
   /** The list this page was opened from: «رجوع». */
   back?: string;
+  /** What the page is mostly for, when that is not a new client. */
+  action?: ReactNode;
 }) {
   const t = useTranslations("platform");
   const { can } = useAuth();
@@ -61,6 +64,7 @@ export function PageHead({
             {t("back")}
           </Link>
         )}
+        {action}
         {newClient && can("academy.create") && (
           <Link href="/admin/clients/new" className="pf-btn pf-primary" data-testid="new-client">
             <Plus size={17} aria-hidden />

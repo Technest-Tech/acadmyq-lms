@@ -99,9 +99,9 @@ const SEEN_KEY = "platform.alertsSeen";
 const MAX_PAGES = 20;
 
 /** Every row of a paged list: the first page says how many there are, the rest are read together. */
-export async function everyPage<T>(read: (page: number) => Promise<{ rows: T[]; total: number; pageSize: number }>): Promise<T[]> {
+export async function everyPage<T>(read: (page: number) => Promise<{ rows: T[]; total: number; pageSize: number }>, most = MAX_PAGES): Promise<T[]> {
   const first = await read(1);
-  const pages = Math.min(MAX_PAGES, Math.ceil(first.total / Math.max(1, first.pageSize)));
+  const pages = Math.min(most, Math.ceil(first.total / Math.max(1, first.pageSize)));
   const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => read(i + 2)));
   return [first, ...rest].flatMap((page) => page.rows);
 }

@@ -26,6 +26,8 @@ export function quietDay() {
   vi.mocked(api.listDemoBookings).mockResolvedValue({ bookings: [] } as never);
   vi.mocked(api.getLmsUsage).mockResolvedValue({ academies: [] } as never);
   vi.mocked(api.listFinancePayments).mockResolvedValue(none);
+  vi.mocked(api.listFinanceClients).mockResolvedValue(none);
+  vi.mocked(api.listFinanceDeals).mockResolvedValue(none);
   vi.mocked(listSalesLeads).mockResolvedValue(none);
   vi.mocked(getSupportInbox).mockResolvedValue(none);
   vi.mocked(api.getPlatformSettings).mockResolvedValue({ settings: {} } as never);

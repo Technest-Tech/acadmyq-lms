@@ -33,14 +33,14 @@ describe("the panel's eleven sections", () => {
   });
 
   it("follows the chosen scope on the rebuilt pages only", () => {
-    for (const path of ["/admin", "/admin/clients", "/admin/clients/new", "/admin/clients/deleted", "/admin/subscriptions"]) {
+    for (const path of ["/admin", "/admin/clients", "/admin/clients/new", "/admin/clients/deleted", "/admin/subscriptions", "/admin/accounts"]) {
       expect(isPanelList(path)).toBe(true);
       expect(followsScope(path)).toBe(true);
     }
     // One client's file has a scope of its own: the client's.
     expect(isPanelList("/admin/clients/abc")).toBe(false);
     expect(followsScope("/admin/clients/abc")).toBe(true);
-    expect(followsScope("/admin/accounts")).toBe(false);
+    expect(followsScope("/admin/health")).toBe(false);
   });
 
   it("leaves out what this person may not open, and sends a section to the first page they may", () => {

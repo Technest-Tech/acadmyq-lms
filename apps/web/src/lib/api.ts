@@ -11256,6 +11256,9 @@ export interface FinanceDealRow {
   next_due_on: string | null;
   /** What is still owed on the next open installment (0 when nothing is due). */
   next_due_minor: number;
+  /** How many installments the schedule holds, and how many of them the money already covers. */
+  installments_count: number;
+  installments_paid: number;
   last_paid_on: string | null;
 }
 

@@ -1,6 +1,6 @@
-import { AccountsContractsScreen } from "./screen";
+import { redirect } from "next/navigation";
 
-/** Super Admin → Accounts → Contracts: one row per paying client and its agreement. */
-export default function AdminAccountsContractsPage() {
-  return <AccountsContractsScreen />;
+/** /admin/accounts/contracts is a tab of the accounts page now (2026-12-23). The redirect keeps old links working. */
+export default function MovedContractsPage() {
+  redirect("/admin/accounts?tab=contracts");
 }

@@ -1,6 +1,6 @@
-import { AccountsSettingsScreen } from "./screen";
+import { redirect } from "next/navigation";
 
-/** Super Admin → Accounts → Settings: reminders, where clients pay, default prices. */
-export default function AdminAccountsSettingsPage() {
-  return <AccountsSettingsScreen />;
+/** /admin/accounts/settings is a tab of the accounts page now (2026-12-23). The redirect keeps old links working. */
+export default function MovedSettingsPage() {
+  redirect("/admin/accounts?tab=settings");
 }

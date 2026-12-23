@@ -5,5 +5,5 @@ import { redirect } from "next/navigation";
  * Accounts. The redirect keeps old links and bookmarks working.
  */
 export default function RetiredPage() {
-  redirect("/admin/accounts/settings");
+  redirect("/admin/accounts?tab=settings");
 }

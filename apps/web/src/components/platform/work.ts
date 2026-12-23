@@ -147,9 +147,9 @@ function groupByClient(rows: OpenDue[]): OpenDue[][] {
 }
 
 /** What the "money received" dialog needs, from a client's own dues. */
-function payerOf(rows: OpenDue[]): PayerFacts {
+export function payerOf(rows: readonly OpenDue[]): PayerFacts {
   const oldest = rows.reduce((a, b) => (b.days_late > a.days_late ? b : a));
-  const sums = (list: OpenDue[]) =>
+  const sums = (list: readonly OpenDue[]) =>
     Object.fromEntries(sumMoney(list.map((d) => ({ currency: d.currency, minor: d.remaining_minor }))).map((m) => [m.currency, m.minor]));
   return {
     id: oldest.client_id,

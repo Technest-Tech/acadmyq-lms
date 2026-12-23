@@ -1,5 +1,5 @@
 import { usePathname, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const BACK = "platform.back";
 /** Typing in a search writes the address once the typing pauses: browsers refuse a write per letter. */
@@ -12,8 +12,22 @@ const SETTLE_MS = 250;
 export function useAddress<K extends string>(keys: readonly K[]): [Record<K, string>, (patch: Partial<Record<K, string>>) => void] {
   const params = useSearchParams();
   const pathname = usePathname();
-  const [state, setState] = useState(() => Object.fromEntries(keys.map((key) => [key, params.get(key) ?? ""])) as Record<K, string>);
+  const read = () => Object.fromEntries(keys.map((key) => [key, params.get(key) ?? ""])) as Record<K, string>;
+  const [state, setState] = useState(read);
+  const last = useRef(params.toString());
+  const written = useRef<string | null>(null);
   const set = useCallback((patch: Partial<Record<K, string>>) => setState((prev) => ({ ...prev, ...patch })), []);
+
+  // A link to this same page (its place in the menu, a number that opens one of its tabs) opens what it says.
+  useEffect(() => {
+    const query = params.toString();
+    if (query === last.current) return;
+    last.current = query;
+    const own = query === written.current;
+    written.current = null;
+    if (!own) setState(read());
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new address counts, not a new `keys` array
+  }, [params]);
 
   useEffect(() => {
     // «إضافة عميل» opens over the list: the list under it is not where one goes back to.
@@ -26,7 +40,10 @@ export function useAddress<K extends string>(keys: readonly K[]): [Record<K, str
       // unavailable storage: «رجوع» goes to the whole list
     }
     if (address === `${window.location.pathname}${window.location.search}`) return;
-    const id = setTimeout(() => window.history.replaceState(null, "", address), SETTLE_MS);
+    const id = setTimeout(() => {
+      written.current = query;
+      window.history.replaceState(null, "", address);
+    }, SETTLE_MS);
     return () => clearTimeout(id);
   }, [state, pathname]);
 

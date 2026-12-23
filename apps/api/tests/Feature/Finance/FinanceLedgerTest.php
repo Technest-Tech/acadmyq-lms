@@ -89,6 +89,7 @@ it('flows money down the installments oldest-first, and completes the sale when 
     expect($res->json('schedule.0.status'))->toBe('PAID');
     expect($res->json('schedule.1.status'))->toBe('PARTIAL');
     expect($res->json('schedule.1.paid_minor'))->toBe(150000);
+    expect([$res->json('deal.installments_paid'), $res->json('deal.installments_count')])->toBe([1, 2]);
 
     // The rest arrives: the deal closes itself.
     $res = $this->postJson("/api/admin/finance/deals/{$id}/payments", [

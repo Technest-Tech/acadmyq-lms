@@ -101,7 +101,9 @@ final class FinanceLedger
                  sum(dues.remaining_minor)::bigint as outstanding_minor,
                  sum(case when dues.due_on < current_date then dues.remaining_minor else 0 end)::bigint as overdue_minor,
                  min(case when dues.remaining_minor > 0 then dues.due_on end) as next_due_on,
-                 min(case when dues.remaining_minor > 0 then dues.remaining_minor end)::bigint as next_due_minor
+                 min(case when dues.remaining_minor > 0 then dues.remaining_minor end)::bigint as next_due_minor,
+                 count(*)::int as installments_count,
+                 (count(*) filter (where dues.remaining_minor = 0))::int as installments_paid
           from dues
           group by dues.deal_id
         )
@@ -113,6 +115,8 @@ final class FinanceLedger
                coalesce(cover.overdue_minor, 0)::bigint as overdue_minor,
                cover.next_due_on,
                coalesce(cover.next_due_minor, 0)::bigint as next_due_minor,
+               coalesce(cover.installments_count, 0) as installments_count,
+               coalesce(cover.installments_paid, 0) as installments_paid,
                pay.last_paid_on
         from finance_deals d
         join finance_clients c on c.id = d.client_id
@@ -857,7 +861,7 @@ final class FinanceLedger
     /** Cast the derived money columns to ints and dates to plain strings — one shape for every screen. */
     public function normalizeDeal(object $row): object
     {
-        foreach (['amount_minor', 'scheduled_minor', 'paid_minor', 'outstanding_minor', 'overdue_minor', 'next_due_minor'] as $col) {
+        foreach (['amount_minor', 'scheduled_minor', 'paid_minor', 'outstanding_minor', 'overdue_minor', 'next_due_minor', 'installments_count', 'installments_paid'] as $col) {
             $row->$col = (int) ($row->$col ?? 0);
         }
         $row->list_amount_minor = isset($row->list_amount_minor) ? (int) $row->list_amount_minor : null;

@@ -3,7 +3,7 @@
 import { ArrowLeft, ArrowRight, ChevronDown, Inbox, Search, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useRef, type ReactNode, type SelectHTMLAttributes } from "react";
+import { useEffect, useRef, type MouseEvent, type ReactNode, type SelectHTMLAttributes } from "react";
 import { formatNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -179,7 +179,10 @@ export function PfBack({ href, children }: { href: string; children: ReactNode }
   );
 }
 
-/** A number of the client's own, under its name; a link when there is a page that explains it. */
+/**
+ * A number under its name; a link when there is a page that explains it. Where that is another tab of the same
+ * page, `onPick` takes the plain click, as the tabs do.
+ */
 export function PfMetric({
   label,
   value,
@@ -187,6 +190,7 @@ export function PfMetric({
   icon,
   tone = "blue",
   href,
+  onPick,
   ...rest
 }: {
   label: string;
@@ -195,6 +199,7 @@ export function PfMetric({
   icon: LucideIcon;
   tone?: Tone;
   href?: string;
+  onPick?: () => void;
   "data-testid"?: string;
 }) {
   const body = (
@@ -212,11 +217,18 @@ export function PfMetric({
       {body}
     </div>
   ) : (
-    <Link href={href} className="pf-metric" data-testid={rest["data-testid"]}>
+    <Link href={href} className="pf-metric" data-testid={rest["data-testid"]} scroll={onPick === undefined} onClick={onPick && plainClick(onPick)}>
       {body}
     </Link>
   );
 }
+
+/** A link's plain click, taken by the page itself; one that asks for a new tab is left to the browser. */
+const plainClick = (act: () => void) => (e: MouseEvent) => {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  act();
+};
 
 export interface PfTab {
   key: string;
@@ -250,14 +262,7 @@ export function PfTabs({
           scroll={false}
           data-tab={tab.key}
           aria-current={tab.key === current ? "page" : undefined}
-          onClick={
-            onPick &&
-            ((e) => {
-              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-              e.preventDefault();
-              onPick(tab.key);
-            })
-          }
+          onClick={onPick && plainClick(() => onPick(tab.key))}
         >
           {tab.label}
         </Link>

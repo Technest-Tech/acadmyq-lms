@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { AccountPayload, AccountSummary, ClientDetail, LmsAcademyDetail, ModuleSubscription } from "@/lib/api";
+import type { AccountPayload, AccountSummary, ClientDetail, FinanceClientRow, FinanceDealRow, LmsAcademyDetail, ModuleSubscription } from "@/lib/api";
 import type {
   ClientDirectoryEntry,
   DemoBooking,
@@ -58,7 +58,7 @@ export const proof = (academyId: string, over: Partial<PaymentProof> = {}): Paym
 });
 
 export const dues = (over: Partial<DuesPayload> = {}): DuesPayload =>
-  ({ today: "2026-12-22", totals: [], late: [], week: [], month: [], proofs: [], trials: [], ...over }) as DuesPayload;
+  ({ today: "2026-12-22", totals: [], late: [], week: [], month: [], proofs: [], trials: [], unagreed: [], reminders: { enabled: true, ready: true, owner_digest: true }, ...over }) as DuesPayload;
 
 export const ticket = (id: string, academyId: string, over: Partial<SupportRequestRow> = {}): SupportRequestRow =>
   ({
@@ -130,6 +130,57 @@ export function withDialogs() {
     this.open = false;
   };
 }
+
+/** An account as the money book lists it, and one line of its agreement. `academyId` null = a client off the platform. */
+export const payer = (id: string, academyId: string | null, over: Partial<FinanceClientRow> = {}): FinanceClientRow =>
+  ({
+    id,
+    name: `Account ${id}`,
+    academy_id: academyId,
+    academy_name: academyId === null ? null : `Client ${academyId}`,
+    phone: null,
+    email: null,
+    notes: null,
+    plan: "MONTHLY",
+    received: {},
+    outstanding: {},
+    overdue: {},
+    has_overdue: false,
+    next_due_on: null,
+    rec_deal_id: null,
+    rec_amount_minor: null,
+    rec_currency: null,
+    rec_service: null,
+    created_at: "2026-01-01T00:00:00Z",
+    ...over,
+  }) as FinanceClientRow;
+
+export const line = (id: string, accountId: string, minor: number, over: Partial<FinanceDealRow> = {}): FinanceDealRow =>
+  ({
+    id,
+    client_id: accountId,
+    client_name: `Account ${accountId}`,
+    title: `Line ${id}`,
+    service: "MANAGEMENT_SYSTEM",
+    kind: "SUBSCRIPTION",
+    billing_interval: "MONTHLY",
+    currency: "EGP",
+    amount_minor: minor,
+    list_amount_minor: null,
+    status: "ACTIVE",
+    started_on: "2026-01-01",
+    ends_on: null,
+    notes: null,
+    paid_minor: 0,
+    outstanding_minor: 0,
+    overdue_minor: 0,
+    next_due_on: null,
+    next_due_minor: 0,
+    last_paid_on: null,
+    installments_count: 1,
+    installments_paid: 0,
+    ...over,
+  }) as FinanceDealRow;
 
 /** What a client pays, as the lists carry it: 1,000 a month, nothing late. */
 export const account = (over: Partial<AccountSummary> = {}): AccountSummary => ({

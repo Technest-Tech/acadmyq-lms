@@ -5,7 +5,7 @@ import { SubscriptionsScreen } from "@/components/platform/subscriptions-screen"
 /** Super Admin → الاشتراكات: when each client's trial or paid period ends, and what it is waiting for. */
 export default function SubscriptionsPage() {
   return (
-    <PlatformOnly>
+    <PlatformOnly permission="platform.manage">
       <Suspense fallback={null}>
         <SubscriptionsScreen />
       </Suspense>

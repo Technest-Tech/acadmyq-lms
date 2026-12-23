@@ -1,6 +1,6 @@
-import { FinancePaymentsScreen } from "./screen";
+import { redirect } from "next/navigation";
 
-/** Super Admin → Accounts → Payments: every unit of money received, as one ledger. */
-export default function AdminAccountsPaymentsPage() {
-  return <FinancePaymentsScreen />;
+/** /admin/accounts/payments is a tab of the accounts page now (2026-12-23). The redirect keeps old links working. */
+export default function MovedPaymentsPage() {
+  redirect("/admin/accounts?tab=payments");
 }

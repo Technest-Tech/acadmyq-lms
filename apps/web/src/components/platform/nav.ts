@@ -98,7 +98,6 @@ export const SECTIONS: readonly Section[] = [
     key: "accounts",
     icon: Wallet,
     group: "business",
-    // Dues, contracts, payments and settings carry their own tabs inside, until this section is rebuilt.
     pages: [{ key: "accounts", href: "/admin/accounts", permission: MANAGE }],
   },
   {
@@ -140,7 +139,14 @@ export const SECTIONS: readonly Section[] = [
 export const SECTION_GROUPS = ["workspace", "business", "company"] as const;
 
 /** The pages that follow the chosen scope. Everywhere else still shows the whole company. */
-const SCOPED_PATHS: ReadonlySet<string> = new Set(["/admin", "/admin/clients", "/admin/clients/deleted", "/admin/clients/new", "/admin/subscriptions"]);
+const SCOPED_PATHS: ReadonlySet<string> = new Set([
+  "/admin",
+  "/admin/clients",
+  "/admin/clients/deleted",
+  "/admin/clients/new",
+  "/admin/subscriptions",
+  "/admin/accounts",
+]);
 /** A client's own file: it belongs to one client, so the scope is kept while reading it and picks a list, not a file. */
 const CLIENT_FILE = /^\/admin\/clients\/[^/]+$/;
 

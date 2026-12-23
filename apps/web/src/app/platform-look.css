@@ -708,6 +708,12 @@ html[dir="ltr"] .pf-flip {
   background: var(--pf-accent-strong);
   border-color: var(--pf-accent-strong);
 }
+/* An action whose icon says it, beside one that is written out. */
+.pf-btn.pf-square {
+  justify-content: center;
+  padding-inline: 0;
+  aspect-ratio: 1;
+}
 .pf-btn.pf-danger {
   background: var(--pf-danger);
   border-color: var(--pf-danger-line);

@@ -1,6 +1,14 @@
-import { AccountsDuesScreen } from "./screen";
+import { Suspense } from "react";
+import { AccountsScreen } from "@/components/platform/accounts/accounts-screen";
+import { PlatformOnly } from "@/components/platform/only";
 
-/** Super Admin → Accounts: the dues — the first screen of the one money section. */
+/** Super Admin → الحسابات: what clients owe and paid, their agreements, and how they pay. */
 export default function AdminAccountsPage() {
-  return <AccountsDuesScreen />;
+  return (
+    <PlatformOnly permission="platform.manage">
+      <Suspense fallback={null}>
+        <AccountsScreen />
+      </Suspense>
+    </PlatformOnly>
+  );
 }

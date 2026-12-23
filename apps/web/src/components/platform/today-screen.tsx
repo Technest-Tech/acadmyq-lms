@@ -116,13 +116,13 @@ function Stats() {
       <button type="button" data-stat="urgent" onClick={() => setFilter((f) => ({ ...f, urgentOnly: true }))}>
         {body(t("stat.urgent"), settled ? n(work.filter((item) => item.urgent).length) : "—", TriangleAlert, "red")}
       </button>
-      <Link href="/admin/accounts" data-stat="proofs">
+      <Link href="/admin/accounts?tab=proofs" data-stat="proofs">
         {body(t("stat.proofs"), from("dues", n(work.filter((item) => item.kind === "proof").length)), ReceiptText, "orange")}
       </Link>
       <Link href="/admin/subscriptions?tab=week" data-stat="renewals">
         {body(t("stat.renewals"), from("clients", n(renewals)), CalendarClock, "violet")}
       </Link>
-      <Link href="/admin/accounts" data-stat="owed">
+      <Link href="/admin/accounts?state=late" data-stat="owed">
         {body(
           t("stat.owed"),
           from("dues", moneyText([lead ?? { currency: "EGP", minor: 0 }], locale)),
