@@ -4,7 +4,7 @@ import { useLocale } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CertLang } from "@/components/certificates/certificate-designs";
 import {
-  captureCertificate,
+  capturePrinted,
   createCertificatePdf,
   safeFileName,
   saveBlob,
@@ -110,7 +110,7 @@ export function useCertificate(slug: string) {
     setDownloadError(false);
     try {
       await settleForCapture();
-      const canvas = await captureCertificate(node);
+      const canvas = await capturePrinted(node);
       const pdf = await createCertificatePdf();
       pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, CERT_WIDTH, CERT_HEIGHT);
       saveBlob(pdf.output("blob"), `${safeFileName(cert.learner_name, cert.course_title, "certificate")}.pdf`);

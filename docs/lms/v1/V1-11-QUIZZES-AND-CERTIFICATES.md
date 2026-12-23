@@ -27,7 +27,7 @@
 | 7 | إعداد الشهادة لكل موقع ولكل كورس | تمت ٢٣ ديسمبر. الترحيل `001107` (`course_certificate_settings`: صف للموقع وصف لكل كورس يختلف عنه)، و`Support/Lms/CertificateSettings` (الاختيار، والنص الجاهز، وما يُطبع: `print`)، و`CourseCompletion::terms` (المتوسط المطلوب)، و`Lms/CertificateSettingsController`. الواجهة: `components/studio/certificates` و`components/courses/use-certificate-settings.ts`، والرسم في `components/certificates/printed.tsx` (`compose.ts` للمعاينة قبل الحفظ، و`print-images.ts` للصور). اختبارها `CertificateSettingsTest` و`certificates-screen.test.tsx`، و`certificate-designs.test.tsx` يثبت أن رسم التصميمات التسعة في نظام الإدارة لم يتغير |
 | 8 | نسخة ثابتة لكل شهادة، وصفحة تحقق وQR | تمت ٢٣ ديسمبر. الترحيل `001108` (النسخة على صف `course_certificates` نفسه، ومعها `revoked_at` و`revoked_reason` للخطوة ٩)، و`Services/Lms/Certificates` (الإصدار، والرسم، والبحث بالرقم، ورابط التحقق)، و`Learner/CertificateController` (`GET /api/learn/certificates/{serial}` بحد `learn-verify`). الواجهة: `app/learn/[academy]/verify/[serial]` و`components/learn/new/verify.tsx` و`use-certificate-check.ts`، والـQR في `components/certificates/qr.ts` و`QrMark` في `kit.tsx`. اختبارها `CertificateVerifyTest` و`verify/[serial]/page.test.tsx` و`certificate-designs.test.tsx` |
 | 9 | سجل الشهادات عند المدرب | تمت ٢٣ ديسمبر. `Services/Lms/CertificateRegister` (القائمة، والعدّ، ومن يصلح للإصدار اليدوي) و`Certificates` (`revoke`، `restore`، `rename`)، و`Lms/CertificateRegisterController`. الواجهة: `/lms/certificates` صارت السجل (`components/studio/certificates/certificates-screen.tsx` و`certificate-dialog.tsx` و`issue-dialog.tsx` و`use-certificate-pdf.tsx`، و`components/courses/use-certificates.ts`)، وصفحة الخطوة ٧ انتقلت إلى `/lms/certificates/design` (`design-screen.tsx`). اختبارها `CertificateRegisterTest` و`certificates-screen.test.tsx` |
-| 10 | تصميمات جديدة مناسبة للكورسات | لم تبدأ |
+| 10 | تصميمات جديدة مناسبة للكورسات | تمت ٢٣ ديسمبر، **والشكل ينتظر موافقة أحمد**. الستة من ١٠ إلى ١٥ في `components/certificates/designs/subjects.tsx` (أعمال، تقنية، لغات) و`open.tsx` (إبداعي، رسمي، بسيط)، وحقل `audience` في `certificate-designs.tsx` (`ACADEMY_DESIGNS` هي ما يعرضه نظام الإدارة)، و`CertificateSettings::DESIGNS`. معها إصلاحان في ملف الـPDF لشهادات الكورسات: `capturePrinted` في `export.ts`، ونقل التصوير خارج النافذة في `use-certificate-pdf.tsx`. اختبارها `certificate-designs.test.tsx` و`capture.test.ts` و`CertificateSettingsTest` |
 
 ## الموجود اليوم
 
@@ -190,6 +190,14 @@
 - **PDF واحد** حتى ٥٠ شهادة، صفحة لكل واحدة، بالعربية أو الإنجليزية، ولا تدخله الملغاة. **Excel** يأخذ كل نتائج البحث والتصفية لا الظاهر منها فقط، حتى ١٠ آلاف.
 - الملغاة لا تُعد في لوحة الاستوديو ولا في أرقام الموقع العام.
 
+ما استجد في الخطوة ١٠، ولم يُعرض على أحمد بعد:
+- **الأسماء والأفكار:** أعمال (١٠): أعمدة نمو صاعدة. تقنية (١١): دائرة إلكترونية، ورمز التحقق شريحتها. إبداعي (١٢): أشكال هندسية ملونة على حافتين. رسمي (١٣): إطار محفور وإكليل حول الرمز. بسيط (١٤): كلمات وحلقة تقدّم مكتملة. لغات (١٥): ظرف بريد جوي، والرمز طابعه، والتاريخ في الختم. أسماؤها عادية بعكس أسماء التسعة، ليعرف المدرب ما يناسب كورسه.
+- **الترتيب:** تأتي بعد التسعة في صفحة شكل الشهادات. التصميم الجاهز لمن لم يختر يبقى رقم ٢.
+- **اللون:** كل تصميم يأخذ لون المدرب، ومعه لون ثانٍ ثابت من التصميم. الإبداعي والتقنية أقواها تغيّراً مع اللون.
+- **الاسم الطويل** يصغر حتى يسعه سطر، ثم ينزل على سطرين، ولا ينقسم اسم عند شرطته (El-Menshawy). اسم الكورس الطويل يصغر قبل أن يُقص منه شيء.
+- **خط الشهادة واحد في كل مكان:** كانت شهادة الاستوديو تُطبع بخط الاستوديو، وشهادة المتعلّم بخط الموقع. الآن الملفان متطابقان.
+- **عيبان في الـPDF أُصلحا لشهادات الكورسات فقط:** مكتبة التصوير ترسم السطور أعلى أو أسفل مكانها على الشاشة ببضعة بكسلات فتُقص ذيول السطر الأخير، وملف الشهادة الواحدة من نافذة السجل (الخطوة ٩) كان يخرج أصغر من الصفحة. العيب الأول موجود في PDF نظام الإدارة أيضاً، ولم يُغيَّر هناك: إصلاحه أن تستخدم شاشته `capturePrinted` بدل `captureCertificate`.
+
 ## التشغيل والاختبار
 
 - المعاينة: قاعدة `academiq_preview`، الواجهة على 3000، الـAPI على 8000. الاستوديو من `http://localhost:3000/login`، وموقع الطالب من `http://lms.lvh.me:3000`. البرامج الشغالة قد تخص أحمد، فلا توقفها. الكورس الذي فيه اختبار: `english-foundations`، وفيه ٤ أسئلة و٣ محاولات.
@@ -201,6 +209,7 @@
 - بعد الخطوة ٧: مجلد `tests/Feature/Lms` كامل ومعه `MigrationsRollbackTest` ناجح (674). الواجهة: الشهادات والاستوديو والكورسات وصفحات الطالب والمساعدة ناجحة (1256)، وفحص الأنواع نظيف.
 - بعد الخطوة ٨: مجلد `tests/Feature/Lms` كامل ومعه `MigrationsRollbackTest` ناجح (683). الواجهة: الشهادات وصفحات الطالب وشاشة الشهادات في الاستوديو و`lib` وصفحة `/certificates` في نظام الإدارة ناجحة (848)، وفحص الأنواع نظيف.
 - بعد الخطوة ٩: مجلد `tests/Feature/Lms` كامل ومعه `MigrationsRollbackTest` ناجح (696). الواجهة: الاستوديو كله والشهادات وصفحات الطالب و`lib` ناجحة (1255)، وفحص الأنواع نظيف.
+- بعد الخطوة ١٠: `CertificateSettingsTest` و`CertificateTemplateTest` ناجحان (23). الواجهة: الشهادات والاستوديو كله وصفحات الطالب وصفحة `/certificates` في نظام الإدارة ناجحة (1224)، وفحص الأنواع نظيف. رمز التحقق قُرئ من ملف PDF حقيقي لكل تصميم من الخمسة عشر.
 - المعاينة بعد الخطوة ٦: الترحيل 001106 مطبّق عليها، والبنك فارغ، والاختبار رجع ٤ أسئلة بلا محاولات. بقيت ٦ سطور في `audit_log` من التجربة (الجدول لا يُحذف منه). خادم الـAPI على 8000 ليس شغالاً: شغّله من «Local preview recipe» في ذاكرة المشروع.
 - المعاينة أُعيدت إلى أصلها بعد الخطوة ٥: الترحيلات 001101 إلى 001105 مطبّقة عليها، والاختبار رجع ٤ أسئلة و٣ محاولات، والطالب التجريبي مسجل في الكورس بلا محاولات.
 - أدوات الجلسة السابقة (قيادة المتصفح، وتقسيم الاختبارات، والترجمة، والـcommit على الفرعين) محفوظة على جهاز أحمد خارج المستودع، ومكانها في ذاكرة المشروع عند Claude.

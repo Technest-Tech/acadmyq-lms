@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import QRCode from "qrcode";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CertificateContent } from "@/lib/api";
-import { CERTIFICATE_DESIGNS, CertificatePreview, type CertLang } from "./certificate-designs";
+import { ACADEMY_DESIGNS, CERTIFICATE_DESIGNS, CertificatePreview, type CertLang } from "./certificate-designs";
 import { PrintedCertificate } from "./printed";
 import { qrOf } from "./qr";
 
@@ -69,6 +70,64 @@ describe("the management system's designs", () => {
   );
 });
 
+describe("the catalogue", () => {
+  it("numbers each design once, for good, and keeps the course platforms' own from the academies", () => {
+    expect(CERTIFICATE_DESIGNS.map((d) => d.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+    expect(ACADEMY_DESIGNS.map((d) => d.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  });
+
+  it.each(["ar", "en"] as const)("names every design in %s", (lang) => {
+    const { designs } = JSON.parse(readFileSync(`messages/${lang}.json`, "utf8")).certificates;
+    const names = CERTIFICATE_DESIGNS.map((d) => designs[d.key]?.name);
+    expect(names.every(Boolean)).toBe(true);
+    expect(new Set(names).size).toBe(names.length);
+  });
+});
+
+describe("a design drawn for courses", () => {
+  const forCourses = CERTIFICATE_DESIGNS.filter((d) => d.audience === "courses").map((d) => [d.key, d.number] as const);
+
+  it.each(forCourses)("%s prints everything the trainer wrote, with one signature and with two", (_, number) => {
+    for (const lang of ["ar", "en"] as const) {
+      const pick = (en: string, ar: string) => (lang === "ar" ? ar : en);
+      const one = drawn(number, lang, false);
+      const two = drawn(number, lang, true);
+      for (const page of [one, two]) {
+        for (const text of [
+          pick(CONTENT.academyNameEn, CONTENT.academyNameAr),
+          pick(CONTENT.titleEn, CONTENT.titleAr),
+          pick(CONTENT.presentationEn, CONTENT.presentationAr),
+          pick(CONTENT.bodyEn, CONTENT.bodyAr),
+          pick("Karim", "كريم"),
+          pick("Director", "المدير"),
+          "سارة",
+          "أحمد",
+          "Physics",
+          "12 March 2026",
+          "No. 2026-014",
+          "data:image/png;base64,AAAA",
+        ]) {
+          expect(page).toContain(text);
+        }
+      }
+      expect(two).toContain(pick("Mona", "منى"));
+      expect(one).not.toContain(pick("Mona", "منى"));
+    }
+  });
+
+  it.each(forCourses)("%s takes the trainer's colour", (_, number) => {
+    const page = drawn(number, "en", false);
+    expect(page.toLowerCase()).toContain(CONTENT.accentColor.toLowerCase());
+  });
+
+  it.each(forCourses)("%s keeps the parts of a hyphenated name together", (_, number) => {
+    const page = renderToStaticMarkup(
+      <CertificatePreview templateNumber={number} content={CONTENT} recipientName="Omar El-Menshawy" dateLabel="" lang="en" />,
+    );
+    expect(page).toContain('<span style="white-space:nowrap">El-Menshawy</span>');
+  });
+});
+
 describe("a course's certificate", () => {
   const printed = (design: number, verifyUrl: string | null) =>
     renderToStaticMarkup(
@@ -87,6 +146,10 @@ describe("a course's certificate", () => {
     expect(printed(number, url)).toContain(`viewBox="0 0 ${size} ${size}"`);
     expect(printed(number, url)).toContain(path);
     expect(printed(number, null)).not.toContain("crispEdges");
+  });
+
+  it("is set in the certificate's own face, whatever the page around it uses", () => {
+    expect(printed(6, url)).toMatch(/^<div style="display:contents;--font-sans:var\(--font-certificate\)">/);
   });
 
   it("draws every dark module once, inside the light margin", () => {

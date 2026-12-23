@@ -13,7 +13,7 @@ vi.mock("@/lib/export-excel", () => ({ exportRowsToExcel: vi.fn() }));
 vi.mock("@/components/certificates/export", async (importActual) => ({
   ...(await importActual<typeof import("@/components/certificates/export")>()),
   settleForCapture: vi.fn(),
-  captureCertificate: vi.fn(),
+  capturePrinted: vi.fn(),
   createCertificatePdf: vi.fn(),
   saveBlob: vi.fn(),
 }));
@@ -128,7 +128,7 @@ beforeEach(() => {
     ],
   });
   vi.mocked(file.createCertificatePdf).mockResolvedValue(pages as never);
-  vi.mocked(file.captureCertificate).mockResolvedValue({ toDataURL: () => "data:image/png;base64,AA==" } as never);
+  vi.mocked(file.capturePrinted).mockResolvedValue({ toDataURL: () => "data:image/png;base64,AA==" } as never);
   vi.mocked(file.settleForCapture).mockResolvedValue(undefined);
   pages.output.mockReturnValue(new Blob(["pdf"]));
 });
@@ -216,9 +216,16 @@ describe("one certificate", () => {
     expect(dialog.getByText("شهادة إتمام")).toBeInTheDocument();
     expect(dialog.getByText(/الرقم التسلسلي: C-TEST-TEST-0001/)).toBeInTheDocument();
 
+    let inDialog: boolean | undefined;
+    vi.mocked(file.capturePrinted).mockImplementation(async (node) => {
+      inDialog = node.closest("[role=dialog]") !== null;
+      return { toDataURL: () => "data:image/png;base64,AA==" } as never;
+    });
     await user.click(dialog.getByTestId("certificate-pdf"));
     await waitFor(() => expect(file.saveBlob).toHaveBeenCalledWith(expect.any(Blob), "Learner_1-Physics.pdf"));
     expect(pages.addImage).toHaveBeenCalledTimes(1);
+    // Inside the dialog it would take on the dialog's opening motion, and print shrunk.
+    expect(inDialog).toBe(false);
   });
 
   it("has its name put right on the same number", async () => {
@@ -300,7 +307,7 @@ describe("a PDF of several", () => {
 
   it("ticks every one shown at once, and keeps them when the file could not be made", async () => {
     const user = setup();
-    vi.mocked(file.captureCertificate).mockRejectedValue(new Error("no canvas"));
+    vi.mocked(file.capturePrinted).mockRejectedValue(new Error("no canvas"));
     vi.spyOn(console, "error").mockImplementation(() => {});
     show();
     await user.click((await table()).getByRole("checkbox", { name: T.pickAll }));

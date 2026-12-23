@@ -1,4 +1,4 @@
-import { useId, type CSSProperties } from "react";
+import { Fragment, useId, type CSSProperties } from "react";
 import type { CertificateContent } from "@/lib/api";
 
 /**
@@ -114,6 +114,50 @@ export function fitText(text: string, base: number, comfortable: number, floor =
   const len = [...text].length;
   if (len <= comfortable) return base;
   return Math.max(Math.round(base * floor), Math.round((base * comfortable) / len));
+}
+
+/**
+ * A recipient's name on one line, or on two when no size that still reads would hold it on one. Each
+ * word stays whole, so "El-Menshawy" is not broken at its hyphen. Measured in letters, like
+ * {@link fitText}, and for the same reason.
+ */
+export function RecipientName({
+  name,
+  size,
+  comfortable,
+  lineHeight = 1.3,
+  style,
+}: {
+  name: string;
+  size: number;
+  /** How many letters fit on the line at `size`. */
+  comfortable: number;
+  lineHeight?: number;
+  style?: CSSProperties;
+}) {
+  const oneLine = 0.56;
+  const letters = [...name].length;
+  const wraps = letters > comfortable / oneLine;
+  // Two lines hold less than twice one line: the first ends early, at a whole word.
+  const fontSize = wraps
+    ? Math.round(size * Math.min(oneLine, (comfortable * 1.75) / letters))
+    : fitText(name, size, comfortable, oneLine);
+  return (
+    <div style={{ flexShrink: 0, fontSize, ...(wraps ? clampLines(fontSize, lineHeight, 2) : { lineHeight, whiteSpace: "nowrap" }), ...style }}>
+      {name.split(/\s+/).map((word, i) => (
+        <Fragment key={i}>
+          {i > 0 && " "}
+          <span style={{ whiteSpace: "nowrap" }}>{word}</span>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
+/** A course's name on at most `lines` lines: a long one is set smaller before any of it is lost. */
+export function courseLines(course: string, size: number, comfortable: number, lineHeight = 1.4, lines = 2): CSSProperties {
+  const fontSize = fitText(course, size, comfortable, 0.7);
+  return { flexShrink: 0, fontSize, ...clampLines(fontSize, lineHeight, lines) };
 }
 
 /** Clamp a paragraph to `lines` without relying on -webkit-line-clamp (not captured reliably). */

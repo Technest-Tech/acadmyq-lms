@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { type CSSProperties, useMemo } from "react";
 import { legible } from "@/components/learn/new/theme";
 import { normalizeColor } from "@/components/learn/theme";
 import type { CertificatePrint } from "@/lib/learn-api";
@@ -27,6 +27,9 @@ const SERIAL: Record<CertLang, string> = { ar: "الرقم التسلسلي", en
 /** The number as it is printed, in the certificate's language: the page around it may be in the other. */
 export const serialLine = (lang: CertLang, serial: string) => `${SERIAL[lang]}: ${serial}`;
 
+/** The certificate keeps its own face on every page: see `--font-certificate` in globals.css. */
+const OWN_FACE = { display: "contents", "--font-sans": "var(--font-certificate)" } as CSSProperties;
+
 /** A course's certificate, wherever it is drawn: the learner's page, the PDF, the studio. */
 export function PrintedCertificate({
   print,
@@ -39,11 +42,13 @@ export function PrintedCertificate({
 }) {
   const qr = useMemo(() => (verifyUrl === null ? null : qrOf(verifyUrl)), [verifyUrl]);
   return (
-    <CertificatePreview
-      templateNumber={print.design}
-      content={{ ...print.content, accentColor: printedAccent(print.content.accentColor, print.design) }}
-      qr={qr}
-      {...props}
-    />
+    <div style={OWN_FACE}>
+      <CertificatePreview
+        templateNumber={print.design}
+        content={{ ...print.content, accentColor: printedAccent(print.content.accentColor, print.design) }}
+        qr={qr}
+        {...props}
+      />
+    </div>
   );
 }

@@ -12,10 +12,13 @@ export async function settleForCapture(): Promise<void> {
   await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }
 
-export async function captureCertificate(node: HTMLElement): Promise<HTMLCanvasElement> {
+const SCALE = 2;
+
+export async function captureCertificate(node: HTMLElement, canvas?: HTMLCanvasElement): Promise<HTMLCanvasElement> {
   const html2canvas = (await import("html2canvas-pro")).default;
   return html2canvas(node, {
-    scale: 2,
+    ...(canvas && { canvas }),
+    scale: SCALE,
     width: CERT_WIDTH,
     height: CERT_HEIGHT,
     windowWidth: CERT_WIDTH,
@@ -24,6 +27,30 @@ export async function captureCertificate(node: HTMLElement): Promise<HTMLCanvasE
     useCORS: true,
     logging: false,
   });
+}
+
+/**
+ * {@link captureCertificate} for a course's certificate, with every line where the screen has it.
+ *
+ * The library takes the height of a typeface's letters for its font size, whatever the typeface. Ours
+ * are not built so: Tajawal came out some 7px too low on a name, low enough for the last line of a
+ * paragraph to lose its tails, and Amiri as much too high. The canvas knows the real height, so each
+ * line is put back by the difference as it is drawn.
+ */
+export async function capturePrinted(node: HTMLElement): Promise<HTMLCanvasElement> {
+  const canvas = document.createElement("canvas");
+  canvas.width = CERT_WIDTH * SCALE;
+  canvas.height = CERT_HEIGHT * SCALE;
+  const pen = canvas.getContext("2d");
+  if (pen) {
+    const draw = pen.fillText.bind(pen);
+    pen.fillText = (text, x, y) => {
+      const assumed = Number(/([\d.]+)px/.exec(pen.font)?.[1]);
+      const ascent = pen.measureText(text).fontBoundingBoxAscent;
+      draw(text, x, assumed > 0 && ascent > 0 ? y - assumed + ascent : y);
+    };
+  }
+  return captureCertificate(node, canvas);
 }
 
 /** A landscape A4 document whose page box is the certificate's own pixel box. */

@@ -251,6 +251,9 @@
   --ease-studio: var(--studio-ease);
   --shadow-studio-pop: var(--studio-shadow-pop);
   /* Headings: Alexandria, then the text face (both loaded from the repo, components/studio/fonts.ts). */
+  /* What a course's certificate is set in. Resolved here, at the root, so a page that changes its own
+     face (the studio does) still prints the certificate the learner downloads. */
+  --font-certificate: var(--font-sans);
   --font-studio: var(--font-studio-display), var(--font-studio-text), "Helvetica Neue", Arial, sans-serif;
 }
 

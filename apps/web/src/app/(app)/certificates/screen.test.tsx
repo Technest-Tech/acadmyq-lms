@@ -107,6 +107,20 @@ describe("CertificatesScreen", () => {
     expect(screen.getByLabelText("Title")).toHaveValue("Certificate of Achievement");
   });
 
+  it("offers its own nine designs, and none of those drawn for course platforms", async () => {
+    vi.mocked(api.listCertificateTemplates).mockResolvedValue({
+      templates: Array.from({ length: 15 }, (_, i) => template(i + 1)),
+    });
+    renderScreen();
+    const gallery = await screen.findByTestId("design-gallery");
+
+    expect(within(gallery).getByText(/^9 print-ready designs/)).toBeInTheDocument();
+    expect(within(gallery).getByRole("button", { name: /^All/ })).toHaveTextContent("All9");
+    expect(within(gallery).getByRole("button", { name: /^Modern/ })).toHaveTextContent("Modern2");
+    expect(within(gallery).getByRole("button", { name: "Nujoom" })).toBeInTheDocument();
+    expect(within(gallery).queryByRole("button", { name: "Business" })).not.toBeInTheDocument();
+  });
+
   it("narrows the gallery to one category", async () => {
     const user = userEvent.setup();
     renderScreen();

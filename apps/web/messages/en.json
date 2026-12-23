@@ -6122,6 +6122,30 @@
       "nujoom": {
         "name": "Nujoom",
         "hint": "Night sky, stars & crescent"
+      },
+      "aamal": {
+        "name": "Business",
+        "hint": "Rising chart columns along the edge"
+      },
+      "taqniya": {
+        "name": "Technology",
+        "hint": "A circuit board, with the check code as its chip"
+      },
+      "ibdaa": {
+        "name": "Creative",
+        "hint": "Colourful cut shapes along two edges"
+      },
+      "wathiqa": {
+        "name": "Formal",
+        "hint": "An engraved frame, and laurel round the check code"
+      },
+      "itmam": {
+        "name": "Simple",
+        "hint": "Clear words and one completed ring"
+      },
+      "lughat": {
+        "name": "Languages",
+        "hint": "An airmail letter with a stamp and postmark"
       }
     },
     "editingLabel": "Editing",

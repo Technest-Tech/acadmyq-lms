@@ -23,9 +23,10 @@ final class CertificateSettings
 {
     /**
      * The designs a course may use, by their permanent number (`certificate-designs.tsx`). The
-     * management system's own list is CertificateTemplateController::DESIGNS.
+     * management system's own list is CertificateTemplateController::DESIGNS; 10 to 15 are for
+     * courses alone.
      */
-    public const DESIGNS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    public const DESIGNS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
 
     public const DEFAULT_DESIGN = 2;
 

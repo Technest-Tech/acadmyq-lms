@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\CertificateTemplateController;
 use App\Support\Lms\StorageSweep;
 use Database\Seeders\DemoAcademySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -143,6 +144,18 @@ it('changes only what was sent, and writes it in the log', function () {
 
     $this->asAcademy($this->academy);
     expect(DB::table('audit_log')->where('action', 'course.certificate_settings')->count())->toBe(3);
+});
+
+it('offers a course every design, and the management system only its own nine', function () {
+    $offered = $this->asTrainer()->getJson('/api/courses/certificate-settings')->assertOk()->json('designs');
+    expect($offered)->toBe(range(1, 15))
+        ->and(CertificateTemplateController::DESIGNS)->toBe(range(1, 9));
+
+    foreach (range(10, 15) as $design) {
+        saveCertificate(['design' => $design])->assertOk()->assertJsonPath('site.design', $design);
+    }
+    saveCertificate(['design' => 16])->assertStatus(422);
+    expect(certificateOf(finishCourse())->json('design'))->toBe(15);
 });
 
 it('refuses a design, a colour or a picture that is not one', function () {

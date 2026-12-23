@@ -1,9 +1,9 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { flushSync } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import {
-  captureCertificate,
+  capturePrinted,
   createCertificatePdf,
   safeFileName,
   saveBlob,
@@ -73,7 +73,7 @@ export function useCertificatePdf() {
           setDrawn({ certificate, images, lang });
         });
         await settleForCapture();
-        const canvas = await captureCertificate(stage.current!);
+        const canvas = await capturePrinted(stage.current!);
         if (index > 0) pdf.addPage([CERT_WIDTH, CERT_HEIGHT], "landscape");
         // One is kept lossless; fifty of those would be a file nobody can send.
         if (certificates.length === 1) pdf.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, CERT_WIDTH, CERT_HEIGHT);
@@ -91,17 +91,22 @@ export function useCertificatePdf() {
     }
   }
 
-  const capture: ReactNode = drawn && (
-    <div
-      aria-hidden
-      dir="ltr"
-      style={{ position: "fixed", top: 0, left: -(CERT_WIDTH + 64), width: CERT_WIDTH, height: CERT_HEIGHT, pointerEvents: "none" }}
-    >
-      <div ref={stage} style={{ width: CERT_WIDTH, height: CERT_HEIGHT }}>
-        <IssuedCertificate {...drawn} />
-      </div>
-    </div>
-  );
+  // On the page itself, never inside the dialog that asked: the library photographs a copy of the page,
+  // and in the copy a dialog's opening motion starts again, which printed the certificate shrunk.
+  const capture: ReactNode =
+    drawn &&
+    createPortal(
+      <div
+        aria-hidden
+        dir="ltr"
+        style={{ position: "fixed", top: 0, left: -(CERT_WIDTH + 64), width: CERT_WIDTH, height: CERT_HEIGHT, pointerEvents: "none" }}
+      >
+        <div ref={stage} style={{ width: CERT_WIDTH, height: CERT_HEIGHT }}>
+          <IssuedCertificate {...drawn} />
+        </div>
+      </div>,
+      document.body,
+    );
 
   return { save, progress, stop: () => (stopped.current = true), stage: capture };
 }

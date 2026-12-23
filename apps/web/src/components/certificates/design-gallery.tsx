@@ -4,7 +4,7 @@ import { Check, ChevronLeft, ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import {
-  CERTIFICATE_DESIGNS,
+  ACADEMY_DESIGNS,
   CertificatePreview,
   DESIGN_CATEGORIES,
   type CertificateDesign,
@@ -47,7 +47,7 @@ export function DesignGallery({
   const railRef = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: false });
 
-  const visible = CERTIFICATE_DESIGNS.filter((d) => category === "all" || d.category === category);
+  const visible = ACADEMY_DESIGNS.filter((d) => category === "all" || d.category === category);
 
   // Scroll position is read as a magnitude: RTL rails report negative scrollLeft in modern browsers.
   const measure = useCallback(() => {
@@ -78,13 +78,13 @@ export function DesignGallery({
       <div className="flex flex-col gap-3 border-b px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h2 className="text-foreground text-sm font-semibold">{t("galleryHeading")}</h2>
-          <p className="text-muted-foreground text-xs">{t("galleryHint", { count: CERTIFICATE_DESIGNS.length })}</p>
+          <p className="text-muted-foreground text-xs">{t("galleryHint", { count: ACADEMY_DESIGNS.length })}</p>
         </div>
 
         <div className="flex items-center gap-2">
           <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-0.5" role="group" aria-label={t("filterLabel")}>
             {(["all", ...DESIGN_CATEGORIES] as const).map((c) => {
-              const count = c === "all" ? CERTIFICATE_DESIGNS.length : CERTIFICATE_DESIGNS.filter((d) => d.category === c).length;
+              const count = c === "all" ? ACADEMY_DESIGNS.length : ACADEMY_DESIGNS.filter((d) => d.category === c).length;
               return (
                 <button
                   key={c}
