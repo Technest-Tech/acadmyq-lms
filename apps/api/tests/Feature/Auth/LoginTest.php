@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Support\LoginAttempts;
 use Database\Seeders\DemoAcademySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\CreatesAuthUsers;
 use Tests\Concerns\CreatesTenantData;
@@ -141,4 +143,66 @@ it('locks out the holders of a custom role the academy switched off, at login an
         ->postJson('/api/auth/login', ['email' => 'clerk@test.local', 'password' => 'password'])
         ->assertStatus(403)
         ->assertJsonPath('code', 'role_inactive');
+});
+
+// ── Too many wrong passwords: the visitor waits, the account's owner does not ─────────────
+
+function tryLogin(string $email, string $password, string $ip = '203.0.113.7'): TestResponse
+{
+    return fromFrontend()->withServerVariables(['REMOTE_ADDR' => $ip])
+        ->postJson('/api/auth/login', ['email' => $email, 'password' => $password]);
+}
+
+it('makes a visitor wait after five wrong passwords, even for the right one, then lets them in', function () {
+    $this->makeUser($this->academy, 'ACADEMY_OWNER', ['email' => 'guessed@test.local']);
+
+    foreach (range(1, 5) as $i) {
+        tryLogin('guessed@test.local', "wrong-{$i}")->assertStatus(422);
+    }
+
+    // However the email is typed, it is the same account.
+    $refused = tryLogin(' Guessed@Test.local', 'password')->assertStatus(429)->assertJsonPath('code', 'too_many_attempts');
+    expect($refused->json('retry_after'))->toBeGreaterThan(0)->toBeLessThanOrEqual(300)
+        ->and($refused->headers->get('Retry-After'))->toBe((string) $refused->json('retry_after'));
+
+    $this->travel(301)->seconds();
+    tryLogin('guessed@test.local', 'password')->assertOk();
+});
+
+it('never locks the owner out because a stranger is guessing from somewhere else', function () {
+    $this->makeUser($this->academy, 'ACADEMY_OWNER', ['email' => 'target@test.local']);
+
+    foreach (range(1, 6) as $i) {
+        tryLogin('target@test.local', "wrong-{$i}", '198.51.100.9');
+    }
+    tryLogin('target@test.local', 'password', '198.51.100.9')->assertStatus(429);
+    tryLogin('target@test.local', 'password')->assertOk();
+});
+
+it('answers an email nobody has exactly as it answers a real one', function () {
+    foreach (range(1, 5) as $i) {
+        tryLogin('nobody@test.local', "wrong-{$i}")->assertStatus(422);
+    }
+    tryLogin('nobody@test.local', 'wrong-6')->assertStatus(429)->assertJsonPath('code', 'too_many_attempts');
+});
+
+it('starts the count over after a right password', function () {
+    $this->makeUser($this->academy, 'ACADEMY_OWNER', ['email' => 'clumsy@test.local']);
+
+    foreach (range(1, 3) as $round) {
+        foreach (range(1, 4) as $i) {
+            tryLogin('clumsy@test.local', "wrong-{$i}")->assertStatus(422);
+        }
+        tryLogin('clumsy@test.local', 'password')->assertOk();
+    }
+});
+
+it('stops one address trying a password on many accounts, IPv6 neighbours included', function () {
+    $this->makeUser($this->academy, 'ACADEMY_OWNER', ['email' => 'office@test.local']);
+
+    foreach (range(1, LoginAttempts::PER_ADDRESS) as $i) {
+        tryLogin("person{$i}@test.local", 'Summer2026', '2001:db8:1:2::'.dechex($i))->assertStatus(422);
+    }
+    tryLogin('office@test.local', 'password', '2001:db8:1:2::ffff')->assertStatus(429);
+    tryLogin('office@test.local', 'password', '2001:db8:1:3::1')->assertOk();
 });

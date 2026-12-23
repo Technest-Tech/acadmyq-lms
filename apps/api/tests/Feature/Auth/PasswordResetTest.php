@@ -80,6 +80,20 @@ it('resets the password with a valid token and the new password signs in', funct
     expect(DB::table('audit_log')->where('action', 'auth.password_reset')->where('entity_id', $this->owner->id)->exists())->toBeTrue();
 });
 
+it('lets whoever ran out of tries sign in with the new password at once', function () {
+    foreach (range(1, 6) as $i) {
+        fromWeb()->postJson('/api/auth/login', ['email' => 'owner-reset@test.local', 'password' => "wrong-{$i}"]);
+    }
+    fromWeb()->postJson('/api/auth/login', ['email' => 'owner-reset@test.local', 'password' => 'password'])->assertStatus(429);
+
+    fromWeb()->postJson('/api/auth/reset-password', [
+        'email' => 'owner-reset@test.local',
+        'token' => Password::broker()->createToken($this->owner),
+        'password' => 'brand-new-secret-1',
+    ])->assertOk();
+    fromWeb()->postJson('/api/auth/login', ['email' => 'owner-reset@test.local', 'password' => 'brand-new-secret-1'])->assertOk();
+});
+
 it('rejects a bad token without touching the password', function () {
     fromWeb()->postJson('/api/auth/reset-password', [
         'email' => 'owner-reset@test.local',

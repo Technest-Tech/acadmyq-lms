@@ -30,6 +30,8 @@ interface AuthValue {
   can: (permission: string) => boolean;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
+  /** They pressed "sign out" themselves: the next sign-in here starts at home, not on their page. */
+  signedOut?: boolean;
   changeLocale: (locale: "ar" | "en") => Promise<void>;
   exitAcademy: () => Promise<void>;
 }
@@ -72,6 +74,7 @@ async function readSession(): Promise<Session> {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [signedOut, setSignedOut] = useState(false);
   const router = useRouter();
 
   const refresh = useCallback(async () => {
@@ -114,6 +117,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // logging out is best-effort; clear local state regardless
     }
+    setSignedOut(true);
     setSession(null);
     router.replace("/login");
   }, [router]);
@@ -143,6 +147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         can,
         refresh,
         signOut,
+        signedOut,
         changeLocale,
         exitAcademy,
       }}

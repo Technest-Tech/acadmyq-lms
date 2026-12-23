@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import arMessages from "../../../messages/ar.json";
 import enMessages from "../../../messages/en.json";
 import { WHATSAPP } from "@/content/marketing/site";
@@ -237,5 +237,61 @@ describe("LoginScreen for a lapsed course plan", () => {
     expect(planLapsedRenewal(lapsed(undefined))).toBeNull();
     expect(planLapsedRenewal(new ApiError(403, "x", { code: "academy_suspended" }))).toBeUndefined();
     expect(planLapsedRenewal(new ApiError(422, "x", { code: "plan_lapsed" }))).toBeUndefined();
+  });
+});
+
+// ── back to the page the visitor was after ──
+describe("LoginScreen with a page to go back to", () => {
+  const PAGE = "/admin/accounts?tab=payments";
+  beforeEach(() => window.history.replaceState(null, "", `/login?next=${encodeURIComponent(PAGE)}`));
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  async function signIn() {
+    const user = userEvent.setup();
+    renderLogin();
+    await user.type(screen.getByLabelText(enMessages.auth.email), "someone@example.test");
+    await user.type(screen.getByLabelText(enMessages.auth.password), "password");
+    await user.click(screen.getByRole("button", { name: enMessages.auth.signIn }));
+  }
+
+  it("opens that page after the sign-in, for the account it belongs to", async () => {
+    login.mockResolvedValue({ role: "SUPER_ADMIN", academyId: null });
+    await signIn();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(PAGE));
+  });
+
+  it("opens the dashboard when somebody else signs in", async () => {
+    login.mockResolvedValue({ role: "TEACHER", academyId: "a1" });
+    await signIn();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith("/dashboard"));
+    expect(replace).not.toHaveBeenCalledWith(PAGE);
+  });
+
+  it("opens it at once for a visitor who is signed in already", async () => {
+    getMe.mockResolvedValue({ role: "SUPER_ADMIN", academyId: null });
+    renderLogin();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(PAGE));
+  });
+});
+
+// ── too many wrong passwords ──
+describe("LoginScreen after too many tries", () => {
+  it.each([
+    ["en", 61, "Too many attempts. Try again in 2 minutes"],
+    ["en", 20, "Too many attempts. Try again in 1 minute,"],
+    ["ar", 61, "حاول مرة أخرى بعد دقيقتين"],
+  ] as const)("says how long to wait (%s, %i s)", async (locale, seconds, words) => {
+    login.mockRejectedValue(
+      new ApiError(429, "Too many sign-in attempts.", { code: "too_many_attempts", retry_after: seconds }),
+    );
+    const { auth } = locale === "ar" ? arMessages : enMessages;
+    const user = userEvent.setup();
+    renderLogin(null, locale);
+    await user.type(screen.getByLabelText(auth.email), "someone@example.test");
+    await user.type(screen.getByLabelText(auth.password), "wrong");
+    await user.click(screen.getByRole("button", { name: auth.signIn }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(words);
+    expect(screen.getByRole("button", { name: auth.signIn })).toBeEnabled();
   });
 });

@@ -25,7 +25,6 @@ export const en: MarketingContent = {
     pricing: "Pricing",
     contact: "Contact",
     login: "Log in",
-    demo: "Request a demo",
     openMenu: "Open menu",
     closeMenu: "Close menu",
     language: "Language",

@@ -849,6 +849,7 @@
     "password": "Password",
     "loading": "Loading…",
     "invalidCredentials": "Incorrect email or password.",
+    "tooManyAttempts": "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}, or choose a new password from “Forgot your password?”.",
     "serverError": "Something went wrong. Please try again.",
     "welcomeBack": "Welcome back",
     "signInSubtitle": "Enter your credentials to access your dashboard",

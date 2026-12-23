@@ -78,7 +78,7 @@ export function ResetPasswordScreen() {
       ) : (
         <form className="space-y-5" onSubmit={onSubmit} noValidate>
           <div className="space-y-2">
-            <label htmlFor="password" className="text-sm font-medium">
+            <label htmlFor="password" className="block text-sm font-medium">
               {t("newPassword")}
             </label>
             <div className="relative">
@@ -108,7 +108,7 @@ export function ResetPasswordScreen() {
           </div>
 
           <div className="space-y-2">
-            <label htmlFor="confirm" className="text-sm font-medium">
+            <label htmlFor="confirm" className="block text-sm font-medium">
               {t("confirmPassword")}
             </label>
             <div className="relative">

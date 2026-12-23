@@ -427,7 +427,6 @@ export interface MarketingContent {
     pricing: string;
     contact: string;
     login: string;
-    demo: string;
     openMenu: string;
     closeMenu: string;
     language: string;

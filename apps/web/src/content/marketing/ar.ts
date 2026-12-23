@@ -29,7 +29,6 @@ export const ar: MarketingContent = {
     pricing: "الأسعار",
     contact: "تواصل معنا",
     login: "تسجيل الدخول",
-    demo: "اطلب عرضًا توضيحيًا",
     openMenu: "فتح القائمة",
     closeMenu: "إغلاق القائمة",
     language: "اللغة",

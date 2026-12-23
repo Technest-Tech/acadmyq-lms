@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { AuthCard, authInputClass } from "@/components/auth/auth-card";
 import { ctaClass } from "@/components/marketing/ui";
 import { WHATSAPP } from "@/content/marketing/site";
+import { afterSignIn, SIGNED_IN_HOME } from "@/lib/after-sign-in";
 import { ApiError, getMe, login } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -30,6 +31,9 @@ import { cn } from "@/lib/utils";
  *     if the client-side hop has not happened after a few seconds a full page load finishes it.
  *  2. A visitor who already has a live session (including one who just signed in and was bounced
  *     back by a slow first load of the panel) is sent straight in instead of shown the form again.
+ *
+ * Both ways in land on the page the visitor was after (`?next=`, see lib/after-sign-in), else on
+ * the dashboard.
  */
 
 export interface LoginBrand {
@@ -72,11 +76,11 @@ export function LoginScreen({ brand }: { brand?: LoginBrand | null }) {
   // Warm the dashboard's route so the hop after a sign-in is short, and send anyone who already
   // has a session straight in — the form paints meanwhile, and a valid session simply replaces it.
   useEffect(() => {
-    router.prefetch?.("/dashboard");
+    router.prefetch?.(SIGNED_IN_HOME);
     let cancelled = false;
     getMe()
-      .then(() => {
-        if (!cancelled) router.replace("/dashboard");
+      .then((me) => {
+        if (!cancelled) router.replace(afterSignIn(me));
       })
       .catch(() => {
         /* no session — stay on the form */
@@ -99,8 +103,9 @@ export function LoginScreen({ brand }: { brand?: LoginBrand | null }) {
     setError(null);
     setRenewal(undefined);
     setSubmitting(true);
+    let page: string;
     try {
-      await login(email, password, brand?.handle);
+      page = afterSignIn(await login(email, password, brand?.handle));
     } catch (err) {
       setSubmitting(false);
       setError(errorMessage(err));
@@ -108,10 +113,10 @@ export function LoginScreen({ brand }: { brand?: LoginBrand | null }) {
       return;
     }
 
-    // Signed in. Stay busy until the dashboard takes over (see the note at the top).
-    router.replace("/dashboard");
+    // Signed in. Stay busy until that page takes over (see the note at the top).
+    router.replace(page);
     fallback.current = setTimeout(() => {
-      window.location.assign("/dashboard");
+      window.location.assign(page);
     }, HARD_NAV_AFTER_MS);
   }
 
@@ -121,8 +126,13 @@ export function LoginScreen({ brand }: { brand?: LoginBrand | null }) {
     // The refusals the server NAMES (a suspended academy, a switched-off role, no role at all)
     // are different: the password was right, and "wrong password" would send the person off to
     // reset a password that works. A 419 that survived the CSRF retry, a 429 and any 5xx are not
-    // about the password either, so they say "try again", never "wrong password".
+    // about the password either, so they say "try again", never "wrong password" — and when it was
+    // too many tries, how long to wait and the other way in.
     if (!(err instanceof ApiError)) return t("auth.serverError");
+    const wait = (err.body as { retry_after?: unknown } | undefined)?.retry_after;
+    if (err.status === 429 && typeof wait === "number") {
+      return t("auth.tooManyAttempts", { minutes: Math.max(1, Math.ceil(wait / 60)) });
+    }
     if (err.status >= 500 || err.status === 419 || err.status === 429) {
       return t("auth.serverError");
     }
@@ -180,7 +190,7 @@ export function LoginScreen({ brand }: { brand?: LoginBrand | null }) {
 
       <form className="space-y-5" onSubmit={onSubmit} noValidate>
         <div className="space-y-2">
-          <label htmlFor="email" className="text-sm font-bold">
+          <label htmlFor="email" className="block text-sm font-bold">
             {t("auth.email")}
           </label>
           <div className="relative">

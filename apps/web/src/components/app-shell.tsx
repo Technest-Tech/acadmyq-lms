@@ -3,6 +3,7 @@
 import { ShowcaseTour } from "./showcase-tour";
 import { ClockChangeNotice, DeviceClockNotice } from "@/components/scheduling/clock-notices";
 import { academyDayStartIso, academyToday } from "@/lib/academy-clock";
+import { signInPath } from "@/lib/after-sign-in";
 import {
   AlertTriangle,
   Award,
@@ -893,7 +894,7 @@ function NavBadge({ count, label }: { count: number; label: string }) {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const t = useTranslations();
   const tRoles = useTranslations("roles");
-  const { session, loading, can, signOut, exitAcademy, changeLocale } =
+  const { session, signedOut, loading, can, signOut, exitAcademy, changeLocale } =
     useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -1230,9 +1231,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!loading && session === null) {
-      router.replace("/login");
+      router.replace(signedOut ? "/login" : signInPath());
     }
-  }, [loading, session, router]);
+  }, [loading, session, signedOut, router]);
 
   // Only dedicated sales roles start here. Owners and mixed roles keep their dashboard.
   const salesOnly = session?.role.startsWith("CR_") && can("crm.read") && capabilities?.includes("crm")
