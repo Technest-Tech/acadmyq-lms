@@ -33,6 +33,7 @@ export function PfFormDialog({
   fields = [],
   more,
   submit,
+  back,
   danger = false,
   onSubmit,
   onClose,
@@ -45,6 +46,8 @@ export function PfFormDialog({
   /** What can wait, folded under its name. */
   more?: { label: string; fields: readonly PfField[] };
   submit: string;
+  /** Says something else than "cancel" to leave, where the action itself is a cancelling. */
+  back?: string;
   danger?: boolean;
   onSubmit: (values: Record<string, string>) => Promise<unknown>;
   onClose: () => void;
@@ -144,7 +147,7 @@ export function PfFormDialog({
         </div>
         <div className="pf-foot">
           <button type="button" className="pf-btn" onClick={onClose}>
-            {t("cancel")}
+            {back ?? t("cancel")}
           </button>
           <button type="submit" className={danger ? "pf-btn pf-danger" : "pf-btn pf-primary"} disabled={busy} data-testid="form-submit">
             {busy ? t("saving") : submit}

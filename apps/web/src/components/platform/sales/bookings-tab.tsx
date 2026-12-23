@@ -175,6 +175,7 @@ function BookingDrawer({
   onLead: (known: Partial<SalesLead>) => void;
 }) {
   const t = useTranslations("platform.sales");
+  const tPanel = useTranslations("platform");
   const locale = useLocale();
   const [step, setStep] = useState<Step>(null);
 
@@ -285,6 +286,7 @@ function BookingDrawer({
           title={t("booking.cancel")}
           explain={explain(t("booking.cancelTells"))}
           submit={t("booking.cancelDo")}
+          back={tPanel("back")}
           danger
           onClose={close}
           onSubmit={async () => {

@@ -148,6 +148,7 @@ export function UserDrawer({ user, onClose, onChanged }: { user: PlatformUser; o
               : []
           }
           submit={t(`ask.${asking.act}.do`)}
+          back={asking.act === "take" ? tPanel("back") : undefined}
           danger={asking.act === "stop" || asking.act === "take"}
           onClose={() => setAsking(null)}
           onSubmit={act}

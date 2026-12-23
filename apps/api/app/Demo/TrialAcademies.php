@@ -117,6 +117,9 @@ final class TrialAcademies
                 new AuthContext(Audit::SYSTEM_ACTOR_ID, $academyId, 'SUPER_ADMIN', []),
                 function () use ($academyId, $days, $webTrial, $lead) {
                     $sub = $this->modules->startTrial($academyId, 'MANAGEMENT', $days);
+                    // The demo writes a recent sign-in for its owner. Nobody has opened this account yet,
+                    // and the sales page reads this to see who never did.
+                    DB::table('users')->where('academy_id', $academyId)->update(['last_login_at' => null]);
                     if ($webTrial) {
                         if ($lead->trial_kind === 'quran') {
                             $this->modules->setDisabledFeatures($academyId, 'MANAGEMENT', [], ['modern_look']);
