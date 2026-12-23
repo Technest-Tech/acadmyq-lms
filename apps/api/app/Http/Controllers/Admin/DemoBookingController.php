@@ -11,7 +11,10 @@ use App\Support\Audit;
 use App\Support\AuthContext;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
@@ -29,6 +32,45 @@ final class DemoBookingController extends Controller
         Gate::authorize('platform.manage');
 
         return response()->json(['bookings' => $this->bookings->upcoming()]);
+    }
+
+    /**
+     * A demo the office books for somebody it spoke to. It is a demo request like the site's own, so the
+     * booking has the same life after this: the WhatsApp confirmation, the reminders, moving, cancelling.
+     * `consent` is the office saying the person agreed to those messages; the row cannot exist without it.
+     */
+    public function store(Request $request): JsonResponse
+    {
+        Gate::authorize('platform.manage');
+        $data = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:120'],
+            'phone' => ['required', 'string', 'min:6', 'max:32'],
+            'product' => ['required', Rule::in(['COURSE_PLATFORM', 'ACADEMY_MANAGEMENT', 'CUSTOM_BUILD', 'UNDECIDED'])],
+            'way' => ['required', Rule::in(['CALL', 'MEETING'])],
+            'at' => ['required', 'integer', 'multiple_of:1800'],
+            'note' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'consent' => ['required', 'accepted'],
+        ]);
+        $phone = DemoBookings::dial($data['phone']);
+        if ($phone === null) {
+            throw ValidationException::withMessages(['phone' => 'Enter the number with its country code.']);
+        }
+        $note = trim((string) ($data['note'] ?? ''));
+
+        $booking = DB::transaction(function () use ($data, $phone, $note): object {
+            $request = (string) Str::uuid7();
+            DB::table('demo_requests')->insert([
+                'id' => $request, 'name' => trim($data['name']), 'phone' => trim($data['phone']), 'product' => $data['product'],
+                'message' => $note === '' ? null : $note, 'consent' => true, 'locale' => 'ar', 'source' => 'office',
+                // They have been spoken to already, so the request is not a new one to answer.
+                'status' => 'CONTACTED', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+
+            return $this->bookings->book($request, (int) $data['at'], $phone, $data['way'], 'ar');
+        });
+        $this->audit('demo_booking.created', (string) $booking->id, ['at' => gmdate('c', (int) $data['at']), 'way' => $data['way']]);
+
+        return $this->index()->setStatusCode(201);
     }
 
     public function move(Request $request, string $id): JsonResponse
