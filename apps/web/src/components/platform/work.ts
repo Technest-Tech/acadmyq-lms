@@ -217,7 +217,7 @@ export function allWork(sources: WorkSources, scope: Scope, now: Date): WorkItem
       weight: 0,
       name: null,
       clientId: null,
-      href: "/admin/health?tab=system",
+      href: "/admin/operations",
       problem,
     });
   }

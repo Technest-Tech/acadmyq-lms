@@ -42,6 +42,7 @@ export function PfTable<T>({
   resetKey = "",
   page: givenPage,
   onPage,
+  total,
   empty,
   ...rest
 }: {
@@ -57,11 +58,12 @@ export function PfTable<T>({
   /** The page, when whoever owns the list keeps it (0 is the first). */
   page?: number;
   onPage?: (page: number) => void;
+  /** How many there are in all, when the server pages the list and `rows` is only the page that is open. */
+  total?: number;
   empty?: ReactNode;
   "data-testid"?: string;
 }) {
   const t = useTranslations("platform");
-  const locale = useLocale();
   const router = useRouter();
   const [ownPage, setOwnPage] = useState(0);
   const asked = useRef(resetKey);
@@ -76,11 +78,9 @@ export function PfTable<T>({
 
   if (rows.length === 0) return <>{empty ?? <PfEmpty title={t("none")} />}</>;
 
-  const pages = Math.ceil(rows.length / limit);
   // A list that got shorter (a client was suspended, a proof approved) keeps showing its last page.
-  const page = Math.min(Math.max(0, wanted), pages - 1);
-  const shown = rows.slice(page * limit, (page + 1) * limit);
-  const n = (value: number) => formatNumber(value, locale);
+  const page = Math.min(Math.max(0, wanted), Math.ceil((total ?? rows.length) / limit) - 1);
+  const shown = total === undefined ? rows.slice(page * limit, (page + 1) * limit) : rows;
   const opens = href !== undefined || onOpen !== undefined;
   const open = (row: T) => (href !== undefined ? router.push(href(row)) : onOpen?.(row));
   const all = picks !== undefined && rows.every((row) => picks.picked.has(rowKey(row)));
@@ -159,18 +159,28 @@ export function PfTable<T>({
           </tbody>
         </table>
       </div>
-      {pages > 1 && (
-        <div className="pf-paging" data-testid="paging">
-          <span>{t("paging", { from: n(page * limit + 1), to: n(Math.min(rows.length, (page + 1) * limit)), total: n(rows.length) })}</span>
-          <button type="button" className="pf-ico" aria-label={t("previous")} title={t("previous")} disabled={page === 0} onClick={() => go(page - 1)}>
-            <ChevronRight size={20} className="pf-flip" aria-hidden />
-          </button>
-          <span dir="ltr">{`${n(page + 1)} / ${n(pages)}`}</span>
-          <button type="button" className="pf-ico" aria-label={t("next")} title={t("next")} disabled={page + 1 >= pages} onClick={() => go(page + 1)}>
-            <ChevronLeft size={20} className="pf-flip" aria-hidden />
-          </button>
-        </div>
-      )}
+      <PfPaging page={page} limit={limit} total={total ?? rows.length} onPage={go} />
     </>
+  );
+}
+
+/** Which rows are open out of how many, and the way to the others. Nothing when they all fit. */
+export function PfPaging({ page, limit, total, onPage }: { page: number; limit: number; total: number; onPage: (page: number) => void }) {
+  const t = useTranslations("platform");
+  const locale = useLocale();
+  const pages = Math.ceil(total / limit);
+  if (pages <= 1) return null;
+  const n = (value: number) => formatNumber(value, locale);
+  return (
+    <div className="pf-paging" data-testid="paging">
+      <span>{t("paging", { from: n(page * limit + 1), to: n(Math.min(total, (page + 1) * limit)), total: n(total) })}</span>
+      <button type="button" className="pf-ico" aria-label={t("previous")} title={t("previous")} disabled={page === 0} onClick={() => onPage(page - 1)}>
+        <ChevronRight size={20} className="pf-flip" aria-hidden />
+      </button>
+      <span dir="ltr">{`${n(page + 1)} / ${n(pages)}`}</span>
+      <button type="button" className="pf-ico" aria-label={t("next")} title={t("next")} disabled={page + 1 >= pages} onClick={() => onPage(page + 1)}>
+        <ChevronLeft size={20} className="pf-flip" aria-hidden />
+      </button>
+    </div>
   );
 }

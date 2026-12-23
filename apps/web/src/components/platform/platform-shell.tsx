@@ -16,7 +16,7 @@ import { formatNumber } from "@/lib/money";
 import { roleLabel } from "@/lib/roles";
 import { AccountDialog } from "./account-dialog";
 import { Finder } from "./finder";
-import { isClientFile, locate, SECTION_GROUPS, sectionsFor, type VisibleSection } from "./nav";
+import { isClientFile, locate, SECTION_GROUPS, sectionsFor, type Section } from "./nav";
 import { dayText } from "./format";
 import { PfDetail, PfDialog, PfSelect } from "./parts";
 import { PlatformDataProvider, usePlatformData } from "./platform-data";
@@ -36,9 +36,9 @@ const COLLAPSED_KEY = "platform.sidebarCollapsed";
  * selector, the search, the bell, and around them whatever page is open. A Super Admin outside any
  * academy works in it instead of the school app's shell; `StudioGate` decides.
  *
- * It keeps the old shell's LAYOUT CONTRACT, because sections that are not rebuilt yet still open their
- * present pages inside it: the frame is exactly the viewport and never scrolls, and `<main>` is the one
- * scroller, so a page's own `sticky top-0` bar keeps working.
+ * It keeps the old shell's LAYOUT CONTRACT, which the few older pages it still opens rely on: the frame is
+ * exactly the viewport and never scrolls, and `<main>` is the one scroller, so a page's own `sticky top-0`
+ * bar keeps working.
  */
 export function PlatformShell({ children }: { children: ReactNode }) {
   return (
@@ -141,7 +141,7 @@ function PlatformFrame({ children }: { children: ReactNode }) {
     const client = sources.clients.find((c) => c.id === ticket.academy?.id);
     return client !== undefined && homeScope(client) === effective;
   }).length;
-  const counts: Partial<Record<VisibleSection["key"], number>> = settled ? { today: work.length, support: tickets } : {};
+  const counts: Partial<Record<Section["key"], number>> = settled ? { today: work.length, support: tickets } : {};
 
   const toggleMenu = () => {
     // One control, as in the design: it opens the drawer on a phone and folds the menu on a desk.
@@ -205,7 +205,7 @@ function PlatformFrame({ children }: { children: ReactNode }) {
                         title={label}
                         aria-label={named}
                         data-nav={section.key}
-                        aria-current={here?.section.key === section.key ? "page" : undefined}
+                        aria-current={here?.key === section.key ? "page" : undefined}
                       >
                         <Icon size={19} aria-hidden />
                         <span>{label}</span>
@@ -245,10 +245,10 @@ function PlatformFrame({ children }: { children: ReactNode }) {
               <PanelRight size={20} className="pf-flip" aria-hidden />
             </button>
             <span className="pf-sep" aria-hidden />
-            <div className="pf-scope" style={{ color: `var(--pf-scope-${effective})` }} title={scoped ? undefined : t("scopeSoon")}>
+            <div className="pf-scope" style={{ color: `var(--pf-scope-${effective})` }} title={scoped ? undefined : t("scopeWhole")}>
               <Layers size={18} aria-hidden />
               <PfSelect
-                aria-label={scoped ? t("scopeLabel") : t("scopeSoon")}
+                aria-label={scoped ? t("scopeLabel") : t("scopeWhole")}
                 data-testid="scope"
                 value={effective}
                 disabled={!scoped}
@@ -289,15 +289,6 @@ function PlatformFrame({ children }: { children: ReactNode }) {
 
           <main className="pf-main">
             <div className="pf-body" key={pathname}>
-              {here !== null && here.section.pages.length > 1 && (
-                <nav className="pf-ui pf-tabs" aria-label={t(`section.${here.section.key}`)} data-testid="section-tabs">
-                  {here.section.pages.map((page) => (
-                    <Link key={page.key} href={page.href} aria-current={page.key === here.page.key ? "page" : undefined}>
-                      {t(`tabs.${page.key}`)}
-                    </Link>
-                  ))}
-                </nav>
-              )}
               {children}
             </div>
           </main>

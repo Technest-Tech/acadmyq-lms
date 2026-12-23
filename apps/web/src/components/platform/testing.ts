@@ -135,6 +135,8 @@ export const health = (...problems: Array<{ code: string; severity: string; para
 export const company = (over: Partial<CompanyDesk> = {}): CompanyDesk => ({
   today: "2026-12-22",
   team_mode: false,
+  trial_days: 5,
+  task_alerts: true,
   members: [],
   salaries: [],
   expenses: [],

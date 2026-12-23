@@ -165,6 +165,17 @@ it('keeps the how-to notes, and the switch between working alone and as a team',
     $this->getJson('/api/admin/company')->assertJsonPath('team_mode', true);
 });
 
+it('offers the trial length the owner chose, and the system\'s own until a sensible one is', function () {
+    Sanctum::actingAs($this->admin);
+    $this->getJson('/api/admin/company')->assertJsonPath('trial_days', config('billing.trial_days'))->assertJsonPath('task_alerts', true);
+
+    $this->patchJson('/api/admin/settings', ['settings' => [CompanyDesk::TRIAL_DAYS => 12, CompanyDesk::TASK_ALERTS => false]])->assertOk();
+    $this->getJson('/api/admin/company')->assertJsonPath('trial_days', 12)->assertJsonPath('task_alerts', false);
+
+    $this->patchJson('/api/admin/settings', ['settings' => [CompanyDesk::TRIAL_DAYS => 0]])->assertOk();
+    $this->getJson('/api/admin/company')->assertJsonPath('trial_days', config('billing.trial_days'));
+});
+
 it('lets a client with a cost and a task be deleted, and takes both with it', function () {
     Sanctum::actingAs($this->admin);
     $this->putJson("/api/admin/company/client-costs/{$this->client}", ['monthly_minor' => 25000])->assertOk();

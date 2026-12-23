@@ -24,6 +24,12 @@ final class CompanyDesk
     /** `platform_settings` key: whether tasks are shared out and salaries count, or the owner works alone. */
     public const TEAM_MODE = 'team_mode';
 
+    /** `platform_settings` key: how many days the panel offers when it starts a trial. */
+    public const TRIAL_DAYS = 'trial_days';
+
+    /** `platform_settings` key: whether the bell is lit by work nobody has looked at yet. On until switched off. */
+    public const TASK_ALERTS = 'task_alerts';
+
     /** Tasks finished longer ago than this are no longer sent; the row stays. */
     private const DONE_DAYS = 30;
 
@@ -39,6 +45,8 @@ final class CompanyDesk
         return [
             'today' => self::today()->toDateString(),
             'team_mode' => $this->teamMode(),
+            'trial_days' => $this->trialDays(),
+            'task_alerts' => $this->setting(self::TASK_ALERTS) !== false,
             'members' => DB::table('company_members')->orderBy('created_at')->orderBy('id')
                 ->get(['id', 'name', 'role', 'salary_minor', 'active'])->all(),
             'salaries' => DB::table('company_salaries')->orderByDesc('month')->orderBy('paid_at')
@@ -61,9 +69,22 @@ final class CompanyDesk
 
     public function teamMode(): bool
     {
-        $raw = DB::table('platform_settings')->where('key', self::TEAM_MODE)->value('value');
+        return $this->setting(self::TEAM_MODE) === true;
+    }
 
-        return $raw !== null && json_decode((string) $raw, true) === true;
+    /** What the owner chose, or the system's own length when nothing sensible was. */
+    public function trialDays(): int
+    {
+        $days = $this->setting(self::TRIAL_DAYS);
+
+        return is_int($days) && $days >= 1 && $days <= 365 ? $days : (int) config('billing.trial_days', 5);
+    }
+
+    private function setting(string $key): mixed
+    {
+        $raw = DB::table('platform_settings')->where('key', $key)->value('value');
+
+        return $raw === null ? null : json_decode((string) $raw, true);
     }
 
     private function zoned(object $row, string $field): object

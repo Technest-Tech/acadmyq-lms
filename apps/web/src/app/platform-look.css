@@ -1157,6 +1157,84 @@ html[dir="ltr"] .pf-flip {
   list-style: decimal;
 }
 
+/* ── The machine, the log and the roles' powers ──────────────────────────────────────────── */
+
+.pf-code {
+  display: block;
+  font-family: ui-monospace, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.pf-inset {
+  margin: 0 19px 12px;
+}
+button.pf-log {
+  width: 100%;
+  text-align: start;
+}
+button.pf-log:hover {
+  background: var(--pf-hover);
+  color: var(--pf-hover-ink);
+}
+button.pf-log:focus-visible {
+  outline: 3px solid var(--pf-focus);
+  outline-offset: -3px;
+}
+.pf-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--pf-mut);
+  font-size: 12px;
+}
+.pf-day input {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--pf-control-line);
+  border-radius: 9px;
+  background: var(--pf-surface);
+}
+.pf-change {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 4px 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--pf-line-soft);
+  color: var(--pf-mut);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.pf-change code {
+  grid-column: 1/-1;
+  font-size: 11px;
+  text-align: end;
+}
+html[dir="ltr"] .pf-change code {
+  text-align: start;
+}
+.pf-change[data-changed] span:last-child {
+  color: var(--pf-ink);
+  font-weight: 550;
+}
+.pf-powers {
+  max-height: 60dvh;
+}
+.pf-powers thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.pf-powers :is(th, td):not(:first-child) {
+  text-align: center;
+}
+.pf-powers-area th {
+  text-align: start;
+  background: var(--pf-surface);
+  color: var(--pf-ink);
+  font-weight: 600;
+}
+
 /* ── Lists: the tools over a table, the table, its pages ──────────────────────────────────── */
 
 .pf-tools,
@@ -1470,6 +1548,8 @@ html[dir="ltr"] .pf-person small {
   padding: 3px;
   border-radius: 20px;
   background: var(--pf-switch);
+  /* On is on the right in both languages, as the design has it. */
+  direction: ltr;
   justify-content: flex-start !important;
 }
 .pf-switch i {
@@ -2335,6 +2415,20 @@ html[dir="rtl"] .pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
   .pf-scroll td .pf-btn {
     min-height: 36px;
     white-space: normal;
+  }
+  .pf-powers tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .pf-powers .pf-powers-area {
+    display: block;
+  }
+  .pf-powers .pf-powers-area th {
+    display: block;
+    padding: 0;
+  }
+  .pf-day {
+    flex: 1;
+    justify-content: space-between;
   }
   .pf-scroll table[data-picks] td:first-child {
     grid-row: 1;

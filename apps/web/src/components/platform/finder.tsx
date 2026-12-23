@@ -11,7 +11,7 @@ import { listFinancePayments } from "@/lib/api";
 import { listSalesLeads } from "@/lib/sales-api";
 import { getSupportInbox } from "@/lib/support-api";
 import { apart, moneyText } from "./format";
-import type { VisibleSection } from "./nav";
+import type { Section } from "./nav";
 import { PfDialog, PfTag } from "./parts";
 import { usePlatformData } from "./platform-data";
 import { belongsTo, homeScope, LEAD_SCOPE, moneyScope, type Scope } from "./scope";
@@ -40,7 +40,7 @@ const MAX_RESULTS = 10;
 const has = (words: Array<string | null | undefined>, q: string) => words.some((w) => w?.toLowerCase().includes(q));
 
 /** ⌘K: a client, a payment, a request, a lead or a section, in the scope being looked at. */
-export function Finder({ sections, onClose }: { sections: readonly VisibleSection[]; onClose: () => void }) {
+export function Finder({ sections, onClose }: { sections: readonly Section[]; onClose: () => void }) {
   const t = useTranslations("platform");
   const locale = useLocale();
   const router = useRouter();

@@ -41,9 +41,11 @@ type SchoolCode = (typeof SCHOOLS)[number];
 /** The scope looked at is most likely what is being added. */
 const KIND_OF_SCOPE: Record<Scope, Kind> = { all: "MANAGEMENT", quran: "MANAGEMENT", centre: "MANAGEMENT", courses: "LMS", whatsapp: "WHATSAPP" };
 
+/** Until the owner's own choice has been read. */
+const TRIAL_DAYS = 5;
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE_RE = /^\+?[0-9 ()-]{8,32}$/;
-const FIRST_TRIAL_DAYS = "5";
 
 /** Twelve characters with no look-alikes (0/O, 1/l/I), from the browser's crypto. */
 function generatePassword(): string {
@@ -96,7 +98,9 @@ export function NewClientDialog() {
   const [shown, setShown] = useState(false);
   const [copied, setCopied] = useState(false);
   const [trial, setTrial] = useState(true);
-  const [days, setDays] = useState(FIRST_TRIAL_DAYS);
+  // Null until someone types: the length the owner chose for every trial stands.
+  const [typedDays, setDays] = useState<string | null>(null);
+  const days = typedDays ?? String(sources.company?.trial_days ?? TRIAL_DAYS);
   const [cycle, setCycle] = useState<Interval>("MONTHLY");
   // Null until someone types: the platform's own price stands, also when it arrives late or the service changes.
   const [typedPrice, setTypedPrice] = useState<string | null>(null);

@@ -112,6 +112,21 @@ it('reports a healthy machine as OK, with every scheduled task listed', function
     expect($tasks->pluck('state')->unique()->values()->all())->each->toBeIn(['OK', 'WAITING']);
 });
 
+it('says whether the media store answers', function () {
+    Sanctum::actingAs($this->admin);
+    config(['lms.media.disk' => 'local']);
+    $this->getJson('/api/admin/system/health')->assertOk()->assertJsonPath('storage', ['kind' => 'local', 'ok' => true]);
+
+    // A bucket behind an address nothing listens on.
+    config([
+        'lms.media.disk' => 'lms_media',
+        'filesystems.disks.lms_media.endpoint' => 'http://127.0.0.1:1',
+        'filesystems.disks.lms_media.key' => 'k',
+        'filesystems.disks.lms_media.secret' => 's',
+    ]);
+    $this->getJson('/api/admin/system/health')->assertOk()->assertJsonPath('storage', ['kind' => 'remote', 'ok' => false]);
+});
+
 it('knows which class does the work of every scheduled job', function () {
     $names = collect(app(Schedule::class)->events())
         ->filter(fn ($event) => $event instanceof CallbackEvent)

@@ -1,5 +1,6 @@
-import { PlatformSettingsScreen } from "./screen";
+import { redirect } from "next/navigation";
 
+/** The platform's settings are a tab of the operations section. */
 export default function PlatformSettingsPage() {
-  return <PlatformSettingsScreen />;
+  redirect("/admin/operations?tab=settings");
 }

@@ -6318,6 +6318,8 @@ export interface SystemHealth {
   tasks: ScheduledTask[];
   failed_jobs: FailedJob[];
   gateway: { configured: boolean; up: boolean; sessions: GatewaySessionCounts | null };
+  /** `ok` is null when the store answered without letting us look. */
+  storage: { kind: "local" | "remote"; ok: boolean | null };
   checked_at: string;
 }
 

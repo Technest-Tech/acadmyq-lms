@@ -82,6 +82,10 @@ export interface CompanyDesk {
   today: string;
   /** Off = one person runs everything: nothing is handed over and salaries are left out of the costs. */
   team_mode: boolean;
+  /** How many days the panel offers when it starts a trial. */
+  trial_days: number;
+  /** Off = the bell is not lit by work nobody has looked at yet. */
+  task_alerts: boolean;
   members: CompanyMember[];
   salaries: CompanySalary[];
   expenses: CompanyExpense[];

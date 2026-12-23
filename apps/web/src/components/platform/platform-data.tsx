@@ -250,7 +250,7 @@ export function PlatformDataProvider({ children }: { children: ReactNode }) {
     () => keepSeen([...new Set([...readSeen(), ...work.map((item) => item.id)])]),
     [keepSeen, work],
   );
-  const unseen = work.filter((item) => !seen.has(item.id)).length;
+  const unseen = sources.company?.task_alerts === false ? 0 : work.filter((item) => !seen.has(item.id)).length;
 
   const value = useMemo<PlatformData>(
     () => ({ sources, known, failed, settled, now, scope, setScope, scoped, work, later, filter, setFilter, unseen, markSeen, refresh, keepCompany }),

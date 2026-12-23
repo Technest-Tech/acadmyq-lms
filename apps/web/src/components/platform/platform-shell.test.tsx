@@ -127,18 +127,23 @@ describe("the panel's frame", () => {
     expect(document.documentElement.dataset.palette).toBe("platform");
   });
 
-  it("opens today's page of a section that is not rebuilt yet, with the pages beside it as tabs", async () => {
-    pathname = "/audit";
-    open(<p>the log</p>);
+  it("turns the scope off, and says why, on a page that is about the whole company", async () => {
+    pathname = "/admin/operations";
+    open(<p>the machine</p>);
 
-    expect(screen.getByText("the log")).toBeInTheDocument();
-    const tabs = within(screen.getByTestId("section-tabs")).getAllByRole("link");
-    expect(tabs.map((el) => el.getAttribute("href"))).toContain("/audit");
-    expect(tabs.find((el) => el.getAttribute("href") === "/audit")).toHaveAttribute("aria-current", "page");
-    // The selector does nothing here yet, and says so instead of pretending.
+    expect(screen.getByText("the machine")).toBeInTheDocument();
+    expect(document.querySelector('[data-nav="operations"]')).toHaveAttribute("aria-current", "page");
     expect(screen.getByTestId("scope")).toBeDisabled();
     expect(screen.getByTestId("scope")).toHaveValue("all");
+    expect(screen.getByTestId("scope")).toHaveAccessibleName(text.scopeWhole);
     await waitFor(() => expect(api.getDues).toHaveBeenCalled());
+  });
+
+  it("does not light the bell once the owner switched task alerts off", async () => {
+    vi.mocked(companyApi.getCompany).mockResolvedValue(company({ task_alerts: false }));
+    open();
+    await loaded();
+    expect(screen.queryByTestId("bell-dot")).not.toBeInTheDocument();
   });
 
   it("asks nothing it may not read, for a team member without the platform's management", async () => {

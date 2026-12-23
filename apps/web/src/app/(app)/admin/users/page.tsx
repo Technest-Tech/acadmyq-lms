@@ -1,5 +1,6 @@
-import { PlatformUsersScreen } from "./screen";
+import { redirect } from "next/navigation";
 
+/** Every login is a tab of the operations section. */
 export default function PlatformUsersPage() {
-  return <PlatformUsersScreen />;
+  redirect("/admin/operations?tab=users");
 }
