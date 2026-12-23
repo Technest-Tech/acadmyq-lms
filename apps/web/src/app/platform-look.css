@@ -1369,6 +1369,10 @@ html[dir="ltr"] .pf-person small {
 .pf-detail > :is(.pf-btn, .pf-switch, .pf-acts):nth-child(2) {
   margin-inline-start: auto;
 }
+/* A ticked name keeps its button beside it, as the column list does. */
+.pf-detail > .pf-check + .pf-btn {
+  margin-inline-start: 0;
+}
 .pf-acts {
   display: flex;
   flex-wrap: wrap;

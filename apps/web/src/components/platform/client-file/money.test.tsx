@@ -42,6 +42,8 @@ describe("a client's agreement and payments", () => {
     expect(screen.getByTestId("agreement-owed")).toHaveTextContent("1,000");
     expect(screen.getByTestId("period-state")).toHaveTextContent(text.period.over);
     expect(screen.getByTestId("client-dues")).toHaveTextContent(ar.finance.installmentStatus.OVERDUE);
+    // The English name of a line does not drag the date after it to its wrong side in the Arabic panel.
+    expect(screen.getByTestId("client-dues").textContent).toContain("\u2068Monthly plan\u2069 · ");
 
     // One amount in the table and in its details.
     const paid = screen.getByTestId("client-payments").querySelector('[data-cell="amount"]')!;

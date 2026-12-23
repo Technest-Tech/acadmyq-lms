@@ -11,7 +11,7 @@ import { daysBetween, todayIso } from "@/components/finance/finance-format";
 import { useToast } from "@/components/ui/toast";
 import type { AccountPayload, FinanceDealRow, ModuleRenewal } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
-import { dayOf, longDay, moneyText } from "../format";
+import { apart, dayOf, longDay, moneyText } from "../format";
 import { PfDetail, PfDialog, PfEmpty, PfPanel, PfTag, type Tone } from "../parts";
 import { StatusTag } from "../person";
 import { deskToday, usePlatformData } from "../platform-data";
@@ -141,7 +141,7 @@ function AgreementPanel({ dues }: { dues: readonly Due[] }) {
                   key={deal.id}
                   label={tFinance(`service.${deal.service}`)}
                   hint={[
-                    deal.title,
+                    apart(deal.title),
                     ...(off === null || !deal.list_amount_minor
                       ? []
                       : [t("discount", { pct: formatNumber(off, locale), list: moneyText([{ currency: deal.currency, minor: deal.list_amount_minor }], locale) })]),
@@ -318,7 +318,7 @@ function DuesPanel({ dues }: { dues: readonly Due[] }) {
       <div className="pf-pad">
         {dues.length === 0 && t("allPaid")}
         {dues.slice(0, DUE_LIMIT).map((due) => (
-          <PfDetail key={due.id} label={tService(due.service)} hint={`${due.title} · ${longDay(due.due_on, locale)}`}>
+          <PfDetail key={due.id} label={tService(due.service)} hint={`${apart(due.title)} · ${longDay(due.due_on, locale)}`}>
             {moneyText([{ currency: due.currency, minor: due.remaining_minor }], locale)} <PfTag tone={DUE_TONE[due.status] ?? "gray"}>{tStatus(due.status)}</PfTag>
           </PfDetail>
         ))}
@@ -353,7 +353,7 @@ function LinesPanel({ deals }: { deals: readonly Deal[] }) {
             key={deal.id}
             label={tFinance(`service.${deal.service}`)}
             hint={[
-              deal.title,
+              apart(deal.title),
               `${dealPrice(deal, locale)}${deal.kind === "SUBSCRIPTION" && deal.billing_interval ? ` / ${tFinance(`intervalShort.${deal.billing_interval}`)}` : ""}`,
               ...(deal.outstanding_minor > 0 ? [t("left", { amount: moneyText([{ currency: deal.currency, minor: deal.outstanding_minor }], locale) })] : []),
               ...(deal.ends_on ? [t("endsOn", { date: longDay(deal.ends_on, locale) })] : []),

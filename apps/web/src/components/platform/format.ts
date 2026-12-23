@@ -45,6 +45,14 @@ export function longDay(moment: string | null | undefined, locale: string): stri
   return moment ? dayText(dayOf(moment), locale, { day: "numeric", month: "long", year: "numeric" }) : "—";
 }
 
+/**
+ * A name someone typed, kept in its own direction. Without it an Arabic name in an English line (or the other way
+ * round) pulls the price or date after it to its wrong side.
+ */
+export function apart(name: string): string {
+  return `\u2068${name}\u2069`;
+}
+
 /** The design's smooth line through a row of numbers, as an SVG path over a width × height box. */
 export function smoothPath(values: readonly number[], width = 100, height = 37): string {
   const max = Math.max(...values);

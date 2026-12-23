@@ -10,7 +10,7 @@ import { accountHref } from "@/components/finance/account-format";
 import { listFinancePayments } from "@/lib/api";
 import { listSalesLeads } from "@/lib/sales-api";
 import { getSupportInbox } from "@/lib/support-api";
-import { moneyText } from "./format";
+import { apart, moneyText } from "./format";
 import type { VisibleSection } from "./nav";
 import { PfDialog, PfTag } from "./parts";
 import { usePlatformData } from "./platform-data";
@@ -93,7 +93,7 @@ export function Finder({ sections, onClose }: { sections: readonly VisibleSectio
           key: `client:${c.id}`,
           kind: "client" as const,
           title: c.name,
-          sub: [c.owner_name, c.owner_phone ?? c.owner_email].filter(Boolean).join(" · "),
+          sub: [c.owner_name && apart(c.owner_name), c.owner_phone ?? c.owner_email].filter(Boolean).join(" · "),
           href: clientTabHref(c.id, "overview"),
         })),
       ...remote.tickets
@@ -111,7 +111,7 @@ export function Finder({ sections, onClose }: { sections: readonly VisibleSectio
           key: `lead:${l.id}`,
           kind: "lead" as const,
           title: l.academy_name ?? l.name,
-          sub: [l.academy_name ? l.name : null, l.phone ?? l.handle].filter(Boolean).join(" · "),
+          sub: [l.academy_name ? apart(l.name) : null, l.phone ?? l.handle].filter(Boolean).join(" · "),
           href: `/admin/sales?lead=${l.id}`,
         })),
       ...remote.payments
@@ -120,7 +120,7 @@ export function Finder({ sections, onClose }: { sections: readonly VisibleSectio
           key: `payment:${p.id}`,
           kind: "payment" as const,
           title: t("finder.payment", { amount: moneyText([{ currency: p.currency, minor: p.amount_minor }], locale) }),
-          sub: [p.client_name, p.reference].filter(Boolean).join(" · "),
+          sub: [p.client_name && apart(p.client_name), p.reference].filter(Boolean).join(" · "),
           href: accountHref({ id: p.client_id, academy_id: byAccount.get(p.client_id)?.id }),
         })),
       ...sections
