@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   Award,
   CalendarDays,
+  Check,
+  Copy,
   Download,
   Fingerprint,
   Loader2,
@@ -25,6 +27,7 @@ import {
 import { useLearn, useLearnLook } from "@/components/learn/context";
 import { LearnCertificatePage } from "@/components/learn/new/certificate";
 import { Container } from "@/components/learn/sections";
+import { LinkedinIcon } from "@/components/learn/social-icons";
 import { useCertificate } from "@/components/learn/use-certificate";
 
 /**
@@ -45,7 +48,7 @@ function ClassicCertificate({ slug }: { slug: string }) {
   const t = useTranslations("learn.certificate");
   const tLearn = useTranslations("learn");
   const { academy, requireAuth } = useLearn();
-  const { cert, images, missing, dateLabel, lang, state, load, captureRef, ...pdf } = useCertificate(slug);
+  const { cert, images, missing, dateLabel, lang, state, load, captureRef, share, ...pdf } = useCertificate(slug);
   const { downloading, downloadError, download } = pdf;
 
   if (state === "loading") return <CertificateLoading />;
@@ -183,6 +186,35 @@ function ClassicCertificate({ slug }: { slug: string }) {
             mono
           />
         </div>
+
+        {share && (
+          <div className="certificate-page-meta bg-card mt-3 rounded-2xl border p-5 shadow-sm">
+            <h2 className="text-base font-bold">{t("shareTitle")}</h2>
+            <p className="text-muted-foreground mt-1 max-w-2xl text-sm leading-relaxed">{t("shareHint")}</p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void share.copy()}
+                className="border-input bg-card hover:border-primary/40 hover:text-primary inline-flex h-11 items-center gap-2 rounded-xl border px-4 text-sm font-semibold shadow-sm transition-colors"
+              >
+                {share.copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+                {t(share.copied ? "linkCopied" : "copyLink")}
+              </button>
+              <a
+                href={share.linkedin}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="border-input bg-card hover:border-primary/40 hover:text-primary inline-flex h-11 items-center gap-2 rounded-xl border px-4 text-sm font-semibold shadow-sm transition-colors"
+              >
+                <LinkedinIcon className="size-4" />
+                {t("linkedin")}
+              </a>
+            </div>
+            <a href={share.url} dir="ltr" className="text-primary mt-3 inline-block text-sm break-all underline underline-offset-4">
+              {share.url}
+            </a>
+          </div>
+        )}
       </Container>
 
       <CertificateCapture innerRef={captureRef} {...printed} />

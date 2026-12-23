@@ -7,9 +7,9 @@ namespace App\Http\Controllers\Learner;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\BuildsCourseOutline;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
+use App\Services\Lms\Certificates;
 use App\Services\Lms\CourseCompletion;
 use App\Services\Lms\Quizzes\QuizAttempts;
-use App\Support\Lms\CertificateSettings;
 use App\Support\Lms\Refusal;
 use App\Support\Lms\WatchSettings;
 use App\Support\LmsMedia;
@@ -84,7 +84,7 @@ final class PlayerController extends Controller
     {
         $learnerId = (string) $this->learner()->getKey();
         $terms = CourseCompletion::terms($academyId, $learnerId, $courseId);
-        $certificate = CourseCompletion::certificate($academyId, $learnerId, $courseId);
+        $certificate = Certificates::find($academyId, $learnerId, $courseId);
 
         return [
             'serial' => $certificate !== null ? (string) $certificate->serial : null,
@@ -240,20 +240,13 @@ final class PlayerController extends Controller
         $this->assertEnrolled($courseId);
         QuizAttempts::closeOverdue($academyId, $learnerId);
 
-        $certificate = CourseCompletion::certificate($academyId, $learnerId, $courseId)
+        $certificate = Certificates::find($academyId, $learnerId, $courseId)
             ?? CourseCompletion::issueCertificate($academyId, $learnerId, $courseId);
         if ($certificate === null) {
             $this->refuseCertificate($academyId, $learnerId, $courseId);
         }
 
-        $print = CertificateSettings::print($academyId, CertificateSettings::forCourse($academyId, $courseId), (string) $course->title);
-
-        return response()->json([
-            'serial' => (string) $certificate->serial,
-            'issued_at' => $this->iso($certificate->issued_at),
-            'course_title' => (string) $course->title,
-            'learner_name' => (string) $learner->full_name,
-        ] + CertificateSettings::drawn($print));
+        return response()->json(Certificates::drawn($academyId, $certificate));
     }
 
     private function refuseCertificate(string $academyId, string $learnerId, string $courseId): never

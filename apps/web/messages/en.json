@@ -8321,7 +8321,12 @@
       "noneHint": "Your progress is saved, and you can go back to the lessons any time.",
       "averageLow": "Your certificate takes a higher quiz average.",
       "averageLowHint": "Your average is {average}% and the certificate takes {needed}%. Retake any quiz you still have attempts on; your best result is the one that counts.",
-      "backToCourse": "Back to the course"
+      "backToCourse": "Back to the course",
+      "shareTitle": "Share your certificate",
+      "shareHint": "Whoever opens the verification link can confirm the certificate is real. They see only your name, the course and the date.",
+      "copyLink": "Copy the verification link",
+      "linkCopied": "Link copied",
+      "linkedin": "Add it to LinkedIn"
     },
     "me": {
       "signInNeeded": "Sign in to see your courses.",
@@ -8914,6 +8919,32 @@
         "gone": "This form is no longer available.",
         "generic": "Something went wrong. Please try again."
       }
+    },
+    "verify": {
+      "cardTitle": "{name}'s certificate: {course}",
+      "cardHint": "A valid certificate. Open the link to see its details.",
+      "valid": {
+        "title": "This certificate is valid",
+        "hint": "Issued by {name}. Compare these details with what is printed on it."
+      },
+      "revoked": {
+        "title": "This certificate was revoked",
+        "hint": "{name} issued it and later revoked it. It is no longer valid."
+      },
+      "unknown": {
+        "title": "No certificate has this number",
+        "hint": "{name} never issued the number {serial}. Check it against what is printed on the certificate."
+      },
+      "failed": {
+        "title": "Couldn't check it right now",
+        "hint": "Couldn't check it right now. Check your connection and try again.",
+        "busy": "Too many checks from this device. Wait a minute, then try again."
+      },
+      "learner": "Name",
+      "course": "Course",
+      "issued": "Issued",
+      "serial": "Serial",
+      "toCourses": "See the courses"
     }
   },
   "crm": {

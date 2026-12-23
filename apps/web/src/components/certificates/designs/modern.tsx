@@ -13,6 +13,7 @@ import {
   metaLine,
   NASKH,
   pick,
+  QrMark,
   SANS,
   SERIF,
   shade,
@@ -138,12 +139,16 @@ export function SafaCertificate(props: CertificateRenderProps) {
           )}
         </div>
 
-        <svg width={96} height={96} viewBox="0 0 96 96" style={{ display: "block" }} aria-hidden>
-          <circle cx={48} cy={48} r={46} fill={alpha(accent, 0.06)} stroke={accent} strokeWidth={2} />
-          <circle cx={48} cy={48} r={38} fill="none" stroke={accent} strokeWidth={1} strokeDasharray="3 4" opacity={0.6} />
-          <polygon points={starPoints(48, 48, 24, 10)} fill={accent} />
-          <circle cx={48} cy={48} r={6} fill="#FFFFFF" />
-        </svg>
+        {props.qr ? (
+          <QrMark qr={props.qr} ring="#D0D5DD" />
+        ) : (
+          <svg width={96} height={96} viewBox="0 0 96 96" style={{ display: "block" }} aria-hidden>
+            <circle cx={48} cy={48} r={46} fill={alpha(accent, 0.06)} stroke={accent} strokeWidth={2} />
+            <circle cx={48} cy={48} r={38} fill="none" stroke={accent} strokeWidth={1} strokeDasharray="3 4" opacity={0.6} />
+            <polygon points={starPoints(48, 48, 24, 10)} fill={accent} />
+            <circle cx={48} cy={48} r={6} fill="#FFFFFF" />
+          </svg>
+        )}
       </div>
     </div>
   );
@@ -244,12 +249,16 @@ export function ManaraCertificate(props: CertificateRenderProps) {
           <SignatureBlock value={dateLabel} caption={copy.date} width={200} rule={`2px solid ${navy}`} valueStyle={sigValue} captionStyle={sigCaption} />
         )}
 
-        <svg width={92} height={100} viewBox="0 0 92 100" style={{ display: "block" }} aria-hidden>
-          <polygon points="46,2 88,26 88,74 46,98 4,74 4,26" fill={navy} />
-          <polygon points="46,12 79,31 79,69 46,88 13,69 13,31" fill="none" stroke={gold} strokeWidth={1.5} />
-          <polygon points={starPoints(46, 50, 22, 9.5)} fill={accent} />
-          <circle cx={46} cy={50} r={5} fill="#FFFFFF" />
-        </svg>
+        {props.qr ? (
+          <QrMark qr={props.qr} ring={alpha(navy, 0.35)} />
+        ) : (
+          <svg width={92} height={100} viewBox="0 0 92 100" style={{ display: "block" }} aria-hidden>
+            <polygon points="46,2 88,26 88,74 46,98 4,74 4,26" fill={navy} />
+            <polygon points="46,12 79,31 79,69 46,88 13,69 13,31" fill="none" stroke={gold} strokeWidth={1.5} />
+            <polygon points={starPoints(46, 50, 22, 9.5)} fill={accent} />
+            <circle cx={46} cy={50} r={5} fill="#FFFFFF" />
+          </svg>
+        )}
 
         <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} width={200} rule={`2px solid ${navy}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>

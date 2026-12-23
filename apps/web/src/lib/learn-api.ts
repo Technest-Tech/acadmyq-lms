@@ -916,11 +916,23 @@ export interface CertificatePrint {
   signature_urls: [string | null, string | null];
 }
 
-export interface LearnCertificate extends CertificatePrint {
+/** What identifies one certificate: all of it is printed on the paper. */
+export interface CertificateFacts {
   serial: string;
-  issued_at: string | null;
-  course_title: string;
   learner_name: string;
+  course_title: string;
+  /** The day in the trainer's academy, `YYYY-MM-DD`. */
+  issued_on: string;
+}
+
+export interface LearnCertificate extends CertificatePrint, CertificateFacts {
+  /** The public page that checks it. Null on a site with no address of its own yet. */
+  verify_url: string | null;
+}
+
+/** What anyone holding a certificate is told about it. */
+export interface CertificateCheck extends CertificateFacts {
+  status: "VALID" | "REVOKED";
 }
 
 /** What finishing a course gives here: the certificate already earned, or what it takes. */
@@ -1021,6 +1033,11 @@ export function learnQuizPaper(
 
 export function learnCertificate(academy: string, slug: string): Promise<LearnCertificate> {
   return learnFetch(academy, `/courses/${slug}/certificate`);
+}
+
+/** Public: checks a certificate by the number printed on it. */
+export function learnCheckCertificate(academy: string, serial: string): Promise<CertificateCheck> {
+  return learnFetch(academy, `/certificates/${encodeURIComponent(serial)}`);
 }
 
 // ── checkout & orders (docs/lms/10) ──────────────────────────────────────────

@@ -22,7 +22,8 @@ const CERT = {
   serial: "NOOR-0001",
   learner_name: "منى أحمد",
   course_title: "التجويد للمبتدئين",
-  issued_at: "2026-03-12T10:00:00Z",
+  issued_on: "2026-03-12",
+  verify_url: "https://noor.test/verify/C-7KLM-3QPR-9TVX",
   design: 2,
   content: {
     academyNameEn: "Noor",
@@ -87,6 +88,38 @@ describeBothLooks("the certificate page", () => {
       "href",
       "/learn/noor/watch/tajweed",
     );
+  });
+});
+
+describeBothLooks("sharing a certificate", () => {
+  it("copies the page that checks it, and fills LinkedIn's form", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    api.learnCertificate.mockResolvedValue(CERT);
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: T.certificate.copyLink }));
+    expect(writeText).toHaveBeenCalledWith(CERT.verify_url);
+    expect(await screen.findByRole("button", { name: T.certificate.linkCopied })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: CERT.verify_url })).toHaveAttribute("href", CERT.verify_url);
+
+    const linkedin = new URL(screen.getByRole("link", { name: T.certificate.linkedin }).getAttribute("href")!);
+    expect(linkedin.origin + linkedin.pathname).toBe("https://www.linkedin.com/profile/add");
+    expect(Object.fromEntries(linkedin.searchParams)).toEqual({
+      startTask: "CERTIFICATION_NAME",
+      name: "التجويد للمبتدئين",
+      organizationName: "Noor",
+      issueYear: "2026",
+      issueMonth: "3",
+      certId: "NOOR-0001",
+      certUrl: CERT.verify_url,
+    });
+  });
+
+  it("offers nothing to share on a site with no address of its own", async () => {
+    api.learnCertificate.mockResolvedValue({ ...CERT, verify_url: null });
+    show();
+    expect(await screen.findByText("NOOR-0001")).toBeInTheDocument();
+    expect(screen.queryByText(T.certificate.shareTitle)).toBeNull();
   });
 });
 

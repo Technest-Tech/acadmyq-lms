@@ -7,16 +7,15 @@ namespace App\Services\Lms;
 use App\Services\Lms\Quizzes\QuizPaper;
 use App\Support\Lms\CertificateSettings;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 /**
  * When a course is finished, and the certificate that follows (docs/lms/04 §certificates).
  *
  * A course is finished when every lesson that counts is COMPLETED. A quiz lesson counts only once it
  * has questions, and only a pass completes it, so "every lesson" already says "every quiz passed".
- * The certificate is issued once per learner and course, whichever lesson came last, with a serial
- * that can be read out and typed; whether the course gives one at all, and the quiz average it takes,
- * is the trainer's choice ({@see CertificateSettings}).
+ * The certificate is issued once per learner and course, whichever lesson came last
+ * ({@see Certificates}); whether the course gives one at all, and the quiz average it takes, is the
+ * trainer's choice ({@see CertificateSettings}).
  */
 final class CourseCompletion
 {
@@ -115,16 +114,6 @@ final class CourseCompletion
         ];
     }
 
-    /** The certificate the learner has for a course, if any. */
-    public static function certificate(string $academyId, string $learnerId, string $courseId): ?object
-    {
-        return DB::table('course_certificates')
-            ->where('academy_id', $academyId)
-            ->where('learner_id', $learnerId)
-            ->where('course_id', $courseId)
-            ->first();
-    }
-
     /**
      * The course's certificate if every lesson that counts is done: the one it has, or a new one when
      * the trainer's own terms are met too. Ending certificates, or asking for more, takes none back.
@@ -134,7 +123,7 @@ final class CourseCompletion
         if (! self::finished($academyId, $learnerId, $courseId)) {
             return null;
         }
-        $certificate = self::certificate($academyId, $learnerId, $courseId);
+        $certificate = Certificates::find($academyId, $learnerId, $courseId);
         if ($certificate !== null) {
             return $certificate;
         }
@@ -143,52 +132,6 @@ final class CourseCompletion
             return null;
         }
 
-        $issued = DB::table('course_certificates')->insertOrIgnore([
-            'id' => (string) Str::uuid(),
-            'academy_id' => $academyId,
-            'learner_id' => $learnerId,
-            'course_id' => $courseId,
-            'serial' => self::serial(),
-        ]);
-        $certificate = self::certificate($academyId, $learnerId, $courseId);
-
-        // Told once, by the request that really issued it — not by every later visit to the course.
-        if ($issued > 0 && $certificate !== null) {
-            self::tell($academyId, $learnerId, $courseId, $certificate);
-        }
-
-        return $certificate;
-    }
-
-    private static function tell(string $academyId, string $learnerId, string $courseId, object $certificate): void
-    {
-        $learner = DB::table('learners')->where('id', $learnerId)->first(['full_name', 'email']);
-        $course = DB::table('courses')->where('id', $courseId)->first(['title', 'slug']);
-        if ($learner === null || $course === null) {
-            return;
-        }
-        app(LmsMail::class)->learner(
-            $academyId,
-            (string) $learner->email,
-            'certificate',
-            ['name' => (string) $learner->full_name, 'item' => (string) $course->title],
-            ['path' => '/certificate/'.$course->slug, 'facts' => [['serial', (string) $certificate->serial]]],
-        );
-    }
-
-    /** A readable, unambiguous verification code, e.g. C-7KLM-3QPR-9TVX (no 0/O/1/I). */
-    private static function serial(): string
-    {
-        $alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        $chunks = [];
-        for ($c = 0; $c < 3; $c++) {
-            $chunk = '';
-            for ($i = 0; $i < 4; $i++) {
-                $chunk .= $alphabet[random_int(0, strlen($alphabet) - 1)];
-            }
-            $chunks[] = $chunk;
-        }
-
-        return 'C-'.implode('-', $chunks);
+        return Certificates::issue($academyId, $learnerId, $courseId);
     }
 }

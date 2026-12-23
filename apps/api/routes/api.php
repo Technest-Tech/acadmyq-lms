@@ -82,6 +82,7 @@ use App\Http\Controllers\Learner\AuthController as LearnerAuthController;
 use App\Http\Controllers\Learner\BlogController as LearnerBlogController;
 use App\Http\Controllers\Learner\BookingController as LearnerBookingController;
 use App\Http\Controllers\Learner\CatalogController as LearnerCatalogController;
+use App\Http\Controllers\Learner\CertificateController as LearnerCertificateController;
 use App\Http\Controllers\Learner\CheckoutController as LearnerCheckoutController;
 use App\Http\Controllers\Learner\MyCoursesController as LearnerMyCoursesController;
 use App\Http\Controllers\Learner\NotificationController as LearnerNotificationController;
@@ -475,6 +476,9 @@ Route::middleware(['throttle:learn-read', 'resolve.academy', 'site.open'])->pref
     // answer is a signed URL to a video file.
     Route::get('/courses/{slug}/lessons/{id}/preview', [LearnerPreviewController::class, 'playback'])
         ->middleware('throttle:learn-preview')->where('slug', '[a-z0-9-]+')->whereUuid('id');
+    // The page a certificate's QR code opens: anyone may check one by the number printed on it.
+    Route::get('/certificates/{serial}', [LearnerCertificateController::class, 'show'])
+        ->middleware('throttle:learn-verify')->where('serial', '[A-Za-z0-9-]{4,40}');
     // The bookshop (docs/lms/11). Public, like the course catalogue — and so is the free sample,
     // deliberately: asking someone to register before they can read a sample chapter is exactly the
     // friction that loses the sale. Paid files are never resolvable from here.

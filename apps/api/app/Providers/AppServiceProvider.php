@@ -150,6 +150,10 @@ class AppServiceProvider extends ServiceProvider
         // one address, hence a minute window only and no hourly cap that a busy launch day could
         // reach. A script minting URLs in a loop is what it stops.
         RateLimiter::for('learn-preview', fn (Request $request) => Limit::perMinute(60)->by('preview|'.$perTenant($request)));
+
+        // Checking a certificate by its number: nobody checks thirty in a minute by hand, and a script
+        // trying numbers is what this stops.
+        RateLimiter::for('learn-verify', fn (Request $request) => Limit::perMinute(30)->by('verify|'.$perTenant($request)));
     }
 
     /**

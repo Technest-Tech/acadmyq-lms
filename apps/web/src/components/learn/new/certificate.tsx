@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Printer } from "lucide-react";
+import { Check, Copy, Download, Printer } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import {
@@ -20,6 +20,7 @@ import {
   LearnNote,
   LearnSkeleton,
 } from "@/components/learn/new/ui";
+import { LinkedinIcon } from "@/components/learn/social-icons";
 import { useCertificate } from "@/components/learn/use-certificate";
 
 /**
@@ -41,7 +42,7 @@ export function LearnCertificatePage({ slug }: { slug: string }) {
   const t = useTranslations("learn");
   const href = useLearnHref();
   const { requireAuth } = useLearn();
-  const { cert, images, missing, dateLabel, lang, state, load, captureRef, ...pdf } = useCertificate(slug);
+  const { cert, images, missing, dateLabel, lang, state, load, captureRef, share, ...pdf } = useCertificate(slug);
 
   if (state === "loading") return <Loading />;
   if (state === "auth") {
@@ -128,6 +129,29 @@ export function LearnCertificatePage({ slug }: { slug: string }) {
             </bdi>
           </Fact>
         </dl>
+
+        {share && (
+          <div className="certificate-page-meta border-learn-rule mt-8 border-t pt-7">
+            <h2 className="text-lg font-bold">{t("certificate.shareTitle")}</h2>
+            <p className="text-learn-muted mt-1 max-w-2xl text-[0.9375rem] leading-relaxed">{t("certificate.shareHint")}</p>
+            <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
+              <LearnButton kind="outline" size="md" icon={share.copied ? Check : Copy} onClick={() => void share.copy()}>
+                {t(share.copied ? "certificate.linkCopied" : "certificate.copyLink")}
+              </LearnButton>
+              <LearnButton kind="outline" size="md" href={share.linkedin}>
+                <LinkedinIcon />
+                {t("certificate.linkedin")}
+              </LearnButton>
+            </div>
+            <a
+              href={share.url}
+              dir="ltr"
+              className="text-learn-accent mt-4 inline-block text-sm break-all underline underline-offset-4"
+            >
+              {share.url}
+            </a>
+          </div>
+        )}
       </LearnContainer>
 
       <CertificateCapture innerRef={captureRef} {...printed} />

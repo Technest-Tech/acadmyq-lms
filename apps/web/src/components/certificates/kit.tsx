@@ -32,6 +32,14 @@ export interface CertificateRenderProps {
   logoDataUrl?: string | null;
   /** A picture of each signature, first and second, as data URIs too. */
   signatureImages?: SignatureImages;
+  /** Opens the page that checks this certificate. It stands where the design's ornamental seal does. */
+  qr?: QrCode | null;
+}
+
+/** A QR code as one drawing: `path` over a square of `size` modules, the light margin included. */
+export interface QrCode {
+  path: string;
+  size: number;
 }
 
 export type SignatureImages = readonly [string | null, string | null];
@@ -260,6 +268,17 @@ export function LogoMark({ src, size, frame }: { src: string | null; size: numbe
     >
       {/* eslint-disable-next-line @next/next/no-img-element -- a data URI inside a capture tree */}
       <img src={src} alt="" style={{ width: "82%", height: "82%", objectFit: "contain" }} />
+    </div>
+  );
+}
+
+/** The QR code, on the white ground a camera needs whatever the paper is. About 24 mm on a printed A4. */
+export function QrMark({ qr, ring, size = 92 }: { qr: QrCode; ring: string; size?: number }) {
+  return (
+    <div style={{ width: size, height: size, flexShrink: 0, overflow: "hidden", borderRadius: 8, border: `1px solid ${ring}`, background: "#FFFFFF" }}>
+      <svg width={size - 2} height={size - 2} viewBox={`0 0 ${qr.size} ${qr.size}`} style={{ display: "block" }} shapeRendering="crispEdges" aria-hidden>
+        <path d={qr.path} fill="#101218" />
+      </svg>
     </div>
   );
 }

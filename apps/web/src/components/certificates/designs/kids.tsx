@@ -12,6 +12,7 @@ import {
   logoOf,
   metaLine,
   pick,
+  QrMark,
   SANS,
   shade,
   SignatureBlock,
@@ -164,14 +165,18 @@ export function BustanCertificate(props: CertificateRenderProps) {
         )}
 
         {/* Rosette. */}
-        <svg width={100} height={118} viewBox="0 0 100 118" style={{ display: "block", marginBottom: -14 }} aria-hidden>
-          <polygon points="30,60 18,116 34,106 46,118 50,66" fill="#3BA8E8" />
-          <polygon points="70,60 82,116 66,106 54,118 50,66" fill={accent} />
-          <polygon points={starPoints(50, 48, 46, 38, 16)} fill="#F5B301" />
-          <circle cx={50} cy={48} r={33} fill="#FFFFFF" />
-          <circle cx={50} cy={48} r={28} fill="none" stroke="#F5B301" strokeWidth={2} strokeDasharray="4 4" />
-          <polygon points={starPoints(50, 48, 20, 8.5, 5)} fill={accent} />
-        </svg>
+        {props.qr ? (
+          <QrMark qr={props.qr} ring="#EAD3B0" />
+        ) : (
+          <svg width={100} height={118} viewBox="0 0 100 118" style={{ display: "block", marginBottom: -14 }} aria-hidden>
+            <polygon points="30,60 18,116 34,106 46,118 50,66" fill="#3BA8E8" />
+            <polygon points="70,60 82,116 66,106 54,118 50,66" fill={accent} />
+            <polygon points={starPoints(50, 48, 46, 38, 16)} fill="#F5B301" />
+            <circle cx={50} cy={48} r={33} fill="#FFFFFF" />
+            <circle cx={50} cy={48} r={28} fill="none" stroke="#F5B301" strokeWidth={2} strokeDasharray="4 4" />
+            <polygon points={starPoints(50, 48, 20, 8.5, 5)} fill={accent} />
+          </svg>
+        )}
 
         <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} width={200} rule="2px dashed #EAD3B0" valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
@@ -322,11 +327,15 @@ export function NujoomCertificate(props: CertificateRenderProps) {
           <SignatureBlock value={dateLabel} caption={copy.date} width={200} rule={`1.5px solid ${alpha(gold, 0.65)}`} valueStyle={sigValue} captionStyle={sigCaption} />
         )}
 
-        <svg width={96} height={96} viewBox="0 0 96 96" style={{ display: "block" }} aria-hidden>
-          <circle cx={48} cy={48} r={46} fill={alpha(gold, 0.12)} />
-          <polygon points={starPoints(48, 50, 40, 17, 5)} fill={gold} />
-          <polygon points={starPoints(48, 50, 22, 9.5, 5)} fill={shade(gold, 0.55)} />
-        </svg>
+        {props.qr ? (
+          <QrMark qr={props.qr} ring={gold} />
+        ) : (
+          <svg width={96} height={96} viewBox="0 0 96 96" style={{ display: "block" }} aria-hidden>
+            <circle cx={48} cy={48} r={46} fill={alpha(gold, 0.12)} />
+            <polygon points={starPoints(48, 50, 40, 17, 5)} fill={gold} />
+            <polygon points={starPoints(48, 50, 22, 9.5, 5)} fill={shade(gold, 0.55)} />
+          </svg>
+        )}
 
         <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} plate="#FFFDF6" width={200} rule={`1.5px solid ${alpha(gold, 0.65)}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>

@@ -143,6 +143,8 @@ export interface CertificateReady {
   color: string;
   logo_url: string | null;
   text: Partial<Record<CertificateTextField, CertificateWords>>;
+  /** The page that checks a certificate, for a number nobody has: what the preview's QR code opens. */
+  verify_url: string | null;
 }
 
 export interface CertificateSettings {

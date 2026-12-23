@@ -1,7 +1,9 @@
+import { useMemo } from "react";
 import { legible } from "@/components/learn/new/theme";
 import { normalizeColor } from "@/components/learn/theme";
 import type { CertificatePrint } from "@/lib/learn-api";
 import { CertificatePreview, designByNumber, type CertificateRenderProps } from "./certificate-designs";
+import { qrOf } from "./qr";
 
 /** The hardest ground of each kind to read on: the lightest of the dark ones, the darkest of the light. */
 const NIGHT = "#25388a";
@@ -23,12 +25,19 @@ export function printedAccent(color: string, design: number): string {
 /** A course's certificate, wherever it is drawn: the learner's page, the PDF, the studio. */
 export function PrintedCertificate({
   print,
+  verifyUrl,
   ...props
-}: Omit<CertificateRenderProps, "content"> & { print: Pick<CertificatePrint, "design" | "content"> }) {
+}: Omit<CertificateRenderProps, "content" | "qr"> & {
+  print: Pick<CertificatePrint, "design" | "content">;
+  /** The page that checks it. Null on a site with no address yet: the design keeps its seal. */
+  verifyUrl: string | null;
+}) {
+  const qr = useMemo(() => (verifyUrl === null ? null : qrOf(verifyUrl)), [verifyUrl]);
   return (
     <CertificatePreview
       templateNumber={print.design}
       content={{ ...print.content, accentColor: printedAccent(print.content.accentColor, print.design) }}
+      qr={qr}
       {...props}
     />
   );

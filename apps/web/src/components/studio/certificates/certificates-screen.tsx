@@ -123,7 +123,7 @@ function Settings() {
 
         <aside className="min-w-0 lg:col-start-2 lg:row-span-6 lg:row-start-1 lg:self-stretch">
           <div className="lg:[@media(min-height:44rem)]:sticky lg:[@media(min-height:44rem)]:top-5">
-            <Preview print={print} given={given} lang={lang} onLang={setLang} course={sampleTitle} />
+            <Preview print={print} verifyUrl={settings.defaults.verify_url} given={given} lang={lang} onLang={setLang} course={sampleTitle} />
           </div>
         </aside>
 
@@ -136,6 +136,7 @@ function Settings() {
                   value={choice.design}
                   onChange={(design) => editor.setChoice({ design })}
                   content={print.content}
+                  verifyUrl={settings.defaults.verify_url}
                   lang={lang}
                   recipientName={t("sample.learner")}
                 />
@@ -287,12 +288,14 @@ function Scope({
 /** The certificate as a learner would get it, with a made-up name on it. */
 function Preview({
   print,
+  verifyUrl,
   given,
   lang,
   onLang,
   course,
 }: {
   print: CertificatePrint;
+  verifyUrl: string | null;
   given: boolean;
   lang: CertLang;
   onLang: (lang: CertLang) => void;
@@ -314,7 +317,7 @@ function Preview({
       current = false;
     };
   }, [logo, first, second]);
-  const [today] = useState(() => new Date().toISOString());
+  const [today] = useState(() => new Intl.DateTimeFormat("en-CA").format(new Date()));
 
   return (
     <StudioPanel title={t("preview.title")} aside={<Language lang={lang} onLang={onLang} />} data-testid="certificate-preview">
@@ -323,6 +326,7 @@ function Preview({
           <ScaledCertificate className="border-studio-rule-strong border">
             <PrintedCertificate
               print={print}
+              verifyUrl={verifyUrl}
               recipientName={t("sample.learner")}
               dateLabel={certificateDate(today, lang)}
               lang={lang}

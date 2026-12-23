@@ -1,5 +1,6 @@
 import { apiBase } from "@/lib/api-base";
 import type {
+  CertificateCheck,
   LearnBookingForm,
   LearnCourseCard,
   LearnCourseDetail,
@@ -106,6 +107,11 @@ export async function fetchLearnProduct(
 ): Promise<LearnProductDetail["product"] | null> {
   const path = `products/${encodeURIComponent(slug)}`;
   return (await fetchLearnItem<LearnProductDetail>(academy, path))?.product ?? null;
+}
+
+/** A certificate, for the card its verification link shows. The page itself asks again, in the browser. */
+export async function fetchCertificateCheck(academy: string, serial: string): Promise<CertificateCheck | null> {
+  return fetchLearnItem<CertificateCheck>(academy, `certificates/${encodeURIComponent(serial)}`);
 }
 
 /**

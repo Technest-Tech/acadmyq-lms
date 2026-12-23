@@ -15,6 +15,7 @@ import {
   metaLine,
   NASKH,
   pick,
+  QrMark,
   SERIF,
   shade,
   SignatureBlock,
@@ -140,12 +141,16 @@ export function NoorCertificate(props: CertificateRenderProps) {
           />
         )}
 
-        <div style={{ position: "relative", width: 92, height: 92, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 2 }}>
-          <div style={{ position: "absolute", inset: 0, borderRadius: "50%", background: `radial-gradient(circle at 35% 30%, ${goldSoft}, ${gold})`, boxShadow: "0 4px 14px rgba(0,0,0,0.35)" }} />
-          <div style={{ position: "relative" }}>
-            <StarOctagram size={70} stroke={shade(gold, -0.6)} strokeWidth={2} />
+        {props.qr ? (
+          <QrMark qr={props.qr} ring={goldSoft} />
+        ) : (
+          <div style={{ position: "relative", width: 92, height: 92, display: "flex", alignItems: "center", justifyContent: "center", marginBottom: 2 }}>
+            <div style={{ position: "absolute", inset: 0, borderRadius: "50%", background: `radial-gradient(circle at 35% 30%, ${goldSoft}, ${gold})`, boxShadow: "0 4px 14px rgba(0,0,0,0.35)" }} />
+            <div style={{ position: "relative" }}>
+              <StarOctagram size={70} stroke={shade(gold, -0.6)} strokeWidth={2} />
+            </div>
           </div>
-        </div>
+        )}
 
         <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} plate="#FFFDF6" rule={`1px solid ${goldSoft}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
@@ -256,14 +261,18 @@ export function AndalusCertificate(props: CertificateRenderProps) {
           />
         )}
 
-        <div style={{ position: "relative", width: 84, height: 84, display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ position: "absolute", inset: 0 }}>
-            <StarOctagram size={84} stroke={gold} strokeWidth={2} />
+        {props.qr ? (
+          <QrMark qr={props.qr} ring={alpha(accent, 0.35)} />
+        ) : (
+          <div style={{ position: "relative", width: 84, height: 84, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ position: "absolute", inset: 0 }}>
+              <StarOctagram size={84} stroke={gold} strokeWidth={2} />
+            </div>
+            <div style={{ position: "relative", width: 40, height: 40, borderRadius: "50%", border: `2px solid ${accent}`, background: cream, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <StarOctagram size={22} stroke={accent} fill={accent} strokeWidth={1} />
+            </div>
           </div>
-          <div style={{ position: "relative", width: 40, height: 40, borderRadius: "50%", border: `2px solid ${accent}`, background: cream, display: "flex", alignItems: "center", justifyContent: "center" }}>
-            <StarOctagram size={22} stroke={accent} fill={accent} strokeWidth={1} />
-          </div>
-        </div>
+        )}
 
         <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} width={200} rule={`1.5px solid ${accent}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
@@ -393,12 +402,16 @@ export function MihrabCertificate(props: CertificateRenderProps) {
         )}
 
         {/* Wax seal. */}
-        <div style={{ position: "relative", width: 86, height: 86, borderRadius: "50%", background: `radial-gradient(circle at 35% 30%, ${shade(accent, 0.3)}, ${accent} 60%, ${shade(accent, -0.35)})`, boxShadow: "0 3px 10px rgba(59,42,30,0.35)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ position: "absolute", inset: 7, borderRadius: "50%", border: `1.5px dashed ${alpha("#F3D9A4", 0.7)}` }} />
-          <div style={{ position: "relative" }}>
-            <StarOctagram size={46} stroke="#F3D9A4" strokeWidth={1.6} />
+        {props.qr ? (
+          <QrMark qr={props.qr} ring={gold} />
+        ) : (
+          <div style={{ position: "relative", width: 86, height: 86, borderRadius: "50%", background: `radial-gradient(circle at 35% 30%, ${shade(accent, 0.3)}, ${accent} 60%, ${shade(accent, -0.35)})`, boxShadow: "0 3px 10px rgba(59,42,30,0.35)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ position: "absolute", inset: 7, borderRadius: "50%", border: `1.5px dashed ${alpha("#F3D9A4", 0.7)}` }} />
+            <div style={{ position: "relative" }}>
+              <StarOctagram size={46} stroke="#F3D9A4" strokeWidth={1.6} />
+            </div>
           </div>
-        </div>
+        )}
 
         <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} width={200} rule={`1px solid ${gold}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>

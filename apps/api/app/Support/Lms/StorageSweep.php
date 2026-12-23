@@ -106,6 +106,7 @@ final class StorageSweep
         ['lessons', 'attachment_path'],
         ['lesson_attachments', 'file_path'],
         ['lms_site_profiles', 'content'],
+        ['course_certificates', 'logo_url'],
     ];
 
     /**

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import BookPage, { generateMetadata as bookCard } from "@/app/learn/[academy]/b/[slug]/page";
 import CoursePage, { generateMetadata as courseCard } from "@/app/learn/[academy]/c/[slug]/page";
+import { generateMetadata as verifyCard } from "@/app/learn/[academy]/verify/[serial]/page";
 import { emptySiteContent } from "@/lib/learn-server";
 
 /** What a chat app reads from a course or book link: only the first response, so only the server. */
@@ -15,6 +16,7 @@ vi.mock("next-intl/server", async () => {
 });
 vi.mock("@/app/learn/[academy]/c/[slug]/course-screen", () => ({ CourseScreen: () => null }));
 vi.mock("@/app/learn/[academy]/b/[slug]/book-screen", () => ({ BookScreen: () => null }));
+vi.mock("@/app/learn/[academy]/verify/[serial]/verify-screen", () => ({ VerifyScreen: () => null }));
 
 const site = emptySiteContent("أكاديمية نور");
 site.hero.image_url = "https://cdn.example.com/hero.jpg";
@@ -112,4 +114,30 @@ describe("the card of a shared book", () => {
 it("keeps drawing the screens", () => {
   expect(CoursePage()).toBeTruthy();
   expect(BookPage()).toBeTruthy();
+});
+
+describe("the card of a certificate's verification link", () => {
+  const card = (serial: string) => verifyCard({ params: Promise.resolve({ academy: "noor", serial }) });
+  const check = {
+    status: "VALID",
+    serial: "C-7KLM-3QPR-9TVX",
+    learner_name: "منى أحمد",
+    course_title: "أساسيات التصوير",
+    issued_on: "2026-12-24",
+  };
+
+  it("names the learner and the course, and stays out of search engines", async () => {
+    answers["/api/learn/certificates/C-7KLM-3QPR-9TVX"] = check;
+    expect(await card(check.serial)).toMatchObject({
+      robots: { index: false, follow: false },
+      alternates: { canonical: "https://courses.noor.edu/verify/C-7KLM-3QPR-9TVX" },
+      openGraph: { title: "شهادة منى أحمد: أساسيات التصوير", images: ["https://cdn.example.com/hero.jpg"] },
+    });
+  });
+
+  it("claims nothing for one that was revoked or never issued", async () => {
+    answers["/api/learn/certificates/C-7KLM-3QPR-9TVX"] = { ...check, status: "REVOKED" };
+    expect(await card(check.serial)).toEqual({ robots: { index: false, follow: false } });
+    expect(await card("C-AAAA-BBBB-CCCC")).toEqual({ robots: { index: false, follow: false } });
+  });
 });

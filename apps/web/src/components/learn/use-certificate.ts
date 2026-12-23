@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CertLang } from "@/components/certificates/certificate-designs";
 import {
   captureCertificate,
@@ -13,6 +13,7 @@ import {
 import { CERT_HEIGHT, CERT_WIDTH } from "@/components/certificates/kit";
 import { printImages, type PrintImages } from "@/components/certificates/print-images";
 import { useLearn } from "@/components/learn/context";
+import { useCopyText } from "@/components/learn/use-checkout";
 import { learnCertificate, LearnApiError, type LearnCertificate } from "@/lib/learn-api";
 
 /** Why there is no certificate here yet. */
@@ -32,12 +33,29 @@ function whyNot(error: LearnApiError): NoCertificate {
   return { why: "lessons" };
 }
 
-/** The day a certificate was given, in the page's language. */
-export function certificateDate(issuedAt: string | null, locale: string): string {
-  if (!issuedAt) return "—";
-  const date = new Date(issuedAt);
-  if (Number.isNaN(date.getTime())) return issuedAt;
-  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", year: "numeric" }).format(date);
+/** The day a certificate was given (`YYYY-MM-DD`), in the page's language. The same day everywhere. */
+export function certificateDate(day: string, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${day}T00:00:00Z`));
+}
+
+/** LinkedIn's own form for a new certificate, filled in. */
+export function linkedinCertificateUrl(cert: LearnCertificate, organization: string): string {
+  const [year = "", month = ""] = cert.issued_on.split("-");
+  const params = new URLSearchParams({
+    startTask: "CERTIFICATION_NAME",
+    name: cert.course_title,
+    organizationName: organization,
+    issueYear: year,
+    issueMonth: String(Number(month)),
+    certId: cert.serial,
+    ...(cert.verify_url === null ? {} : { certUrl: cert.verify_url }),
+  });
+  return `https://www.linkedin.com/profile/add?${params}`;
 }
 
 /**
@@ -48,7 +66,7 @@ export function certificateDate(issuedAt: string | null, locale: string): string
 export function useCertificate(slug: string) {
   const locale = useLocale();
   const lang: CertLang = locale === "ar" ? "ar" : "en";
-  const { academy } = useLearn();
+  const { academy, siteName } = useLearn();
 
   const [cert, setCert] = useState<LearnCertificate | null>(null);
   const [images, setImages] = useState<PrintImages>({});
@@ -79,7 +97,8 @@ export function useCertificate(slug: string) {
     load();
   }, [load]);
 
-  const dateLabel = useMemo(() => certificateDate(cert?.issued_at ?? null, locale), [cert?.issued_at, locale]);
+  const dateLabel = cert === null ? "" : certificateDate(cert.issued_on, locale);
+  const { copied, copy } = useCopyText(cert?.verify_url ?? null);
 
   const handleDownload = useCallback(async () => {
     const node = captureRef.current;
@@ -112,5 +131,15 @@ export function useCertificate(slug: string) {
     downloading,
     downloadError,
     download: handleDownload,
+    /** Null where there is no page to send anyone to. */
+    share:
+      cert === null || cert.verify_url === null
+        ? null
+        : {
+            url: cert.verify_url,
+            copied,
+            copy,
+            linkedin: linkedinCertificateUrl(cert, siteName),
+          },
   };
 }

@@ -259,7 +259,8 @@ final class CertificateSettings
         return is_array($row->text) ? $row->text : (json_decode((string) $row->text, true) ?: []);
     }
 
-    private static function untouched(): object
+    /** What a site that never chose prints. */
+    public static function untouched(): object
     {
         return (object) [
             'enabled' => true, 'design' => self::DEFAULT_DESIGN, 'color' => null, 'show_logo' => false,

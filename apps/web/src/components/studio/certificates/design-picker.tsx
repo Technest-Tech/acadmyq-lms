@@ -15,6 +15,7 @@ export function DesignPicker({
   value,
   onChange,
   content,
+  verifyUrl,
   lang,
   recipientName,
 }: {
@@ -22,6 +23,7 @@ export function DesignPicker({
   value: number;
   onChange: (design: number) => void;
   content: CertificateContent;
+  verifyUrl: string | null;
   lang: CertLang;
   recipientName: string;
 }) {
@@ -37,6 +39,7 @@ export function DesignPicker({
           selected={design.number === value}
           onSelect={onChange}
           content={settled}
+          verifyUrl={verifyUrl}
           lang={lang}
           recipientName={recipientName}
         />
@@ -50,6 +53,7 @@ const Thumb = memo(function Thumb({
   selected,
   onSelect,
   content,
+  verifyUrl,
   lang,
   recipientName,
 }: {
@@ -57,6 +61,7 @@ const Thumb = memo(function Thumb({
   selected: boolean;
   onSelect: (design: number) => void;
   content: CertificateContent;
+  verifyUrl: string | null;
   lang: CertLang;
   recipientName: string;
 }) {
@@ -78,7 +83,7 @@ const Thumb = memo(function Thumb({
         )}
       >
         <ScaledCertificate>
-          <PrintedCertificate print={{ design: design.number, content }} recipientName={recipientName} dateLabel="" lang={lang} />
+          <PrintedCertificate print={{ design: design.number, content }} verifyUrl={verifyUrl} recipientName={recipientName} dateLabel="" lang={lang} />
         </ScaledCertificate>
         {selected && (
           <span className="bg-studio-blue text-studio-surface absolute end-1.5 top-1.5 flex size-6 items-center justify-center rounded-full">

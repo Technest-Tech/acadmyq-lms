@@ -67,6 +67,7 @@ export function CertificateDocument({ cert, images, dateLabel, lang }: Certifica
   return (
     <PrintedCertificate
       print={cert}
+      verifyUrl={cert.verify_url}
       recipientName={cert.learner_name}
       dateLabel={dateLabel}
       lang={lang}

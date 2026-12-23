@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Lms;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
+use App\Services\Lms\Certificates;
 use App\Support\Audit;
 use App\Support\Lms\CertificateSettings;
 use Illuminate\Http\JsonResponse;
@@ -163,7 +164,8 @@ final class CertificateSettingsController extends Controller
                         'settings' => $row === null ? null : CertificateSettings::present($row),
                     ];
                 }),
-            'defaults' => CertificateSettings::ready($academyId),
+            // The number of a certificate nobody has: the preview's QR code leads to the real page.
+            'defaults' => CertificateSettings::ready($academyId) + ['verify_url' => Certificates::verifyUrl($academyId, 'C-XXXX-XXXX-XXXX')],
             'designs' => CertificateSettings::DESIGNS,
         ]);
     }

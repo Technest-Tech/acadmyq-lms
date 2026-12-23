@@ -55,6 +55,7 @@ const settings = (patch: Partial<CertificateSettings> = {}): CertificateSettings
     name: "Karim School",
     color: "#12836a",
     logo_url: null,
+    verify_url: "https://karim.test/verify/C-XXXX-XXXX-XXXX",
     text: {
       title: { ar: "شهادة إتمام", en: "Certificate of Completion" },
       presentation: { ar: "تُمنح إلى", en: "Awarded to" },

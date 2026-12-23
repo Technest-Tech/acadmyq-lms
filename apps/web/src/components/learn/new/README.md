@@ -43,7 +43,8 @@ About and FAQ are built from `../sections.tsx`, whose pieces hand over to this f
 - **The blog** is a server page, so it picks its drawing on the server, from `fetchLearnSite().look`.
 - **The certificate** is one document, printed as the trainer set it in the studio (`/lms/certificates`):
   the server sends the design, the words and the pictures. Neither look may change it; only the page
-  around it differs.
+  around it differs. Its QR code opens `/verify/{serial}`
+  (`verify.tsx`, public and never indexed).
 
 To redraw one: move its state and requests into `../use-*.ts`, point the classic view at that hook
 with its markup untouched, then write the new view here.

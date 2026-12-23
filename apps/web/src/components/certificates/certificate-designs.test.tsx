@@ -1,8 +1,11 @@
 import { createHash } from "node:crypto";
+import QRCode from "qrcode";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { CertificateContent } from "@/lib/api";
 import { CERTIFICATE_DESIGNS, CertificatePreview, type CertLang } from "./certificate-designs";
+import { PrintedCertificate } from "./printed";
+import { qrOf } from "./qr";
 
 const CONTENT: CertificateContent = {
   academyNameEn: "Noor Academy",
@@ -64,4 +67,39 @@ describe("the management system's designs", () => {
       expect(createHash("sha1").update(pages.join("\n")).digest("hex")).toBe(AS_IT_WAS[number]);
     },
   );
+});
+
+describe("a course's certificate", () => {
+  const printed = (design: number, verifyUrl: string | null) =>
+    renderToStaticMarkup(
+      <PrintedCertificate
+        print={{ design, content: CONTENT }}
+        verifyUrl={verifyUrl}
+        recipientName="سارة أحمد"
+        dateLabel="12 March 2026"
+        lang="ar"
+      />,
+    );
+  const url = "https://courses.karim-academy.com/verify/C-7KLM-3QPR-9TVX";
+  const { path, size } = qrOf(url);
+
+  it.each(CERTIFICATE_DESIGNS.map((d) => [d.key, d.number] as const))("%s carries the code that checks it", (_, number) => {
+    expect(printed(number, url)).toContain(`viewBox="0 0 ${size} ${size}"`);
+    expect(printed(number, url)).toContain(path);
+    expect(printed(number, null)).not.toContain("crispEdges");
+  });
+
+  it("draws every dark module once, inside the light margin", () => {
+    const { modules } = QRCode.create(url, { errorCorrectionLevel: "M" });
+    const drawn = new Set<string>();
+    for (const [, x, y, width] of path.matchAll(/M(\d+) (\d+)h(\d+)v1h-\d+z/g)) {
+      for (let i = 0; i < Number(width); i++) drawn.add(`${Number(x) + i - 3},${Number(y) - 3}`);
+    }
+    const dark = new Set<string>();
+    for (let y = 0; y < modules.size; y++) {
+      for (let x = 0; x < modules.size; x++) if (modules.get(y, x)) dark.add(`${x},${y}`);
+    }
+    expect(size).toBe(modules.size + 6);
+    expect(drawn).toEqual(dark);
+  });
 });

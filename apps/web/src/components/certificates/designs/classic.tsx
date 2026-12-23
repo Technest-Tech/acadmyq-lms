@@ -14,6 +14,7 @@ import {
   metaLine,
   NASKH,
   pick,
+  QrMark,
   SANS,
   SCRIPT,
   SERIF,
@@ -183,21 +184,25 @@ export function DiwanCertificate(props: CertificateRenderProps) {
         )}
 
         {/* Gold ribbon seal: two tails under a scalloped foil disc. */}
-        <svg width={112} height={124} viewBox="0 0 112 124" style={{ display: "block", marginBottom: -18 }} aria-hidden>
-          <defs>
-            <linearGradient id={sealId} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#F6E3A1" />
-              <stop offset="55%" stopColor="#C9A227" />
-              <stop offset="100%" stopColor="#8E6B12" />
-            </linearGradient>
-          </defs>
-          <polygon points="30,62 18,122 36,110 50,124 56,70" fill={accent} />
-          <polygon points="82,62 94,122 76,110 62,124 56,70" fill={shade(accent, -0.25)} />
-          <polygon points={starPoints(56, 52, 50, 43, 24)} fill={`url(#${sealId})`} />
-          <circle cx={56} cy={52} r={36} fill="none" stroke="#8E6B12" strokeWidth={1.5} />
-          <circle cx={56} cy={52} r={31} fill="none" stroke="#FFF4CC" strokeWidth={1} strokeDasharray="2 3" />
-          <polygon points={starPoints(56, 52, 20, 8.5)} fill="#FFF4CC" stroke="#8E6B12" strokeWidth={1.2} />
-        </svg>
+        {props.qr ? (
+          <QrMark qr={props.qr} ring={alpha(accent, 0.35)} />
+        ) : (
+          <svg width={112} height={124} viewBox="0 0 112 124" style={{ display: "block", marginBottom: -18 }} aria-hidden>
+            <defs>
+              <linearGradient id={sealId} x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stopColor="#F6E3A1" />
+                <stop offset="55%" stopColor="#C9A227" />
+                <stop offset="100%" stopColor="#8E6B12" />
+              </linearGradient>
+            </defs>
+            <polygon points="30,62 18,122 36,110 50,124 56,70" fill={accent} />
+            <polygon points="82,62 94,122 76,110 62,124 56,70" fill={shade(accent, -0.25)} />
+            <polygon points={starPoints(56, 52, 50, 43, 24)} fill={`url(#${sealId})`} />
+            <circle cx={56} cy={52} r={36} fill="none" stroke="#8E6B12" strokeWidth={1.5} />
+            <circle cx={56} cy={52} r={31} fill="none" stroke="#FFF4CC" strokeWidth={1} strokeDasharray="2 3" />
+            <polygon points={starPoints(56, 52, 20, 8.5)} fill="#FFF4CC" stroke="#8E6B12" strokeWidth={1.2} />
+          </svg>
+        )}
 
         <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} rule={`1px solid ${ink}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
@@ -325,13 +330,17 @@ export function LaylCertificate(props: CertificateRenderProps) {
           <SignatureBlock value={dateLabel} caption={copy.date} rule={`1px solid ${alpha(gold, 0.8)}`} valueStyle={{ ...sigValue, fontSize: 18 }} captionStyle={sigCaption} />
         )}
 
-        <div style={{ position: "relative", width: 90, height: 90, borderRadius: "50%", background: `radial-gradient(circle at 35% 30%, ${shade(gold, 0.6)}, ${gold} 55%, ${shade(gold, -0.4)})`, boxShadow: "0 6px 18px rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-          <div style={{ position: "absolute", inset: 7, borderRadius: "50%", border: `1.5px solid ${alpha("#000000", 0.22)}` }} />
-          <div style={{ position: "absolute", inset: 12, borderRadius: "50%", border: `1px dashed ${alpha("#FFFFFF", 0.45)}` }} />
-          <div style={{ position: "relative" }}>
-            <StarOctagram size={44} stroke={shade(gold, -0.65)} strokeWidth={1.6} />
+        {props.qr ? (
+          <QrMark qr={props.qr} ring={gold} />
+        ) : (
+          <div style={{ position: "relative", width: 90, height: 90, borderRadius: "50%", background: `radial-gradient(circle at 35% 30%, ${shade(gold, 0.6)}, ${gold} 55%, ${shade(gold, -0.4)})`, boxShadow: "0 6px 18px rgba(0,0,0,0.5)", display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ position: "absolute", inset: 7, borderRadius: "50%", border: `1.5px solid ${alpha("#000000", 0.22)}` }} />
+            <div style={{ position: "absolute", inset: 12, borderRadius: "50%", border: `1px dashed ${alpha("#FFFFFF", 0.45)}` }} />
+            <div style={{ position: "relative" }}>
+              <StarOctagram size={44} stroke={shade(gold, -0.65)} strokeWidth={1.6} />
+            </div>
           </div>
-        </div>
+        )}
 
         <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} plate="#FFFDF6" rule={`1px solid ${alpha(gold, 0.8)}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>

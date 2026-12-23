@@ -7,6 +7,7 @@ const READY: CertificateReady = {
   name: "Karim Physics",
   color: "#12836a",
   logo_url: "https://cdn.test/logo.png",
+  verify_url: null,
   text: {
     title: { ar: "شهادة إتمام", en: "Certificate of Completion" },
     presentation: { ar: "تُمنح إلى", en: "Awarded to" },
