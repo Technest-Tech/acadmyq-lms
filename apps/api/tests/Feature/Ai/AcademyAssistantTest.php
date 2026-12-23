@@ -21,6 +21,7 @@ use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\CreatesAuthUsers;
 use Tests\Concerns\CreatesTenantData;
 use Tests\Concerns\InteractsWithTenancy;
+use Tests\Support\ScriptedClaude;
 
 uses(RefreshDatabase::class, InteractsWithTenancy::class, CreatesTenantData::class, CreatesAuthUsers::class);
 
@@ -30,56 +31,6 @@ uses(RefreshDatabase::class, InteractsWithTenancy::class, CreatesTenantData::cla
  * ({@see ScriptedClaude}): what is under test is everything around the model — who may ask, what a
  * look-up may hand over, the meter and the cap.
  */
-final class ScriptedClaude implements Claude
-{
-    /** @var list<ClaudeReply|Throwable> */
-    public array $script = [];
-
-    /** @var list<array{model: string, system: string, messages: array, tools: array, effort: string}> */
-    public array $calls = [];
-
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort): ClaudeReply
-    {
-        $this->calls[] = compact('model', 'system', 'messages', 'tools', 'effort');
-        $next = array_shift($this->script) ?? throw new RuntimeException('ScriptedClaude ran out of replies.');
-        if ($next instanceof Throwable) {
-            throw $next;
-        }
-
-        return $next;
-    }
-
-    /** The model asks for one look-up. */
-    public function wants(string $tool, array $input = [], string $id = 'call_1'): self
-    {
-        $this->script[] = new ClaudeReply('tool_use', [['type' => 'tool_use', 'id' => $id, 'name' => $tool, 'input' => $input]], '', [['id' => $id, 'name' => $tool, 'input' => $input]], 1000, 100);
-
-        return $this;
-    }
-
-    /** The model answers. */
-    public function says(string $text, int $in = 2000, int $out = 300): self
-    {
-        $this->script[] = new ClaudeReply('end_turn', [['type' => 'text', 'text' => $text]], $text, [], $in, $out);
-
-        return $this;
-    }
-
-    /** What the look-up handed back to the model on call number $n (1-based), decoded. */
-    public function resultSeenOn(int $n): array
-    {
-        $last = end($this->calls[$n - 1]['messages']);
-
-        return ['raw' => $last['content'][0]['content'], 'error' => $last['content'][0]['isError'], 'data' => json_decode($last['content'][0]['content'], true)];
-    }
-
-    /** @return list<string> the look-ups offered on the first call */
-    public function offered(): array
-    {
-        return array_column($this->calls[0]['tools'], 'name');
-    }
-}
-
 beforeEach(function () {
     Carbon::setTestNow('2026-11-10 13:00:00');
     $this->seed(DemoAcademySeeder::class);

@@ -6,9 +6,8 @@ import { client as plain, company, due, dues, payment, ticket } from "../testing
 import { quietDay } from "../testing-answers";
 import { InScope, openPanel } from "../testing-panel";
 import { AssistantScreen } from "./assistant-screen";
-import { clientOf, questionOf } from "./questions";
 
-// «المساعد»: answers read off the panel's own data, by the words of the question.
+// «المساعد»: ready answers read off the panel's own data, and typed questions answered by Claude.
 
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => {
@@ -19,9 +18,11 @@ vi.mock("next/navigation", () => {
 vi.mock("@/lib/api", async (actual) => (await import("../testing")).offline(await actual<typeof import("@/lib/api")>()));
 vi.mock("@/lib/sales-api", async (actual) => (await import("../testing")).offline(await actual<typeof import("@/lib/sales-api")>()));
 vi.mock("@/lib/company-api", async (actual) => (await import("../testing")).offline(await actual<typeof import("@/lib/company-api")>()));
+vi.mock("@/lib/assistant-api", async (actual) => (await import("../testing")).offline(await actual<typeof import("@/lib/assistant-api")>()));
 vi.mock("@/lib/support-api", async (actual) => (await import("../testing")).offline(await actual<typeof import("@/lib/support-api")>()));
 
 import * as api from "@/lib/api";
+import { askPlatformAssistant } from "@/lib/assistant-api";
 import { getCompany } from "@/lib/company-api";
 import { getSupportInbox } from "@/lib/support-api";
 
@@ -74,17 +75,40 @@ it("answers each of its questions from the panel's own numbers", async () => {
   expect((within(screen.getByTestId("drafts")).getByRole("textbox") as HTMLTextAreaElement).value).toContain("1,000 ج.م");
 });
 
-it("reads a question by its words, and a client by its name", async () => {
+it("sends a typed question to Claude, and what follows in the same conversation", async () => {
+  vi.mocked(askPlatformAssistant)
+    .mockResolvedValueOnce({ status: "answered", answer: "عميل واحد.\nأكاديمية النور", conversation_id: "c1" })
+    .mockResolvedValueOnce({ status: "answered", answer: "عليه 1,000 ج.م", conversation_id: "c1" });
   openPanel(<AssistantScreen />);
-  await waitFor(() => expect(answer()).toHaveTextContent("أكاديمية النور • تحصيل 1,000 ج.م"));
-  await ask("حصلنا كام الشهر ده؟");
-  await waitFor(() => expect(answer()).toHaveTextContent("تحصيل ديسمبر 9,000 ج.م"));
-  await ask("اخبار اكاديمية النور ايه");
-  expect(answer()).toHaveTextContent("أكاديمية النور: نشط، عليه 1,000 ج.م");
-  await userEvent.click(screen.getByTestId("assistant-open"));
-  expect(nav.push).toHaveBeenLastCalledWith("/admin/clients/q");
-  await ask("الجو عامل ايه");
-  expect(answer()).toHaveTextContent(text.unknown);
+  await ask("عندي كام عميل؟");
+  await waitFor(() => expect(screen.getByTestId("assistant-turn")).toHaveTextContent("أكاديمية النور"));
+  expect(screen.queryByTestId("assistant-answer")).toBeNull();
+  await ask("عليه كام؟");
+  await waitFor(() => expect(screen.getAllByTestId("assistant-turn")[1]).toHaveTextContent("عليه 1,000 ج.م"));
+  expect(vi.mocked(askPlatformAssistant).mock.calls).toEqual([
+    ["عندي كام عميل؟", null],
+    ["عليه كام؟", "c1"],
+  ]);
+  // A new chat starts from nothing.
+  await userEvent.click(screen.getByTestId("assistant-new"));
+  expect(screen.queryByTestId("assistant-thread")).toBeNull();
+});
+
+it("says why there is no answer, and asks again on request", async () => {
+  vi.mocked(askPlatformAssistant)
+    .mockResolvedValueOnce({ status: "capped", answer: null, conversation_id: "c1" })
+    .mockRejectedValueOnce(new api.ApiError(429, "slow down"))
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ status: "answered", answer: "تمام", conversation_id: "c1" });
+  openPanel(<AssistantScreen />);
+  const said = [text.note.capped, text.note.rateLimited, text.note.failed];
+  for (const [i, words] of said.entries()) {
+    await ask(`سؤال ${i}`);
+    await waitFor(() => expect(screen.getAllByTestId("assistant-turn")[i]).toHaveTextContent(words));
+  }
+  await userEvent.click(screen.getByTestId("assistant-retry"));
+  await waitFor(() => expect(screen.getAllByTestId("assistant-turn")[3]).toHaveTextContent("تمام"));
+  expect(askPlatformAssistant).toHaveBeenLastCalledWith("سؤال 2", "c1");
 });
 
 it("keeps to the scope that was chosen", async () => {
@@ -95,12 +119,4 @@ it("keeps to the scope that was chosen", async () => {
   );
   await userEvent.click(await screen.findByTestId("ask-dues"));
   await waitFor(() => expect(answer()).toHaveTextContent(text.noDues));
-});
-
-it("tells the questions apart", () => {
-  const asked = ["جهّز رسالة تذكير بالمستحقات", "مين متأخر في الدفع", "عايز أشوف الأولويات", "كام تذكرة دعم", "أعلى خدمة في الربح", "إيراد الشهر", "who owes money?", "كلام"];
-  expect(asked.map(questionOf)).toEqual(["reminders", "dues", "priorities", "tickets", "best", "month", "dues", null]);
-  const clients = [client("a", { name: "أكاديمية النور" }), client("b", { name: "أكاديمية النور الجديدة" })];
-  expect(clientOf("ايه أخبار اكاديميه النور الجديده", clients)?.id).toBe("b");
-  expect(clientOf("مين متأخر", clients)).toBeNull();
 });

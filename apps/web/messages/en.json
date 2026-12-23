@@ -17729,9 +17729,18 @@
     "assistant": {
       "title": "Management assistant",
       "fromPanel": "From the panel’s data",
-      "about": "Answers from the panel’s data, by the words in the question. No AI model is asked and no message is sent.",
-      "placeholder": "Ask about collections or support…",
+      "about": "Ask in your own words; the answer comes from the panel’s data: clients, dues, support and sales. It only reads: it sends and changes nothing. It can be wrong, so check the numbers that matter before you act.",
+      "placeholder": "Type your question…",
       "send": "Ask",
+      "thinking": "Looking through the panel’s data…",
+      "newChat": "New chat",
+      "retry": "Try again",
+      "note": {
+        "capped": "The assistant has reached its monthly cost limit. It is back on the first of next month.",
+        "rateLimited": "Too many questions in a short time. Wait a minute and try again.",
+        "refused": "The assistant cannot answer this question. Try wording it differently.",
+        "failed": "Could not answer right now."
+      },
       "ask": {
         "priorities": "What matters most today?",
         "dues": "Who owes money?",
@@ -17742,26 +17751,19 @@
       },
       "records": "Show the records",
       "showDrafts": "Show the drafts",
-      "openClient": "Open the client’s file",
       "more": "and {n} more",
       "unread": "Could not load the data. Refresh the page and ask again.",
-      "unknown": "Try one of the suggested questions, or type a client’s name.",
       "work": "{count, plural, one {1 task, {urgent} urgent.} other {{n} tasks, {urgent} urgent.}}",
       "noWork": "Nothing is waiting now.",
       "dues": "{count, plural, one {1 account is late, {amount} in all:} other {{n} accounts are late, {amount} in all:}}",
       "noDues": "Nothing is late.",
       "best": "{service} • an estimated surplus of {amount} before the company’s shared costs.",
       "noIncome": "No service payments were recorded in {month}.",
-      "month": "Collected in {month}: {income}. Costs and expenses: {costs}. Estimated surplus: {net}.",
       "trials": "{count, plural, one {1 trial account was never signed in to:} other {{n} trial accounts were never signed in to:}}",
       "noTrials": "Every trial account has been signed in to.",
       "tickets": "{count, plural, one {1 open request, {urgent} urgent:} other {{n} open requests, {urgent} urgent:}}",
       "noTickets": "No support requests are waiting.",
-      "reminders": "{count, plural, one {1 draft can be prepared, for review only.} other {{n} drafts can be prepared, for review only.}}",
-      "clientOwes": "owes {amount}",
-      "clientClear": "nothing late",
-      "clientEnds": "the period ends on {day}",
-      "clientLast": "last sign-in: {when}"
+      "reminders": "{count, plural, one {1 draft can be prepared, for review only.} other {{n} drafts can be prepared, for review only.}}"
     }
   }
 }

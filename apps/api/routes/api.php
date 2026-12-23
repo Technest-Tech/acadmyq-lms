@@ -40,6 +40,7 @@ use App\Http\Controllers\Admin\Finance\SubmissionController as FinanceSubmission
 use App\Http\Controllers\Admin\HelpVideoController;
 use App\Http\Controllers\Admin\LmsOversightController;
 use App\Http\Controllers\Admin\PlanController;
+use App\Http\Controllers\Admin\PlatformAssistantController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\SalesLeadController;
 use App\Http\Controllers\Admin\SettingsController;
@@ -880,6 +881,8 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // what each client costs to run, tasks written by hand, what was put off or handed over, and the
     // how-to notes. One read; every write answers with it. See App\Services\CompanyDesk.
     Route::get('/admin/company', [CompanyController::class, 'show']);
+    // The panel's own assistant: Claude reading these same pages for the Super Admin. Read only.
+    Route::post('/admin/assistant/ask', PlatformAssistantController::class)->middleware('throttle:20,1');
     Route::get('/admin/company/rates', [ExchangeRateController::class, 'platform']);
     Route::post('/admin/company/members', [CompanyController::class, 'storeMember']);
     Route::patch('/admin/company/members/{id}', [CompanyController::class, 'updateMember'])->whereUuid('id');

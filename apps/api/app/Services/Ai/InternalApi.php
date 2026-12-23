@@ -25,7 +25,7 @@ use Throwable;
  * controller does for the person — its capability Gate, a teacher's row filter, a hidden price —
  * holds for the assistant too. The route's own gates are applied here as the router would:
  *
- *   • only GET, only routes of the signed-in panel (`auth:sanctum` + `tenant.context`), never /admin;
+ *   • only GET, only routes of the signed-in panel (`auth:sanctum` + `tenant.context`); /admin only through platform();
  *   • `entitled:*` and `can:*` are checked; a middleware this class does not know refuses the call
  *     (fail closed), so a new kind of gate can never be walked around by asking the assistant.
  *
@@ -45,7 +45,36 @@ final class InternalApi
      */
     public function get(string $path, array $query = []): array
     {
-        if (! str_starts_with($path, '/') || str_starts_with($path, '/admin') || str_contains($path, '..')) {
+        if (str_starts_with($path, '/admin')) {
+            return ['status' => 404, 'data' => null];
+        }
+
+        return $this->read($path, $query);
+    }
+
+    /**
+     * The same reader for the platform's own pages (/admin/…), for a signed-in Super Admin only
+     * ({@see PlatformAssistant}). Each controller's Gate still applies.
+     *
+     * @param  array<string, mixed>  $query
+     * @return array{status: int, data: mixed}
+     */
+    public function platform(string $path, array $query = []): array
+    {
+        if (! str_starts_with($path, '/admin/') || ! app()->bound(AuthContext::class) || app(AuthContext::class)->role !== 'SUPER_ADMIN') {
+            return ['status' => 403, 'data' => null];
+        }
+
+        return $this->read($path, $query);
+    }
+
+    /**
+     * @param  array<string, mixed>  $query
+     * @return array{status: int, data: mixed}
+     */
+    private function read(string $path, array $query): array
+    {
+        if (! str_starts_with($path, '/') || str_contains($path, '..')) {
             return ['status' => 404, 'data' => null];
         }
 

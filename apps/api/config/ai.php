@@ -51,6 +51,15 @@ return [
      */
     'downgrade_at' => 0.8,
 
+    /**
+     * The platform's own assistant (Super Admin → المساعد). It answers us, not a client, so it has
+     * its own model and its own monthly cap and is charged to nobody.
+     */
+    'platform' => [
+        'model' => env('AI_PLATFORM_MODEL', 'claude-haiku-5-5'),
+        'monthly_cap_cents' => (int) env('AI_PLATFORM_MONTHLY_CAP_CENTS', 500),
+    ],
+
     'assistant' => [
         /** How hard the model thinks: low | medium | high. Lower is cheaper and faster. */
         'effort' => env('AI_ASSISTANT_EFFORT', 'low'),

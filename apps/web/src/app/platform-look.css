@@ -1110,6 +1110,9 @@ html[dir="ltr"] .pf-flip {
   max-height: 36dvh;
   overflow: auto;
 }
+.pf-messages.pf-chat {
+  max-height: 56dvh;
+}
 .pf-messages > div {
   display: grid;
   gap: 4px;

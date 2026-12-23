@@ -110,6 +110,21 @@ export function saveClientAi(
   });
 }
 
+// ── Super Admin: his own assistant, about the company ─────────────────────────
+
+export interface PlatformAskResult {
+  status: Exclude<AskStatus, "rate_limited">;
+  answer: string | null;
+  conversation_id: string;
+}
+
+export function askPlatformAssistant(question: string, conversationId: string | null): Promise<PlatformAskResult> {
+  return apiFetch<PlatformAskResult>("/api/admin/assistant/ask", {
+    method: "POST",
+    body: JSON.stringify({ question, conversation_id: conversationId }),
+  });
+}
+
 /** Millionths of a dollar as "$1.23"; under ten cents keeps three decimals so a real cost never reads as zero. */
 export function formatUsdMicros(micros: number): string {
   const dollars = micros / 1_000_000;
