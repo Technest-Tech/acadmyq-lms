@@ -2,7 +2,7 @@ import type { MetadataRoute } from "next";
 import { absoluteUrl, ROUTES } from "@/content/marketing";
 
 /**
- * The marketing sitemap — the six public pages, and nothing else.
+ * The marketing sitemap — the seven public pages, and nothing else.
  *
  * Deliberately not generated from the route tree: everything under `(app)` is behind a login and
  * every `/learn/[academy]` page belongs to a client's own site on their own host, so neither has
@@ -27,6 +27,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: now,
       changeFrequency: "monthly",
       priority: 0.9,
+    },
+    {
+      url: absoluteUrl(ROUTES.templates),
+      lastModified: now,
+      changeFrequency: "monthly",
+      priority: 0.8,
     },
     {
       url: absoluteUrl(ROUTES.contact),

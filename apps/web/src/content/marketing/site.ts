@@ -13,6 +13,7 @@ export const ROUTES = {
   home: "/",
   coursePlatform: "/course-platform",
   academyManagement: "/academy-management",
+  templates: "/templates",
   contact: "/contact",
   privacy: "/privacy",
   terms: "/terms",

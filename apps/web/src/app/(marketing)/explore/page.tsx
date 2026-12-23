@@ -8,7 +8,7 @@ export default async function Explore() {
     redirect("/contact?intent=trial");
   const { locale } = await marketing();
   return (
-    <section className="aq-hero py-12">
+    <section className="v3-frame v3-form">
       <AcademyPreview ar={locale === "ar"} />
     </section>
   );

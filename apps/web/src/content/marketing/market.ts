@@ -69,3 +69,23 @@ export function money(minor: number, locale: string, m = market) {
     maximumFractionDigits: Math.log10(m.scale),
   }).format(minor / m.scale);
 }
+/** An amount and its currency mark apart, for a page that sets the number large and the mark
+ * small beside it. The mark is the locale's own ("ج.م" / "EGP"), never typed into a page. */
+export function moneyParts(minor: number, locale: string, m = market) {
+  const parts = new Intl.NumberFormat(locale + "-" + m.country, {
+    style: "currency",
+    currency: m.currency,
+    numberingSystem: "latn",
+    minimumFractionDigits: 0,
+    maximumFractionDigits: Math.log10(m.scale),
+  }).formatToParts(minor / m.scale);
+  return {
+    amount: parts
+      .filter((p) => !["currency", "literal"].includes(p.type))
+      .map((p) => p.value)
+      .join(""),
+    currency: (
+      parts.find((p) => p.type === "currency")?.value ?? m.currency
+    ).replace(/\.$/, ""),
+  };
+}
