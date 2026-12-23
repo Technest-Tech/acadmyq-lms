@@ -6,71 +6,52 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { clientTabHref } from "@/components/clients/client-summary";
-import { AdminRequestView, LogRequestModal } from "@/components/support/support-inbox";
 import { getClientActivity, type ClientActivityRow } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
-import { SUPPORT_OPEN, type SupportStatus } from "@/lib/support-api";
 import { formatRelativeTime } from "@/lib/time";
 import { longDay, moneyText } from "../format";
-import { PfBadge, PfEmpty, PfPanel, PfTag, type Tone } from "../parts";
+import { PfBadge, PfEmpty, PfPanel, PfTag } from "../parts";
 import { usePlatformData } from "../platform-data";
+import { NewTicketDialog } from "../support/new-ticket";
+import { TicketDrawer } from "../support/ticket-drawer";
+import { isOpen, PRIORITY_TONE, TICKET_TONE } from "../support/tickets";
 import { PfTable, type PfColumn } from "../table";
 import type { SupportRequestRow } from "../types";
 import { useClientFile } from "./context";
 
-const TICKET_TONE: Record<SupportStatus, Tone> = { NEW: "blue", IN_PROGRESS: "orange", WAITING: "violet", DONE: "green", REJECTED: "gray", CANCELLED: "gray" };
-
 /** «الدعم والنشاط»: what the client asked for, and what we did to its account. */
 export function SupportTab({ open }: { open: string | null }) {
   const router = useRouter();
-  const { id } = useClientFile();
-  const [logging, setLogging] = useState(false);
+  const { id, data, reload } = useClientFile();
+  const [adding, setAdding] = useState(false);
   const here = clientTabHref(id, "support");
 
-  if (open !== null) {
-    return (
-      <div data-testid="client-ticket">
-        <AdminRequestView id={open} inClientPage onBack={() => router.push(here, { scroll: false })} />
-      </div>
-    );
-  }
   return (
     <div className="pf-pile" data-testid="client-support">
-      <Tickets onNew={() => setLogging(true)} />
+      <Tickets onNew={() => setAdding(true)} />
       <Activity />
-      <LogDialog open={logging} onClose={() => setLogging(false)} />
+      {open !== null && <TicketDrawer key={open} id={open} inFile onClose={() => router.push(here, { scroll: false })} onSaved={reload} />}
+      {adding && (
+        <NewTicketDialog
+          client={{ id, name: data.client.name }}
+          onClose={() => setAdding(false)}
+          onAdded={reload}
+        />
+      )}
     </div>
   );
 }
-
-function LogDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { id, data, reload } = useClientFile();
-  return (
-    <LogRequestModal
-      open={open}
-      academyId={id}
-      academyName={data.client.name}
-      onClose={onClose}
-      onLogged={() => {
-        onClose();
-        reload();
-      }}
-    />
-  );
-}
-
-const waiting = (ticket: SupportRequestRow) => SUPPORT_OPEN.includes(ticket.status);
 
 function Tickets({ onNew }: { onNew: () => void }) {
   const t = useTranslations("platform.file.support");
   const tFile = useTranslations("platform.file");
   const tKind = useTranslations("support.kind");
-  const tStatus = useTranslations("adminSupport.status");
+  const tSupport = useTranslations("platform.support");
   const locale = useLocale();
   const { id, tickets } = useClientFile();
   // What is still waiting first, then the latest to move.
   const rows = useMemo(
-    () => [...(tickets ?? [])].sort((a, b) => Number(waiting(b)) - Number(waiting(a)) || b.lastActivityAt.localeCompare(a.lastActivityAt)),
+    () => [...(tickets ?? [])].sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || b.lastActivityAt.localeCompare(a.lastActivityAt)),
     [tickets],
   );
   const ticketHref = (row: SupportRequestRow) => `${clientTabHref(id, "support")}&r=${row.id}`;
@@ -85,15 +66,15 @@ function Tickets({ onNew }: { onNew: () => void }) {
           {row.unread && (
             <>
               {" "}
-              <PfTag tone="blue">{t("unread")}</PfTag>
+              <PfTag tone="blue">{tSupport("unread")}</PfTag>
             </>
           )}
         </>
       ),
     },
     { key: "kind", label: t("kind"), cell: (row) => tKind(row.kind) },
-    { key: "priority", label: t("priority"), cell: (row) => <PfTag tone={row.priority === "URGENT" ? "red" : "gray"}>{t(`priorities.${row.priority}`)}</PfTag> },
-    { key: "status", label: t("status"), cell: (row) => <PfTag tone={TICKET_TONE[row.status]}>{tStatus(row.status)}</PfTag> },
+    { key: "priority", label: t("priority"), cell: (row) => <PfTag tone={PRIORITY_TONE[row.priority]}>{tSupport(`priority.${row.priority}`)}</PfTag> },
+    { key: "status", label: t("status"), cell: (row) => <PfTag tone={TICKET_TONE[row.status]}>{tSupport(`status.${row.status}`)}</PfTag> },
     { key: "moved", label: t("moved"), cell: (row) => formatRelativeTime(row.lastActivityAt, locale) },
   ];
   return (

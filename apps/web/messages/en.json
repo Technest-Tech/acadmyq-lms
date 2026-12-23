@@ -16815,6 +16815,127 @@
         "step2": "2. Go to Settings, Linked devices, Link a device.",
         "step3": "3. Scan this code."
       }
+    },
+    "support": {
+      "tab": {
+        "tickets": "Support tickets",
+        "help": "Help centre"
+      },
+      "newTicket": "New ticket",
+      "search": "Search by client or subject",
+      "allKinds": "All kinds",
+      "kind": "Kind",
+      "state": {
+        "all": "All states",
+        "unread": "Needs your reply",
+        "open": "Open",
+        "NEW": "New",
+        "IN_PROGRESS": "In progress",
+        "WAITING": "Waiting on client",
+        "DONE": "Solved",
+        "REJECTED": "Declined",
+        "CANCELLED": "Withdrawn by client"
+      },
+      "status": {
+        "NEW": "New",
+        "IN_PROGRESS": "In progress",
+        "WAITING": "Waiting on client",
+        "DONE": "Solved",
+        "REJECTED": "Declined",
+        "CANCELLED": "Withdrawn by client"
+      },
+      "priority": {
+        "NORMAL": "Normal",
+        "URGENT": "Urgent"
+      },
+      "column": {
+        "number": "No.",
+        "subject": "Subject",
+        "client": "Client",
+        "priority": "Priority",
+        "status": "Status",
+        "owner": "Owner"
+      },
+      "unread": "New message",
+      "none": "No support requests yet",
+      "failed": "Could not load the support requests.",
+      "ticket": "Support ticket",
+      "ticketNumber": "Ticket #{n}",
+      "gone": "This ticket was not found. It may have gone with its client.",
+      "clientFile": "Client file",
+      "client": "Client",
+      "team": "Support",
+      "internal": "Internal note",
+      "statusOf": "Request status",
+      "reply": "Reply",
+      "note": "Internal note",
+      "replyHint": "The client reads it on their support page",
+      "noteHint": "Stays here, the client never sees it",
+      "internalOnly": "Internal note only",
+      "save": "Save update",
+      "saved": "Update saved",
+      "nothing": "Nothing to save. Write a reply or change the status.",
+      "needsWords": {
+        "WAITING": "Tell the client what you are waiting for.",
+        "REJECTED": "Tell the client why it was declined."
+      },
+      "needsPublic": "This status needs a reply the client can read. Untick “Internal note only” or pick another status.",
+      "new": {
+        "title": "New support request",
+        "shows": "The client sees it on their support page.",
+        "pick": "Choose the client",
+        "subject": "Subject",
+        "details": "Details",
+        "doneHint": "Pick “Solved” to record work that is already done.",
+        "do": "Add",
+        "done": "Request added for {name}"
+      },
+      "guides": {
+        "title": "How we do things",
+        "add": "Add a guide",
+        "edit": "Edit guide",
+        "remove": "Delete guide",
+        "removeTitle": "Delete this guide?",
+        "name": "Task",
+        "body": "How it is done",
+        "save": "Save",
+        "ready": {
+          "activate": {
+            "title": "Start a new subscription",
+            "body": "Open the client, then “Subscription and account”. Check the payment, press “Start subscription” and complete its details."
+          },
+          "video": {
+            "title": "Upload a video lesson",
+            "body": "Check the space left under “Services and links” in the client’s file, then enter their platform, open the course and add a video lesson."
+          },
+          "whatsapp": {
+            "title": "Link a WhatsApp number",
+            "body": "In the client’s file, under “Services and links”, choose “Reconnect”, scan the code with the client’s phone, then check “Connection”."
+          }
+        }
+      },
+      "videos": {
+        "title": "Help videos",
+        "recorded": "Videos ready",
+        "hint": "They play inside the clients’ own help. A place with no video says it is being recorded, with the written steps.",
+        "search": "Search the videos",
+        "allPages": "All pages",
+        "allStates": "All states",
+        "missing": "Not recorded",
+        "ready": "Ready",
+        "uploaded": "Uploaded",
+        "linked": "Link",
+        "what": "Video",
+        "page": "Page",
+        "state": "Status",
+        "tour": "Page tour",
+        "file": "File",
+        "url": "Link",
+        "steps": "What to record",
+        "addLink": "Add a link",
+        "uploading": "Uploading…",
+        "removeExplain": "“{title}” goes back to “being recorded” for clients, with its written steps."
+      }
     }
   }
 }

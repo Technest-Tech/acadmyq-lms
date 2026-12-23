@@ -1099,6 +1099,64 @@ html[dir="ltr"] .pf-flip {
   margin-inline-start: auto;
 }
 
+/* ── What was said on a ticket, and the guides that fold ─────────────────────────────────── */
+
+.pf-messages {
+  display: grid;
+  gap: 7px;
+  max-height: 36dvh;
+  overflow: auto;
+}
+.pf-messages > div {
+  display: grid;
+  gap: 4px;
+  padding: 13px 15px;
+  border-radius: 10px;
+  background: var(--pf-explain);
+  color: var(--pf-explain-ink);
+  font-size: 13px;
+  line-height: 1.9;
+  overflow-wrap: anywhere;
+}
+.pf-messages > div > span {
+  white-space: pre-wrap;
+}
+.pf-messages > .pf-internal {
+  background: var(--pf-orange);
+  color: var(--pf-orange-ink);
+}
+.pf-messages > div > small {
+  color: var(--pf-blue-ink);
+}
+.pf-messages > .pf-internal > small {
+  color: inherit;
+}
+.pf-guides details {
+  padding: 15px;
+  border-top: 1px solid var(--pf-line);
+}
+.pf-guides details:first-child {
+  border-top: 0;
+}
+.pf-guides summary {
+  cursor: pointer;
+}
+.pf-guides details > p {
+  margin-top: 13px;
+  padding: 13px 15px;
+  border-radius: 10px;
+  background: var(--pf-explain);
+  color: var(--pf-explain-ink);
+  font-size: 13px;
+  line-height: 1.9;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pf-numbered {
+  padding-inline-start: 34px;
+  list-style: decimal;
+}
+
 /* ── Lists: the tools over a table, the table, its pages ──────────────────────────────────── */
 
 .pf-tools,

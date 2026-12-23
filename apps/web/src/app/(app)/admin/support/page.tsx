@@ -1,13 +1,14 @@
-import { AdminSupportScreen } from "./screen";
+import { Suspense } from "react";
+import { PlatformOnly } from "@/components/platform/only";
+import { SupportScreen } from "@/components/platform/support/support-screen";
 
-/**
- * Super Admin → Client requests: every client's problems and change requests in one inbox — review,
- * accept or decline, reply, or log work done for a client. Gated client-side (platform.manage) and
- * server-side (every /api/admin/support route). `?r=<id>` opens on that request; the key makes a second
- * such link open its own request while the page is already on screen.
- */
-export default async function AdminSupportPage({ searchParams }: { searchParams: Promise<{ r?: string | string[] }> }) {
-  const { r } = await searchParams;
-
-  return <AdminSupportScreen key={String(r ?? "")} />;
+/** Super Admin → الدعم الفني: what clients ask for (`?r=<id>` opens one), the office's guides and the help videos. */
+export default function AdminSupportPage() {
+  return (
+    <PlatformOnly permission="platform.manage">
+      <Suspense fallback={null}>
+        <SupportScreen />
+      </Suspense>
+    </PlatformOnly>
+  );
 }

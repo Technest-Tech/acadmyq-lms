@@ -12,7 +12,6 @@ import {
   subdomainUrl,
 } from "@/components/clients/client-summary";
 import { waLink } from "@/components/finance/account-format";
-import { LogRequestModal } from "@/components/support/support-inbox";
 import { formatNumber } from "@/lib/money";
 import { SUPPORT_OPEN } from "@/lib/support-api";
 import { DraftsDialog, useDrafts, type Draft } from "../drafts-dialog";
@@ -21,6 +20,7 @@ import { PfDetail, PfMetric, PfMore, PfPanel, PfSoon, PfTag } from "../parts";
 import { useCycleText, useLastLogin } from "../person";
 import { usePlatformData } from "../platform-data";
 import { stepOf, useSubscriptionActions } from "../subscription-actions";
+import { NewTicketDialog } from "../support/new-ticket";
 import { buildWork, sumMoney } from "../work";
 import { useWorkActions } from "../work-actions";
 import { WorkRow } from "../work-row";
@@ -146,16 +146,7 @@ function UseLine() {
       </section>
       {dialogs}
       {drafts !== null && <DraftsDialog drafts={drafts} title={t("message")} onClose={() => setDrafts(null)} />}
-      <LogRequestModal
-        open={logging}
-        academyId={id}
-        academyName={client.name}
-        onClose={() => setLogging(false)}
-        onLogged={() => {
-          setLogging(false);
-          reload();
-        }}
-      />
+      {logging && <NewTicketDialog client={{ id, name: client.name }} onClose={() => setLogging(false)} onAdded={reload} />}
     </>
   );
 }
