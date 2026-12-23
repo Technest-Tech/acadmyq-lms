@@ -22,11 +22,13 @@ import { formatNumber } from "@/lib/money";
 import { clientRows, inPeriodTab } from "./clients";
 import { dayText, moneyParts, moneyText, smoothPath } from "./format";
 import { PageHead } from "./page-head";
-import { PfBadge, PfSelect, PfSoon } from "./parts";
+import { PfBadge, PfSelect } from "./parts";
 import { deskToday, usePlatformData, type SourceKey } from "./platform-data";
 import { belongsTo, SERVICE_SCOPES, type ServiceScope } from "./scope";
 import { buildWork, clientsIn, collected, deptsOf, duesIn, filterWork, sumMoney, type WorkDept } from "./work";
+import { useTeam } from "./use-team";
 import { useWorkActions } from "./work-actions";
+import { NewTaskDialog } from "./work-dialogs";
 import { WorkRow } from "./work-row";
 
 /** How many tasks the list opens on, as in the design. */
@@ -72,7 +74,7 @@ export function TodayScreen() {
             <Link href="/admin/assistant" className="pf-ask">
               <Sparkles size={20} aria-hidden />
               {t("today.ask")}
-              <PfSoon className="pf-tag pf-violet" />
+              <ArrowLeft size={16} className="pf-flip" aria-hidden />
             </Link>
           </div>
         </div>
@@ -138,12 +140,21 @@ function Stats() {
 function WorkQueue() {
   const t = useTranslations("platform");
   const locale = useLocale();
-  const { work, settled, filter, setFilter } = usePlatformData();
+  const { work, later: putOff, settled, filter, setFilter } = usePlatformData();
   const { act, manage } = useWorkActions();
+  const team = useTeam();
   const [later, setLater] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [all, setAll] = useState(false);
-  const list = filterWork(work, filter);
-  const depts = deptsOf(work, filter.dept);
+  // Somebody who works alone has no "mine": a filter left on when team mode was put out must not hide work.
+  const asked = { ...filter, mineOnly: filter.mineOnly && team.on };
+  const source = later ? putOff : work;
+  const list = filterWork(source, later ? { ...asked, urgentOnly: false, mineOnly: false } : asked);
+  const depts = deptsOf(source, filter.dept);
+  const pick = (next: { later?: boolean; urgentOnly?: boolean; mineOnly?: boolean }) => {
+    setLater(next.later === true);
+    setFilter((f) => ({ ...f, urgentOnly: next.urgentOnly === true, mineOnly: next.mineOnly === true }));
+  };
   const shown = all ? list : list.slice(0, FIRST_ROWS);
 
   const tab = (label: string, on: boolean, pick: () => void, key: string) => (
@@ -157,23 +168,23 @@ function WorkQueue() {
       <div className="pf-panel-head">
         <h2>
           {t("work.list")}
-          {!later && settled && (
+          {settled && (
             <span className="pf-num" data-testid="work-count">
               {formatNumber(list.length, locale)}
             </span>
           )}
         </h2>
-        <button type="button" className="pf-btn" disabled title={t("work.newSoon")}>
+        <button type="button" className="pf-btn" onClick={() => setAdding(true)} data-testid="new-task-open">
           <Plus size={17} aria-hidden />
           {t("work.new")}
-          <PfSoon className="pf-tag pf-gray" />
         </button>
       </div>
       <div className="pf-sort">
         <div role="group" aria-label={t("work.show")}>
-          {tab(t("work.all"), !later && !filter.urgentOnly, () => (setLater(false), setFilter((f) => ({ ...f, urgentOnly: false }))), "all")}
-          {tab(t("work.urgentOnly"), !later && filter.urgentOnly, () => (setLater(false), setFilter((f) => ({ ...f, urgentOnly: true }))), "urgent")}
-          {tab(t("work.later"), later, () => setLater(true), "later")}
+          {tab(t("work.all"), !later && !asked.urgentOnly && !asked.mineOnly, () => pick({}), "all")}
+          {tab(t("work.urgentOnly"), !later && asked.urgentOnly, () => pick({ urgentOnly: true }), "urgent")}
+          {tab(t("work.later"), later, () => pick({ later: true }), "later")}
+          {team.on && tab(t("work.mine"), !later && asked.mineOnly, () => pick({ mineOnly: true }), "mine")}
         </div>
         <PfSelect
           aria-label={t("work.deptLabel")}
@@ -190,13 +201,7 @@ function WorkQueue() {
         </PfSelect>
       </div>
 
-      {later ? (
-        <div className="pf-empty" data-testid="later-soon">
-          <Inbox aria-hidden />
-          <strong>{t("soon")}</strong>
-          {t("work.laterSoon")}
-        </div>
-      ) : list.length === 0 ? (
+      {list.length === 0 ? (
         <div className="pf-empty" data-testid="work-empty">
           <Inbox aria-hidden />
           <strong>{t(settled ? "work.none" : "loading")}</strong>
@@ -204,12 +209,13 @@ function WorkQueue() {
       ) : (
         shown.map((item) => <WorkRow key={item.id} item={item} onAct={act} onManage={manage} />)
       )}
-      {!later && list.length > FIRST_ROWS && (
+      {list.length > FIRST_ROWS && (
         <button type="button" className="pf-expand" aria-expanded={all} onClick={() => setAll((open) => !open)} data-testid="work-expand">
           {all ? t("work.less") : t("work.more", { n: formatNumber(list.length, locale) })}
           <ChevronDown size={16} style={{ transform: all ? "rotate(180deg)" : undefined }} aria-hidden />
         </button>
       )}
+      {adding && <NewTaskDialog onClose={() => setAdding(false)} />}
     </section>
   );
 }

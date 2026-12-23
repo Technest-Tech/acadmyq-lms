@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, CheckCheck, ChevronsUpDown, Clock3, Layers, PanelRight, Search, Sparkles, UserRoundPlus, X } from "lucide-react";
+import { Bell, CheckCheck, ChevronsUpDown, Clock3, Layers, PanelRight, Search, Sparkles, Undo2, UserRoundPlus, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -10,19 +10,23 @@ import { ChangePasswordModal } from "@/components/change-password-modal";
 import { clientTabHref, initials } from "@/components/clients/client-summary";
 import { ClientPaymentModal } from "@/components/finance/client-payment-modal";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { markWork } from "@/lib/company-api";
 import { applyWorkspaceTheme, clearWorkspaceTheme, rememberWorkspace } from "@/lib/branding";
 import { formatNumber } from "@/lib/money";
 import { roleLabel } from "@/lib/roles";
 import { AccountDialog } from "./account-dialog";
 import { Finder } from "./finder";
 import { isClientFile, locate, SECTION_GROUPS, sectionsFor, type VisibleSection } from "./nav";
-import { PfDialog, PfSelect, PfSoon } from "./parts";
+import { dayText } from "./format";
+import { PfDetail, PfDialog, PfSelect } from "./parts";
 import { PlatformDataProvider, usePlatformData } from "./platform-data";
 import { ProofReview } from "./proof-review";
 import { homeScope, SCOPES, type Scope } from "./scope";
 import { applyStartScreen } from "./start-screen";
+import { useTeam } from "./use-team";
 import type { WorkItem } from "./work";
 import { useWorkActions, WorkActionsContext, type WorkActions } from "./work-actions";
+import { AssignDialog, FinishDialog, PostponeDialog } from "./work-dialogs";
 import { useWorkText, WorkRow } from "./work-row";
 
 const COLLAPSED_KEY = "platform.sidebarCollapsed";
@@ -46,7 +50,7 @@ export function PlatformShell({ children }: { children: ReactNode }) {
   );
 }
 
-type Overlay = { type: "finder" | "alerts" | "account" } | { type: "task" | "proof" | "payment"; item: WorkItem };
+type Overlay = { type: "finder" | "alerts" | "account" } | { type: "task" | "proof" | "payment" | "postpone" | "assign" | "finish"; item: WorkItem };
 
 function PlatformFrame({ children }: { children: ReactNode }) {
   const t = useTranslations("platform");
@@ -60,6 +64,7 @@ function PlatformFrame({ children }: { children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [overlay, setOverlay] = useState<Overlay | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const workText = useWorkText();
   const aside = useRef<HTMLElement>(null);
 
   // The panel's look, before paint; remembered, so the next reload's loading screen wears it too.
@@ -120,6 +125,7 @@ function PlatformFrame({ children }: { children: ReactNode }) {
       act: (item) => {
         if (item.kind === "proof" && item.proof) setOverlay({ type: "proof", item });
         else if (item.kind === "dues_late" && item.payer) setOverlay({ type: "payment", item });
+        else if (item.kind === "task") setOverlay({ type: "finish", item });
         else setOverlay(null);
       },
       manage: (item) => setOverlay({ type: "task", item }),
@@ -191,9 +197,7 @@ function PlatformFrame({ children }: { children: ReactNode }) {
                     const named =
                       count > 0
                         ? t("sectionWaiting", { section: label, count, n: formatNumber(count, locale) })
-                        : section.soon
-                          ? `${label} (${t("soon")})`
-                          : label;
+                        : label;
                     return (
                       <Link
                         key={section.key}
@@ -206,7 +210,6 @@ function PlatformFrame({ children }: { children: ReactNode }) {
                         <Icon size={19} aria-hidden />
                         <span>{label}</span>
                         {count > 0 && <b>{formatNumber(count, locale)}</b>}
-                        {section.soon && <PfSoon />}
                       </Link>
                     );
                   })}
@@ -312,7 +315,17 @@ function PlatformFrame({ children }: { children: ReactNode }) {
           }}
         />
       )}
-      {overlay?.type === "task" && <TaskDrawer item={overlay.item} onClose={close} />}
+      {overlay?.type === "task" && (
+        <TaskDrawer
+          item={overlay.item}
+          onPostpone={() => setOverlay({ type: "postpone", item: overlay.item })}
+          onAssign={() => setOverlay({ type: "assign", item: overlay.item })}
+          onClose={close}
+        />
+      )}
+      {overlay?.type === "postpone" && <PostponeDialog item={overlay.item} title={workText(overlay.item).title} onClose={close} />}
+      {overlay?.type === "assign" && <AssignDialog item={overlay.item} title={workText(overlay.item).title} onClose={close} />}
+      {overlay?.type === "finish" && <FinishDialog item={overlay.item} onClose={close} />}
       {overlay?.type === "proof" && overlay.item.proof && (
         <ProofReview
           proof={overlay.item.proof}
@@ -364,11 +377,28 @@ function Alerts({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** One task's own drawer: whose it is and what can be done about it. */
-function TaskDrawer({ item, onClose }: { item: WorkItem; onClose: () => void }) {
+/** One task's own drawer: whose it is, who does it, and doing it later or giving it to somebody. */
+function TaskDrawer({ item, onPostpone, onAssign, onClose }: { item: WorkItem; onPostpone: () => void; onAssign: () => void; onClose: () => void }) {
   const t = useTranslations("platform.work");
+  const locale = useLocale();
   const { act } = useWorkActions();
+  const { keepCompany } = usePlatformData();
+  const team = useTeam();
   const text = useWorkText()(item);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  const bringBack = async () => {
+    setBusy(true);
+    setFailed(false);
+    try {
+      keepCompany(await markWork({ item: item.id, put_off_to: null }));
+      onClose();
+    } catch {
+      setFailed(true);
+      setBusy(false);
+    }
+  };
 
   return (
     <PfDialog title={text.title} onClose={onClose} drawer data-testid="task-drawer">
@@ -388,10 +418,13 @@ function TaskDrawer({ item, onClose }: { item: WorkItem; onClose: () => void }) 
               </b>
             </div>
           )}
-          <div className="pf-detail">
-            <span>{t("deptLabel")}</span>
-            <b>{t(`dept.${item.dept}`)}</b>
-          </div>
+          <PfDetail label={t("deptLabel")}>{t(`dept.${item.dept}`)}</PfDetail>
+          <PfDetail label={t("person")}>{team.nameOf(item.memberId)}</PfDetail>
+          {item.until !== null && (
+            <PfDetail label={t("until")} hint={item.why}>
+              {dayText(item.until, locale, { weekday: "long", day: "numeric", month: "long" })}
+            </PfDetail>
+          )}
         </div>
         {item.href === null ? (
           <button type="button" className="pf-btn" onClick={() => act(item)}>
@@ -402,14 +435,32 @@ function TaskDrawer({ item, onClose }: { item: WorkItem; onClose: () => void }) 
             {text.action}
           </Link>
         )}
-        <button type="button" className="pf-btn" disabled>
-          <Clock3 size={17} aria-hidden />
-          {t("postpone")} · <PfSoon />
-        </button>
-        <button type="button" className="pf-btn" disabled>
-          <UserRoundPlus size={17} aria-hidden />
-          {t("assign")} · <PfSoon />
-        </button>
+        {item.until !== null ? (
+          <button type="button" className="pf-btn" disabled={busy} onClick={() => void bringBack()} data-testid="bring-back">
+            <Undo2 size={17} aria-hidden />
+            {t("bringBack")}
+          </button>
+        ) : (
+          <button type="button" className="pf-btn" onClick={onPostpone} data-testid="task-postpone">
+            <Clock3 size={17} aria-hidden />
+            {t("postpone")}
+          </button>
+        )}
+        {team.on ? (
+          <button type="button" className="pf-btn" onClick={onAssign} data-testid="task-assign">
+            <UserRoundPlus size={17} aria-hidden />
+            {t("assign")}
+          </button>
+        ) : (
+          <Link href="/admin/team" className="pf-link" onClick={onClose}>
+            {t("teamMode")}
+          </Link>
+        )}
+        {failed && (
+          <p className="pf-warn" role="alert">
+            {t("notSaved")}
+          </p>
+        )}
       </div>
     </PfDialog>
   );

@@ -19,6 +19,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@/lib/api", async (actual) => (await import("./testing")).offline(await actual<typeof import("@/lib/api")>()));
 vi.mock("@/lib/sales-api", async (actual) => (await import("./testing")).offline(await actual<typeof import("@/lib/sales-api")>()));
+vi.mock("@/lib/company-api", async (actual) => (await import("./testing")).offline(await actual<typeof import("@/lib/company-api")>()));
 vi.mock("@/lib/support-api", async (actual) => (await import("./testing")).offline(await actual<typeof import("@/lib/support-api")>()));
 
 import * as api from "@/lib/api";

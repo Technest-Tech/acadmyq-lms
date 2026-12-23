@@ -151,11 +151,11 @@ describe("the day's work: the filters", () => {
   );
 
   it("works by department and urgency together", () => {
-    expect(filterWork(work, { urgentOnly: false, dept: null })).toHaveLength(4);
-    expect(filterWork(work, { urgentOnly: true, dept: null }).map((i) => i.kind)).toEqual(["whatsapp_disconnected", "dues_late"]);
-    expect(filterWork(work, { urgentOnly: false, dept: "accounts" }).map((i) => i.kind)).toEqual(["dues_late", "proof"]);
-    expect(filterWork(work, { urgentOnly: true, dept: "accounts" }).map((i) => i.kind)).toEqual(["dues_late"]);
-    expect(filterWork(work, { urgentOnly: true, dept: "support" })).toEqual([]);
+    expect(filterWork(work, { urgentOnly: false, mineOnly: false, dept: null })).toHaveLength(4);
+    expect(filterWork(work, { urgentOnly: true, mineOnly: false, dept: null }).map((i) => i.kind)).toEqual(["whatsapp_disconnected", "dues_late"]);
+    expect(filterWork(work, { urgentOnly: false, mineOnly: false, dept: "accounts" }).map((i) => i.kind)).toEqual(["dues_late", "proof"]);
+    expect(filterWork(work, { urgentOnly: true, mineOnly: false, dept: "accounts" }).map((i) => i.kind)).toEqual(["dues_late"]);
+    expect(filterWork(work, { urgentOnly: true, mineOnly: false, dept: "support" })).toEqual([]);
   });
 
   it("offers the departments that have work, and keeps the chosen one when it empties", () => {

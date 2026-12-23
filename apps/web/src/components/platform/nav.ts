@@ -48,8 +48,6 @@ export interface Section {
   group: "workspace" | "business" | "company";
   /** The first page this person may open is where the section goes. */
   pages: readonly SectionPage[];
-  /** Nothing behind it yet: it stays in the menu, marked «قريبًا». */
-  soon?: true;
 }
 
 const MANAGE = "platform.manage";
@@ -89,10 +87,7 @@ export const SECTIONS: readonly Section[] = [
     key: "sales",
     icon: ChartNoAxesCombined,
     group: "business",
-    pages: [
-      { key: "leads", href: "/admin/sales", permission: MANAGE },
-      { key: "demos", href: "/admin/demo-requests", permission: MANAGE },
-    ],
+    pages: [{ key: "sales", href: "/admin/sales", permission: MANAGE, also: ["/admin/demo-requests"] }],
   },
   {
     key: "accounts",
@@ -104,17 +99,13 @@ export const SECTIONS: readonly Section[] = [
     key: "support",
     icon: Headset,
     group: "business",
-    pages: [
-      { key: "tickets", href: "/admin/support", permission: MANAGE },
-      { key: "helpCentre", href: "/admin/help-videos", permission: MANAGE },
-    ],
+    pages: [{ key: "support", href: "/admin/support", permission: MANAGE, also: ["/admin/help-videos"] }],
   },
   {
     key: "team",
     icon: ContactRound,
     group: "company",
-    soon: true,
-    pages: [{ key: "team", href: "/admin/team", permission: "academy.read" }],
+    pages: [{ key: "team", href: "/admin/team", permission: MANAGE }],
   },
   {
     key: "operations",
@@ -131,8 +122,7 @@ export const SECTIONS: readonly Section[] = [
     key: "assistant",
     icon: Sparkles,
     group: "company",
-    soon: true,
-    pages: [{ key: "assistant", href: "/admin/assistant", permission: "academy.read" }],
+    pages: [{ key: "assistant", href: "/admin/assistant", permission: MANAGE }],
   },
 ];
 
@@ -146,6 +136,8 @@ const SCOPED_PATHS: ReadonlySet<string> = new Set([
   "/admin/clients/new",
   "/admin/subscriptions",
   "/admin/accounts",
+  "/admin/sales",
+  "/admin/support",
 ]);
 /** A client's own file: it belongs to one client, so the scope is kept while reading it and picks a list, not a file. */
 const CLIENT_FILE = /^\/admin\/clients\/[^/]+$/;

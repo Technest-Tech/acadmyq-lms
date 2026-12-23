@@ -4,6 +4,7 @@ import {
   CalendarClock,
   ChevronLeft,
   Clapperboard,
+  ClipboardCheck,
   HardDrive,
   Headphones,
   MessageCircle,
@@ -20,8 +21,9 @@ import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback } from "react";
 import { formatNumber } from "@/lib/money";
-import { moneyText } from "./format";
+import { dayText, moneyText } from "./format";
 import { PfBadge, PfTag } from "./parts";
+import { useTeam } from "./use-team";
 import type { WorkItem, WorkKind } from "./work";
 
 const ICON: Record<WorkKind, LucideIcon> = {
@@ -41,6 +43,7 @@ const ICON: Record<WorkKind, LucideIcon> = {
   due_soon: Wallet,
   lms_period_ended: CalendarClock,
   lead: Phone,
+  task: ClipboardCheck,
   media_failed: Clapperboard,
   storage_near: HardDrive,
   never_signed_in: UserRound,
@@ -52,6 +55,7 @@ export function useWorkText() {
   const t = useTranslations("platform.work");
   const tTask = useTranslations("adminHealth.task");
   const locale = useLocale();
+  const team = useTeam();
 
   return useCallback(
     (item: WorkItem): { title: string; sub: string; action: string } => {
@@ -60,7 +64,7 @@ export function useWorkText() {
       const amount = item.money ? moneyText(item.money, locale) : "";
 
       const title = (): string => {
-        if (item.kind === "ticket") return item.title ?? "";
+        if (item.kind === "ticket" || item.kind === "task") return item.title ?? "";
         if (item.kind === "proof") return amount === "" ? t("title.proofNoAmount") : t("title.proof", { amount });
         if (item.kind === "booking") {
           const time = new Intl.DateTimeFormat(locale === "ar" ? "ar-EG-u-nu-latn" : "en-GB", {
@@ -90,11 +94,13 @@ export function useWorkText() {
 
       return {
         title: title(),
-        sub: [item.name ?? t("systemName"), t(`dept.${item.dept}`), ...more].filter((s) => s !== "").join(" · "),
+        sub: [item.name ?? (item.kind === "task" ? "" : t("systemName")), t(`dept.${item.dept}`), ...more, team.on ? team.nameOf(item.memberId) : ""]
+          .filter((s) => s !== "")
+          .join(" · "),
         action: t(`action.${item.kind}`),
       };
     },
-    [t, tTask, locale],
+    [t, tTask, locale, team],
   );
 }
 
@@ -110,14 +116,19 @@ export function WorkRow({
   onManage?: (item: WorkItem) => void;
 }) {
   const t = useTranslations("platform");
+  const locale = useLocale();
   const text = useWorkText()(item);
-  const badge = <PfBadge icon={ICON[item.kind]} tone={item.urgent ? "red" : item.dept === "accounts" ? "green" : "blue"} />;
+  const later = item.until !== null;
+  const badge = <PfBadge icon={ICON[item.kind]} tone={later ? "gray" : item.urgent ? "red" : item.dept === "accounts" ? "green" : "blue"} />;
   const info = (
     <>
       {badge}
       <div>
         <b>{text.title}</b>
         <small>{text.sub}</small>
+        {item.until !== null && (
+          <small>{[t("work.putOffTo", { day: dayText(item.until, locale, { day: "numeric", month: "short" }) }), item.why].filter(Boolean).join(" · ")}</small>
+        )}
       </div>
     </>
   );
@@ -139,7 +150,7 @@ export function WorkRow({
           {info}
         </Link>
       )}
-      <PfTag tone={item.urgent ? "red" : "orange"}>{t(item.urgent ? "work.urgent" : "work.today")}</PfTag>
+      <PfTag tone={later ? "gray" : item.urgent ? "red" : "orange"}>{t(later ? "work.putOff" : item.urgent ? "work.urgent" : "work.today")}</PfTag>
       {item.href === null ? (
         <button type="button" className="pf-row-act" onClick={() => onAct(item)}>
           {act}

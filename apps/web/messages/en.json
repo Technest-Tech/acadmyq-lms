@@ -15534,7 +15534,8 @@
       "leads": "leads",
       "bookings": "demo bookings",
       "lms": "course media",
-      "payments": "payments"
+      "payments": "payments",
+      "company": "The company’s own data"
     },
     "account": {
       "title": "My account"
@@ -15588,12 +15589,10 @@
     "work": {
       "list": "Work list",
       "new": "New task",
-      "newSoon": "Adding your own tasks: coming soon",
       "show": "Tasks to show",
       "all": "All",
       "urgentOnly": "Urgent",
       "later": "Postponed",
-      "laterSoon": "Postponing a task to a later date is not built yet.",
       "deptLabel": "Department",
       "allDepts": "All departments",
       "none": "No tasks in this list",
@@ -15613,7 +15612,8 @@
         "subscriptions": "Subscriptions",
         "operations": "Operations",
         "accounts": "Accounts",
-        "sales": "Sales"
+        "sales": "Sales",
+        "own": "Own task"
       },
       "late": "{count, plural, one {{n} day late} other {{n} days late}}",
       "inDays": "{count, plural, =0 {today} one {tomorrow} other {in {n} days}}",
@@ -15649,7 +15649,8 @@
         "media_failed": "{count, plural, one {{n} video failed to process} other {{n} videos failed to process}}",
         "storage_near": "Storage is nearly full",
         "never_signed_in": "Has never signed in",
-        "inactive": "{count, plural, one {No activity for {n} day} other {No activity for {n} days}}"
+        "inactive": "{count, plural, one {No activity for {n} day} other {No activity for {n} days}}",
+        "task": "Task"
       },
       "action": {
         "system": "Review job",
@@ -15671,8 +15672,17 @@
         "media_failed": "Review media",
         "storage_near": "Review storage",
         "never_signed_in": "Open file",
-        "inactive": "Open file"
-      }
+        "inactive": "Open file",
+        "task": "Finish"
+      },
+      "mine": "Mine",
+      "person": "Who does it",
+      "until": "Put off to",
+      "bringBack": "Bring back to today",
+      "teamMode": "Turn on team mode to hand tasks over",
+      "notSaved": "Not saved. Try again.",
+      "putOff": "Put off",
+      "putOffTo": "Until {day}"
     },
     "proof": {
       "title": "Review payment proof",
@@ -16475,6 +16485,30 @@
         "notSet": "Not set"
       }
     },
-    "noAccess": "This page is not part of your access"
+    "noAccess": "This page is not part of your access",
+    "task": {
+      "new": "New task",
+      "bulk": "Add to follow-up",
+      "title": "Task",
+      "goal": "Purpose",
+      "goals": {
+        "collect": "Follow up the payment",
+        "renew": "Renew the subscription",
+        "call": "Support call"
+      },
+      "person": "Who does it",
+      "day": "Date",
+      "add": "Add",
+      "addMany": "Create the tasks",
+      "comma": ", ",
+      "postpone": "Put the task off",
+      "until": "Back on the list on",
+      "why": "Why it can wait",
+      "save": "Save",
+      "afterToday": "Pick a day after today",
+      "assign": "Give the task to",
+      "finish": "Finish the task",
+      "finishDo": "Finish"
+    }
   }
 }

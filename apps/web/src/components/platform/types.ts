@@ -14,5 +14,6 @@ export type {
   PaymentProof,
   SystemHealth,
 } from "@/lib/api";
+export type { CompanyDesk, CompanyMember, CompanyTask, WorkMark } from "@/lib/company-api";
 export type { SalesKind, SalesLead } from "@/lib/sales-api";
 export type { SupportRequestRow } from "@/lib/support-api";

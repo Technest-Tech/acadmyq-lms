@@ -24,15 +24,16 @@ import {
   listFinancePayments,
   type ListResult,
 } from "@/lib/api";
+import { getCompany, type CompanyDesk } from "@/lib/company-api";
 import { listSalesLeads } from "@/lib/sales-api";
 import { getSupportInbox } from "@/lib/support-api";
 import { followsScope, isPanelList } from "./nav";
 import type { Scope } from "./scope";
 import type { FinanceLedgerRow } from "./types";
-import { buildWork, type WorkFilter, type WorkItem, type WorkSources } from "./work";
+import { allWork, type WorkFilter, type WorkItem, type WorkSources } from "./work";
 
 /** The parts of the business a read covers, named so a failed one can be said by name. */
-export const SOURCE_KEYS = ["clients", "attention", "health", "dues", "tickets", "leads", "bookings", "lms", "payments"] as const;
+export const SOURCE_KEYS = ["clients", "attention", "health", "dues", "tickets", "leads", "bookings", "lms", "payments", "company"] as const;
 export type SourceKey = (typeof SOURCE_KEYS)[number];
 
 export interface PlatformSources extends WorkSources {
@@ -49,9 +50,10 @@ const EMPTY_SOURCES: PlatformSources = {
   bookings: [],
   lms: [],
   payments: [],
+  company: null,
 };
 
-export const NO_FILTER: WorkFilter = { urgentOnly: false, dept: null };
+export const NO_FILTER: WorkFilter = { urgentOnly: false, mineOnly: false, dept: null };
 
 /**
  * What the panel's frame and its first page share: one read of every worklist, the scope they are looked
@@ -74,14 +76,18 @@ export interface PlatformData {
   setScope: (scope: Scope) => void;
   /** …and whether the open page follows it. Pages that are not rebuilt yet show the whole company. */
   scoped: boolean;
-  /** Everything waiting in the scope in force, most harmful first. */
+  /** Everything waiting today in the scope in force, most harmful first… */
   work: WorkItem[];
+  /** …and what was put off, the nearest day first. */
+  later: WorkItem[];
   filter: WorkFilter;
   setFilter: Dispatch<SetStateAction<WorkFilter>>;
   /** The bell: work nobody has marked as read. */
   unseen: number;
   markSeen: () => void;
   refresh: () => void;
+  /** Keep what a write to the company's desk answered with: the whole of it, as it now stands. */
+  keepCompany: (desk: CompanyDesk) => void;
 }
 
 const PlatformDataContext = createContext<PlatformData | null>(null);
@@ -155,6 +161,7 @@ export function PlatformDataProvider({ children }: { children: ReactNode }) {
             leads: () => everyPage((page) => listSalesLeads({ filter: { due: "1" }, page, pageSize: 100 }).then(pageOf)),
             bookings: () => listDemoBookings().then((r) => r.bookings),
             lms: () => getLmsUsage().then((r) => r.academies),
+            company: getCompany,
             payments: () => everyPage((page) => listFinancePayments({ filter: { month }, page, pageSize: 100 }).then(pageOf)),
           }
         : {}),
@@ -210,11 +217,17 @@ export function PlatformDataProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const scoped = followsScope(pathname);
-  const everything = useMemo(() => buildWork(sources, "all", now), [sources, now]);
-  const work = useMemo(
-    () => (scoped && scope !== "all" ? buildWork(sources, scope, now) : everything),
+  const everything = useMemo(() => allWork(sources, "all", now), [sources, now]);
+  const here = useMemo(
+    () => (scoped && scope !== "all" ? allWork(sources, scope, now) : everything),
     [sources, scoped, scope, now, everything],
   );
+  const work = useMemo(() => here.filter((item) => item.until === null), [here]);
+  const later = useMemo(
+    () => here.filter((item) => item.until !== null).sort((a, b) => (a.until ?? "").localeCompare(b.until ?? "")),
+    [here],
+  );
+  const keepCompany = useCallback((company: CompanyDesk) => setSources((prev) => ({ ...prev, company })), []);
 
   useEffect(() => setSeen(new Set(readSeen())), []);
   const keepSeen = useCallback((ids: string[]) => {
@@ -240,8 +253,8 @@ export function PlatformDataProvider({ children }: { children: ReactNode }) {
   const unseen = work.filter((item) => !seen.has(item.id)).length;
 
   const value = useMemo<PlatformData>(
-    () => ({ sources, known, failed, settled, now, scope, setScope, scoped, work, filter, setFilter, unseen, markSeen, refresh }),
-    [sources, known, failed, settled, now, scope, setScope, scoped, work, filter, unseen, markSeen, refresh],
+    () => ({ sources, known, failed, settled, now, scope, setScope, scoped, work, later, filter, setFilter, unseen, markSeen, refresh, keepCompany }),
+    [sources, known, failed, settled, now, scope, setScope, scoped, work, later, filter, unseen, markSeen, refresh, keepCompany],
   );
 
   return <PlatformDataContext.Provider value={value}>{children}</PlatformDataContext.Provider>;

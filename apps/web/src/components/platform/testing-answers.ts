@@ -1,9 +1,10 @@
 import { vi } from "vitest";
 import * as api from "@/lib/api";
 import { setLatinDigits } from "@/lib/numerals";
+import { getCompany } from "@/lib/company-api";
 import { listSalesLeads } from "@/lib/sales-api";
 import { getSupportInbox } from "@/lib/support-api";
-import { attention, book, coursePlatform, detail, dues, health, NOW, withDialogs } from "./testing";
+import { attention, book, company, coursePlatform, detail, dues, health, NOW, withDialogs } from "./testing";
 
 /**
  * What the server answers in the panel's tests before a test says otherwise: a quiet day, and one client in good
@@ -30,6 +31,7 @@ export function quietDay() {
   vi.mocked(api.listFinanceDeals).mockResolvedValue(none);
   vi.mocked(listSalesLeads).mockResolvedValue(none);
   vi.mocked(getSupportInbox).mockResolvedValue(none);
+  vi.mocked(getCompany).mockResolvedValue(company());
   vi.mocked(api.getPlatformSettings).mockResolvedValue({ settings: {} } as never);
   vi.mocked(api.getClient).mockResolvedValue(detail());
   vi.mocked(api.getClientAccount).mockResolvedValue(book());

@@ -2,6 +2,8 @@ import { vi } from "vitest";
 import type { AccountPayload, AccountSummary, ClientDetail, FinanceClientRow, FinanceDealRow, LmsAcademyDetail, ModuleSubscription } from "@/lib/api";
 import type {
   ClientDirectoryEntry,
+  CompanyDesk,
+  CompanyTask,
   DemoBooking,
   DuesPayload,
   FinanceLedgerRow,
@@ -96,6 +98,33 @@ export const attention = (...clients: ReturnType<typeof trouble>[]) =>
 export const health = (...problems: Array<{ code: string; severity: string; params?: Record<string, unknown> }>) =>
   ({ problems: problems.map((p) => ({ params: {}, ...p })) }) as unknown as WorkSources["health"];
 
+/** The company's own desk, with nothing in it: one person, no costs, no tasks. */
+export const company = (over: Partial<CompanyDesk> = {}): CompanyDesk => ({
+  today: "2026-12-22",
+  team_mode: false,
+  members: [],
+  salaries: [],
+  expenses: [],
+  client_costs: [],
+  tasks: [],
+  marks: [],
+  guides: [],
+  ...over,
+});
+
+export const task = (id: string, over: Partial<CompanyTask> = {}): CompanyTask => ({
+  id,
+  title: `Task ${id}`,
+  scope: null,
+  client_id: null,
+  client_name: null,
+  due_on: "2026-12-22",
+  member_id: null,
+  created_by_name: null,
+  done_at: null,
+  ...over,
+});
+
 export const sources = (over: Partial<WorkSources> = {}): WorkSources => ({
   clients: [],
   attention: null,
@@ -105,6 +134,7 @@ export const sources = (over: Partial<WorkSources> = {}): WorkSources => ({
   leads: [],
   bookings: [],
   lms: [],
+  company: null,
   ...over,
 });
 
@@ -113,7 +143,7 @@ export const offline = <T extends object>(actual: T): T =>
   Object.fromEntries(
     Object.entries(actual).map(([name, value]) => [
       name,
-      typeof value === "function" && /apiFetch|fetch\(/.test(String(value))
+      typeof value === "function" && /apiFetch|fetch\(|send\(|getCompany/.test(String(value))
         ? vi.fn(async () => {
             throw new Error(`${name} has no answer in this test`);
           })

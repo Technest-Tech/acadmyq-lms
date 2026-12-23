@@ -7,6 +7,7 @@ import type {
   AttentionItem,
   ClientAttention,
   ClientDirectoryEntry,
+  CompanyDesk,
   DemoBooking,
   DuesPayload,
   FinanceLedgerRow,
@@ -21,13 +22,13 @@ import type {
 
 /**
  * «شغل اليوم»: one list of everything that is waiting on the owner today, built from what the other
- * sections already know. Nothing here is stored and nothing is guessed: an item exists while the fact
- * behind it does, and leaves the list by itself once the bill is paid, the ticket closed or the number
- * linked again.
+ * sections already know, with the tasks written by hand. An item exists while the fact behind it does, and
+ * leaves the list by itself once the bill is paid, the ticket closed or the number linked again. Only two
+ * things about it are stored, both by its id: the day it was put off to, and who it was given to.
  */
 
 /** أقسام: who would do it. The order is the one the department filter lists them in. */
-export const WORK_DEPTS = ["products", "support", "subscriptions", "operations", "accounts", "sales"] as const;
+export const WORK_DEPTS = ["products", "support", "subscriptions", "operations", "accounts", "sales", "own"] as const;
 export type WorkDept = (typeof WORK_DEPTS)[number];
 
 /**
@@ -54,6 +55,7 @@ export const WORK_KINDS = {
   due_soon: "accounts",
   lms_period_ended: "subscriptions",
   lead: "sales",
+  task: "own",
   media_failed: "products",
   storage_near: "products",
   never_signed_in: "support",
@@ -89,6 +91,11 @@ export interface WorkItem {
   problem?: HealthProblem;
   proof?: PaymentProof;
   payer?: PayerFacts;
+  /** Who it was given to; null = the owner's own. */
+  memberId: string | null;
+  /** Put off to this day, and why; null = waiting today. */
+  until: string | null;
+  why: string | null;
 }
 
 export interface WorkSources {
@@ -100,6 +107,7 @@ export interface WorkSources {
   leads: SalesLead[];
   bookings: DemoBooking[];
   lms: LmsUsageRow[];
+  company: CompanyDesk | null;
 }
 
 /** Where each of the server's client problems is put right. `bills_overdue` is not here: the dues say it. */
@@ -165,12 +173,31 @@ export function payerOf(rows: readonly OpenDue[]): PayerFacts {
   };
 }
 
-/** Everything waiting in this scope, in the order it should be done. */
+/** Everything waiting in this scope today, in the order it should be done. */
 export function buildWork(sources: WorkSources, scope: Scope, now: Date): WorkItem[] {
-  const { clients, attention, health, dues, tickets, leads, bookings, lms } = sources;
+  return allWork(sources, scope, now).filter((item) => item.until === null);
+}
+
+/** The same with what was put off, which carries the day it comes back on. */
+export function allWork(sources: WorkSources, scope: Scope, now: Date): WorkItem[] {
+  const { clients, attention, health, dues, tickets, leads, bookings, lms, company } = sources;
+  const day = deskDay(now);
+  const marks = new Map((company?.marks ?? []).map((mark) => [mark.item, mark]));
   const index = byId(clients);
   const items: WorkItem[] = [];
-  const add = (item: Omit<WorkItem, "dept">) => items.push({ ...item, dept: WORK_KINDS[item.kind] });
+  const add = (item: Omit<WorkItem, "dept" | "memberId" | "until" | "why">, written?: { memberId: string | null; dueOn: string }) => {
+    const mark = marks.get(item.id);
+    // What is written on the item itself (a task's own day and person) stands until it is moved here.
+    const until = mark?.put_off_to ?? written?.dueOn ?? null;
+    const later = until !== null && until > day;
+    items.push({
+      ...item,
+      dept: WORK_KINDS[item.kind],
+      memberId: mark?.member_id ?? written?.memberId ?? null,
+      until: later ? until : null,
+      why: later ? (mark?.reason ?? null) : null,
+    });
+  };
 
   /** A client the directory does not list (deleted since) still counts for the whole company. */
   const inScope = (clientId: string | null, whatsapp = false): boolean => {
@@ -294,10 +321,8 @@ export function buildWork(sources: WorkSources, scope: Scope, now: Date): WorkIt
   }
 
   // ── Sales: today's demos, and the follow-ups whose date has come.
-  const today = deskDay(now);
   for (const booking of bookings) {
-    if (deskDay(new Date(booking.at * 1000)) !== today) continue;
-    if (scope !== "all" && !(scope === "courses" && booking.product === "COURSE_PLATFORM")) continue;
+    if (deskDay(new Date(booking.at * 1000)) !== day || !bookingIn(booking, scope)) continue;
     add({
       id: `booking:${booking.id}`,
       kind: "booking",
@@ -305,7 +330,7 @@ export function buildWork(sources: WorkSources, scope: Scope, now: Date): WorkIt
       weight: -booking.at,
       name: booking.name,
       clientId: null,
-      href: "/admin/demo-requests",
+      href: `/admin/sales?tab=bookings&booking=${booking.id}`,
       at: booking.at,
     });
   }
@@ -320,6 +345,26 @@ export function buildWork(sources: WorkSources, scope: Scope, now: Date): WorkIt
       clientId: null,
       href: `/admin/sales?lead=${lead.id}`,
     });
+  }
+
+  // ── What was written by hand. A task about a client is its client's; the rest carry their own scope.
+  for (const task of company?.tasks ?? []) {
+    if (task.done_at !== null) continue;
+    const client = task.client_id === null ? undefined : index.get(task.client_id);
+    if (scope !== "all" && (task.client_id !== null ? client === undefined || !belongsTo(client, scope) : task.scope !== scope)) continue;
+    add(
+      {
+        id: `task:${task.id}`,
+        kind: "task",
+        urgent: false,
+        weight: hoursSince(task.due_on, now),
+        name: task.client_name,
+        clientId: task.client_id,
+        href: null,
+        title: task.title,
+      },
+      { memberId: task.member_id, dueOn: task.due_on },
+    );
   }
 
   return items.sort(
@@ -340,14 +385,25 @@ function hoursSince(iso: string, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - new Date(iso).getTime()) / 3_600_000));
 }
 
-/** The two filters of the list. They are independent: urgent AND accounts is a question of its own. */
+/** Only a course platform's demo names a scope: "academy management" is an academy's or a centre's. */
+export const bookingIn = (booking: Pick<DemoBooking, "product">, scope: Scope): boolean =>
+  scope === "all" || (scope === "courses" && booking.product === "COURSE_PLATFORM");
+
+/** The filters of the list. They are independent: urgent AND accounts is a question of its own. */
 export interface WorkFilter {
   urgentOnly: boolean;
+  /** Not given to anybody else. Only a team has it to ask. */
+  mineOnly: boolean;
   dept: WorkDept | null;
 }
 
 export function filterWork(items: WorkItem[], filter: WorkFilter): WorkItem[] {
-  return items.filter((item) => (!filter.urgentOnly || item.urgent) && (filter.dept === null || item.dept === filter.dept));
+  return items.filter(
+    (item) =>
+      (!filter.urgentOnly || item.urgent) &&
+      (!filter.mineOnly || item.memberId === null) &&
+      (filter.dept === null || item.dept === filter.dept),
+  );
 }
 
 /** The departments with something waiting, in the menu's order (the chosen one stays listed when empty). */

@@ -27,13 +27,14 @@ describe("the panel's eleven sections", () => {
     expect(at("/admin/accounts/some-account")).toBe("accounts/accounts");
     expect(at("/admin/clients/deleted")).toBe("clients/clients");
     expect(at("/admin/subscriptions")).toBe("subscriptions/subscriptions");
-    expect(at("/admin/demo-requests")).toBe("sales/demos");
+    expect(at("/admin/demo-requests")).toBe("sales/sales");
+    expect(at("/admin/help-videos")).toBe("support/support");
     expect(at("/audit")).toBe("operations/audit");
     expect(at("/help")).toBeNull();
   });
 
   it("follows the chosen scope on the rebuilt pages only", () => {
-    for (const path of ["/admin", "/admin/clients", "/admin/clients/new", "/admin/clients/deleted", "/admin/subscriptions", "/admin/accounts"]) {
+    for (const path of ["/admin", "/admin/clients", "/admin/clients/new", "/admin/clients/deleted", "/admin/subscriptions", "/admin/accounts", "/admin/sales", "/admin/support"]) {
       expect(isPanelList(path)).toBe(true);
       expect(followsScope(path)).toBe(true);
     }
@@ -45,7 +46,7 @@ describe("the panel's eleven sections", () => {
 
   it("leaves out what this person may not open, and sends a section to the first page they may", () => {
     const some = sectionsFor((permission) => ["academy.read", "audit.read"].includes(permission));
-    expect(some.map((s) => s.key)).toEqual(["today", "performance", "clients", "team", "operations", "assistant"]);
+    expect(some.map((s) => s.key)).toEqual(["today", "performance", "clients", "operations"]);
     expect(some.find((s) => s.key === "operations")?.href).toBe("/audit");
   });
 });

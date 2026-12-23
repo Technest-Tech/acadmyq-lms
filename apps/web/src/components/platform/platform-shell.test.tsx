@@ -7,7 +7,7 @@ import { setLatinDigits } from "@/lib/numerals";
 import { makeSession, withAuth } from "@/test/auth";
 import { SECTION_KEYS } from "./nav";
 import { PlatformShell } from "./platform-shell";
-import { attention, client, due, dues, health, lead, NOW, payment, proof, ticket, trouble, whatsappModule } from "./testing";
+import { attention, client, company, due, dues, health, lead, NOW, payment, proof, task, ticket, trouble, whatsappModule } from "./testing";
 import { TodayScreen } from "./today-screen";
 
 // The panel's frame and its first page, on what the server answers (docs/superadmin-v2, phase 1).
@@ -33,6 +33,7 @@ vi.mock("@/lib/api", async (importActual) => ({
   approveProof: vi.fn(),
   rejectProof: vi.fn(),
 }));
+vi.mock("@/lib/company-api", async (actual) => (await import("./testing")).offline(await actual<typeof import("@/lib/company-api")>()));
 vi.mock("@/lib/sales-api", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/sales-api")>()),
   listSalesLeads: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock("@/lib/support-api", async (importActual) => ({
 }));
 
 import * as api from "@/lib/api";
+import * as companyApi from "@/lib/company-api";
 import { listSalesLeads } from "@/lib/sales-api";
 import { getSupportInbox } from "@/lib/support-api";
 
@@ -94,6 +96,7 @@ beforeEach(() => {
   vi.mocked(api.rejectProof).mockResolvedValue({} as never);
   vi.mocked(listSalesLeads).mockResolvedValue(page([lead("1")]));
   vi.mocked(getSupportInbox).mockResolvedValue(page([ticket("t1", "q")]));
+  vi.mocked(companyApi.getCompany).mockResolvedValue(company());
 });
 
 function open(children = <TodayScreen />, permissions = PERMISSIONS) {
@@ -113,25 +116,25 @@ const loaded = () => waitFor(() => expect(rows()).toHaveLength(6));
 const stat = (key: string) => document.querySelector(`[data-stat="${key}"] strong`)?.textContent;
 
 describe("the panel's frame", () => {
-  it("lists the eleven sections, marks the open one, and says «قريبًا» on the two with nothing behind them", async () => {
+  it("lists the eleven sections and marks the open one", async () => {
     open();
     await loaded();
 
     const links = Array.from(document.querySelectorAll("[data-nav]"));
     expect(links.map((el) => el.getAttribute("data-nav"))).toEqual([...SECTION_KEYS]);
     expect(links.filter((el) => el.getAttribute("aria-current") === "page").map((el) => el.getAttribute("data-nav"))).toEqual(["today"]);
-    expect(links.filter((el) => el.textContent?.includes(text.soon)).map((el) => el.getAttribute("data-nav"))).toEqual(["team", "assistant"]);
+    expect(links.filter((el) => el.textContent?.includes(text.soon))).toEqual([]);
     expect(document.documentElement.dataset.palette).toBe("platform");
   });
 
   it("opens today's page of a section that is not rebuilt yet, with the pages beside it as tabs", async () => {
-    pathname = "/admin/demo-requests";
-    open(<p>demos</p>);
+    pathname = "/audit";
+    open(<p>the log</p>);
 
-    expect(screen.getByText("demos")).toBeInTheDocument();
+    expect(screen.getByText("the log")).toBeInTheDocument();
     const tabs = within(screen.getByTestId("section-tabs")).getAllByRole("link");
-    expect(tabs.map((el) => el.getAttribute("href"))).toEqual(["/admin/sales", "/admin/demo-requests"]);
-    expect(tabs[1]).toHaveAttribute("aria-current", "page");
+    expect(tabs.map((el) => el.getAttribute("href"))).toContain("/audit");
+    expect(tabs.find((el) => el.getAttribute("href") === "/audit")).toHaveAttribute("aria-current", "page");
     // The selector does nothing here yet, and says so instead of pretending.
     expect(screen.getByTestId("scope")).toBeDisabled();
     expect(screen.getByTestId("scope")).toHaveValue("all");
@@ -254,13 +257,77 @@ describe("«شغل اليوم»", () => {
     expect(screen.queryByTestId("today-incomplete")).toBeNull();
   });
 
-  it("says «قريبًا» on postponed work and on a new task, and offers neither", async () => {
+  it("adds a task of one's own to the list, and takes it off when it is finished", async () => {
+    vi.mocked(companyApi.addTask).mockResolvedValue(company({ tasks: [task("t9", { title: "Call the bank" })] }));
+    vi.mocked(companyApi.finishTask).mockResolvedValue(company());
     open();
     await loaded();
-    expect(screen.getByRole("button", { name: new RegExp(text.work.new) })).toBeDisabled();
+    await userEvent.click(screen.getByTestId("new-task-open"));
+    const dialog = screen.getByTestId("new-task");
+    // Working alone there is nobody to give it to, so the form does not ask.
+    expect(dialog.querySelector("[name=member]")).toBeNull();
+    await userEvent.type(dialog.querySelector("[name=title]")!, "Call the bank");
+    await userEvent.click(within(dialog).getByTestId("form-submit"));
+
+    expect(companyApi.addTask).toHaveBeenCalledWith({ title: "Call the bank", scope: null, due_on: "2026-12-22", member_id: null });
+    await waitFor(() => expect(rows()).toHaveLength(7));
+    await userEvent.click(within(document.querySelector('[data-work="task"]') as HTMLElement).getByRole("button", { name: text.work.action.task }));
+    await userEvent.click(within(screen.getByTestId("finish-task")).getByTestId("form-submit"));
+    expect(companyApi.finishTask).toHaveBeenCalledWith("t9", true);
+    await waitFor(() => expect(rows()).not.toContain("task"));
+  });
+
+  it("puts a task off with a reason, and brings it back", async () => {
+    vi.mocked(companyApi.markWork).mockResolvedValueOnce(
+      company({ marks: [{ item: "ticket:t1", put_off_to: "2026-12-25", reason: "Waiting for a file", member_id: null }] }),
+    );
+    vi.mocked(companyApi.markWork).mockResolvedValueOnce(company());
+    open();
+    await loaded();
+    const manage = () => userEvent.click(within(document.querySelector('[data-work="ticket"]') as HTMLElement).getByRole("button", { name: /إدارة المهمة/ }));
+    await manage();
+    await userEvent.click(screen.getByTestId("task-postpone"));
+    const dialog = screen.getByTestId("postpone");
+    const day = dialog.querySelector("[name=until]") as HTMLInputElement;
+    expect(day).toHaveValue("2026-12-23");
+    fireEvent.change(day, { target: { value: "2026-12-22" } });
+    await userEvent.type(dialog.querySelector("[name=why]")!, "Waiting for a file");
+    await userEvent.click(within(dialog).getByTestId("form-submit"));
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(text.task.afterToday);
+    expect(companyApi.markWork).not.toHaveBeenCalled();
+    fireEvent.change(day, { target: { value: "2026-12-25" } });
+    await userEvent.click(within(dialog).getByTestId("form-submit"));
+
+    expect(companyApi.markWork).toHaveBeenCalledWith({ item: "ticket:t1", put_off_to: "2026-12-25", reason: "Waiting for a file" });
+    await waitFor(() => expect(rows()).toHaveLength(5));
     await userEvent.click(screen.getByRole("button", { name: text.work.later }));
-    expect(screen.getByTestId("later-soon")).toHaveTextContent(text.soon);
-    expect(screen.queryByTestId("work-count")).toBeNull();
+    expect(rows()).toEqual(["ticket"]);
+    expect(screen.getByTestId("work-queue")).toHaveTextContent("Waiting for a file");
+    await manage();
+    await userEvent.click(screen.getByTestId("bring-back"));
+    expect(companyApi.markWork).toHaveBeenLastCalledWith({ item: "ticket:t1", put_off_to: null });
+    await waitFor(() => expect(rows()).toEqual([]));
+  });
+
+  it("hands tasks over only as a team, and then can show the owner's own", async () => {
+    const mona = { id: "m1", name: "Mona", role: "SUPPORT" as const, salary_minor: 0, active: true };
+    vi.mocked(companyApi.getCompany).mockResolvedValue(company({ team_mode: true, members: [mona] }));
+    vi.mocked(companyApi.markWork).mockResolvedValue(
+      company({ team_mode: true, members: [mona], marks: [{ item: "ticket:t1", put_off_to: null, reason: null, member_id: "m1" }] }),
+    );
+    open();
+    await loaded();
+    await userEvent.click(within(document.querySelector('[data-work="ticket"]') as HTMLElement).getByRole("button", { name: /إدارة المهمة/ }));
+    await userEvent.click(screen.getByTestId("task-assign"));
+    const dialog = screen.getByTestId("assign");
+    await userEvent.selectOptions(dialog.querySelector("[name=member]")!, "m1");
+    await userEvent.click(within(dialog).getByTestId("form-submit"));
+
+    expect(companyApi.markWork).toHaveBeenCalledWith({ item: "ticket:t1", member_id: "m1" });
+    await waitFor(() => expect(document.querySelector('[data-work="ticket"]')).toHaveTextContent("Mona"));
+    await userEvent.click(screen.getByRole("button", { name: text.work.mine }));
+    expect(rows()).not.toContain("ticket");
+    expect(rows()).toHaveLength(5);
   });
 });
 
