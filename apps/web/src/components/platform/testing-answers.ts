@@ -25,6 +25,8 @@ export function quietDay() {
   vi.mocked(api.getSystemHealth).mockResolvedValue(health() as never);
   vi.mocked(api.getDues).mockResolvedValue(dues());
   vi.mocked(api.listDemoBookings).mockResolvedValue({ bookings: [] } as never);
+  vi.mocked(api.listDemoRequests).mockResolvedValue(none);
+  vi.mocked(api.listDemoSlots).mockResolvedValue({ slots: [] });
   vi.mocked(api.getLmsUsage).mockResolvedValue({ academies: [] } as never);
   vi.mocked(api.listFinancePayments).mockResolvedValue(none);
   vi.mocked(api.listFinanceClients).mockResolvedValue(none);

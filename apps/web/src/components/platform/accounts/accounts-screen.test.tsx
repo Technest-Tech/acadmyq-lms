@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ar from "../../../../messages/ar.json";
-import { account, book, client, due, dues, line, payer, payment, proof, service } from "../testing";
+import { account, book, client, company, due, dues, line, payer, payment, proof, service } from "../testing";
 import { quietDay } from "../testing-answers";
 import { InScope, openPanel } from "../testing-panel";
 import { AccountPage } from "./account-page";
@@ -22,6 +22,7 @@ vi.mock("@/lib/company-api", async (actual) => (await import("../testing")).offl
 vi.mock("@/lib/support-api", async (actual) => (await import("../testing")).offline(await actual<typeof import("@/lib/support-api")>()));
 
 import * as api from "@/lib/api";
+import { getCompany, removeExpense } from "@/lib/company-api";
 
 const text = ar.platform.accounts;
 const page = <T,>(rows: T[]) => ({ rows, total: rows.length, page: 1, pageSize: 100 }) as never;
@@ -208,9 +209,26 @@ describe("the payment settings", () => {
   });
 });
 
-it("has a place for the expenses, and says it is coming", async () => {
+it("lists what the month cost, with the salaries of a team apart from it", async () => {
+  const cost = { id: "x1", title: "Servers", scope: null, category: "FIXED" as const, amount_minor: 120_000, spent_on: "2026-11-02", ended_on: null, leads_count: null, customers_count: null, created_by_name: null };
+  vi.mocked(getCompany).mockResolvedValue(
+    company({ team_mode: true, members: [{ id: "m1", name: "Nour", role: "SUPPORT", salary_minor: 700_000, active: true }], expenses: [cost, { ...cost, id: "x2", category: "VARIABLE", amount_minor: 5_000 }] }),
+  );
+  vi.mocked(removeExpense).mockResolvedValue(company());
   await open("tab=expenses");
-  expect(screen.getByTestId("expenses-soon")).toHaveTextContent(ar.platform.soon);
+  await waitFor(() => expect(rows()).toEqual(["x1"]));
+  expect(screen.getByTestId("costs-total")).toHaveTextContent("1,200");
+  expect(screen.getByTestId("costs-wages")).toHaveTextContent("7,000");
+  await userEvent.selectOptions(screen.getByTestId("costs-month"), "2026-11");
+  expect(rows()).toEqual(["x1", "x2"]);
+  // Taking a fixed cost out in a later month says that the earlier ones stay.
+  await userEvent.selectOptions(screen.getByTestId("costs-month"), "2026-12");
+  await userEvent.click(document.querySelector('[data-row="x1"]')!);
+  const form = screen.getByTestId("costs-remove");
+  expect(form).toHaveTextContent("يتوقف من ديسمبر");
+  await userEvent.type(form.querySelector("textarea")!, "Moved");
+  await userEvent.click(within(form).getByTestId("form-submit"));
+  await waitFor(() => expect(removeExpense).toHaveBeenCalledWith("x1", "2026-12", "Moved"));
 });
 
 describe("a client off the platform", () => {

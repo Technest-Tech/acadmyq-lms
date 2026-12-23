@@ -45,6 +45,22 @@ export function longDay(moment: string | null | undefined, locale: string): stri
   return moment ? dayText(dayOf(moment), locale, { day: "numeric", month: "long", year: "numeric" }) : "—";
 }
 
+/** "22 ديسمبر، 2:30 م": a moment on Cairo's clock, from its ISO form or its Unix seconds. The year is said when it is another one. */
+export function momentText(moment: string | number, locale: string, weekday = false): string {
+  const at = new Date(typeof moment === "number" ? moment * 1000 : moment);
+  const thisYear = dayOf(at.toISOString()).slice(0, 4) === dayOf(new Date().toISOString()).slice(0, 4);
+  return new Intl.DateTimeFormat(numeralLocale(locale === "ar" ? "ar-EG" : locale), {
+    timeZone: "Africa/Cairo",
+    ...(weekday ? { weekday: "long" } : {}),
+    day: "numeric",
+    month: "long",
+    ...(thisYear ? {} : { year: "numeric" }),
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(at);
+}
+
 /**
  * A name someone typed, kept in its own direction. Without it an Arabic name in an English line (or the other way
  * round) pulls the price or date after it to its wrong side.

@@ -7,10 +7,11 @@ import { ClientPaymentModal, type PayerFacts } from "@/components/finance/client
 import type { FinanceClientRow } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
 import { PRODUCTS, type Product } from "../clients";
+import { CostsPanel } from "../costs/costs-panel";
 import { dayText, moneyText } from "../format";
 import { PfFormDialog } from "../form-dialog";
 import { PageHead } from "../page-head";
-import { PfEmpty, PfMetric, PfPanel, PfQuery, PfSelect, PfSoon, PfTabs } from "../parts";
+import { PfEmpty, PfMetric, PfQuery, PfSelect, PfTabs } from "../parts";
 import { deskToday, usePlatformData } from "../platform-data";
 import { useAddress } from "../use-address";
 import { collected, duesIn, type MoneyLine } from "../work";
@@ -87,7 +88,7 @@ export function AccountsScreen() {
     proofs: () => <ProofsTab {...props} />,
     settings: () => <SettingsTab />,
     external: () => <ExternalTab {...props} />,
-    expenses: () => <Expenses />,
+    expenses: () => <CostsPanel />,
   };
 
   return (
@@ -201,19 +202,5 @@ function RecordPayment({ books, onSaved }: { books: Books | null; onSaved: () =>
         }}
       />
     </>
-  );
-}
-
-/** What the company spends is not written down anywhere in the system yet. */
-function Expenses() {
-  const t = useTranslations("platform.accounts");
-  return (
-    <PfPanel title={t("tab.expenses")} data-testid="expenses-soon">
-      <div className="pf-empty">
-        <Banknote aria-hidden />
-        <PfSoon className="pf-tag" />
-        <p>{t("expensesSoon")}</p>
-      </div>
-    </PfPanel>
   );
 }

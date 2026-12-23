@@ -9,8 +9,8 @@ export default function NewClientPage() {
     <PlatformOnly>
       <Suspense fallback={null}>
         <ClientsScreen />
+        <NewClientDialog />
       </Suspense>
-      <NewClientDialog />
     </PlatformOnly>
   );
 }

@@ -3292,6 +3292,35 @@ export function listDemoBookings(): Promise<{ bookings: DemoBooking[] }> {
   return apiFetch("/api/admin/demo-bookings");
 }
 
+/** A demo agreed with someone by phone or WhatsApp. `consent`: they agreed to be written to about it. */
+export function createDemoBooking(booking: {
+  name: string;
+  phone: string;
+  product: DemoRequestProduct;
+  way: DemoBooking["way"];
+  /** One of the open times, in Unix seconds. */
+  at: number;
+  note: string | null;
+  consent: boolean;
+}): Promise<{ bookings: DemoBooking[] }> {
+  return apiFetch("/api/admin/demo-bookings", { method: "POST", body: JSON.stringify(booking) });
+}
+
+export interface DemoSlot {
+  /** Unix seconds. */
+  at: number;
+  booked: boolean;
+}
+
+export function listDemoSlots(): Promise<{ slots: DemoSlot[] }> {
+  return apiFetch("/api/admin/demo-slots");
+}
+
+/** Open a half hour for demos, or withdraw one nobody has booked. */
+export function changeDemoSlot(at: number, remove: boolean): Promise<{ slots: DemoSlot[] }> {
+  return apiFetch("/api/admin/demo-slots", { method: "POST", body: JSON.stringify({ at, remove }) });
+}
+
 export function moveDemoBooking(id: string, at: number): Promise<{ bookings: DemoBooking[] }> {
   return apiFetch(`/api/admin/demo-bookings/${id}/move`, {
     method: "POST",

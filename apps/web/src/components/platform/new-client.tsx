@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Copy, Eye, EyeOff, GraduationCap, KeyRound, MessageCircle, School, type LucideIcon } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { displayHost, subdomainUrl } from "@/components/clients/client-summary";
@@ -21,7 +21,7 @@ import { formatNumber } from "@/lib/money";
 import { moneyText } from "./format";
 import { PfBadge, PfDialog, type Tone } from "./parts";
 import { usePlatformData } from "./platform-data";
-import type { Scope } from "./scope";
+import { SCOPES, type Scope } from "./scope";
 import { listBehind } from "./use-address";
 
 type Kind = Extract<ClientType, "MANAGEMENT" | "LMS" | "WHATSAPP">;
@@ -73,14 +73,25 @@ export function NewClientDialog() {
   const locale = useLocale();
   const router = useRouter();
   const toast = useToast();
-  const { sources, scope, refresh } = usePlatformData();
+  const { sources, scope: looking, refresh } = usePlatformData();
+  // A lead that became a client brings what it already told us.
+  const known = useSearchParams();
+  const scope = SCOPES.find((key) => key === known.get("for")) ?? looking;
 
   const [step, setStep] = useState<Step>("client");
   const [types, setTypes] = useState<AcademyType[]>([]);
   const [pricing, setPricing] = useState<ModulePricing>({});
   const [kind, setKind] = useState<Kind>(KIND_OF_SCOPE[scope]);
   const [school, setSchool] = useState<SchoolCode>(scope === "centre" ? "CENTRE" : "QURAN");
-  const [form, setForm] = useState({ name: "", subdomain: "", logo: "", owner: "", phone: "", email: "", password: "" });
+  const [form, setForm] = useState({
+    name: known.get("name") ?? "",
+    subdomain: "",
+    logo: "",
+    owner: known.get("owner") ?? "",
+    phone: known.get("phone") ?? "",
+    email: "",
+    password: "",
+  });
   const [withWhatsapp, setWithWhatsapp] = useState(false);
   const [shown, setShown] = useState(false);
   const [copied, setCopied] = useState(false);

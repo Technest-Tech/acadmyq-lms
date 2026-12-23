@@ -1794,6 +1794,16 @@ html[dir="rtl"] .pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
   max-width: 44ch;
 }
 
+.pf-spin {
+  display: inline-block;
+  vertical-align: middle;
+  animation: pf-spin 0.9s linear infinite;
+}
+@keyframes pf-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
 @keyframes pf-arrive {
   from {
     opacity: 0;

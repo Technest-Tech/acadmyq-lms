@@ -75,10 +75,43 @@ export const ticket = (id: string, academyId: string, over: Partial<SupportReque
   }) as SupportRequestRow;
 
 export const lead = (id: string, over: Partial<SalesLead> = {}): SalesLead =>
-  ({ id, name: `Lead ${id}`, academy_name: null, kind: "QURAN", follow_up_on: "2026-12-22", follow_up_due: true, ...over }) as SalesLead;
+  ({
+    id,
+    name: `Lead ${id}`,
+    academy_name: null,
+    phone: null,
+    handle: null,
+    source: "FACEBOOK_AD",
+    kind: "QURAN",
+    students_count: null,
+    stage: "NEW",
+    offer: null,
+    follow_up_on: "2026-12-22",
+    follow_up_due: true,
+    last_contact_at: null,
+    lost_reason: null,
+    note: null,
+    trial: null,
+    created_at: "2026-12-01T10:00:00Z",
+    updated_at: "2026-12-01T10:00:00Z",
+    ...over,
+  }) satisfies SalesLead;
 
 export const booking = (id: string, at: string, over: Partial<DemoBooking> = {}): DemoBooking =>
-  ({ id, at: new Date(at).getTime() / 1000, name: `Visitor ${id}`, product: "QURAN_ACADEMY", ...over }) as DemoBooking;
+  ({
+    id,
+    at: new Date(at).getTime() / 1000,
+    way: "MEETING",
+    phone: "+201000000001",
+    meeting_url: null,
+    name: `Visitor ${id}`,
+    product: "ACADEMY_MANAGEMENT",
+    message: null,
+    message_kind: null,
+    message_status: null,
+    message_delivered: null,
+    ...over,
+  }) satisfies DemoBooking;
 
 export const usage = (academyId: string, mediaFailed: number): LmsUsageRow =>
   ({ academy_id: academyId, academy_name: `Client ${academyId}`, media_failed: mediaFailed }) as LmsUsageRow;
