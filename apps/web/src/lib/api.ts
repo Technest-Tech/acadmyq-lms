@@ -1,5 +1,4 @@
 import type {
-  AcademyStatus,
   HealthResponse,
   InvoiceGrouping,
   ReportFieldType,
