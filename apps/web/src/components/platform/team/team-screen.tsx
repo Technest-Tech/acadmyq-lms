@@ -13,6 +13,7 @@ import { PfDetail, PfEmpty, PfMore, PfPanel, PfSelect, PfSwitch, PfTag } from ".
 import { usePlatformData } from "../platform-data";
 import { PfTable, type PfColumn } from "../table";
 import type { CompanyDesk } from "../types";
+import { Waiting } from "../waiting";
 import { NewMemberDialog, salaryMinor } from "./new-member";
 import { payMonths, payRows, type PayRow } from "./rules";
 
@@ -23,7 +24,7 @@ export function TeamScreen() {
   const t = useTranslations("platform.team");
   const tPanel = useTranslations("platform");
   const locale = useLocale();
-  const { sources, known, refresh } = usePlatformData();
+  const { sources } = usePlatformData();
   const [asking, setAsking] = useState<Asking | null>(null);
   const [picked, setPicked] = useState("");
   const desk = sources.company;
@@ -46,11 +47,7 @@ export function TeamScreen() {
       <div className="pf-ui pf-pile" data-testid="team-page">
         {desk === null ? (
           <PfPanel>
-            <PfEmpty title={known.has("company") ? tPanel("loading") : tPanel("costs.unread")}>
-              <button type="button" className="pf-btn" onClick={refresh}>
-                {tPanel("today.retry")}
-              </button>
-            </PfEmpty>
+            <Waiting on="company" unread={t("unread")} />
           </PfPanel>
         ) : (
           <>

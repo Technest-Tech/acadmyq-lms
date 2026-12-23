@@ -12,6 +12,7 @@ import { deskToday, usePlatformData } from "../platform-data";
 import { SERVICE_SCOPES } from "../scope";
 import { PfTable, type PfColumn } from "../table";
 import type { CompanyExpense } from "../types";
+import { Waiting } from "../waiting";
 import { costMonths, costsIn, costSum, wagesIn } from "./rules";
 
 const whole = (value: string) => (/^\d+$/.test(value) ? Number(value) : null);
@@ -24,7 +25,7 @@ export function CostsPanel({ ads = false }: { ads?: boolean }) {
   const t = useTranslations("platform.costs");
   const tPanel = useTranslations("platform");
   const locale = useLocale();
-  const { sources, known, now, scope, keepCompany, refresh } = usePlatformData();
+  const { sources, now, scope, keepCompany } = usePlatformData();
   const desk = sources.company;
   const today = desk?.today ?? deskToday(now);
   const [picked, setPicked] = useState("");
@@ -112,13 +113,7 @@ export function CostsPanel({ ads = false }: { ads?: boolean }) {
         onOpen={setRemoving}
         resetKey={`${month}|${scope}`}
         empty={
-          <PfEmpty title={desk !== null ? t(ads ? "noCampaigns" : "noCosts", { month: monthName }) : known.has("company") ? tPanel("loading") : t("unread")}>
-            {desk === null && (
-              <button type="button" className="pf-btn" onClick={refresh}>
-                {tPanel("today.retry")}
-              </button>
-            )}
-          </PfEmpty>
+          desk === null ? <Waiting on="company" unread={t("unread")} /> : <PfEmpty title={t(ads ? "noCampaigns" : "noCosts", { month: monthName })} />
         }
         data-testid="costs-table"
       />

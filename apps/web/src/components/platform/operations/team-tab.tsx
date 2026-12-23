@@ -7,11 +7,12 @@ import { useAuth } from "@/components/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { addMember, changeMember, COMPANY_ROLES, type CompanyRole } from "@/lib/company-api";
 import { PfFormDialog } from "../form-dialog";
-import { PfDialog, PfEmpty, PfMore, PfPanel, PfTag } from "../parts";
+import { PfDialog, PfMore, PfPanel, PfTag } from "../parts";
 import { usePlatformData } from "../platform-data";
 import { PfTable, type PfColumn } from "../table";
 import { isTaken } from "../team/rules";
 import type { CompanyMember } from "../types";
+import { Waiting } from "../waiting";
 import { RolePowers } from "./role-powers";
 
 /** The owner is not one of the people on the payroll: the row is drawn from who is signed in. */
@@ -67,7 +68,7 @@ export function TeamTab() {
         {known.has("company") ? (
           <PfTable columns={columns} rows={rows} rowKey={(row) => row.id} onOpen={setOpen} data-testid="members" />
         ) : (
-          <PfEmpty title={tPanel("loading")} />
+          <Waiting on="company" unread={tTeam("unread")} />
         )}
         <div className="pf-more-row">
           <PfMore href="/admin/team">{t("salaries")}</PfMore>

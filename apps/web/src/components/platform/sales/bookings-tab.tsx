@@ -11,6 +11,7 @@ import { PfFormDialog } from "../form-dialog";
 import { PfDetail, PfDialog, PfEmpty, PfPanel, PfQuery, PfSelect, PfTag, type Tone } from "../parts";
 import { usePlatformData } from "../platform-data";
 import { PfTable, type PfColumn } from "../table";
+import { Waiting } from "../waiting";
 import { bookingIn } from "../work";
 import { BookDemoDialog, DEMO_PRODUCTS, NoSlots, useOpenSlots } from "./book-demo";
 import { BookingWhatsApp } from "./booking-whatsapp";
@@ -48,7 +49,6 @@ export function BookingsTab({
   onLead: (known: Partial<SalesLead>) => void;
 }) {
   const t = useTranslations("platform.sales");
-  const tPanel = useTranslations("platform");
   const tProduct = useTranslations("demoRequests.product");
   const locale = useLocale();
   const { can } = useAuth();
@@ -130,7 +130,9 @@ export function BookingsTab({
           rowKey={(row) => row.id}
           onOpen={(row) => set({ booking: row.id })}
           resetKey={`${scope}|${product}|${search}`}
-          empty={<PfEmpty title={known.has("bookings") ? t(rows.length === 0 ? "booking.none" : "booking.noMatch") : tPanel("loading")} />}
+          empty={
+            known.has("bookings") ? <PfEmpty title={t(rows.length === 0 ? "booking.none" : "booking.noMatch")} /> : <Waiting on="bookings" unread={t("booking.unread")} />
+          }
           data-testid="bookings-table"
         />
       </PfPanel>

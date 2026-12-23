@@ -107,3 +107,16 @@ it("opens the months back to the first one paid, each at what it paid then", () 
   expect(payRows(book, "2026-11").map((one) => [one.member.id, one.amount, one.paid !== null])).toEqual([["mona", 600_000, true]]);
   expect(payRows(book, "2026-10").map((one) => one.member.id)).toEqual(["mona", "left"]);
 });
+
+it("says it is loading until the team's read fails, and then offers another try", async () => {
+  let fail: (reason: Error) => void = () => {};
+  vi.mocked(desk.getCompany).mockReturnValue(new Promise((_, reject) => (fail = reject)));
+  openPanel(<TeamScreen />);
+  expect(screen.getByTestId("team-page")).toHaveTextContent(ar.platform.loading);
+  expect(screen.queryByText(text.unread)).toBeNull();
+  fail(new Error("offline"));
+  expect(await screen.findByText(text.unread)).toBeInTheDocument();
+  vi.mocked(desk.getCompany).mockResolvedValue(company({ members: [mona] }));
+  await userEvent.click(screen.getByRole("button", { name: ar.platform.today.retry }));
+  expect(await screen.findByText("Mona")).toBeInTheDocument();
+});

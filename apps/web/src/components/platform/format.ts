@@ -10,8 +10,10 @@ export function moneyParts({ minor, currency }: MoneyLine, locale: string): { am
     minimumFractionDigits: Number.isInteger(major) ? 0 : 2,
     maximumFractionDigits: Number.isInteger(major) ? 0 : 2,
   }).formatToParts(major);
+  const amount = parts.filter((p) => p.type !== "currency" && p.type !== "literal").map((p) => p.value).join("");
   return {
-    amount: parts.filter((p) => p.type !== "currency" && p.type !== "literal").map((p) => p.value).join(""),
+    // Kept left to right: in an Arabic line the minus of a loss would move to the far side of its number.
+    amount: minor < 0 ? `\u2066${amount}\u2069` : amount,
     // Intl writes "ج.م." between two direction marks; the design writes ج.م.
     unit: (parts.find((p) => p.type === "currency")?.value ?? currency).replace(/[\u200e\u200f]/g, "").replace(/\.$/, ""),
   };

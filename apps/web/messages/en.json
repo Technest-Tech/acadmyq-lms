@@ -15769,7 +15769,8 @@
         "cancel": "Cancel the booking",
         "cancelDo": "Cancel the booking",
         "cancelTells": "They are told on WhatsApp that it is cancelled.",
-        "toLead": "Add as a lead"
+        "toLead": "Add as a lead",
+        "unread": "Could not load the bookings."
       },
       "site": {
         "title": "Website requests",
@@ -16735,7 +16736,8 @@
       "paid": "{name}’s salary was recorded",
       "undone": "{name}’s salary is due again",
       "otherMonth": "Show another month",
-      "notRecorded": "Not recorded"
+      "notRecorded": "Not recorded",
+      "unread": "Could not load the team."
     },
     "assistant": {
       "title": "Management assistant",
