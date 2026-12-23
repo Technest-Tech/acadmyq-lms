@@ -18,7 +18,7 @@ import { PageHead } from "../page-head";
 import { PfDetail, PfEmpty, PfMetric, PfMore, PfPanel, PfTag, type Tone } from "../parts";
 import { PfTable, type PfColumn } from "../table";
 import { PaymentsPanel } from "./account-panels";
-import { accountsHref } from "./accounts-screen";
+import { accountsHref } from "./books";
 
 const LINE_TONE: Record<string, Tone> = { ACTIVE: "green", COMPLETED: "blue", CANCELLED: "gray" };
 const PART_TONE: Record<string, Tone> = { PAID: "green", PARTIAL: "orange", OVERDUE: "red", PENDING: "gray" };

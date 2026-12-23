@@ -3,6 +3,8 @@ import type { AccountPayload, AccountSummary, ClientDetail, FinanceClientRow, Fi
 import type {
   ClientDirectoryEntry,
   CompanyDesk,
+  CompanyExpense,
+  CompanyMember,
   CompanyTask,
   DemoBooking,
   DuesPayload,
@@ -147,6 +149,23 @@ export const company = (over: Partial<CompanyDesk> = {}): CompanyDesk => ({
   ...over,
 });
 
+/** Something the company paid for, once, on a day of this month. */
+export const expense = (id: string, minor: number, over: Partial<CompanyExpense> = {}): CompanyExpense => ({
+  id,
+  title: `Expense ${id}`,
+  scope: null,
+  category: "VARIABLE",
+  amount_minor: minor,
+  spent_on: "2026-12-10",
+  ended_on: null,
+  leads_count: null,
+  customers_count: null,
+  created_by_name: null,
+  ...over,
+});
+
+export const member = (id: string, over: Partial<CompanyMember> = {}): CompanyMember => ({ id, name: `Member ${id}`, role: "SUPPORT", salary_minor: 700_000, active: true, ...over });
+
 export const task = (id: string, over: Partial<CompanyTask> = {}): CompanyTask => ({
   id,
   title: `Task ${id}`,
@@ -178,7 +197,7 @@ export const offline = <T extends object>(actual: T): T =>
   Object.fromEntries(
     Object.entries(actual).map(([name, value]) => [
       name,
-      typeof value === "function" && /apiFetch|fetch\(|send\(|getCompany/.test(String(value))
+      typeof value === "function" && /apiFetch|fetch\(|send\(|ratesAt|getCompany/.test(String(value))
         ? vi.fn(async () => {
             throw new Error(`${name} has no answer in this test`);
           })

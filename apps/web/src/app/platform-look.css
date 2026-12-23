@@ -60,6 +60,12 @@ html[data-look="modern"][data-palette="platform"]:not([data-profile="centre"]) {
   --pf-cash: #103e42;
   --pf-cash-mut: #b0d9d6;
   --pf-cash-line: #69e5cb;
+  --pf-trend: #3061e6; /* the period looked at; the one before it stays behind, dashed */
+  --pf-trend-before: #9daecb;
+  --pf-trend-ink: #687995;
+  --pf-tip: #162b4a;
+  --pf-tip-ink: #fff;
+  --pf-tip-mut: #d4e1f8;
   --pf-focus: #78a3ff;
   --pf-veil: #11214060;
 
@@ -189,6 +195,12 @@ html.dark[data-look="modern"][data-palette="platform"]:not([data-profile="centre
   --pf-notice: #17352f;
   --pf-notice-ink: #a8dccf;
   --pf-cash: #103e42;
+  --pf-trend: #6f9bff;
+  --pf-trend-before: #6d8299;
+  --pf-trend-ink: #9bb1b6;
+  --pf-tip: #e3eeee;
+  --pf-tip-ink: #10201f;
+  --pf-tip-mut: #41585c;
   --pf-veil: #02080999;
 
   --pf-blue: #1b2f57;
@@ -1955,6 +1967,135 @@ html[dir="rtl"] .pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
   }
 }
 
+/* ── أداء الشركة ───────────────────────────────────────────────────────────────────────────── */
+
+.pf-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1.96fr) minmax(300px, 1fr);
+  gap: 19px;
+}
+.pf-trend {
+  min-height: 349px;
+}
+.pf-totals {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 22px 10px;
+}
+.pf-totals strong {
+  font-size: 24px;
+  line-height: 1.35;
+  letter-spacing: -0.6px;
+}
+.pf-totals em {
+  color: var(--pf-mut);
+  font-size: 14px;
+  font-style: normal;
+  font-weight: 400;
+}
+.pf-legend {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--pf-mut);
+  font-size: 11px;
+}
+.pf-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pf-legend i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--pf-trend);
+}
+.pf-legend span + span i {
+  background: var(--pf-trend-before);
+}
+.pf-legend .pf-off {
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.pf-plot {
+  display: flex;
+  gap: 12px;
+  height: 216px;
+  margin: 14px 29px 0 20px;
+  padding-bottom: 37px;
+}
+.pf-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  margin: -9px 0;
+  color: var(--pf-trend-ink);
+  font-size: 10.5px;
+  text-align: right;
+}
+.pf-lines {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  border-radius: 4px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.pf-lines svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.pf-lines path {
+  vector-effect: non-scaling-stroke;
+}
+.pf-marker,
+.pf-tooltip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.pf-marker {
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--pf-surface);
+  border-radius: 50%;
+  background: var(--pf-accent);
+  box-shadow: 0 0 0 1.5px var(--pf-accent);
+}
+.pf-tooltip {
+  top: 32%;
+  padding: 9px 15px;
+  border-radius: 9px;
+  background: var(--pf-tip);
+  box-shadow: 0 5px 10px #17284615;
+  color: var(--pf-tip-ink);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.pf-tooltip b {
+  display: block;
+  font-size: 14px;
+}
+.pf-tooltip small {
+  color: var(--pf-tip-mut) !important;
+  font-size: 10.5px;
+}
+.pf-ticks {
+  position: relative;
+  color: var(--pf-trend-ink);
+  font-size: 10px;
+}
+.pf-ticks span {
+  position: absolute;
+  top: 5px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
 /* ── Sizes ─────────────────────────────────────────────────────────────────────────────────── */
 
 @media (min-width: 931px) {
@@ -1995,6 +2136,20 @@ html[dir="rtl"] .pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
   }
 }
 @media (max-width: 1200px) {
+  .pf-board {
+    grid-template-columns: minmax(0, 1.85fr) minmax(265px, 1fr);
+    gap: 13px;
+  }
+  .pf-legend {
+    gap: 7px;
+    font-size: 10px;
+  }
+  .pf-ticks span:nth-child(even):not(:last-child) {
+    display: none;
+  }
+  .pf-totals {
+    flex-wrap: wrap;
+  }
   .pf-shell {
     --pf-side: 202px;
   }
@@ -2121,6 +2276,12 @@ html[dir="rtl"] .pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
   }
 }
 @media (max-width: 930px) {
+  .pf-plot {
+    height: 200px;
+  }
+  .pf-trend {
+    min-height: 320px;
+  }
   .pf-metric {
     padding: 12px;
   }
@@ -2186,6 +2347,32 @@ html[dir="rtl"] .pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
   }
 }
 @media (max-width: 750px) {
+  .pf-board {
+    display: flex;
+    flex-direction: column;
+  }
+  .pf-trend {
+    order: 2;
+    min-height: 310px;
+  }
+  .pf-ticks span {
+    font-size: 9px;
+  }
+  .pf-ticks span:last-child {
+    transform: translateX(-68%); /* its end stays inside the card */
+  }
+  .pf-axis {
+    font-size: 9px;
+  }
+  .pf-plot {
+    margin-inline: 14px 24px;
+  }
+  .pf-totals {
+    padding: 5px 16px 8px;
+  }
+  .pf-totals strong {
+    font-size: 20px;
+  }
   .pf-brand button {
     margin-left: auto;
     margin-right: -11px;
@@ -2448,6 +2635,18 @@ html[dir="rtl"] .pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
   }
 }
 @media (max-width: 510px) {
+  .pf-totals {
+    gap: 6px;
+  }
+  .pf-trend {
+    min-height: 290px;
+  }
+  .pf-plot {
+    height: 170px;
+  }
+  .pf-ticks span:nth-last-child(2) {
+    display: none;
+  }
   .pf-page-head small {
     max-width: 200px;
   }

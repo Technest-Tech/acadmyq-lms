@@ -13,6 +13,11 @@ import { sumMoney, type MoneyLine } from "../work";
 export const ACCOUNT_TABS = ["dues", "contracts", "payments", "proofs", "settings", "external", "expenses"] as const;
 export type AccountTab = (typeof ACCOUNT_TABS)[number];
 
+export const accountsHref = (tab: AccountTab, state = "") => {
+  const query = new URLSearchParams({ ...(tab === "dues" ? {} : { tab }), ...(state === "" ? {} : { state }) }).toString();
+  return query === "" ? "/admin/accounts" : `/admin/accounts?${query}`;
+};
+
 const PRODUCT_OF: Record<ServiceScope, Product> = { quran: "management", centre: "management", courses: "courses", whatsapp: "whatsapp" };
 
 /** Whose line it is and what it was sold for, against the scope and the product being looked at. */

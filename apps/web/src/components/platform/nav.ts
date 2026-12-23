@@ -142,6 +142,7 @@ export const SECTION_GROUPS = ["workspace", "business", "company"] as const;
 /** The pages that follow the chosen scope. Everywhere else still shows the whole company. */
 const SCOPED_PATHS: ReadonlySet<string> = new Set([
   "/admin",
+  "/admin/performance",
   "/admin/clients",
   "/admin/clients/deleted",
   "/admin/clients/new",

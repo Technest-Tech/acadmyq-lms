@@ -14,8 +14,7 @@ import { PageHead } from "../page-head";
 import { PfDetail, PfEmpty, PfPanel } from "../parts";
 import { sumMoney } from "../work";
 import { AgreementPanel, DuesPanel, LinesPanel, PaymentsPanel, ProofsPanel } from "./account-panels";
-import { accountsHref } from "./accounts-screen";
-import { worthOf } from "./books";
+import { accountsHref, worthOf } from "./books";
 import { useWorthText } from "./worth-text";
 
 const mapMoney = (map: Record<string, number>) => sumMoney(Object.entries(map).map(([currency, minor]) => ({ currency, minor })));

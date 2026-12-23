@@ -857,6 +857,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // what each client costs to run, tasks written by hand, what was put off or handed over, and the
     // how-to notes. One read; every write answers with it. See App\Services\CompanyDesk.
     Route::get('/admin/company', [CompanyController::class, 'show']);
+    Route::get('/admin/company/rates', [ExchangeRateController::class, 'platform']);
     Route::post('/admin/company/members', [CompanyController::class, 'storeMember']);
     Route::patch('/admin/company/members/{id}', [CompanyController::class, 'updateMember'])->whereUuid('id');
     Route::post('/admin/company/members/{id}/salaries', [CompanyController::class, 'paySalary'])->whereUuid('id');

@@ -93,6 +93,17 @@ final class ExchangeRateController extends Controller
         return $this->allRates();
     }
 
+    /**
+     * GET /api/admin/company/rates: the same list for the owner's own panel, where what the company earns
+     * from abroad is set against costs that are in pounds.
+     */
+    public function platform(): JsonResponse
+    {
+        Gate::authorize('platform.manage');
+
+        return $this->allRates();
+    }
+
     private function allRates(): JsonResponse
     {
         $cfg = config('services.exchange');

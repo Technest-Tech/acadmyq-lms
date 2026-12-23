@@ -7,7 +7,9 @@ use App\Services\CompanyDesk;
 use App\Services\Whatsapp\PlatformWhatsApp;
 use App\Support\AuthContext;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\CreatesAuthUsers;
@@ -41,6 +43,7 @@ it('belongs to the platform: a client can neither read it nor write it', functio
     Sanctum::actingAs($this->owner);
 
     $this->getJson('/api/admin/company')->assertForbidden();
+    $this->getJson('/api/admin/company/rates')->assertForbidden();
     $this->postJson('/api/admin/company/expenses', [])->assertForbidden();
     $this->postJson('/api/admin/company/tasks', [])->assertForbidden();
     $this->putJson("/api/admin/company/client-costs/{$this->client}", ['monthly_minor' => 1])->assertForbidden();
@@ -184,4 +187,23 @@ it('lets a client with a cost and a task be deleted, and takes both with it', fu
     app(ClientPurge::class)->purge($this->client, new AuthContext($this->admin->id, null, 'SUPER_ADMIN', []));
 
     $this->getJson('/api/admin/company')->assertOk()->assertJsonPath('client_costs', [])->assertJsonPath('tasks', []);
+});
+
+it('reads what a foreign payment is worth in pounds today, and says so when nobody can tell', function () {
+    Cache::flush();
+    $up = true;
+    // One fake with a switch: a second Http::fake in a test would be ignored.
+    Http::fake(function () use (&$up) {
+        return $up
+            ? Http::response(['result' => 'success', 'time_last_update_unix' => 1_790_000_000, 'base_code' => 'EGP', 'rates' => ['EGP' => 1, 'USD' => 0.02]])
+            : Http::response('down', 500);
+    });
+    Sanctum::actingAs($this->admin);
+
+    $body = $this->getJson('/api/admin/company/rates')->assertOk()->assertJsonPath('home', 'EGP')->json();
+    expect((float) collect($body['rates'])->firstWhere('currency', 'USD')['to_home'])->toBe(50.0);
+
+    Cache::flush();
+    $up = false;
+    $this->getJson('/api/admin/company/rates')->assertOk()->assertJson(['available' => false, 'rates' => []]);
 });

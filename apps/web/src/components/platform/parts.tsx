@@ -181,7 +181,7 @@ export function PfBack({ href, children }: { href: string; children: ReactNode }
 
 /**
  * A number under its name; a link when there is a page that explains it. Where that is another tab of the same
- * page, `onPick` takes the plain click, as the tabs do.
+ * page, `onPick` takes the plain click, as the tabs do; with no page at all, `onPick` explains it on the spot.
  */
 export function PfMetric({
   label,
@@ -212,6 +212,13 @@ export function PfMetric({
       {note !== undefined && note !== null && note !== "" && <small>{note}</small>}
     </>
   );
+  if (href === undefined && onPick !== undefined) {
+    return (
+      <button type="button" className="pf-metric" data-testid={rest["data-testid"]} onClick={onPick}>
+        {body}
+      </button>
+    );
+  }
   return href === undefined ? (
     <div className="pf-metric" data-testid={rest["data-testid"]}>
       {body}

@@ -7,6 +7,7 @@
  * Its money is EGP, in piastres.
  */
 import { apiFetch, updatePlatformSettings } from "@/lib/api";
+import { ratesAt } from "@/lib/dashboard-money";
 
 export const COMPANY_SCOPES = ["quran", "centre", "courses", "whatsapp"] as const;
 export type CompanyScope = (typeof COMPANY_SCOPES)[number];
@@ -100,6 +101,8 @@ const send = (method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: 
   apiFetch<CompanyDesk>(`${BASE}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
 
 export const getCompany = () => apiFetch<CompanyDesk>(BASE);
+/** What one unit of each currency is worth in EGP today; null when nobody can tell. */
+export const getCompanyRates = () => ratesAt(`${BASE}/rates`);
 
 export const addMember = (member: { name: string; role: CompanyRole; salary_minor: number }) => send("POST", "/members", member);
 export const changeMember = (id: string, change: Partial<Omit<CompanyMember, "id">>) => send("PATCH", `/members/${id}`, change);

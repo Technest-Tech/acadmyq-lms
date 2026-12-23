@@ -2,23 +2,20 @@
 
 import { Download } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { accountHref } from "@/components/finance/account-format";
 import { useToast } from "@/components/ui/toast";
-import { listFinancePayments } from "@/lib/api";
 import { exportRowsToExcel } from "@/lib/export-excel";
 import { formatNumber } from "@/lib/money";
 import { dayText, longDay, moneyText } from "../format";
 import { PfPanel, PfSelect } from "../parts";
-import { everyPage, usePlatformData } from "../platform-data";
+import { usePlatformData } from "../platform-data";
 import { PfTable, type PfColumn } from "../table";
 import type { FinanceLedgerRow } from "../types";
 import { MoneyEmpty, MoneyTools, type MoneyTabProps } from "./accounts-screen";
 import { paymentMoney, paymentRows } from "./books";
 import { PaymentDetails } from "./payment-details";
-
-/** The whole ledger, however long: its sums are of everything the filters keep, not of a page. */
-const LEDGER_PAGES = 200;
+import { useLedger } from "./use-ledger";
 
 /** «المدفوعات»: every payment received, the latest first. */
 export function PaymentsTab({ search, product, state, page, set, reload }: MoneyTabProps) {
@@ -27,26 +24,9 @@ export function PaymentsTab({ search, product, state, page, set, reload }: Money
   const tFinance = useTranslations("finance");
   const locale = useLocale();
   const toast = useToast();
-  const { sources, scope, now } = usePlatformData();
-  const [ledger, setLedger] = useState<FinanceLedgerRow[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const { sources, scope } = usePlatformData();
+  const { ledger, failed, read } = useLedger();
   const [open, setOpen] = useState<FinanceLedgerRow | null>(null);
-  const round = useRef(0);
-
-  const read = useCallback(async () => {
-    const mine = ++round.current;
-    try {
-      const rows = await everyPage((next) => listFinancePayments({ page: next, pageSize: 100 }), LEDGER_PAGES);
-      if (mine !== round.current) return;
-      setLedger(rows);
-      setFailed(false);
-    } catch {
-      if (mine === round.current) setFailed(true);
-    }
-  }, []);
-  useEffect(() => {
-    void read();
-  }, [read, now]);
 
   const month = /^\d{4}-\d{2}$/.test(state) ? state : null;
   const months = useMemo(
@@ -136,7 +116,7 @@ export function PaymentsTab({ search, product, state, page, set, reload }: Money
         resetKey={`${scope}|${product}|${month}|${search}`}
         page={page}
         onPage={(next) => set({ page: next === 0 ? "" : String(next) })}
-        empty={<MoneyEmpty known={ledger !== null} failed={failed} none={tMoney("noPayments")} retry={() => void read()} />}
+        empty={<MoneyEmpty known={ledger !== null} failed={failed} none={tMoney("noPayments")} retry={read} />}
       />
       {rows.length > 0 && (
         <div className="pf-pad" data-testid="payments-total">
@@ -151,7 +131,7 @@ export function PaymentsTab({ search, product, state, page, set, reload }: Money
           onClose={() => setOpen(null)}
           onDeleted={() => {
             setOpen(null);
-            void read();
+            read();
             reload();
           }}
         />

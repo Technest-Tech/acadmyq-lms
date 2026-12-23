@@ -17573,6 +17573,105 @@
           "system": "system job"
         }
       }
+    },
+    "performance": {
+      "tab": {
+        "summary": "Performance summary",
+        "margin": "Margin per client",
+        "conversion": "Conversion and retention"
+      },
+      "file": "company-performance",
+      "export": "Export",
+      "exportReport": "Export the report",
+      "failed": "Could not load the payments.",
+      "left": "{amount} is not in the total: the exchange rate is not available now.",
+      "metric": {
+        "income": "Collected in {month}",
+        "direct": "Running costs",
+        "spent": "Expenses and salaries",
+        "net": "Estimated surplus"
+      },
+      "unknownCosts": "{count, plural, one {1 client has no cost recorded} other {{n} clients have no cost recorded}}",
+      "netExplain": "What was collected in {month}, less running costs, expenses and the salaries counted.",
+      "services": "Services · {month}",
+      "column": {
+        "service": "Product",
+        "accounts": "Accounts",
+        "income": "Collected",
+        "direct": "Running costs",
+        "spent": "Expenses",
+        "net": "Surplus"
+      },
+      "line": {
+        "other": "Outside the four services",
+        "shared": "Shared costs"
+      },
+      "total": "Total",
+      "note": "The surplus is a cash estimate in EGP after the month’s costs. Each payment counts for the service it was recorded on, and a client’s cost for the service it was opened for. Shared costs come off once, for the whole company. A client may hold more than one service.",
+      "converted": "Other currencies are counted at today’s rate.",
+      "trend": {
+        "title": "Collections over time",
+        "range": "Period",
+        "ranges": {
+          "7": "Last 7 days",
+          "30": "Last 30 days",
+          "90": "Last 90 days",
+          "months": "Last 6 months"
+        },
+        "now": "This period",
+        "before": "The period before",
+        "until": "Up to {day}",
+        "beforeWas": "Before: {amount}"
+      },
+      "growth": {
+        "title": "Growth",
+        "monthly": "Monthly recurring",
+        "renewals": "Renewals in 30 days",
+        "active": "Active clients",
+        "trials": "On trial now",
+        "suspended": "Suspended accounts",
+        "people": "Students / teachers",
+        "lost": "Lost leads",
+        "won": "Leads that subscribed"
+      },
+      "margin": {
+        "file": "client-margin",
+        "column": {
+          "client": "Client",
+          "income": "Collected",
+          "cost": "Cost",
+          "net": "Difference",
+          "state": "Status"
+        },
+        "lowest": "Lowest first",
+        "highest": "Highest first",
+        "notice": "What was collected in {month} less what the account costs to run, before general expenses and campaigns. A yearly contract may be collected in another month.",
+        "unknown": "Not recorded",
+        "elsewhere": "On its main service",
+        "edit": "What {name} costs to run"
+      },
+      "conversion": {
+        "leads": "Leads",
+        "show": "Show",
+        "follow": "Need a follow-up",
+        "unstarted": "Trials nobody signed in to",
+        "toFollow": "Follow up",
+        "suspended": "Suspended accounts",
+        "toAccounts": "Accounts",
+        "ended": "Periods that ended",
+        "toReview": "Review",
+        "renewed": "Subscription payments in {month}",
+        "toPayments": "Payments",
+        "note": "A retention rate needs a full period of renewals. A suspended account is not always a lost client."
+      }
+    },
+    "clientCost": {
+      "title": "What {name} costs to run",
+      "explain": "What the company pays each month to run this client alone: storage, hosting and messages. Only the company sees it.",
+      "amount": "Monthly cost in EGP",
+      "hint": "Leave it empty if it is not known.",
+      "save": "Save",
+      "wrong": "Enter a valid amount"
     }
   }
 }

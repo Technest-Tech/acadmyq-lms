@@ -15,7 +15,7 @@ import { PfEmpty, PfMetric, PfQuery, PfSelect, PfTabs } from "../parts";
 import { deskToday, usePlatformData } from "../platform-data";
 import { useAddress } from "../use-address";
 import { collected, duesIn, type MoneyLine } from "../work";
-import { ACCOUNT_TABS, dueMoney, payersIn, proofRows, runRate, type AccountTab } from "./books";
+import { ACCOUNT_TABS, accountsHref, dueMoney, payersIn, proofRows, runRate, type AccountTab } from "./books";
 import { ContractsTab } from "./contracts-tab";
 import { DuesTab } from "./dues-tab";
 import { ExternalTab } from "./external-tab";
@@ -23,11 +23,6 @@ import { PaymentsTab } from "./payments-tab";
 import { ProofsTab } from "./proofs-tab";
 import { SettingsTab } from "./settings-tab";
 import { useBooks, type Books } from "./use-books";
-
-export const accountsHref = (tab: AccountTab, state = "") => {
-  const query = new URLSearchParams({ ...(tab === "dues" ? {} : { tab }), ...(state === "" ? {} : { state }) }).toString();
-  return query === "" ? "/admin/accounts" : `/admin/accounts?${query}`;
-};
 
 /** What every tab of the section is given: the filters, and how to change them and to read the money again. */
 export interface MoneyTabProps {
