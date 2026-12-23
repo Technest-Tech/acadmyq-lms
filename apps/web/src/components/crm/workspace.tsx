@@ -120,6 +120,8 @@ type Props = {
   onCommissions: () => void;
   onClaim: (conflict: boolean) => void;
   board: ReactNode;
+  /** Shown above the list on the follow-up section (who is waiting on a sales WhatsApp line). */
+  banner?: ReactNode;
   error: boolean;
   onRetry: () => void;
 };
@@ -177,6 +179,7 @@ export function Workspace({
   onCommissions,
   onClaim,
   board,
+  banner,
   error,
   onRetry,
 }: Props) {
@@ -579,6 +582,7 @@ export function Workspace({
       <Nav {...nav} />
       {portal && createPortal(<Nav {...nav} mobile />, portal)}
       <div className={styles.body}>
+        {section === "follow" && banner}
         {section === "payments" && (
           <div className={styles.pays}>
             {["PENDING", "CONFIRMED"].map((s) => (

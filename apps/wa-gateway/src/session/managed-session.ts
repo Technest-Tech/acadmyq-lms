@@ -3,6 +3,7 @@ import {
   areJidsSameUser,
   DisconnectReason,
   isJidGroup,
+  isLidUser,
   proto,
   type BaileysEventMap,
   type GroupMetadata,
@@ -18,6 +19,7 @@ import type { ProxyPool } from '../proxy/proxy-pool.js'
 import type { WebhookClient } from '../webhook/webhook-client.js'
 import { qrToDataUrl } from '../qr/qr.js'
 import { jidDigits } from '../util/jid.js'
+import { readInboxMessage } from './inbox-message.js'
 import type { AppConfig } from '../config.js'
 import type { Logger } from '../logger.js'
 import type { SessionState, SessionStatusView } from '../types.js'
@@ -32,6 +34,8 @@ export interface ManagedSessionInit {
   academyId: string
   tokenHash: string
   createdAt: number
+  /** A sales line (read-only); null or absent for the academy's own number. */
+  lineId?: string | null
 }
 
 /** A WhatsApp group the linked number belongs to, as the panel needs it to pick a destination. */
@@ -86,6 +90,11 @@ function mapMessageStatus(status: number | null | undefined): string {
 export class ManagedSession {
   readonly sessionId: string
   readonly academyId: string
+  /**
+   * Set on a sales line: a rep's number linked for READING only. Such a session never sends, and
+   * what it reads is the opposite of the academy's own number: private chats, never groups.
+   */
+  readonly lineId: string | null
   readonly tokenHash: string
   private readonly createdAt: number
   // When this NUMBER first connected through the gateway; until the first open, the session's own age.
@@ -130,18 +139,25 @@ export class ManagedSession {
   private watchedLoaded = false
   // Group receipts arrive once PER MEMBER; the app only needs the first of each kind per message.
   private readonly receiptsReported = new Map<string, 'delivered' | 'read'>()
+  // Every event of a sales line carries its line id, so the app files it under the line.
+  private readonly webhook: Pick<WebhookClient, 'send'>
 
   constructor(
     init: ManagedSessionInit,
     private readonly pool: Pool,
     private readonly config: AppConfig,
     private readonly settings: SettingsStore,
-    private readonly webhook: WebhookClient,
+    webhook: WebhookClient,
     private readonly logger: Logger,
     private readonly proxies: ProxyPool,
   ) {
     this.sessionId = init.sessionId
     this.academyId = init.academyId
+    const lineId = init.lineId ?? null
+    this.lineId = lineId
+    this.webhook = lineId
+      ? { send: (evt) => webhook.send({ ...evt, data: { ...evt.data, lineId } }) }
+      : webhook
     this.tokenHash = init.tokenHash
     this.createdAt = init.createdAt
     this.numberSince = init.createdAt
@@ -332,6 +348,8 @@ export class ManagedSession {
    * survives a gateway restart; a journal that cannot be written does not stop the send.
    */
   async enqueueSend(jid: string, messageId: string, payload: SendPayload): Promise<void> {
+    // The route already refuses; this is the last line of it. Nothing is ever sent from a rep's number.
+    if (this.lineId) throw new Error('read_only_line')
     try {
       await this.pool.query(
         'insert into wa_send_queue (message_id, session_id, jid, payload) values ($1, $2, $3, $4) on conflict do nothing',
@@ -439,6 +457,7 @@ export class ManagedSession {
     return {
       sessionId: this.sessionId,
       academyId: this.academyId,
+      lineId: this.lineId,
       state: this.state,
       phoneJid: this.phoneJid,
       lastConnectedAt: this.lastConnectedAt ? new Date(this.lastConnectedAt).toISOString() : null,
@@ -693,6 +712,10 @@ export class ManagedSession {
    * (history replayed after a reconnect) — is dropped here and never leaves the gateway.
    */
   private onMessagesUpsert(upsert: BaileysEventMap['messages.upsert']): void {
+    if (this.lineId) {
+      void this.onInboxUpsert(upsert)
+      return
+    }
     if (upsert.type !== 'notify' || this.watched.size === 0) return
     for (const m of upsert.messages) {
       const jid = m.key.remoteJid ?? ''
@@ -716,6 +739,46 @@ export class ManagedSession {
           sentAt: new Date(sentAt).toISOString(),
         },
       })
+    }
+  }
+
+  /**
+   * A sales line's private chats, both ways: what a customer wrote and what the rep answered from
+   * her phone. One event per message; the app keeps who is waiting ({@link readInboxMessage} says
+   * what is passed and what never leaves the gateway). `append` is what WhatsApp replays after the
+   * line was offline: taken too, or a customer who wrote meanwhile would never be counted.
+   */
+  private async onInboxUpsert(upsert: BaileysEventMap['messages.upsert']): Promise<void> {
+    const now = Date.now()
+    for (const m of upsert.messages) {
+      try {
+        const msg = readInboxMessage(m, now)
+        if (!msg) continue
+        const lid = [msg.jid, msg.altJid].find((j) => isLidUser(j ?? undefined)) ?? null
+        let phone = this.phoneOf(msg.jid, msg.altJid)
+        // A chat WhatsApp addresses by LID: the number is in the session's own LID book, if anywhere.
+        if (!phone && lid) {
+          const pn = await this.sock?.signalRepository.lidMapping.getPNForLID(lid).catch(() => null)
+          if (pn) phone = jidDigits(pn)
+        }
+        void this.webhook.send({
+          event: 'chat.message',
+          sessionId: this.sessionId,
+          academyId: this.academyId,
+          data: {
+            msgId: msg.msgId,
+            fromMe: msg.fromMe,
+            phone,
+            lid: lid ? jidDigits(lid) : null,
+            name: msg.name,
+            kind: msg.kind,
+            text: msg.text,
+            sentAt: new Date(msg.sentAt).toISOString(),
+          },
+        })
+      } catch (e) {
+        this.logger.warn({ sessionId: this.sessionId, err: String(e) }, 'inbox message not passed on')
+      }
     }
   }
 

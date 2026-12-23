@@ -17,6 +17,7 @@ import {
   ReceiptText,
   Scale,
   Settings,
+  Sparkles,
   UserCheck,
   UserCog,
   UserPlus,
@@ -66,6 +67,16 @@ export const HELP_TOPICS: readonly HelpTopicDef[] = [
       { id: "tabs" },
       { id: "approve", anyOf: ["session.cancel_approve", "session.free_approve"] },
     ],
+  },
+  {
+    id: "assistant",
+    icon: Sparkles,
+    group: "start",
+    href: "/assistant",
+    routes: ["/assistant"],
+    anyOf: ["assistant.use"],
+    capability: "ai.assistant",
+    tasks: [{ id: "ask" }, { id: "allowance" }],
   },
 
   // ── People ───────────────────────────────────────────────────────────────

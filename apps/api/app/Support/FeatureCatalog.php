@@ -62,6 +62,8 @@ final class FeatureCatalog
         'video.only' => 'Video-only workspace (the panel shows the video classroom only)',
         'lms' => 'LMS — online courses (course builder & learner site)',
         'lms.only' => 'LMS-only workspace (the panel shows the course platform only)',
+        'crm_inbox' => 'Sales WhatsApp lines — the sales reps\' own numbers are linked for reading only: a new number that writes becomes a lead, the staff group is told when a customer waits too long, and Claude writes a summary and next step on each conversation (needs CRM; customer chats pass through the server)',
+        'ai.assistant' => 'AI assistant — the academy\'s people ask about its lessons, students, bills and teachers in plain words and Claude answers from the academy\'s own data (read only; each client has a model and a monthly cap)',
     ];
 
     /**
@@ -211,6 +213,8 @@ final class FeatureCatalog
             'manual_lessons',
             'modern_look',
             'courses_art',
+            'ai.assistant',
+            'crm_inbox',
         ],
         'VIDEO' => ['video.conferencing'],
         'WHATSAPP' => ['whatsapp.automation', 'whatsapp.group_reminders', 'whatsapp.assistant'],
@@ -274,6 +278,12 @@ final class FeatureCatalog
         // Every lesson typed by hand, none made from the timetable (الإحسان, 2026-12-08): how that one
         // client works. Ahmed keeps it to them.
         'manual_lessons',
+        // Sends the academy's data to Claude and costs the platform money per question (2026-12-23):
+        // only the clients Ahmed switches it on for, each with its own model and monthly cap.
+        'ai.assistant',
+        // Reads the customers' chats of the sales reps' own WhatsApp numbers (2026-12-23): only for a
+        // client who asked for it and whose numbers are for work alone. Alrayan first.
+        'crm_inbox',
     ];
 
     /**

@@ -5,7 +5,8 @@ import type { SessionManager } from '../session/session-manager.js'
 import type { SettingsStore } from '../settings.js'
 import type { AppConfig } from '../config.js'
 
-const CreateBody = z.object({ academyId: z.string().min(1) })
+// `lineId` makes it a sales line: a rep's number linked for reading only (see inbox-message.ts).
+const CreateBody = z.object({ academyId: z.string().min(1), lineId: z.string().min(1).max(64).optional() })
 
 const ms = z.coerce.number().int().min(0).max(600_000)
 const cap = z.coerce.number().int().min(1).max(100_000)
@@ -48,8 +49,10 @@ export function registerAdminRoutes(
   app.post('/sessions', { preHandler: guard }, async (req, reply) => {
     const parsed = CreateBody.safeParse(req.body)
     if (!parsed.success) return reply.code(422).send({ error: 'invalid_body' })
-    const { sessionId, token } = await manager.create(parsed.data.academyId)
-    return reply.code(201).send({ sessionId, token })
+    const lineId = parsed.data.lineId ?? null
+    const { sessionId, token } = await manager.create(parsed.data.academyId, lineId)
+    // A sales line never sends, so the app is given no token to send with.
+    return reply.code(201).send({ sessionId, token: lineId ? null : token })
   })
 
   // GET /sessions/:id/qr -> { state, qr? }

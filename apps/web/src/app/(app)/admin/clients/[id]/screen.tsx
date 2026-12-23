@@ -35,6 +35,7 @@ import { ClientToolsTab } from "@/components/clients/client-tools";
 import { SupportInbox } from "@/components/support/support-inbox";
 import { LEGACY_CLIENT_TABS, type ClientTab } from "@/components/clients/client-summary";
 import { ClientXpayCard } from "@/components/clients/client-xpay-card";
+import { ClientAiCard } from "@/components/clients/client-ai-card";
 import { FeaturesCard } from "@/components/clients/features-card";
 import { ClientWhatsappCard } from "@/components/clients/module-tabs";
 import { ModulesCard } from "@/components/clients/modules-card";
@@ -92,6 +93,8 @@ export function ClientScreen({ clientId }: { clientId: string }) {
   >({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Moves when a feature switch flips, so the assistant card re-reads whether it is on.
+  const [aiRefresh, setAiRefresh] = useState(0);
   /** The client's account in the book (undefined = not loaded / no access, null = no agreement yet). */
   const [account, setAccount] = useState<AccountPayload | null | undefined>(undefined);
   /** Ending a trial with no agreement yet opens the agreement form (it ends the trial on save). */
@@ -324,13 +327,18 @@ export function ClientScreen({ clientId }: { clientId: string }) {
 
       {/* The card carries its own title and hint: a section heading over it would say it twice. */}
       {tab === "features" && (
-        <div role="tabpanel">
+        <div role="tabpanel" className="space-y-4">
           <FeaturesCard
             clientId={clientId}
             catalog={data.catalog}
             modules={data.modules}
-            onChanged={() => void load()}
+            onChanged={() => {
+              void load();
+              setAiRefresh((n) => n + 1);
+            }}
           />
+          {/* How dear the assistant may be for this client; the switch itself is in the card above. */}
+          <ClientAiCard clientId={clientId} refreshKey={aiRefresh} />
         </div>
       )}
 

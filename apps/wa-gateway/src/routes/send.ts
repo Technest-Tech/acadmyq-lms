@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { generateMessageID } from 'baileys'
 import { toUserJid } from '../util/jid.js'
@@ -29,7 +29,13 @@ const WatchedBody = z.object({ jids: z.array(z.string().endsWith('@g.us')).max(2
  * the Laravel WasenderClient expects so the app's send path is reused unchanged.
  */
 export function registerSendRoutes(app: FastifyInstance, manager: SessionManager): void {
-  const guard = makeSessionTokenGuard(manager)
+  const tokenGuard = makeSessionTokenGuard(manager)
+  // A sales line is linked for reading only. Its token is never handed out, and even with it nothing
+  // on this surface answers: no message, no group, no lookup leaves from a rep's number.
+  const guard = async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
+    await tokenGuard(req, reply)
+    if (!reply.sent && req.waSession?.lineId) await reply.code(403).send({ error: 'read_only_line' })
+  }
 
   // POST /api/send-message {to, text?} | {to, imageUrl, caption?} -> { data: { msgId } }
   app.post('/api/send-message', { preHandler: guard }, async (req, reply) => {

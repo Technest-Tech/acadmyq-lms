@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Services\Crm\Inbox;
+use App\Services\Crm\InboxAlerts;
 use App\Services\Whatsapp\Assistant;
 use App\Services\Whatsapp\GroupAlerts;
 use App\Services\Whatsapp\PlatformWhatsApp;
@@ -32,6 +34,9 @@ use Throwable;
  *     synchronous send already recorded SENT/optimistic).
  *   • message.inbound   — a text typed in the academy's assistant group (the only chat the gateway
  *     reads): {@see Assistant} answers it when it is a known request.
+ *   • chat.message      — a private message of a sales line (a rep's own number, linked for reading
+ *     only): {@see Inbox} files it. Every event that carries a `lineId` belongs to such a line and
+ *     is kept away from the academy's own number.
  *   • send.paused       — the gateway's anti-ban brake stopped a number's queue because WhatsApp
  *     started refusing its messages; an operator is told, since the next step may be a ban.
  */
@@ -54,6 +59,13 @@ final class WhatsAppWebhookController extends Controller
 
                 return response()->json(['ok' => true]);
             }
+            // A sales line (a rep's own number, read only) is not the academy's number: its events
+            // never touch the academy's connection or its send log.
+            if (isset($data['lineId']) && is_string($data['lineId']) && $data['lineId'] !== '') {
+                $this->onSalesLine($event, $academyId, (string) $request->json('sessionId', ''), $data);
+
+                return response()->json(['ok' => true]);
+            }
             match ($event) {
                 'connection.update' => $this->onConnectionUpdate($academyId, (string) $request->json('sessionId', ''), $data),
                 'message.status' => $this->onMessageStatus($academyId, $data),
@@ -67,6 +79,21 @@ final class WhatsAppWebhookController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    /** @param array<string,mixed> $data */
+    private function onSalesLine(string $event, string $academyId, string $sessionId, array $data): void
+    {
+        $this->inAcademyContext($academyId, function () use ($event, $academyId, $sessionId, $data): void {
+            if ($event === 'chat.message') {
+                app(Inbox::class)->receive($academyId, $data);
+            } elseif ($event === 'connection.update') {
+                $change = app(Inbox::class)->connection($academyId, (string) $data['lineId'], $sessionId, $data);
+                if ($change !== null && $change['down']) {
+                    app(InboxAlerts::class)->lineDown($academyId, $change['line']);
+                }
+            }
+        });
     }
 
     /** @param array<string,mixed> $data */

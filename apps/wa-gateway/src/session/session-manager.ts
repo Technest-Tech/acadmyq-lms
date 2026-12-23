@@ -39,7 +39,7 @@ export class SessionManager {
     if (idle.rowCount) this.logger.info({ count: idle.rowCount }, 'unpaired sessions left idle')
 
     const res = await this.pool.query(
-      `select session_id, academy_id, token_hash, extract(epoch from created_at) * 1000 as created_ms
+      `select session_id, academy_id, token_hash, line_id, extract(epoch from created_at) * 1000 as created_ms
          from wa_sessions where state <> 'logged_out'`,
     )
     this.logger.info({ count: res.rows.length }, 'rehydrating sessions')
@@ -64,7 +64,7 @@ export class SessionManager {
 
     let i = 0
     for (const row of res.rows) {
-      const session = this.instantiate(row.session_id, row.academy_id, row.token_hash, Number(row.created_ms))
+      const session = this.instantiate(row.session_id, row.academy_id, row.token_hash, Number(row.created_ms), row.line_id ?? null)
       session.restoreQueue(bySession.get(row.session_id) ?? [])
       const delay = 200 + i * 400 + Math.random() * 200
       setTimeout(() => void session.start(), delay)
@@ -73,11 +73,14 @@ export class SessionManager {
     this.startWatchdog()
   }
 
-  /** Create a brand-new session for an academy; returns the one-time plaintext token. */
-  async create(academyId: string): Promise<{ sessionId: string; token: string }> {
-    // Enforce a single active session per academy — drop any prior one first.
+  /**
+   * Create a brand-new session; returns the one-time plaintext token. With `lineId` it is one of the
+   * academy's sales lines (read-only, any number of them); without, the academy's own number.
+   */
+  async create(academyId: string, lineId: string | null = null): Promise<{ sessionId: string; token: string }> {
+    // One session per academy number and one per sales line — drop the prior one of the same first.
     for (const s of this.all()) {
-      if (s.academyId === academyId) {
+      if (s.academyId === academyId && s.lineId === lineId) {
         await this.remove(s.sessionId).catch((e: unknown) =>
           this.logger.warn({ sessionId: s.sessionId, err: String(e) }, 'failed to drop prior session'),
         )
@@ -87,13 +90,13 @@ export class SessionManager {
     const token = randomToken(32)
     const tokenHash = sha256Hex(token)
     const res = await this.pool.query(
-      `insert into wa_sessions (academy_id, token_hash, state) values ($1, $2, 'qr')
+      `insert into wa_sessions (academy_id, token_hash, state, line_id) values ($1, $2, 'qr', $3)
        returning session_id, extract(epoch from created_at) * 1000 as created_ms`,
-      [academyId, tokenHash],
+      [academyId, tokenHash, lineId],
     )
     const sessionId = res.rows[0].session_id as string
     const createdMs = Number(res.rows[0].created_ms)
-    const session = this.instantiate(sessionId, academyId, tokenHash, createdMs)
+    const session = this.instantiate(sessionId, academyId, tokenHash, createdMs, lineId)
     await session.start()
     return { sessionId, token }
   }
@@ -144,14 +147,20 @@ export class SessionManager {
     await Promise.allSettled([...this.byId.values()].map((s) => s.flush()))
   }
 
-  private instantiate(sessionId: string, academyId: string, tokenHash: string, createdAt: number): ManagedSession {
+  private instantiate(
+    sessionId: string,
+    academyId: string,
+    tokenHash: string,
+    createdAt: number,
+    lineId: string | null = null,
+  ): ManagedSession {
     const session = new ManagedSession(
-      { sessionId, academyId, tokenHash, createdAt },
+      { sessionId, academyId, tokenHash, createdAt, lineId },
       this.pool,
       this.config,
       this.settings,
       this.webhook,
-      this.logger.child({ sessionId, academyId }),
+      this.logger.child({ sessionId, academyId, ...(lineId ? { lineId } : {}) }),
       this.proxies,
     )
     this.byId.set(sessionId, session)

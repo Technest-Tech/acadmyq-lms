@@ -2,7 +2,8 @@
  * Idempotent DDL for the gateway's own database (local Postgres 16 on the gateway droplet).
  * `gen_random_uuid()` is built into Postgres 13+ — no extension required. Run via `pnpm migrate`.
  *
- *   wa_sessions       — one row per academy session: identity, minted-token hash, lifecycle + creds
+ *   wa_sessions       — one row per session: an academy's own number, or one of its read-only
+ *                       sales lines (line_id set); identity, minted-token hash, lifecycle + creds
  *   wa_signal_keys    — Baileys signal protocol keys (pre-keys, sessions, sender-keys, app-state…)
  *   wa_webhook_outbox — durable retry buffer for webhooks that failed to reach Laravel
  *   wa_send_queue     — the messages waiting to go out, so a restart does not lose them
@@ -23,6 +24,9 @@ create table if not exists wa_sessions (
   updated_at        timestamptz not null default now()
 );
 create index if not exists wa_sessions_academy_idx on wa_sessions (academy_id);
+-- A sales line: a rep's number linked for READING only (the app's crm_inbox_lines.id). Null on the
+-- academy's own number, which is the one that sends.
+alter table wa_sessions add column if not exists line_id text;
 
 create table if not exists wa_signal_keys (
   session_id uuid not null references wa_sessions(session_id) on delete cascade,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Whatsapp;
 
+use App\Services\Crm\Inbox;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -22,12 +23,16 @@ final class GatewayAdminClient
      * Create a session for an academy. Returns the one-time minted bearer token + the gateway
      * session id (both stored by the caller — token encrypted).
      *
+     * With a `$lineId` the session is a sales line ({@see Inbox}): a second number
+     * of the same academy that the gateway only reads. It gets no token, cannot send, and leaves the
+     * academy's own number alone.
+     *
      * @return array{ok: bool, session_id: ?string, token: ?string, error: ?string}
      */
-    public function createSession(string $academyId): array
+    public function createSession(string $academyId, ?string $lineId = null): array
     {
         try {
-            $res = $this->http()->post('/sessions', ['academyId' => $academyId]);
+            $res = $this->http()->post('/sessions', ['academyId' => $academyId] + ($lineId !== null ? ['lineId' => $lineId] : []));
             if (! $res->successful()) {
                 return ['ok' => false, 'session_id' => null, 'token' => null, 'error' => $this->errorFrom($res->status(), $res->json())];
             }

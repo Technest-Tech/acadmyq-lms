@@ -1,0 +1,68 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Claude (Anthropic) — the one place the platform's AI settings live. Every call goes through
+ * App\Services\Ai\Claude and is charged to the academy that made it (App\Services\Ai\AiBudget).
+ *
+ * The key is the PLATFORM's key: academies never hold one. What an academy may spend is its
+ * monthly cap (`ai_settings`, set per client in Super Admin; the defaults below when unset).
+ */
+return [
+    'api_key' => env('ANTHROPIC_API_KEY'),
+
+    /** Seconds one call to Claude may take before it is given up (it is tried once more). */
+    'timeout' => (int) env('AI_TIMEOUT', 45),
+
+    /**
+     * The models a client can be put on, cheapest first, with what a million tokens cost in US
+     * dollars (Anthropic's price list, 2026-12-10). `cache_read` / `cache_write` are the share of
+     * the input price a cached token costs. A model's `long` prices apply to a prompt longer than
+     * `long_after` tokens. The cheapest one is what a client is moved to near its cap.
+     *
+     * When Anthropic changes a price, change it here: the meter multiplies by these numbers.
+     */
+    'models' => [
+        'claude-haiku-5-5' => [
+            'label' => 'Haiku 5.5',
+            'input' => 0.10, 'output' => 0.50, 'cache_read' => 0.1, 'cache_write' => 1.25,
+            'long_after' => 100_000, 'long' => ['input' => 0.50, 'output' => 2.50],
+        ],
+        'claude-sonnet-5-6' => [
+            'label' => 'Sonnet 5.6',
+            'input' => 2.00, 'output' => 10.00, 'cache_read' => 0.05, 'cache_write' => 1.25,
+        ],
+        'claude-opus-5-6' => [
+            'label' => 'Opus 5.6',
+            'input' => 4.00, 'output' => 20.00, 'cache_read' => 0.05, 'cache_write' => 1.25,
+        ],
+    ],
+
+    /** What a client with no row in `ai_settings` gets. */
+    'default_model' => env('AI_DEFAULT_MODEL', 'claude-haiku-5-5'),
+
+    /** A client's monthly cap in US cents when none was set for it. */
+    'default_monthly_cap_cents' => (int) env('AI_DEFAULT_MONTHLY_CAP_CENTS', 300),
+
+    /**
+     * Past this share of its cap a client on a dearer model is answered by the cheapest one, so
+     * what is left of the month's money lasts. At the cap itself nothing more is answered.
+     */
+    'downgrade_at' => 0.8,
+
+    'assistant' => [
+        /** How hard the model thinks: low | medium | high. Lower is cheaper and faster. */
+        'effort' => env('AI_ASSISTANT_EFFORT', 'low'),
+        /** The most output (thinking included) one step of an answer may take. */
+        'max_tokens' => 4000,
+        /** The most look-ups one question may make before it must answer with what it has. */
+        'max_steps' => 6,
+        /** Earlier questions of the same conversation the model is reminded of. */
+        'history_turns' => 6,
+        /** Questions one person may ask in an hour. */
+        'per_user_hourly' => 40,
+        /** The most rows one look-up hands to the model. */
+        'max_rows' => 60,
+    ],
+];

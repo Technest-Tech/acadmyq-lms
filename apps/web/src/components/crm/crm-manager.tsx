@@ -14,6 +14,9 @@ import { isOffice } from "./lead-badges";
 import { Commissions } from "./commissions";
 import styles from "./workspace.module.css";
 import { TeamSettings } from "./team-settings";
+import { InboxSettings } from "./inbox-settings";
+import { InboxWaiting } from "./inbox-waiting";
+import { INBOX_CAPABILITY } from "@/lib/inbox-api";
 import { useAuth } from "@/components/auth-provider";
 import { BookLeadTrialForm } from "@/components/crm/book-lead-trial-form";
 import { ConvertLeadFlow } from "@/components/crm/convert-lead-flow";
@@ -39,7 +42,7 @@ import {
 
 type ModalState =
   | { kind: "closed" }
-  | { kind: "settings"; team?: boolean }
+  | { kind: "settings"; team?: boolean; lines?: boolean }
   | { kind: "commissions" }
   | { kind: "log" | "wa" | "assign"; lead: LeadRow; preset?: ContactResult }
   | { kind: "create" }
@@ -56,6 +59,9 @@ export function CrmManager() {
   // Setting a stage by hand (dragging a card, the stepper) is the manager's correction.
   const manager =
     session?.role === "ACADEMY_OWNER" || session?.role === "SUPER_ADMIN";
+
+  // The reps' own WhatsApp numbers, linked for reading: only where the academy has them.
+  const inbox = session?.capabilities?.includes(INBOX_CAPABILITY) ?? false;
 
   const [workspace, setWorkspace] = useState<SalesWorkspace | null>(null);
   const [failed, setFailed] = useState(false);
@@ -231,6 +237,15 @@ export function CrmManager() {
                 : { kind, lead },
           )
         }
+        banner={
+          inbox ? (
+            <InboxWaiting
+              refreshToken={refreshToken}
+              onOpenLead={(leadId) => setModal({ kind: "detail", leadId })}
+              onChanged={refresh}
+            />
+          ) : undefined
+        }
         board={
           <LeadBoard
             refreshToken={refreshToken}
@@ -319,7 +334,7 @@ export function CrmManager() {
         >
           <div className={css.tabs}>
             <button
-              aria-pressed={!modal.team}
+              aria-pressed={!modal.team && !modal.lines}
               onClick={() => setModal({ kind: "settings" })}
             >
               {t("work.settingsTabs.timing")}
@@ -330,8 +345,25 @@ export function CrmManager() {
             >
               {t("work.settingsTabs.team")}
             </button>
+            {inbox && (
+              <button
+                aria-pressed={!!modal.lines}
+                onClick={() => setModal({ kind: "settings", lines: true })}
+              >
+                {t("inbox.tab")}
+              </button>
+            )}
           </div>
-          {modal.team ? (
+          {modal.lines ? (
+            <InboxSettings
+              workspace={workspace}
+              // Stays open: linking a number is several steps on the same screen.
+              onSaved={(message) => {
+                refresh();
+                showAlert("success", message);
+              }}
+            />
+          ) : modal.team ? (
             <TeamSettings
               workspace={workspace}
               // Stays open: "send now" is the next thing to press.
