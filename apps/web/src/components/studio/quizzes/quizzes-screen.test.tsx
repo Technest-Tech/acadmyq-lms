@@ -8,6 +8,7 @@ import { StudioQuizResults } from "./quiz-results-screen";
 import { StudioQuizzesScreen } from "./quizzes-screen";
 import {
   attemptFixture,
+  bankPageFixture,
   pendingFixture,
   quizDetailFixture,
   quizFixture,
@@ -39,6 +40,10 @@ vi.mock("@/lib/api", async (importActual) => ({
   listWaitingPapers: vi.fn(),
   markQuizAttempt: vi.fn(),
   quizFileUrl: vi.fn(),
+  listCourses: vi.fn(),
+  listBankQuestions: vi.fn(),
+  copyQuizToCourse: vi.fn(),
+  copyQuizToBank: vi.fn(),
 }));
 vi.mock("@/lib/export-excel", () => ({ exportRowsToExcel: vi.fn() }));
 
@@ -83,6 +88,7 @@ beforeEach(() => {
   vi.mocked(api.listQuizzes).mockResolvedValue({ quizzes: [QUIZ, LESSON, LOOSE] });
   vi.mocked(api.listWaitingPapers).mockResolvedValue({ count: 0, papers: [] });
   vi.mocked(api.getQuiz).mockResolvedValue(quizDetailFixture());
+  vi.mocked(api.listBankQuestions).mockResolvedValue(bankPageFixture());
   vi.mocked(api.saveQuiz).mockResolvedValue({ ok: true });
   vi.mocked(api.deleteQuiz).mockResolvedValue({ ok: true });
   vi.mocked(api.getQuizResults).mockResolvedValue(resultsFixture());
@@ -497,5 +503,74 @@ describe("marking the papers that wait", () => {
     expect(screen.getByTestId("quiz-questions")).toHaveTextContent("average mark, 3 answers");
     expect(screen.getByTestId("quiz-questions")).not.toHaveTextContent(S.rewritten);
     expect(screen.getByTestId("quiz-attempts-table")).toHaveTextContent(S.waiting.chip);
+  });
+});
+
+describe("copying a quiz", () => {
+  const COPY = S.copy;
+  const menu = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
+    await user.click((await row(title)).getByRole("button", { name: filled(MENU, { title }) }));
+    return within(await screen.findByRole("menu"));
+  };
+
+  beforeEach(() => {
+    vi.mocked(api.listCourses).mockResolvedValue({
+      rows: [
+        { id: "c1", title: "Tajweed basics" },
+        { id: "c2", title: "Grammar" },
+      ],
+      total: 2,
+    } as Awaited<ReturnType<typeof api.listCourses>>);
+    vi.mocked(api.copyQuizToCourse).mockResolvedValue({ quizId: "q9", lessonId: "l9" });
+    vi.mocked(api.copyQuizToBank).mockResolvedValue({ added: 3, skipped: 1 });
+  });
+
+  it("copies a quiz to another course, never to its own", async () => {
+    const user = userEvent.setup();
+    renderInStudio(<StudioQuizzesScreen />);
+    await user.click((await menu(user, "Unit test")).getByRole("menuitem", { name: COPY.course.action }));
+    const dialog = within(await screen.findByRole("dialog", { name: COPY.course.title }));
+    const course = await dialog.findByLabelText(COPY.course.course);
+    expect(within(course).queryByRole("option", { name: "Tajweed basics" })).toBeNull();
+    expect(screen.getByTestId("copy-quiz-submit")).toBeDisabled();
+    await user.selectOptions(course, "c2");
+    await user.click(screen.getByTestId("copy-quiz-submit"));
+
+    await waitFor(() => expect(api.copyQuizToCourse).toHaveBeenCalledWith("q1", "c2"));
+    expect(await screen.findByTestId("studio-quizzes-alert")).toHaveTextContent(
+      "The quiz was copied to Grammar.",
+    );
+    expect(api.listQuizzes).toHaveBeenCalledTimes(2);
+  });
+
+  it("copies a quiz's questions to the bank under a category, and says how many were there", async () => {
+    const user = userEvent.setup();
+    renderInStudio(<StudioQuizzesScreen />);
+    await user.click((await menu(user, "Unit test")).getByRole("menuitem", { name: COPY.bank.action }));
+    const dialog = within(await screen.findByRole("dialog", { name: COPY.bank.title }));
+    await user.type(dialog.getByLabelText(new RegExp(`^${COPY.bank.category}`)), "Tajweed");
+    await user.click(screen.getByTestId("copy-quiz-submit"));
+
+    await waitFor(() => expect(api.copyQuizToBank).toHaveBeenCalledWith("q1", "Tajweed"));
+    expect(await screen.findByTestId("studio-quizzes-alert")).toHaveTextContent(
+      "3 questions were added to the bank; 1 already there.",
+    );
+  });
+
+  it("has nothing to copy to the bank from a quiz with no questions of its own", async () => {
+    const user = userEvent.setup();
+    renderInStudio(<StudioQuizzesScreen />);
+    expect(
+      (await menu(user, "Old quiz")).getByRole("menuitem", { name: COPY.bank.action }),
+    ).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("links to the question bank, and counts what a quiz draws from it", async () => {
+    vi.mocked(api.listQuizzes).mockResolvedValue({
+      quizzes: [quizFixture({ question_count: 6, drawn_count: 2 })],
+    } as Awaited<ReturnType<typeof api.listQuizzes>>);
+    renderInStudio(<StudioQuizzesScreen />);
+    expect((await row("Unit test")).getByText("2 of them from the bank")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: S.bank.title })).toHaveAttribute("href", "/lms/quizzes/bank");
   });
 });

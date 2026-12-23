@@ -7,8 +7,8 @@ import {
   blankCount,
   QUIZ_LIMITS,
   type DraftQuestion,
-  type QuizBuilderState,
-} from "@/components/courses/use-quiz-builder";
+  type QuestionDraftsState,
+} from "@/components/courses/use-question-drafts";
 import { QUIZ_FILE_KINDS } from "@/lib/learn-api";
 import { cn } from "@/lib/utils";
 import { StudioButton, StudioIconButton } from "../button";
@@ -19,7 +19,7 @@ import { StudioFileButton, StudioMediaShown } from "./quiz-media";
 
 /** The right answer of a question, as the trainer writes it: one drawing for each type. */
 interface EditorProps {
-  quiz: QuizBuilderState;
+  quiz: QuestionDraftsState;
   question: DraftQuestion;
   /** Its place in the quiz. */
   index: number;

@@ -1,39 +1,26 @@
 "use client";
 
-import { ArrowDown, ArrowUp, Lightbulb, ListChecks, Plus, Trash2 } from "lucide-react";
+import { FileSpreadsheet, Library, ListChecks, Plus, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
-import { useEffect, useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import {
   QUIZ_LIMITS,
   useQuizBuilder,
-  type DraftQuestion,
-  type QuestionProblem,
   type QuizBuilderState,
 } from "@/components/courses/use-quiz-builder";
-import {
-  CHOICE_TYPES,
-  QUESTION_TYPES,
-  QUIZ_SHOW_ANSWERS,
-  type QuestionType,
-  type QuizShowAnswers,
-} from "@/lib/api";
+import { QUIZ_SHOW_ANSWERS, type QuizShowAnswers } from "@/lib/api";
 import { numeralLocale } from "@/lib/numerals";
-import { cn } from "@/lib/utils";
-import { StudioButton, StudioIconButton } from "../button";
-import {
-  fieldClass,
-  StudioDisclosure,
-  StudioField,
-  StudioSwitch,
-  textareaFieldClass,
-} from "../courses/fields";
+import { StudioButton } from "../button";
+import { fieldClass, StudioDisclosure, StudioField, StudioSwitch } from "../courses/fields";
 import { StudioDialog } from "../dialog";
 import { StudioEmpty, StudioNote, StudioSkeleton } from "../feedback";
 import { StudioSegmented } from "../segmented";
 import { useUnsavedDialog } from "../unsaved";
-import { ChoiceEditor, SpecEditor } from "./answer-editors";
-import { StudioFileButton, StudioMediaShown } from "./quiz-media";
+import { BankPickDialog } from "./bank-pick-dialog";
+import { ImportQuestionsDialog } from "./import-questions-dialog";
+import { QuestionCard } from "./question-card";
+import { QuizDraws } from "./quiz-draws";
 
 /**
  * The studio's quiz builder: the pass mark, how many tries, and the questions with their answers,
@@ -76,7 +63,9 @@ export function StudioQuizBuilder({
     explain: () => tQuiz("saveFailed"),
     onSaved,
   });
-  const { questions, busy } = quiz;
+  const { questions, draws, busy } = quiz;
+  /** The window that is open over this one: the bank to pick from, or a file to read. */
+  const [adding, setAdding] = useState<"bank" | "file" | null>(null);
   /** Save was pressed with something missing: from then on each question says what it needs. */
   const [tried, setTried] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -93,7 +82,9 @@ export function StudioQuizBuilder({
     const first =
       quiz.settingsProblem !== null
         ? "settings"
-        : String(questions[quiz.problems.findIndex((p) => p.length > 0)]?.key);
+        : quiz.problems.some((p) => p.length > 0)
+          ? String(questions[quiz.problems.findIndex((p) => p.length > 0)]?.key)
+          : "draws";
     const part = body.current?.querySelector<HTMLElement>(`[data-part="${first}"]`);
     part?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
     part?.querySelector<HTMLElement>("input, textarea")?.focus();
@@ -103,18 +94,33 @@ export function StudioQuizBuilder({
     setFocusKey(quiz.addQuestion());
   }
 
-  const addButton = (kind: "primary" | "outline") => (
-    <StudioButton
-      kind={kind}
-      icon={Plus}
-      block={kind === "outline"}
-      disabled={busy}
-      onClick={add}
-      data-testid="add-question"
-    >
-      {tQuiz("addQuestion")}
-    </StudioButton>
+  /** Three ways to a question: write one, take some from the bank, or read a file. */
+  const addButtons = (kind: "primary" | "outline") => (
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      <StudioButton kind={kind} icon={Plus} disabled={busy} onClick={add} data-testid="add-question">
+        {tQuiz("addQuestion")}
+      </StudioButton>
+      <StudioButton
+        kind="outline"
+        icon={Library}
+        disabled={busy}
+        onClick={() => setAdding("bank")}
+        data-testid="add-from-bank"
+      >
+        {t("fromBank")}
+      </StudioButton>
+      <StudioButton
+        kind="outline"
+        icon={FileSpreadsheet}
+        disabled={busy}
+        onClick={() => setAdding("file")}
+        data-testid="add-from-file"
+      >
+        {t("fromFile")}
+      </StudioButton>
+    </div>
   );
+  const drawn = draws.reduce((n, d) => n + (Number(d.take) || 0), 0);
 
   return (
     <StudioDialog
@@ -125,7 +131,9 @@ export function StudioQuizBuilder({
       description={
         questions.length === 0
           ? undefined
-          : `${tQuiz("questionCount", { n: questions.length })} · ${t("points", { count: quiz.totalPoints })}`
+          : `${tQuiz("questionCount", { n: questions.length })} · ${t("points", { count: quiz.totalPoints })}${
+              drawn > 0 ? ` · ${t("draws.set", { count: drawn })}` : ""
+            }`
       }
       footer={
         removing ? (
@@ -169,7 +177,7 @@ export function StudioQuizBuilder({
                 quiz.loading ||
                 quiz.loadFailed ||
                 !quiz.dirty ||
-                questions.length === 0
+                questions.length + draws.length === 0
               }
               onClick={save}
               data-testid="save-quiz"
@@ -210,21 +218,24 @@ export function StudioQuizBuilder({
               </StudioNote>
             )}
 
-            {questions.length === 0 ? (
-              <StudioEmpty
-                icon={ListChecks}
-                title={tQuiz("noQuestions")}
-                hint={forLesson ? t("lessonHint") : t("emptyHint")}
-                action={addButton("primary")}
-                className="py-6"
-              />
+            {questions.length + draws.length === 0 ? (
+              <>
+                <StudioEmpty
+                  icon={ListChecks}
+                  title={tQuiz("noQuestions")}
+                  hint={forLesson ? t("lessonHint") : t("emptyHint")}
+                  action={addButtons("primary")}
+                  className="py-6"
+                />
+                <QuizDraws quiz={quiz} />
+              </>
             ) : (
               <>
                 <Settings quiz={quiz} />
                 <Behaviour quiz={quiz} />
                 <ol className="grid grid-cols-1 gap-4">
                   {questions.map((q, i) => (
-                    <Question
+                    <QuestionCard
                       key={q.key}
                       quiz={quiz}
                       question={q}
@@ -234,12 +245,33 @@ export function StudioQuizBuilder({
                     />
                   ))}
                 </ol>
-                {addButton("outline")}
+                {addButtons("outline")}
+                <QuizDraws quiz={quiz} />
               </>
             )}
           </>
         )}
       </div>
+
+      {adding === "bank" && (
+        <BankPickDialog
+          onClose={() => setAdding(null)}
+          onPick={(picked) => {
+            setAdding(null);
+            setFocusKey(quiz.addCopies(picked)[0] ?? null);
+          }}
+        />
+      )}
+      {adding === "file" && (
+        <ImportQuestionsDialog
+          into="quiz"
+          onClose={() => setAdding(null)}
+          onTake={(taken) => {
+            setAdding(null);
+            setFocusKey(quiz.addCopies(taken)[0] ?? null);
+          }}
+        />
+      )}
     </StudioDialog>
   );
 }
@@ -458,203 +490,5 @@ function Behaviour({ quiz }: { quiz: QuizBuilderState }) {
         )}
       </div>
     </StudioDisclosure>
-  );
-}
-
-function Question({
-  quiz,
-  question: q,
-  index,
-  problems,
-  autoFocus,
-}: {
-  quiz: QuizBuilderState;
-  question: DraftQuestion;
-  index: number;
-  problems: QuestionProblem[];
-  autoFocus: boolean;
-}) {
-  const t = useTranslations("studio.quizzes.builder");
-  const id = useId();
-  const n = index + 1;
-  const last = quiz.questions.length - 1;
-  const card = useRef<HTMLLIElement>(null);
-  const [explaining, setExplaining] = useState(q.explanation !== undefined);
-  /** Which way it was just moved: its button may be off at the end of the list, so the other takes the focus. */
-  const [moved, setMoved] = useState<"up" | "down" | null>(null);
-  useEffect(() => {
-    if (moved === null) return;
-    const button = (way: string) =>
-      card.current?.querySelector<HTMLButtonElement>(`[data-move="${way}"]:not(:disabled)`);
-    (button(moved) ?? button(moved === "up" ? "down" : "up"))?.focus();
-    setMoved(null);
-  }, [moved]);
-  const move = (way: "up" | "down") => {
-    quiz.moveQuestion(index, way === "up" ? index - 1 : index + 1);
-    setMoved(way);
-  };
-
-  return (
-    <li
-      ref={card}
-      data-part={q.key}
-      data-testid="quiz-question"
-      aria-labelledby={`${id}-n`}
-      className={cn(
-        "border-studio-rule rounded-studio grid min-w-0 grid-cols-1 gap-4 border p-3.5 sm:p-5",
-        problems.length > 0 && "border-studio-bad",
-      )}
-    >
-      <div className="flex items-center gap-1">
-        <h3
-          id={`${id}-n`}
-          className="font-studio text-studio-ink min-w-0 flex-1 text-[15px] font-[650]"
-        >
-          {t("question", { n })}
-        </h3>
-        {last > 0 && (
-          <>
-            <StudioIconButton
-              icon={ArrowUp}
-              label={t("moveUp", { n })}
-              data-move="up"
-              disabled={index === 0}
-              onClick={() => move("up")}
-              className="disabled:opacity-40"
-            />
-            <StudioIconButton
-              icon={ArrowDown}
-              label={t("moveDown", { n })}
-              data-move="down"
-              disabled={index === last}
-              onClick={() => move("down")}
-              className="disabled:opacity-40"
-            />
-          </>
-        )}
-        <StudioIconButton
-          icon={Trash2}
-          label={t("remove", { n })}
-          onClick={() => quiz.removeQuestion(index)}
-          className="hover:text-studio-bad"
-        />
-      </div>
-
-      <StudioField label={t("prompt")}>
-        {(field) => (
-          <textarea
-            {...field}
-            rows={2}
-            autoFocus={autoFocus}
-            maxLength={QUIZ_LIMITS.prompt}
-            value={q.prompt}
-            onChange={(e) => quiz.setPrompt(index, e.target.value)}
-            className={textareaFieldClass}
-          />
-        )}
-      </StudioField>
-
-      {q.media && (
-        <StudioMediaShown
-          media={q.media}
-          alt={t("media.question")}
-          removeLabel={t("media.remove", { n })}
-          onRemove={() => quiz.setMedia(q.key, null)}
-        />
-      )}
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <StudioField label={t("type")}>
-          {(field) => (
-            <select
-              {...field}
-              value={q.type}
-              onChange={(e) => quiz.setType(index, e.target.value as QuestionType)}
-              className={fieldClass}
-            >
-              {QUESTION_TYPES.map((type) => (
-                <option key={type} value={type}>
-                  {t(`types.${type}`)}
-                </option>
-              ))}
-            </select>
-          )}
-        </StudioField>
-        <StudioField label={t("pointsLabel")}>
-          {(field) => (
-            <input
-              {...field}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={QUIZ_LIMITS.points}
-              value={q.points}
-              onWheel={(e) => e.currentTarget.blur()}
-              onChange={(e) => quiz.setPoints(index, e.target.value)}
-              className={fieldClass}
-            />
-          )}
-        </StudioField>
-      </div>
-
-      {CHOICE_TYPES.includes(q.type) ? (
-        <ChoiceEditor quiz={quiz} question={q} index={index} />
-      ) : (
-        <SpecEditor quiz={quiz} question={q} index={index} />
-      )}
-
-      {explaining ? (
-        <StudioField label={t("explanation")} hint={t("explanationHint")}>
-          {(field) => (
-            <textarea
-              {...field}
-              rows={2}
-              autoFocus={q.explanation === undefined}
-              maxLength={QUIZ_LIMITS.explanation}
-              value={q.explanation ?? ""}
-              onChange={(e) => quiz.setExplanation(index, e.target.value)}
-              className={textareaFieldClass}
-            />
-          )}
-        </StudioField>
-      ) : null}
-      {(!explaining || !q.media) && (
-        <div className="flex flex-wrap items-center gap-1">
-          {!explaining && (
-            <StudioButton
-              kind="quiet"
-              size="sm"
-              icon={Lightbulb}
-              onClick={() => setExplaining(true)}
-              aria-label={t("explainNamed", { n })}
-            >
-              {t("explain")}
-            </StudioButton>
-          )}
-          {!q.media &&
-            (["IMAGE", "AUDIO"] as const).map((kind) => (
-              <StudioFileButton
-                key={kind}
-                kind={kind}
-                label={t(`media.${kind}`)}
-                name={t(`media.${kind}_named`, { n })}
-                onFile={(media) => quiz.setMedia(q.key, media)}
-                onBusy={quiz.setUploading}
-              />
-            ))}
-        </div>
-      )}
-
-      {problems.length > 0 && (
-        <ul
-          role="alert"
-          className="text-studio-bad grid grid-cols-1 gap-0.5 text-[13px] leading-[1.7] font-bold"
-        >
-          {problems.map((p) => (
-            <li key={p}>{t(`missing.${p}`)}</li>
-          ))}
-        </ul>
-      )}
-    </li>
   );
 }

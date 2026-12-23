@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Lms\Quizzes;
 
 use App\Support\LmsMedia;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -23,24 +24,29 @@ final class QuizPaper
 {
     /**
      * "This quiz has something to answer", as a SQL condition. A quiz without questions is not ready:
-     * it cannot be opened, sold on, or stand between a learner and the end of the course.
+     * it cannot be opened, sold on, or stand between a learner and the end of the course. Questions it
+     * would draw from the bank count as its own ({@see QuizDraws}).
      *
      * @param  string  $quizId  the column holding the quiz id in the surrounding query
      */
     public static function readySql(string $quizId): string
     {
-        return "exists (select 1 from quiz_questions ready_q where ready_q.quiz_id = {$quizId} and ready_q.archived_at is null)";
+        return "(exists (select 1 from quiz_questions ready_q where ready_q.quiz_id = {$quizId} and ready_q.archived_at is null)"
+            .' or '.QuizDraws::readySql($quizId).')';
     }
 
     /**
-     * How many questions each quiz asks now.
+     * How many questions a paper of each quiz would ask now: its own, and what it would draw.
      *
      * @param  list<string>  $quizIds
      * @return array<string,int>
      */
     public static function questionCounts(array $quizIds): array
     {
-        return $quizIds === [] ? [] : DB::table('quiz_questions')
+        if ($quizIds === []) {
+            return [];
+        }
+        $counts = DB::table('quiz_questions')
             ->whereIn('quiz_id', $quizIds)
             ->whereNull('archived_at')
             ->groupBy('quiz_id')
@@ -48,22 +54,36 @@ final class QuizPaper
             ->pluck('n', 'quiz_id')
             ->map(fn ($n): int => (int) $n)
             ->all();
+        foreach (QuizDraws::expected($quizIds) as $quizId => $drawn) {
+            $counts[$quizId] = ($counts[$quizId] ?? 0) + $drawn;
+        }
+
+        return array_filter($counts);
     }
 
     /**
-     * The quiz's questions as they stand now, with their options, their files and their `spec`
-     * ({@see QuestionGrader}).
+     * The quiz's own questions as they stand now.
      *
      * @return list<array<string,mixed>>
      */
     public static function questions(string $academyId, string $quizId): array
     {
-        $questions = DB::table('quiz_questions')
-            ->where('academy_id', $academyId)
-            ->where('quiz_id', $quizId)
-            ->whereNull('archived_at')
-            ->orderBy('position')->orderBy('created_at')
-            ->get(['id', 'prompt', 'type', 'points', 'explanation', 'spec', 'media_asset_id']);
+        return self::read($academyId, DB::table('quiz_questions')->where('quiz_id', $quizId)
+            ->whereNull('archived_at')->orderBy('position')->orderBy('created_at'));
+    }
+
+    /**
+     * Questions with their options, their files and their `spec` ({@see QuestionGrader}), in the order
+     * the query gives them.
+     *
+     * @param  Builder  $questions  over `quiz_questions`: which ones, and in what order
+     * @param  list<string>  $with  columns to carry beside what every question has
+     * @return list<array<string,mixed>>
+     */
+    public static function read(string $academyId, Builder $questions, array $with = []): array
+    {
+        $questions = $questions->where('academy_id', $academyId)
+            ->get(['id', 'prompt', 'type', 'points', 'explanation', 'spec', 'media_asset_id', ...$with]);
 
         $options = DB::table('quiz_options')
             ->where('academy_id', $academyId)
@@ -95,11 +115,12 @@ final class QuizPaper
                 'media' => $media[$o->media_asset_id] ?? null,
                 'correct' => (bool) $o->is_correct,
             ])->values()->all(),
-        ])->all();
+        ] + array_intersect_key((array) $q, array_flip($with)))->all();
     }
 
     /**
-     * A new paper for this quiz.
+     * A new paper for this quiz: its own questions, then the ones it draws from the bank for this paper
+     * alone. From here on the paper holds them, so nothing done to the bank changes it.
      *
      * @param  object  $quiz  its `quizzes` row
      * @return array{pass_mark: int, minutes: ?int, questions: list<array<string,mixed>>}
@@ -117,7 +138,7 @@ final class QuizPaper
             }
 
             return $question;
-        }, self::questions($academyId, (string) $quiz->id));
+        }, [...self::questions($academyId, (string) $quiz->id), ...QuizDraws::pick($academyId, (string) $quiz->id)]);
         if ($quiz->shuffle_questions) {
             shuffle($questions);
         }

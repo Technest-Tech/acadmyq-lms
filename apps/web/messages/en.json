@@ -15793,6 +15793,32 @@
           "attemptsHint": "Leave it empty to let the learner hand it in as often as they like.",
           "deadline": "Deadline",
           "deadlineHint": "After it nothing new is accepted, and an open paper is handed in as it is. Times are in {zone}."
+        },
+        "fromBank": "From the bank",
+        "fromFile": "From Excel",
+        "difficulty": {
+          "EASY": "Easy",
+          "MEDIUM": "Medium",
+          "HARD": "Hard"
+        },
+        "draws": {
+          "title": "Random draw from the bank",
+          "summary": "Off",
+          "set": "{count, plural, one {# question drawn from the bank} other {# questions drawn from the bank}}",
+          "hint": "Each attempt draws this many bank questions at random, so no two papers are alike. They come after the questions written in the quiz.",
+          "emptyBank": "The bank is empty. Add questions to it first.",
+          "category": "Category",
+          "difficulty": "Difficulty",
+          "anyDifficulty": "Any",
+          "take": "How many",
+          "available": "{count, plural, =0 {None available} one {# available} other {# available}}",
+          "short": "{count, plural, =0 {None available now, so nothing is drawn.} other {Only # available; what exists is drawn.}}",
+          "remove": "Remove draw rule {n}",
+          "add": "Add a draw rule",
+          "problem": {
+            "take": "Enter how many as a whole number from 1 to 100.",
+            "same": "Two rules have the same category and difficulty. Merge them into one."
+          }
         }
       },
       "file": {
@@ -15860,7 +15886,148 @@
         "oldest": "These are the oldest {shown}. The rest appear as you mark them.",
         "inFigures": "{count, plural, one {# paper is waiting for your marks and is not in the pass rate.} other {# papers are waiting for your marks and are not in the pass rate.}}"
       },
-      "averageShare": "{count, plural, one {average mark, # answer} other {average mark, # answers}}"
+      "averageShare": "{count, plural, one {average mark, # answer} other {average mark, # answers}}",
+      "fromBank": "From the question bank",
+      "drawnOfThem": "{count, plural, one {# of them from the bank} other {# of them from the bank}}",
+      "bank": {
+        "title": "Question bank",
+        "subtitle": "Questions you write once and use in any quiz.",
+        "count": "{count, plural, one {{shown} question} other {{shown} questions}}",
+        "add": "New question",
+        "importAction": "Import from Excel",
+        "search": "Search the question bank",
+        "searchPlaceholder": "Question text",
+        "allCategories": "All categories",
+        "noCategory": "No category",
+        "category": "Category",
+        "categoryHint": "Pick a category or type a new name, such as the lesson or the topic.",
+        "optional": "Optional",
+        "difficultyLabel": "Difficulty",
+        "anyDifficulty": "Any difficulty",
+        "noDifficulty": "Not set",
+        "empty": "The bank is empty",
+        "emptyHint": "Write your questions here or import them from an Excel file, then add them to any quiz or let a quiz draw from them at random.",
+        "failed": "The question bank could not be loaded.",
+        "noMatch": "No questions match.",
+        "more": "Show more",
+        "edit": "Edit",
+        "editNamed": "Edit the question: {title}",
+        "menu": "Options for the question: {title}",
+        "delete": "Delete",
+        "deleteTitle": "Delete this question from the bank?",
+        "deleteBody": "Quizzes it was copied into keep their copy, and the results of those who answered it stay. It is not drawn in any new attempt.",
+        "deleted": "The question was deleted.",
+        "saved": "The question was saved.",
+        "added": "The question was added to the bank.",
+        "renameCategory": "Rename category",
+        "renameLabel": "Category name",
+        "renameHint": "If you type the name of an existing category, this category's questions move into it.",
+        "renameSave": "Save",
+        "renamed": "The category was renamed.",
+        "newTitle": "New bank question",
+        "editTitle": "Edit a bank question",
+        "pick": {
+          "title": "Add questions from the bank",
+          "hint": "A copy of each question you pick is added, so editing it here does not change the bank.",
+          "submit": "{count, plural, =0 {Pick questions} one {Add # question} other {Add # questions}}",
+          "emptyHint": "Write your questions in the question bank first, then come back to pick from them."
+        },
+        "import": {
+          "title": "Import questions from Excel",
+          "format": "Choose an Excel or CSV file",
+          "formatHint": "One question per row: a column for the question, one for the answers and one for the right answer. Nothing is added before you review the list.",
+          "template": "Template with examples",
+          "choose": "Choose a file",
+          "another": "Another file",
+          "reading": "Reading the file…",
+          "saving": "Adding…",
+          "rows": "Rows in the file",
+          "line": "Row {line}",
+          "sameAs": "Same question as row {line}",
+          "existingHint": "Already in the bank, so it is not added again.",
+          "existingHintQuiz": "Also in the bank; it is added to this quiz.",
+          "submit": "{count, plural, =0 {No rows are ready} one {Add # question} other {Add # questions}}",
+          "submitQuiz": "{count, plural, =0 {No rows are ready} one {Add # question} other {Add # questions}}",
+          "note": "The ready rows are added to the question bank. Duplicate rows, rows with an error and rows already in the bank are left out.",
+          "noteQuiz": "The ready rows are added to this quiz only and are not kept in the bank. Duplicate rows and rows with an error are left out.",
+          "done": "{count, plural, one {# question was added to the bank.} other {# questions were added to the bank.}}",
+          "sheet": "Questions",
+          "state": {
+            "all": "All",
+            "good": "Ready",
+            "existing": "In the bank",
+            "duplicate": "Duplicate",
+            "error": "Error"
+          },
+          "reason": {
+            "prompt_missing": "The question text is empty.",
+            "type_unknown": "The question type is not recognised.",
+            "answers_few": "Write at least two answers.",
+            "answers_many": "There are too many answers.",
+            "correct_missing": "The right answer is missing.",
+            "correct_unknown": "The right answer is not one of the answers.",
+            "points_invalid": "Points must be a whole number from 1 to 100.",
+            "difficulty_unknown": "Difficulty must be easy, medium or hard.",
+            "blanks_mismatch": "The number of answers does not match the blanks in the question.",
+            "pairs_invalid": "Write each pair as: item = its match.",
+            "items_few": "Write at least two different items.",
+            "too_long": "Some text in this row is too long."
+          },
+          "error": {
+            "empty": "The file is empty.",
+            "unreadable": "The file could not be read. Save it as xlsx or csv and try again.",
+            "tooLong": "The file has more than {max} rows. Split it into several files."
+          },
+          "column": {
+            "prompt": "Question",
+            "type": "Type",
+            "answers": "Answers",
+            "correct": "Right answer",
+            "points": "Points",
+            "explanation": "Explanation",
+            "category": "Category",
+            "difficulty": "Difficulty"
+          },
+          "sample": {
+            "single": "What is the capital of Egypt?",
+            "singleAnswers": "Cairo | Alexandria | Aswan",
+            "singleRight": "Cairo",
+            "explanation": "Cairo has been Egypt's capital for more than a thousand years.",
+            "category": "Examples",
+            "multiple": "Which of these numbers are prime?",
+            "trueFalse": "The Sun is a star.",
+            "text": "Which is the largest planet in the Solar System?",
+            "textRight": "Jupiter",
+            "blanks": "Water boils at ___ degrees Celsius and freezes at ___.",
+            "long": "Write a short paragraph on why reading matters."
+          }
+        },
+        "save": "Save question"
+      },
+      "copy": {
+        "course": {
+          "action": "Copy to another course",
+          "title": "Copy the quiz to a course",
+          "hint": "An independent copy with its questions and settings is made in a new lesson at the end of the course. Opening and closing times are not copied, and the results stay with the original.",
+          "course": "Course",
+          "pick": "Pick a course",
+          "submit": "Copy",
+          "done": "The quiz was copied to {course}.",
+          "coursesFailed": "The courses could not be loaded.",
+          "noCourses": "No courses yet."
+        },
+        "bank": {
+          "action": "Copy the questions to the bank",
+          "title": "Copy the quiz's questions to the bank",
+          "hint": "A copy of each question is added to the question bank. A question already in the bank with the same text is not added again.",
+          "category": "Category",
+          "categoryHint": "Set on every copied question.",
+          "optional": "Optional",
+          "submit": "Copy",
+          "done": "{added, plural, one {# question was added to the bank} other {# questions were added to the bank}}{skipped, plural, =0 {.} other {; # already there.}}",
+          "nothing": "All of this quiz's questions are already in the bank."
+        }
+      }
     },
     "blog": {
       "create": "Write a post",

@@ -220,8 +220,8 @@ function Questions({ data: { questions, summary } }: { data: QuizResults }) {
   const t = useTranslations("studio.quizzes");
   const tBuilder = useTranslations("studio.quizzes.builder");
   const tQuizzes = useTranslations("courses.quizzes");
-  // A question added later was not on the papers from before it.
-  const rewritten = questions.some((q) => q.asked < summary.attempts);
+  // A question added later was not on the papers from before it. One drawn from the bank is on some papers by design.
+  const rewritten = questions.some((q) => !q.drawn && q.asked < summary.attempts);
 
   return (
     <StudioPanel title={tQuizzes("questionBreakdown")} data-testid="quiz-questions">
@@ -255,6 +255,7 @@ function Questions({ data: { questions, summary } }: { data: QuizResults }) {
                     </p>
                     <p className="text-studio-muted text-[13px]">
                       {tBuilder(`types.${q.type}`)} · {tBuilder("points", { count: q.points })}
+                      {q.drawn && ` · ${t("fromBank")}`}
                     </p>
                   </div>
                   {q.correct_rate === null ? (

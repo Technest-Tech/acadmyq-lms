@@ -53,7 +53,7 @@ does not.
 | `whatsapp/` | `/lms/whatsapp`: `whatsapp-screen.tsx`, the trainer's number and the order messages; only on a plan with WhatsApp. |
 | `watch/` | `/lms/watch`: `watch-screen.tsx`, devices per learner and the learner's name over the video. The devices of one learner are in `learners/learner-dialog.tsx`. |
 | `books/` | `/lms/books`: `books-screen.tsx`; `/lms/books/[id]`: `book-editor-screen.tsx`, `book-files.tsx`. |
-| `quizzes/` | `/lms/quizzes`: `quizzes-screen.tsx`; `[id]`: `quiz-results-screen.tsx`; and `quiz-builder-dialog.tsx`, the one quiz window (the course editor opens it too). |
+| `quizzes/` | `/lms/quizzes`: `quizzes-screen.tsx`; `[id]`: `quiz-results-screen.tsx`; and `quiz-builder-dialog.tsx`, the one quiz window (the course editor opens it too). `/lms/quizzes/bank`: `bank-screen.tsx`, the question bank. One question is always edited by `question-card.tsx`, in a quiz and in the bank; `import-questions-dialog.tsx` reads a file of questions for either. |
 | `blog/` | `/lms/blog`: `blog-screen.tsx`; `[id]`: `post-editor-screen.tsx`, with the writing surface in `rich-text.tsx`. |
 | `bookings/` | `/lms/bookings`: `bookings-screen.tsx` (the requests), `forms-view.tsx`, `request-dialog.tsx`, `form-dialog.tsx`. |
 | `format.ts` | `formatBytes`, `firstName`. |
@@ -111,7 +111,8 @@ export function LearnersScreen() {
   Give it the same `permission` and `capability` the server enforces for the page.
 - The rules and the calls of a page a school also has live in a hook in `components/courses/`
   (`use-course-orders.ts`, `use-order-review.ts`, `use-course-learners.ts`, `use-access-codes.ts`,
-  `use-books.ts`, `use-quizzes.ts`, `use-quiz-builder.ts`, `use-blog.ts`, `use-bookings.ts`)
+  `use-books.ts`, `use-quizzes.ts`, `use-quiz-builder.ts`, `use-question-drafts.ts`, `use-question-bank.ts`,
+  `use-blog.ts`, `use-bookings.ts`)
   that both pages use. A studio screen draws; it does not call the API itself.
 - Need the plan, storage, site address or a waiting count? `useStudioData()`. After changing one of
   them (a receipt decided, an upload finished) call its `refresh()`, or from outside React

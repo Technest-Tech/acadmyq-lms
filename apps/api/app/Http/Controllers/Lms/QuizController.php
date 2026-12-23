@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Lms\Concerns\InteractsWithLms;
 use App\Services\Lms\Quizzes\QuestionGrader;
 use App\Services\Lms\Quizzes\QuizAttempts;
+use App\Services\Lms\Quizzes\QuizDraws;
 use App\Services\Lms\Quizzes\QuizFiles;
 use App\Services\Lms\Quizzes\QuizPaper;
 use App\Services\Lms\Quizzes\QuizQuestions;
@@ -69,7 +70,10 @@ final class QuizController extends Controller
                 DB::raw('(select count(distinct qa.learner_id) from quiz_attempts qa where qa.quiz_id = q.id and qa.submitted_at is not null) as learner_count'),
                 DB::raw('(select count(*) from quiz_attempts qa where qa.quiz_id = q.id and qa.passed is true) as passed_count'),
                 DB::raw('(select avg(qa.score) from quiz_attempts qa where qa.quiz_id = q.id and qa.submitted_at is not null) as avg_score'),
-            ])
+            ]);
+        // What each would take from the bank today, beside its own questions.
+        $drawn = QuizDraws::expected($quizzes->pluck('id')->map('strval')->all());
+        $quizzes = $quizzes
             ->map(fn (object $q): array => [
                 'id' => (string) $q->id,
                 'kind' => (string) $q->kind,
@@ -85,7 +89,10 @@ final class QuizController extends Controller
                 'lesson_title' => $q->lesson_title,
                 // QUIZ for a lesson that IS the quiz; anything else carries it as optional questions.
                 'lesson_type' => $q->lesson_type,
-                'question_count' => (int) $q->question_count,
+                'question_count' => (int) $q->question_count + ($drawn[(string) $q->id] ?? 0),
+                // Of them, the ones each paper draws for itself.
+                'drawn_count' => $drawn[(string) $q->id] ?? 0,
+                // Of its own questions: what a drawn one is worth is known when it is drawn.
                 'total_points' => (int) $q->total_points,
                 'attempt_count' => (int) $q->attempt_count,
                 // Of them, the ones the trainer has still to mark: they have neither passed nor failed.
@@ -231,9 +238,12 @@ final class QuizController extends Controller
         $academyId = $this->currentAcademyId();
         $quiz = $this->findQuiz($courseId, $id);
 
-        $data = $request->validate(QuizSettings::rules() + QuizQuestions::rules());
+        $data = $request->validate(QuizSettings::rules() + QuizQuestions::rules() + QuizDraws::rules());
         if (array_key_exists('questions', $data)) {
             QuizQuestions::check($academyId, $data['questions']);
+        }
+        if (array_key_exists('draws', $data)) {
+            QuizDraws::check($academyId, $data['draws']);
         }
 
         $meta = QuizSettings::columns($academyId, $data, $quiz);
@@ -249,10 +259,14 @@ final class QuizController extends Controller
             if (array_key_exists('questions', $data)) {
                 QuizQuestions::save($academyId, $id, $data['questions']);
             }
+            if (array_key_exists('draws', $data)) {
+                QuizDraws::save($academyId, $id, $data['draws']);
+            }
         });
 
         Audit::log('quiz.update', 'quiz', $id, $academyId, $this->ctx()->userId, $this->ctx()->role,
-            after: array_keys($meta) + (array_key_exists('questions', $data) ? ['questions' => count($data['questions'])] : []));
+            after: array_keys($meta) + (array_key_exists('questions', $data) ? ['questions' => count($data['questions'])] : [])
+                + (array_key_exists('draws', $data) ? ['draws' => count($data['draws'])] : []));
 
         return response()->json(['ok' => true]);
     }
@@ -295,7 +309,14 @@ final class QuizController extends Controller
             ->get()
             ->keyBy('question_id');
 
-        return array_map(function (array $q) use ($marks): array {
+        // The questions papers of this quiz drew from the bank, after its own: they were asked too.
+        $own = QuizPaper::questions($academyId, $quizId);
+        $drawn = QuizPaper::read($academyId, DB::table('quiz_questions')->whereNull('quiz_id')
+            ->whereIn('id', $marks->keys()->all())->orderBy('created_at')->orderBy('id'));
+
+        $ownIds = array_flip(array_column($own, 'id'));
+
+        return array_map(function (array $q) use ($marks, $ownIds): array {
             $attempts = (int) ($marks[$q['id']]->attempts ?? 0);
             $correct = (int) ($marks[$q['id']]->correct ?? 0);
             $part = QuestionGrader::isManual($q['type'])
@@ -312,8 +333,10 @@ final class QuizController extends Controller
                 // On how many papers it was, marked or not.
                 'asked' => (int) ($marks[$q['id']]->asked ?? 0),
                 'correct_rate' => $attempts > 0 ? (int) round(100 * $part) : null,
+                // Not on every paper by design: "asked on fewer papers" is no news about it.
+                'drawn' => ! isset($ownIds[$q['id']]),
             ];
-        }, QuizPaper::questions($academyId, $quizId));
+        }, [...$own, ...$drawn]);
     }
 
     /** Load a quiz in this course (RLS scopes it) or 404. */
@@ -329,17 +352,15 @@ final class QuizController extends Controller
         return $quiz;
     }
 
-    /** The builder's payload: every question, right answers included. @return array<string,mixed> */
+    /** The builder's payload: every question, right answers included, and what it draws from the bank. @return array<string,mixed> */
     private function present(object $quiz): array
     {
+        $academyId = $this->currentAcademyId();
+
         return [
-            'quiz' => QuizSettings::present($this->currentAcademyId(), $quiz),
-            'questions' => array_map(fn (array $q): array => [
-                'media' => QuizPaper::media($q['media']),
-                'options' => array_map(fn (array $o): array => [
-                    'id' => $o['id'], 'text' => $o['text'], 'is_correct' => $o['correct'], 'media' => QuizPaper::media($o['media']),
-                ], $q['options']),
-            ] + $q, QuizPaper::questions((string) $quiz->academy_id, (string) $quiz->id)),
+            'quiz' => QuizSettings::present($academyId, $quiz),
+            'questions' => QuizQuestions::forEditor(QuizPaper::questions($academyId, (string) $quiz->id)),
+            'draws' => QuizDraws::of($academyId, (string) $quiz->id),
         ];
     }
 }

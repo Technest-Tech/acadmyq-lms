@@ -1,6 +1,6 @@
 "use client";
 
-import { ChartColumn, Clapperboard, ListChecks, Lock, Pencil, Trash2 } from "lucide-react";
+import { ChartColumn, Clapperboard, Copy, Library, ListChecks, Lock, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
@@ -33,6 +33,7 @@ import { StudioPageHeader, StudioPanel } from "../panel";
 import { useStudioData } from "../studio-data";
 import { StudioTable, StudioTd, StudioTh, StudioTr } from "../table";
 import { StudioSearch } from "../toolbar";
+import { CopyQuizDialog } from "./copy-quiz-dialog";
 import { StudioQuizPaper } from "./paper-dialog";
 import { StudioQuizBuilder } from "./quiz-builder-dialog";
 
@@ -65,6 +66,8 @@ export function StudioQuizzesScreen() {
   const { flash, show, dismiss } = useFlash();
   const [building, setBuilding] = useState<QuizRow | null>(null);
   const [deleting, setDeleting] = useState<QuizRow | null>(null);
+  /** The quiz that is being copied, and where to: another course, or the question bank. */
+  const [copying, setCopying] = useState<{ quiz: QuizRow; to: "course" | "bank" } | null>(null);
   /** The waiting paper that is open. It leaves the list once it is marked, and stays open. */
   const [reading, setReading] = useState<WaitingPaper | null>(null);
 
@@ -100,6 +103,11 @@ export function StudioQuizzesScreen() {
           stats.passRate === null
             ? undefined
             : t("summary", { attempts: stats.attempts, rate: stats.passRate })
+        }
+        action={
+          <StudioButton kind="outline" size="lg" icon={Library} href="/lms/quizzes/bank">
+            {t("bank.title")}
+          </StudioButton>
         }
       />
 
@@ -173,6 +181,10 @@ export function StudioQuizzesScreen() {
                 dismiss();
                 setDeleting(quiz);
               }}
+              onCopy={(quiz, to) => {
+                dismiss();
+                setCopying({ quiz, to });
+              }}
             />
           </div>
         )}
@@ -205,6 +217,20 @@ export function StudioQuizzesScreen() {
             setBuilding(null);
             list.refresh();
             show("success", tCourses("alerts.saved"));
+          }}
+        />
+      )}
+
+      {copying !== null && (
+        <CopyQuizDialog
+          quiz={copying.quiz}
+          name={nameOf(copying.quiz)}
+          to={copying.to}
+          onClose={() => setCopying(null)}
+          onDone={(message) => {
+            setCopying(null);
+            list.refresh();
+            show("success", message);
           }}
         />
       )}
@@ -312,11 +338,13 @@ function QuizRows({
   nameOf,
   onEdit,
   onDelete,
+  onCopy,
 }: {
   quizzes: QuizRow[];
   nameOf: (quiz: QuizRow) => string;
   onEdit: (quiz: QuizRow) => void;
   onDelete: (quiz: QuizRow) => void;
+  onCopy: (quiz: QuizRow, to: "course" | "bank") => void;
 }) {
   const t = useTranslations("studio.quizzes");
   const tQuiz = useTranslations("courses.quiz");
@@ -356,7 +384,16 @@ function QuizRows({
         : quiz.question_count === 0
           ? t("noQuestions")
           : null,
-      questions: formatNumber(quiz.question_count, locale),
+      questions: (
+        <>
+          {formatNumber(quiz.question_count, locale)}
+          {quiz.drawn_count > 0 && (
+            <span className="text-studio-muted block text-[13px] font-normal">
+              {t("drawnOfThem", { count: quiz.drawn_count })}
+            </span>
+          )}
+        </>
+      ),
       attempts:
         quiz.attempt_count === 0 ? (
           t("noAttempts")
@@ -418,6 +455,22 @@ function QuizRows({
                   onClick: () => router.push(`/lms/courses/${quiz.course_id}`),
                 },
               ],
+              canManage
+                ? [
+                    {
+                      icon: Copy,
+                      label: t("copy.course.action"),
+                      onClick: () => onCopy(quiz, "course"),
+                    },
+                    {
+                      icon: Library,
+                      label: t("copy.bank.action"),
+                      // Only its own questions go: the ones it draws are in the bank already.
+                      disabled: quiz.question_count - quiz.drawn_count === 0,
+                      onClick: () => onCopy(quiz, "bank"),
+                    },
+                  ]
+                : [],
               // One in a lesson goes with its lesson, or from the builder: deleting it here would leave an empty lesson.
               canManage && unattached
                 ? [

@@ -1,5 +1,8 @@
 import { NEW_QUIZ } from "@/components/courses/use-quiz-builder";
 import type {
+  BankPage,
+  BankQuestion,
+  QuestionImportPreview,
   QuizAttemptDetail,
   QuizDetail,
   QuizResults,
@@ -24,6 +27,7 @@ export function quizFixture(overrides: Partial<QuizRow> = {}): QuizRow {
     lesson_title: "Unit test",
     lesson_type: "QUIZ",
     question_count: 4,
+    drawn_count: 0,
     total_points: 6,
     attempt_count: 8,
     waiting_count: 0,
@@ -66,6 +70,7 @@ export const quizDetailFixture = (): QuizDetail => ({
       ],
     },
   ],
+  draws: [],
 });
 
 export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResults {
@@ -131,6 +136,7 @@ export function resultsFixture(overrides: Partial<QuizResults> = {}): QuizResult
         attempts: 4,
         asked: 4,
         correct_rate: 75,
+        drawn: false,
       },
     ],
     ...overrides,
@@ -253,5 +259,81 @@ export function waitingFixture(overrides: Partial<WaitingPaper> = {}): WaitingPa
     course_title: "Tajweed basics",
     to_mark: 2,
     ...overrides,
+  };
+}
+
+export function bankQuestionFixture(overrides: Partial<BankQuestion> = {}): BankQuestion {
+  return {
+    id: "b1",
+    prompt: "Which word is a verb?",
+    type: "SINGLE",
+    points: 2,
+    explanation: null,
+    media: null,
+    spec: null,
+    options: [
+      { id: "bo1", text: "run", media: null, is_correct: true },
+      { id: "bo2", text: "blue", media: null, is_correct: false },
+    ],
+    category_id: "k1",
+    category: "Grammar",
+    difficulty: "EASY",
+    ...overrides,
+  };
+}
+
+/** A bank of two questions: one filed under Grammar, one under nothing. */
+export function bankPageFixture(overrides: Partial<BankPage> = {}): BankPage {
+  return {
+    questions: [
+      bankQuestionFixture(),
+      bankQuestionFixture({
+        id: "b2",
+        prompt: "The Sun is a star.",
+        type: "TRUE_FALSE",
+        points: 1,
+        options: [
+          { id: "bo3", text: "True", media: null, is_correct: true },
+          { id: "bo4", text: "False", media: null, is_correct: false },
+        ],
+        category_id: null,
+        category: null,
+        difficulty: null,
+      }),
+    ],
+    total: 2,
+    limit: 50,
+    categories: [{ id: "k1", name: "Grammar", count: 1 }],
+    pool: [
+      { category_id: "k1", difficulty: "EASY", count: 1 },
+      { category_id: null, difficulty: null, count: 1 },
+    ],
+    ...overrides,
+  };
+}
+
+/** A file of four rows: one to add, one the bank has, one said twice, one that cannot be read. */
+export function questionImportFixture(): QuestionImportPreview {
+  const question = (prompt: string) => ({
+    prompt,
+    type: "SINGLE" as const,
+    points: 1,
+    explanation: null,
+    options: [
+      { text: "Cairo", is_correct: true },
+      { text: "Aswan", is_correct: false },
+    ],
+    spec: null,
+    category: "Geography",
+    difficulty: "HARD" as const,
+  });
+  return {
+    rows: [
+      { line: 2, prompt: "Capital of Egypt?", state: "good", reason: null, same_as: null, question: question("Capital of Egypt?") },
+      { line: 3, prompt: "Which word is a verb?", state: "existing", reason: null, same_as: null, question: question("Which word is a verb?") },
+      { line: 4, prompt: "Capital of Egypt?", state: "duplicate", reason: null, same_as: 2, question: question("Capital of Egypt?") },
+      { line: 5, prompt: "Pick one", state: "error", reason: "correct_missing", same_as: null, question: null },
+    ],
+    counts: { good: 1, existing: 1, duplicate: 1, error: 1 },
   };
 }

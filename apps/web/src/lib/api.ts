@@ -8237,6 +8237,25 @@ export interface QuizDetail {
     spec: QuestionSpec | null;
     options: Array<{ id: string; text: string; is_correct: boolean; media: QuizMedia | null }>;
   }>;
+  /** What each paper takes from the question bank, beside the questions above. */
+  draws: QuizDraw[];
+}
+
+export type QuestionDifficulty = "EASY" | "MEDIUM" | "HARD";
+export const QUESTION_DIFFICULTIES: readonly QuestionDifficulty[] = ["EASY", "MEDIUM", "HARD"];
+
+/** "Take this many from that category". No category is the questions without one; no difficulty is any. */
+export interface QuizDrawInput {
+  category_id: string | null;
+  difficulty: QuestionDifficulty | null;
+  take: number;
+}
+
+export interface QuizDraw extends QuizDrawInput {
+  id: string;
+  category: string | null;
+  /** How many questions it could take from today. */
+  available: number;
 }
 
 export interface QuizSaveInput extends Partial<QuizOptions> {
@@ -8244,6 +8263,8 @@ export interface QuizSaveInput extends Partial<QuizOptions> {
   pass_mark?: number;
   max_attempts?: number | null;
   questions: QuizQuestionInput[];
+  /** Left out, the rules that are saved stay. */
+  draws?: QuizDrawInput[];
 }
 
 export function createQuiz(
@@ -8292,6 +8313,153 @@ export function deleteQuiz(
   });
 }
 
+// ── LMS question bank (docs/lms/v1 V1-11) ─────────────────────────────────────
+// Questions that belong to no quiz. One reaches a quiz as a copy: picked in the builder, which saves
+// it as a new question of that quiz, or drawn onto a paper by a rule (QuizDraw).
+
+export type BankQuestion = QuizDetail["questions"][number] & {
+  category_id: string | null;
+  category: string | null;
+  difficulty: QuestionDifficulty | null;
+};
+
+export interface BankCategory {
+  id: string;
+  name: string;
+  count: number;
+}
+
+export interface BankPage {
+  questions: BankQuestion[];
+  /** Every question the filters find, not only this page. */
+  total: number;
+  limit: number;
+  categories: BankCategory[];
+  /** How many questions can be drawn, by category and difficulty. */
+  pool: Array<{ category_id: string | null; difficulty: QuestionDifficulty | null; count: number }>;
+}
+
+export interface BankFilters {
+  search?: string;
+  /** A category's id, or "none" for the questions without one. */
+  category?: string;
+  difficulty?: QuestionDifficulty;
+  type?: QuestionType;
+  offset?: number;
+}
+
+/** A question as the bank is sent it: a category is named by its words, and made when it is new. */
+export type BankQuestionInput = QuizQuestionInput & {
+  category?: string | null;
+  difficulty?: QuestionDifficulty | null;
+};
+
+export function listBankQuestions(filters: BankFilters = {}): Promise<BankPage> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  const tail = query.toString();
+  return apiFetch(`/api/courses/quizzes/bank${tail === "" ? "" : `?${tail}`}`);
+}
+
+export function addBankQuestions(questions: BankQuestionInput[]): Promise<{ ids: string[] }> {
+  return apiFetch("/api/courses/quizzes/bank", {
+    method: "POST",
+    body: JSON.stringify({ questions }),
+  });
+}
+
+export function saveBankQuestion(id: string, question: BankQuestionInput): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/courses/quizzes/bank/${id}`, {
+    method: "PUT",
+    body: JSON.stringify(question),
+  });
+}
+
+export function deleteBankQuestion(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/courses/quizzes/bank/${id}`, { method: "DELETE" });
+}
+
+/** A name another category has joins the two: `id` is where the questions are now. */
+export function renameBankCategory(id: string, name: string): Promise<{ id: string }> {
+  return apiFetch(`/api/courses/quizzes/bank/categories/${id}`, {
+    method: "PUT",
+    body: JSON.stringify({ name }),
+  });
+}
+
+export type QuestionImportReason =
+  | "prompt_missing"
+  | "type_unknown"
+  | "answers_few"
+  | "answers_many"
+  | "correct_missing"
+  | "correct_unknown"
+  | "points_invalid"
+  | "difficulty_unknown"
+  | "blanks_mismatch"
+  | "pairs_invalid"
+  | "items_few"
+  | "too_long";
+
+/** A question a file would make, in the shape an editor writes one. */
+export interface ImportedQuestion {
+  prompt: string;
+  type: QuestionType;
+  points: number;
+  explanation: string | null;
+  options: Array<{ text: string; is_correct: boolean }>;
+  spec: QuestionSpec | null;
+  category: string | null;
+  difficulty: QuestionDifficulty | null;
+}
+
+export interface QuestionImportRow {
+  /** The row's number in the file. */
+  line: number;
+  prompt: string;
+  /** `existing`: the bank has these words already. `duplicate`: an earlier row, `same_as`, has them. */
+  state: "good" | "existing" | "duplicate" | "error";
+  reason: QuestionImportReason | null;
+  same_as: number | null;
+  question: ImportedQuestion | null;
+}
+
+export interface QuestionImportPreview {
+  rows: QuestionImportRow[];
+  counts: Record<QuestionImportRow["state"], number>;
+}
+
+/** What an Excel or CSV file of questions would be. Nothing is written. */
+export function previewQuestionImport(file: File): Promise<QuestionImportPreview> {
+  const body = new FormData();
+  body.append("file", file);
+  return apiFetch("/api/courses/quizzes/import/preview", { method: "POST", body });
+}
+
+/** The whole quiz, as a new quiz lesson at the end of another course. */
+export function copyQuizToCourse(
+  quizId: string,
+  courseId: string,
+): Promise<{ quizId: string; lessonId: string }> {
+  return apiFetch(`/api/courses/quizzes/${quizId}/copy`, {
+    method: "POST",
+    body: JSON.stringify({ course_id: courseId }),
+  });
+}
+
+/** The quiz's own questions, copied into the bank but for the ones it has already. */
+export function copyQuizToBank(
+  quizId: string,
+  category: string | null,
+): Promise<{ added: number; skipped: number }> {
+  return apiFetch(`/api/courses/quizzes/${quizId}/to-bank`, {
+    method: "POST",
+    body: JSON.stringify({ category }),
+  });
+}
+
 // ── LMS quizzes: cross-course listing + results ──────────────────────────────
 // A quiz is otherwise only reachable through the lesson it hangs off; these two power the /lms/quizzes
 // workspace page and its per-quiz results view.
@@ -8311,7 +8479,10 @@ export interface QuizRow {
   lesson_title: string | null;
   /** QUIZ when the lesson is the quiz itself; any other kind carries it as optional questions. */
   lesson_type: string | null;
+  /** What a paper asks: the quiz's own questions and the ones it draws from the bank. */
   question_count: number;
+  /** Of them, the ones each paper draws for itself. */
+  drawn_count: number;
   total_points: number;
   attempt_count: number;
   /** Of them, the ones the trainer has still to mark: they have neither passed nor failed. */
@@ -8367,6 +8538,8 @@ export interface QuizQuestionStat {
    * they earned. Null before any.
    */
   correct_rate: number | null;
+  /** Drawn from the bank onto some papers, not one of the quiz's own. */
+  drawn: boolean;
 }
 
 export interface QuizResults {

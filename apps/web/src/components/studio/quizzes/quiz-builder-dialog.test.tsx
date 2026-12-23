@@ -6,7 +6,7 @@ import arMessages from "../../../../messages/ar.json";
 import enMessages from "../../../../messages/en.json";
 import { filled, renderInStudio } from "../testing-ui";
 import { StudioQuizBuilder } from "./quiz-builder-dialog";
-import { quizDetailFixture } from "./testing";
+import { bankPageFixture, questionImportFixture, quizDetailFixture } from "./testing";
 
 vi.mock("@/lib/api", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/api")>()),
@@ -16,6 +16,8 @@ vi.mock("@/lib/api", async (importActual) => ({
   requestMediaUpload: vi.fn(),
   uploadFileToTarget: vi.fn(),
   confirmMediaUploaded: vi.fn(),
+  listBankQuestions: vi.fn(),
+  previewQuestionImport: vi.fn(),
 }));
 
 import * as api from "@/lib/api";
@@ -49,6 +51,8 @@ beforeEach(() => {
   vi.mocked(api.getQuiz).mockResolvedValue(quizDetailFixture());
   vi.mocked(api.saveQuiz).mockResolvedValue({ ok: true });
   vi.mocked(api.deleteQuiz).mockResolvedValue({ ok: true });
+  vi.mocked(api.listBankQuestions).mockResolvedValue(bankPageFixture());
+  vi.mocked(api.previewQuestionImport).mockResolvedValue(questionImportFixture());
 });
 
 describe("writing a quiz", () => {
@@ -506,5 +510,101 @@ describe("what the trainer marks by hand", () => {
     expect(sent).toMatchObject({ kind: "ASSIGNMENT", closes_at: "2027-01-05T20:00" });
     expect(sent.questions[0]).toMatchObject({ id: "x1", type: "LONG", options: [] });
     expect(sent.questions[1]).toMatchObject({ type: "FILE", spec: { kinds: ["AUDIO"], max_files: 3 } });
+  });
+});
+
+describe("questions from the bank", () => {
+  const K = enMessages.studio.quizzes.bank;
+
+  it("adds a copy of each picked question, saved as a new question of this quiz", async () => {
+    const user = await open();
+    await user.click(screen.getAllByTestId("add-from-bank")[0]!);
+    const dialog = within(await screen.findByRole("dialog", { name: K.pick.title }));
+    expect(screen.getByTestId("bank-pick-submit")).toBeDisabled();
+    await user.click(await dialog.findByRole("checkbox", { name: /Which word is a verb\?/ }));
+    expect(screen.getByTestId("bank-pick-submit")).toHaveTextContent("Add 1 question");
+    await user.click(screen.getByTestId("bank-pick-submit"));
+
+    await waitFor(() => expect(screen.getAllByTestId("quiz-question")).toHaveLength(3));
+    expect(question(2).getByLabelText(B.prompt)).toHaveValue("Which word is a verb?");
+    await user.click(save());
+    await waitFor(() => expect(api.saveQuiz).toHaveBeenCalled());
+    const sent = vi.mocked(api.saveQuiz).mock.calls[0]![2].questions!;
+    // The bank keeps its own: nothing of the copy carries the bank question's id.
+    expect(sent[2]).toEqual({
+      prompt: "Which word is a verb?",
+      type: "SINGLE",
+      points: 2,
+      options: [
+        { text: "run", is_correct: true },
+        { text: "blue", is_correct: false },
+      ],
+    });
+  });
+
+  it("takes the ready rows of a file into this quiz, the ones the bank has too", async () => {
+    const user = await open();
+    await user.click(screen.getAllByTestId("add-from-file")[0]!);
+    const dialog = within(await screen.findByRole("dialog", { name: K.import.title }));
+    await user.upload(dialog.getByLabelText(K.import.choose, { selector: "input" }), new File(["x"], "q.xlsx"));
+    await dialog.findByTestId("questions-import-rows");
+    expect(dialog.getByText(K.import.noteQuiz)).toBeInTheDocument();
+    await user.click(screen.getByTestId("questions-import-submit"));
+
+    await waitFor(() => expect(screen.getAllByTestId("quiz-question")).toHaveLength(4));
+    expect(question(2).getByLabelText(B.prompt)).toHaveValue("Capital of Egypt?");
+    expect(question(3).getByLabelText(B.prompt)).toHaveValue("Which word is a verb?");
+  });
+
+  it("draws a number of bank questions by category and difficulty, and saves the rule", async () => {
+    const user = await open();
+    const draws = within(screen.getByTestId("quiz-draws"));
+    await user.click(draws.getByText(B.draws.title));
+    await user.click(await draws.findByTestId("add-draw"));
+    const rule = within(draws.getByTestId("quiz-draw"));
+    await user.selectOptions(rule.getByLabelText(B.draws.category), "k1");
+    await user.selectOptions(rule.getByLabelText(B.draws.difficulty), "EASY");
+    const take = rule.getByLabelText(new RegExp(`^${B.draws.take}`));
+    await user.clear(take);
+    await user.type(take, "1");
+    expect(rule.getByText("1 available")).toBeInTheDocument();
+    await user.clear(take);
+    await user.type(take, "3");
+    // More than the bank has: said, not refused. A paper takes what exists.
+    expect(rule.getByText("Only 1 available; what exists is drawn.")).toBeInTheDocument();
+    await user.click(save());
+
+    await waitFor(() => expect(api.saveQuiz).toHaveBeenCalled());
+    expect(vi.mocked(api.saveQuiz).mock.calls[0]![2].draws).toEqual([
+      { category_id: "k1", difficulty: "EASY", take: 3 },
+    ]);
+  });
+
+  it("opens on the rules that are saved and does not send them back untouched", async () => {
+    vi.mocked(api.getQuiz).mockResolvedValue({
+      ...quizDetailFixture(),
+      draws: [{ id: "d1", category_id: null, category: null, difficulty: null, take: 2, available: 1 }],
+    });
+    const user = await open();
+    expect(screen.getByRole("dialog", { name: "Unit test" })).toHaveTextContent(
+      "2 questions drawn from the bank",
+    );
+    const rule = within(screen.getByTestId("quiz-draw"));
+    expect(rule.getByLabelText(new RegExp(`^${B.draws.take}`))).toHaveValue(2);
+    await user.type(question(0).getByLabelText(B.prompt), "?");
+    await user.click(save());
+    await waitFor(() => expect(api.saveQuiz).toHaveBeenCalled());
+    expect(vi.mocked(api.saveQuiz).mock.calls[0]![2]).not.toHaveProperty("draws");
+  });
+
+  it("refuses two rules that draw from the same place", async () => {
+    const user = await open();
+    const draws = within(screen.getByTestId("quiz-draws"));
+    await user.click(draws.getByText(B.draws.title));
+    await user.click(await draws.findByTestId("add-draw"));
+    await user.click(draws.getByTestId("add-draw"));
+    await user.click(save());
+    expect(await draws.findByRole("alert")).toHaveTextContent(B.draws.problem.same);
+    expect(api.saveQuiz).not.toHaveBeenCalled();
   });
 });

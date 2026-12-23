@@ -116,6 +116,7 @@ use App\Http\Controllers\Lms\OverviewController as LmsOverviewController;
 use App\Http\Controllers\Lms\PaymentMethodController as LmsPaymentMethodController;
 use App\Http\Controllers\Lms\ProductController as LmsProductController;
 use App\Http\Controllers\Lms\QuizAttemptController;
+use App\Http\Controllers\Lms\QuizBankController;
 use App\Http\Controllers\Lms\QuizController;
 use App\Http\Controllers\Lms\SectionController;
 use App\Http\Controllers\Lms\SiteProfileController as LmsSiteProfileController;
@@ -1526,6 +1527,15 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::delete('/courses/quizzes/attempts/{id}', [QuizAttemptController::class, 'destroy'])->whereUuid('id');
         Route::post('/courses/quizzes/{id}/learners/{learner}/extra-attempt', [QuizAttemptController::class, 'extra'])
             ->whereUuid(['id', 'learner']);
+        // The question bank, questions read from a file, and a quiz copied to another course or into the bank.
+        Route::get('/courses/quizzes/bank', [QuizBankController::class, 'index']);
+        Route::post('/courses/quizzes/bank', [QuizBankController::class, 'store']);
+        Route::put('/courses/quizzes/bank/categories/{id}', [QuizBankController::class, 'renameCategory'])->whereUuid('id');
+        Route::put('/courses/quizzes/bank/{id}', [QuizBankController::class, 'update'])->whereUuid('id');
+        Route::delete('/courses/quizzes/bank/{id}', [QuizBankController::class, 'destroy'])->whereUuid('id');
+        Route::post('/courses/quizzes/import/preview', [QuizBankController::class, 'preview']);
+        Route::post('/courses/quizzes/{id}/copy', [QuizBankController::class, 'copy'])->whereUuid('id');
+        Route::post('/courses/quizzes/{id}/to-bank', [QuizBankController::class, 'toBank'])->whereUuid('id');
         Route::post('/courses/{course}/quizzes', [QuizController::class, 'store']);
         Route::get('/courses/{course}/quizzes/{id}', [QuizController::class, 'show']);
         Route::put('/courses/{course}/quizzes/{id}', [QuizController::class, 'update']);
