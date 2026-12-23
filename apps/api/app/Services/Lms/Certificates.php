@@ -19,10 +19,20 @@ use Illuminate\Support\Str;
  */
 final class Certificates
 {
+    /** The longest name a certificate is corrected to, and the longest reason one is taken back for. */
+    public const NAME_LENGTH = 120;
+
+    public const REASON_LENGTH = 300;
+
     /** The certificate a learner has for a course, revoked or not. */
     public static function find(string $academyId, string $learnerId, string $courseId): ?object
     {
         return self::rows($academyId)->where('cert.learner_id', $learnerId)->where('cert.course_id', $courseId)->first();
+    }
+
+    public static function byId(string $academyId, string $id): ?object
+    {
+        return self::rows($academyId)->where('cert.id', $id)->first();
     }
 
     /** By the number printed on it, however it was typed. */
@@ -68,6 +78,29 @@ final class Certificates
         }
 
         return $certificate;
+    }
+
+    /**
+     * Take one back. It keeps its row, so the learner gets no other by finishing again and it can be
+     * given back as it was. False when it was revoked already: the first reason stays.
+     */
+    public static function revoke(string $academyId, string $id, string $reason): bool
+    {
+        return DB::table('course_certificates')->where('academy_id', $academyId)->where('id', $id)->whereNull('revoked_at')
+            ->update(['revoked_at' => now(), 'revoked_reason' => $reason]) > 0;
+    }
+
+    /** Give a revoked one back. False when it stands already. */
+    public static function restore(string $academyId, string $id): bool
+    {
+        return DB::table('course_certificates')->where('academy_id', $academyId)->where('id', $id)->whereNotNull('revoked_at')
+            ->update(['revoked_at' => null, 'revoked_reason' => null]) > 0;
+    }
+
+    /** Another name on the same number. The learner's account keeps its own. */
+    public static function rename(string $academyId, string $id, string $name): void
+    {
+        DB::table('course_certificates')->where('academy_id', $academyId)->where('id', $id)->update(['learner_name' => $name]);
     }
 
     /**
@@ -117,8 +150,11 @@ final class Certificates
         return $site !== null && str_starts_with($site, 'http') ? rtrim($site, '/').'/verify/'.$serial : null;
     }
 
-    /** Certificates with the names they show: their own copy, or for one of before the live ones. */
-    private static function rows(string $academyId): Builder
+    /**
+     * Certificates with the names they show: their own copy, or for one of before the live ones. The
+     * learner is `l` and the course `c`, for a caller that narrows it.
+     */
+    public static function rows(string $academyId): Builder
     {
         return DB::table('course_certificates as cert')
             ->join('learners as l', 'l.id', '=', 'cert.learner_id')
@@ -128,7 +164,8 @@ final class Certificates
             ->select('cert.*')
             ->selectRaw('coalesce(cert.learner_name, l.full_name) as learner_name')
             ->selectRaw('coalesce(cert.course_title, c.title) as course_title')
-            ->selectRaw("to_char(cert.issued_at at time zone coalesce(a.timezone, 'Africa/Cairo'), 'YYYY-MM-DD') as issued_on");
+            ->selectRaw("to_char(cert.issued_at at time zone coalesce(a.timezone, 'Africa/Cairo'), 'YYYY-MM-DD') as issued_on")
+            ->selectRaw("to_char(cert.revoked_at at time zone coalesce(a.timezone, 'Africa/Cairo'), 'YYYY-MM-DD') as revoked_on");
     }
 
     /** A readable, unambiguous verification code, e.g. C-7KLM-3QPR-9TVX (no 0/O/1/I). */

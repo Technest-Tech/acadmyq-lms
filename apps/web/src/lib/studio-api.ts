@@ -1,4 +1,5 @@
 import { apiFetch, type PaymentMethodType } from "@/lib/api";
+import type { CertificateFacts, LearnCertificate } from "@/lib/learn-api";
 
 /**
  * The studio's own reads (components/studio). Kept beside `lib/api.ts`, not inside it: that file is
@@ -184,6 +185,111 @@ export function saveCourseCertificate(
     method: "PUT",
     body: JSON.stringify(mode === "OWN" ? { ...choiceBody(choice), mode } : { mode }),
   });
+}
+
+export type CertificateStatus = "VALID" | "REVOKED";
+
+/** One certificate that was issued, as the trainer's list has it. */
+export interface CertificateRow extends CertificateFacts {
+  id: string;
+  learner_id: string;
+  learner_email: string;
+  course_id: string;
+  status: CertificateStatus;
+  /** The day in the trainer's academy, `YYYY-MM-DD`; with the reason, for the trainer alone. */
+  revoked_on: string | null;
+  revoked_reason: string | null;
+  verify_url: string | null;
+}
+
+export interface CertificateFilters {
+  search?: string;
+  course_id?: string;
+  status?: CertificateStatus;
+  offset?: number;
+}
+
+export interface CertificatePage {
+  certificates: CertificateRow[];
+  /** Every one the filters find; the page holds `limit` of them. */
+  total: number;
+  limit: number;
+  /** What the search and the course leave, by state. */
+  counts: { all: number; valid: number; revoked: number };
+  /** `open` is false for a deleted course whose certificates are still out there. */
+  courses: { id: string; title: string; open: boolean }[];
+}
+
+/** A certificate ready to draw, by its id in the list. */
+export interface PrintableCertificate extends LearnCertificate {
+  id: string;
+}
+
+/** Someone who studies the course and has no certificate for it. */
+export interface CertificateCandidate {
+  id: string;
+  full_name: string;
+  email: string;
+  lessons_done: number;
+  lessons_total: number;
+}
+
+function certificateQuery(filters: Record<string, string | number | undefined>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  const tail = query.toString();
+  return tail === "" ? "" : `?${tail}`;
+}
+
+/** Needs `learner.read`, like the learners themselves; everything that changes one, `course.manage`. */
+export function listCertificates(filters: CertificateFilters = {}): Promise<CertificatePage> {
+  return apiFetch(`/api/courses/certificates${certificateQuery({ ...filters })}`);
+}
+
+/** Everything the filters find in one answer, for a file: up to ten thousand. */
+export function listAllCertificates(filters: Omit<CertificateFilters, "offset"> = {}): Promise<CertificatePage> {
+  return apiFetch(`/api/courses/certificates${certificateQuery({ ...filters, all: 1 })}`);
+}
+
+/** Ready to draw, in this order and up to fifty. A revoked one is left out. */
+export function printCertificates(ids: string[]): Promise<{ certificates: PrintableCertificate[] }> {
+  const query = new URLSearchParams(ids.map((id) => ["ids[]", id]));
+  return apiFetch(`/api/courses/certificates/print?${query}`);
+}
+
+export function listCertificateCandidates(
+  courseId: string,
+  search: string,
+): Promise<{ learners: CertificateCandidate[] }> {
+  return apiFetch(`/api/courses/certificates/candidates${certificateQuery({ course_id: courseId, search })}`);
+}
+
+type OneCertificate = Promise<{ certificate: CertificateRow }>;
+
+/** By hand: whatever the learner has finished and whatever the course gives by itself. */
+export function issueCertificate(learnerId: string, courseId: string): OneCertificate {
+  return apiFetch("/api/courses/certificates", {
+    method: "POST",
+    body: JSON.stringify({ learner_id: learnerId, course_id: courseId }),
+  });
+}
+
+/** Another name on the same number. The learner's account keeps its own. */
+export function renameCertificate(id: string, learnerName: string): OneCertificate {
+  return apiFetch(`/api/courses/certificates/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ learner_name: learnerName }),
+  });
+}
+
+export function revokeCertificate(id: string, reason: string): OneCertificate {
+  return apiFetch(`/api/courses/certificates/${id}/revoke`, { method: "POST", body: JSON.stringify({ reason }) });
+}
+
+export function restoreCertificate(id: string): OneCertificate {
+  return apiFetch(`/api/courses/certificates/${id}/restore`, { method: "POST" });
 }
 
 /** Devices per learner, and the learner's name over the video. Needs `settings.manage`. */

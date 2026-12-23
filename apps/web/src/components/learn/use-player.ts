@@ -39,9 +39,11 @@ function awardOf(
   terms: LearnCertificateTerms | null,
 ): CourseAward | null {
   if (justEarned !== null) return { kind: "certificate", justEarned: true };
+  // One that stands is shown whatever is left: the trainer can give it before the last lesson.
+  if (terms !== null && terms.serial !== null) return { kind: "certificate", justEarned: false };
   if (!finished) return null;
-  if (terms !== null && terms.serial === null) {
-    if (!terms.offered) return null;
+  if (terms !== null) {
+    if (terms.revoked || !terms.offered) return null;
     const { min_quiz_average: needed, quiz_average: average } = terms;
     if (needed !== null && average !== null && average < needed) return { kind: "average", needed, average };
   }

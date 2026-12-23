@@ -78,16 +78,20 @@ final class PlayerController extends Controller
      * What this course gives when it is finished: the certificate already earned, or what it takes. A
      * course that gives none says so, and the player promises nothing.
      *
-     * @return array{serial: ?string, offered: bool, min_quiz_average: ?int, quiz_average: ?int}
+     * One the trainer took back is not shown, and is not promised again.
+     *
+     * @return array{serial: ?string, revoked: bool, offered: bool, min_quiz_average: ?int, quiz_average: ?int}
      */
     private function certificateState(string $academyId, string $courseId): array
     {
         $learnerId = (string) $this->learner()->getKey();
         $terms = CourseCompletion::terms($academyId, $learnerId, $courseId);
         $certificate = Certificates::find($academyId, $learnerId, $courseId);
+        $revoked = $certificate !== null && $certificate->revoked_at !== null;
 
         return [
-            'serial' => $certificate !== null ? (string) $certificate->serial : null,
+            'serial' => $certificate !== null && ! $revoked ? (string) $certificate->serial : null,
+            'revoked' => $revoked,
             'offered' => $terms['offered'],
             'min_quiz_average' => $terms['needed'],
             'quiz_average' => $terms['average'],
@@ -244,6 +248,9 @@ final class PlayerController extends Controller
             ?? CourseCompletion::issueCertificate($academyId, $learnerId, $courseId);
         if ($certificate === null) {
             $this->refuseCertificate($academyId, $learnerId, $courseId);
+        }
+        if ($certificate->revoked_at !== null) {
+            Refusal::because('certificate_revoked', 'This certificate was revoked.', 404);
         }
 
         return response()->json(Certificates::drawn($academyId, $certificate));

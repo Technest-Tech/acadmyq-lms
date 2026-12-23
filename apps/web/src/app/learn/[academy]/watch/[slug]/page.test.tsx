@@ -157,6 +157,19 @@ describeBothLooks("the player", () => {
     show();
     await title(1);
     expect(screen.getByRole("link", { name: /شهادتك/ })).toBeInTheDocument();
+    cleanup();
+
+    // Taken back by the trainer: not offered again.
+    finished({ ...terms, quiz_average: 90, revoked: true });
+    show();
+    await title(1);
+    expect(screen.queryByRole("link", { name: /شهادتك/ })).toBeNull();
+    cleanup();
+
+    // Given by hand, with lessons still left.
+    api.learnPlayer.mockResolvedValue({ ...content([lesson(1), lesson(2)], [1]), certificate: { ...terms, serial: "C-1" } });
+    show();
+    expect(await screen.findByRole("link", { name: /شهادتك/ })).toBeInTheDocument();
   });
 
   it("never lets a quiz be ticked off by hand", async () => {

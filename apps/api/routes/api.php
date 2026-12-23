@@ -102,6 +102,7 @@ use App\Http\Controllers\Levels\StudentLevelController;
 use App\Http\Controllers\Lms\BlogPostController as LmsBlogPostController;
 use App\Http\Controllers\Lms\BookingFormController as LmsBookingFormController;
 use App\Http\Controllers\Lms\BookingRequestController as LmsBookingRequestController;
+use App\Http\Controllers\Lms\CertificateRegisterController;
 use App\Http\Controllers\Lms\CertificateSettingsController;
 use App\Http\Controllers\Lms\CodeController;
 use App\Http\Controllers\Lms\CouponController;
@@ -1431,6 +1432,16 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::get('/courses/certificate-settings', [CertificateSettingsController::class, 'show']);
         Route::put('/courses/certificate-settings', [CertificateSettingsController::class, 'update']);
         Route::put('/courses/certificate-settings/{course}', [CertificateSettingsController::class, 'updateCourse'])->whereUuid('course');
+
+        // The certificates that were issued. `learner.read` sees them; giving one by hand, taking one
+        // back and correcting its name are `course.manage`.
+        Route::get('/courses/certificates', [CertificateRegisterController::class, 'index']);
+        Route::get('/courses/certificates/print', [CertificateRegisterController::class, 'print']);
+        Route::get('/courses/certificates/candidates', [CertificateRegisterController::class, 'candidates']);
+        Route::post('/courses/certificates', [CertificateRegisterController::class, 'store']);
+        Route::patch('/courses/certificates/{id}', [CertificateRegisterController::class, 'update'])->whereUuid('id');
+        Route::post('/courses/certificates/{id}/revoke', [CertificateRegisterController::class, 'revoke'])->whereUuid('id');
+        Route::post('/courses/certificates/{id}/restore', [CertificateRegisterController::class, 'restore'])->whereUuid('id');
 
         // The trainer's switch for order messages from their own WhatsApp number. Only for a client
         // holding the WhatsApp module; the number is paired on `/academy/whatsapp`.

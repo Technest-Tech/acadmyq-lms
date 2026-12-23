@@ -78,7 +78,7 @@ function ClassicCertificate({ slug }: { slug: string }) {
     return (
       <CertificateState
         icon={<Award className="size-7" aria-hidden />}
-        eyebrow={t(missing.why === "none" ? "credential" : "achievementInProgress")}
+        eyebrow={t(missing.why === "none" || missing.why === "revoked" ? "credential" : "achievementInProgress")}
         title={words.title}
         body={words.hint}
         action={

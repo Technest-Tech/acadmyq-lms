@@ -225,14 +225,22 @@ describe("StudioShell: the same checks as before decide what is listed", () => {
     renderStudio(trainer({ role: "CR_helper", roleName: "Helper", permissions: ["learner.read"] }));
     await screen.findByTestId("studio-shell");
 
-    expect(navKeys()).toEqual(["lmsLearners"]);
-    expect(screen.queryByTestId("studio-more-tools")).toBeNull();
+    // Who sees the learners sees the certificates they hold.
+    expect(navKeys()).toEqual(["lmsLearners", "lmsCertificates"]);
     expect(screen.queryByTestId("studio-bell")).toBeNull();
     expect(screen.queryByTestId("studio-storage")).toBeNull();
     expect(api.getLmsDashboard).not.toHaveBeenCalled();
     expect(api.getCourseSalesSummary).not.toHaveBeenCalled();
     expect(api.getBookingSummary).not.toHaveBeenCalled();
     expect(api.getNotificationsSummary).not.toHaveBeenCalled();
+  });
+
+  it("has no tools group for someone with none of the tools", async () => {
+    renderStudio(trainer({ role: "CR_desk", roleName: "Desk", permissions: ["course_order.read"] }));
+    await screen.findByTestId("studio-shell");
+
+    expect(navKeys()).toEqual(["lmsSales", "lmsPayments"]);
+    expect(screen.queryByTestId("studio-more-tools")).toBeNull();
   });
 
   it("hides what the plan does not carry, even from the owner", async () => {
@@ -256,7 +264,7 @@ describe("StudioShell: the same checks as before decide what is listed", () => {
       // and the old shell never listed the page for that person.
       if (permission === "payment_method.manage") expected.push("lmsPayments");
       if (permission === "course_coupon.manage") expected.push("lmsCoupons");
-      if (permission === "course.manage") expected.push("lmsCertificates");
+      if (permission === "learner.read") expected.push("lmsCertificates");
       expected.sort();
       old.unmount();
 

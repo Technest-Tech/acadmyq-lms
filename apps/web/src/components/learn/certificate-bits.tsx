@@ -44,6 +44,8 @@ export function noCertificateWords(
   switch (missing.why) {
     case "none":
       return { title: t("certificate.none"), hint: t("certificate.noneHint"), action: t("certificate.backToCourse") };
+    case "revoked":
+      return { title: t("certificate.revoked"), hint: t("certificate.revokedHint"), action: t("certificate.backToCourse") };
     case "average":
       return {
         title: t("certificate.averageLow"),

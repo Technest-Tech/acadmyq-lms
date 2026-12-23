@@ -41,7 +41,7 @@ About and FAQ are built from `../sections.tsx`, whose pieces hand over to this f
   Our own controls are in `../player-frame.tsx`: a YouTube lesson always has them, an uploaded video
   only when the learner's name is drawn over it (`../named-video.tsx`, `../name-over-video.tsx`).
 - **The blog** is a server page, so it picks its drawing on the server, from `fetchLearnSite().look`.
-- **The certificate** is one document, printed as the trainer set it in the studio (`/lms/certificates`):
+- **The certificate** is one document, printed as the trainer set it in the studio (`/lms/certificates/design`):
   the server sends the design, the words and the pictures. Neither look may change it; only the page
   around it differs. Its QR code opens `/verify/{serial}`
   (`verify.tsx`, public and never indexed).

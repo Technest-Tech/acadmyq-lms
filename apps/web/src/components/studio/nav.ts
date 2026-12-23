@@ -78,7 +78,7 @@ export const STUDIO_NAV: readonly StudioNavItem[] = [
   { key: "lmsCoupons", href: "/lms/coupons", icon: TicketPercent, group: "tools", permission: "course_coupon.manage", capability: "lms" },
   { key: "lmsBooks", href: "/lms/books", icon: Library, group: "tools", permission: "course.read", capability: "lms" },
   { key: "lmsQuizzes", href: "/lms/quizzes", icon: ListChecks, group: "tools", permission: "course.read" },
-  { key: "lmsCertificates", href: "/lms/certificates", icon: Award, group: "tools", permission: "course.manage", capability: "lms" },
+  { key: "lmsCertificates", href: "/lms/certificates", icon: Award, group: "tools", permission: "learner.read", capability: "lms" },
   { key: "lmsBlog", href: "/lms/blog", icon: Newspaper, group: "tools", permission: "course.read", capability: "lms" },
   { key: "lmsBookings", href: "/lms/bookings", icon: CalendarCheck2, group: "tools", permission: "booking.read", capability: "lms" },
 ];

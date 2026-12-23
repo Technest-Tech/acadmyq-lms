@@ -64,7 +64,7 @@ final class DashboardController extends Controller
             ->selectRaw('coalesce(sum(redemptions_count), 0) as redeemed')
             ->first();
 
-        $certificates = (int) DB::table('course_certificates')->count();
+        $certificates = (int) DB::table('course_certificates')->whereNull('revoked_at')->count();
         $lessons = (int) DB::table('lessons')->count();
 
         // The bookshop (docs/lms/11). Same three shapes as courses so the dashboard's catalogue

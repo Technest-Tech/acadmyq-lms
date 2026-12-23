@@ -116,7 +116,8 @@ final class CourseCompletion
 
     /**
      * The course's certificate if every lesson that counts is done: the one it has, or a new one when
-     * the trainer's own terms are met too. Ending certificates, or asking for more, takes none back.
+     * the trainer's own terms are met too. Ending certificates, or asking for more, takes none back;
+     * one the trainer revoked is not given again.
      */
     public static function issueCertificate(string $academyId, string $learnerId, string $courseId): ?object
     {
@@ -125,7 +126,7 @@ final class CourseCompletion
         }
         $certificate = Certificates::find($academyId, $learnerId, $courseId);
         if ($certificate !== null) {
-            return $certificate;
+            return $certificate->revoked_at === null ? $certificate : null;
         }
         $terms = self::terms($academyId, $learnerId, $courseId);
         if (! $terms['offered'] || ! $terms['enough']) {

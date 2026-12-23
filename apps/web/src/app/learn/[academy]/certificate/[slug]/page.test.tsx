@@ -135,6 +135,14 @@ describeBothLooks("a course without a certificate for this learner", () => {
     expect(screen.getByRole("link", { name: T.certificate.backToCourse })).toHaveAttribute("href", "/learn/noor/watch/tajweed");
   });
 
+  it("says when the trainer took it back, and does not send them to finish what is finished", async () => {
+    refused({ code: "certificate_revoked" });
+    show();
+    expect(await screen.findByText(T.certificate.revoked)).toBeInTheDocument();
+    expect(screen.queryByText(T.certificate.notEarned)).toBeNull();
+    expect(screen.getByRole("link", { name: T.certificate.backToCourse })).toHaveAttribute("href", "/learn/noor/watch/tajweed");
+  });
+
   it("says which average it takes, and what theirs is", async () => {
     refused({ code: "certificate_average_low", needed: 80, average: 65 });
     show();

@@ -8326,7 +8326,9 @@
       "shareHint": "Whoever opens the verification link can confirm the certificate is real. They see only your name, the course and the date.",
       "copyLink": "Copy the verification link",
       "linkCopied": "Link copied",
-      "linkedin": "Add it to LinkedIn"
+      "linkedin": "Add it to LinkedIn",
+      "revoked": "This certificate was revoked.",
+      "revokedHint": "The site's owner revoked it. Contact them if you think this is a mistake. Your progress is saved."
     },
     "me": {
       "signInNeeded": "Sign in to see your courses.",
@@ -16533,7 +16535,7 @@
       "loadFailed": "The setting could not be loaded. Try again."
     },
     "certificates": {
-      "title": "Certificates",
+      "title": "Certificate design",
       "subtitle": "What each course's certificate looks like, and who gets one.",
       "loadFailed": "The certificate settings did not load.",
       "unsaved": "You have unsaved changes",
@@ -16544,8 +16546,7 @@
       "discard": "Undo",
       "sample": {
         "learner": "Sara Ahmed",
-        "course": "Course name",
-        "serial": "Serial: C-XXXX-XXXX-XXXX"
+        "course": "Course name"
       },
       "language": {
         "label": "Certificate language",
@@ -16630,7 +16631,96 @@
         "averageHint": "Counted from the learner's best result in each quiz. A course without quizzes is not affected.",
         "percent": "Lowest average (%)"
       },
-      "darkHint": "This design has a dark ground, so your colour is lightened when it prints to keep the words clear."
+      "darkHint": "This design has a dark ground, so your colour is lightened when it prints to keep the words clear.",
+      "register": {
+        "title": "Certificates",
+        "subtitle": "Every certificate your learners were given.",
+        "design": "Certificate design",
+        "search": "Search certificates",
+        "searchPlaceholder": "Name, email or certificate number",
+        "allCourses": "All courses",
+        "status": {
+          "all": "All",
+          "VALID": "Valid",
+          "REVOKED": "Revoked"
+        },
+        "column": {
+          "serial": "Certificate number",
+          "learner": "Learner",
+          "email": "Email",
+          "course": "Course",
+          "issued": "Issued on",
+          "status": "Status",
+          "revoked": "Revoked on",
+          "reason": "Reason",
+          "link": "Verification link"
+        },
+        "openOne": "Open {name}'s certificate for {course}",
+        "one": "{name}'s certificate",
+        "pick": "Select {name}'s certificate for {course}",
+        "pickAll": "Select every certificate shown",
+        "picked": "{count, plural, one {# certificate selected} other {# certificates selected}}",
+        "pickedFull": "One file holds up to {max} certificates.",
+        "unpick": "Clear selection",
+        "pdf": {
+          "one": "Download PDF",
+          "several": "Download as one PDF",
+          "making": "Preparing the file…",
+          "progress": "Preparing certificate {done} of {total}",
+          "stop": "Stop",
+          "saved": "{count, plural, one {Downloaded a file with # certificate.} other {Downloaded a file with # certificates.}}",
+          "failed": "The PDF could not be prepared. Please try again."
+        },
+        "exportFailed": "The Excel file could not be prepared. Please try again.",
+        "failed": "Certificates could not be loaded.",
+        "drawFailed": "The certificate could not be shown.",
+        "retry": "Try again",
+        "empty": "No certificates yet",
+        "emptyHint": "A learner's certificate is issued when they finish the course, and shows here.",
+        "emptyTab": "No certificates in this state",
+        "shown": "Showing {shown} of {total}",
+        "more": "Show more",
+        "revokedOn": "This certificate was revoked on {date}.",
+        "restore": "Restore certificate",
+        "rename": {
+          "open": "Correct the name",
+          "label": "Name on the certificate",
+          "hint": "It changes on this certificate and its verification page, under the same number. The learner's account keeps its name.",
+          "save": "Save name"
+        },
+        "revoke": {
+          "open": "Revoke certificate",
+          "effect": "The learner can no longer open or download it, and the verification page will say it was revoked. They will not get another one for this course. You can restore it any time.",
+          "reason": "Reason",
+          "reasonHint": "It stays with you. The learner and the verification page never show it.",
+          "confirm": "Revoke certificate"
+        },
+        "issue": {
+          "open": "Issue a certificate",
+          "title": "Issue a certificate",
+          "hint": "For a learner of the course who has none yet. It uses your current design, and they get an email about it.",
+          "chooseCourse": "Choose the course",
+          "searchPlaceholder": "Name or email",
+          "nobody": "Everyone in this course has a certificate, or nobody has joined it yet.",
+          "noMatch": "No learner by that name is without a certificate.",
+          "unfinished": "<name></name> has not finished the course yet. The certificate will be issued anyway.",
+          "submit": "Issue certificate"
+        },
+        "done": {
+          "issued": "{name}'s certificate was issued, and an email is on its way.",
+          "renamed": "The name on the certificate is now {name}.",
+          "revoked": "{name}'s certificate was revoked.",
+          "restored": "{name}'s certificate is valid again."
+        },
+        "actionFailed": "That did not work. Please try again.",
+        "refused": {
+          "certificate_exists": "This learner already has a certificate for this course.",
+          "certificate_revoked": "This learner's certificate was revoked. Open it under “Revoked” and restore it.",
+          "not_enrolled": "This learner is no longer in the course."
+        },
+        "back": "Back",
+        "copyLink": "Copy verification link"
+      }
     }
   }
 }

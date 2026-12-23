@@ -48,7 +48,7 @@ final class MyCoursesController extends Controller
             ->whereIn('c.status', ['PUBLISHED', 'ARCHIVED'])
             ->whereNull('c.deleted_at')
             ->leftJoin('course_certificates as cert', function ($join): void {
-                $join->on('cert.course_id', '=', 'e.course_id')->on('cert.learner_id', '=', 'e.learner_id');
+                $join->on('cert.course_id', '=', 'e.course_id')->on('cert.learner_id', '=', 'e.learner_id')->whereNull('cert.revoked_at');
             })
             ->get([
                 'c.id', 'c.title', 'c.slug', 'c.subtitle', 'c.cover_image_path', 'c.status',

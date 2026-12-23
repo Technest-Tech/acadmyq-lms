@@ -26,7 +26,7 @@
 | 6 | بنك الأسئلة والاستيراد من Excel | تمت ٢٣ ديسمبر. `QuizBank` (البنك وتصنيفاته)، `QuizDraws` (قواعد السحب، والسحب نفسه عند كتابة الورقة)، `QuizCopies` (نسخ اختبار إلى كورس، وأسئلته إلى البنك)، `QuestionIntake` مع `Support/Lms/QuestionSheet` و`SheetFile` (قراءة الملف)، و`Lms/QuizBankController`. الواجهة: `components/studio/quizzes/bank-screen.tsx` و`question-card.tsx` (محرر السؤال الواحد للاختبار والبنك) و`import-questions-dialog.tsx` و`quiz-draws.tsx`، والـhooks في `components/courses/use-question-bank.ts` و`use-question-drafts.ts`. اختبارها `QuizBankTest` و`bank-screen.test.tsx` |
 | 7 | إعداد الشهادة لكل موقع ولكل كورس | تمت ٢٣ ديسمبر. الترحيل `001107` (`course_certificate_settings`: صف للموقع وصف لكل كورس يختلف عنه)، و`Support/Lms/CertificateSettings` (الاختيار، والنص الجاهز، وما يُطبع: `print`)، و`CourseCompletion::terms` (المتوسط المطلوب)، و`Lms/CertificateSettingsController`. الواجهة: `components/studio/certificates` و`components/courses/use-certificate-settings.ts`، والرسم في `components/certificates/printed.tsx` (`compose.ts` للمعاينة قبل الحفظ، و`print-images.ts` للصور). اختبارها `CertificateSettingsTest` و`certificates-screen.test.tsx`، و`certificate-designs.test.tsx` يثبت أن رسم التصميمات التسعة في نظام الإدارة لم يتغير |
 | 8 | نسخة ثابتة لكل شهادة، وصفحة تحقق وQR | تمت ٢٣ ديسمبر. الترحيل `001108` (النسخة على صف `course_certificates` نفسه، ومعها `revoked_at` و`revoked_reason` للخطوة ٩)، و`Services/Lms/Certificates` (الإصدار، والرسم، والبحث بالرقم، ورابط التحقق)، و`Learner/CertificateController` (`GET /api/learn/certificates/{serial}` بحد `learn-verify`). الواجهة: `app/learn/[academy]/verify/[serial]` و`components/learn/new/verify.tsx` و`use-certificate-check.ts`، والـQR في `components/certificates/qr.ts` و`QrMark` في `kit.tsx`. اختبارها `CertificateVerifyTest` و`verify/[serial]/page.test.tsx` و`certificate-designs.test.tsx` |
-| 9 | سجل الشهادات عند المدرب | لم تبدأ |
+| 9 | سجل الشهادات عند المدرب | تمت ٢٣ ديسمبر. `Services/Lms/CertificateRegister` (القائمة، والعدّ، ومن يصلح للإصدار اليدوي) و`Certificates` (`revoke`، `restore`، `rename`)، و`Lms/CertificateRegisterController`. الواجهة: `/lms/certificates` صارت السجل (`components/studio/certificates/certificates-screen.tsx` و`certificate-dialog.tsx` و`issue-dialog.tsx` و`use-certificate-pdf.tsx`، و`components/courses/use-certificates.ts`)، وصفحة الخطوة ٧ انتقلت إلى `/lms/certificates/design` (`design-screen.tsx`). اختبارها `CertificateRegisterTest` و`certificates-screen.test.tsx` |
 | 10 | تصميمات جديدة مناسبة للكورسات | لم تبدأ |
 
 ## الموجود اليوم
@@ -182,6 +182,14 @@
 - **المشاركة:** نسخ الرابط، و«أضفها إلى LinkedIn» تفتح نموذج LinkedIn معبأً. بطاقة الرابط باسم المتعلّم والكورس وبصورة الموقع، والملغاة وغير الموجودة ببطاقة الموقع العامة.
 - أُضيفت مكتبة `qrcode` إلى `apps/web` (نفس المستخدمة في `wa-gateway`).
 
+ما استجد في الخطوة ٩، ولم يُعرض على أحمد بعد:
+- **السجل هو صفحة «الشهادات»**، وصفحة الشكل انتقلت إلى زر «شكل الشهادات» فيها. يرى السجل من يرى المتعلّمين (`learner.read`)، ومنه تحميل PDF وExcel. الإصدار والإلغاء والإرجاع وتصحيح الاسم وصفحة الشكل لمن يدير الكورسات (`course.manage`).
+- **الإصدار اليدوي** لمن وصوله للكورس فعّال وليست له شهادة عنه، ولو لم يُكمل الدروس أو كان الكورس لا يمنح شهادات. ينبّه قبل الإصدار لمن لم يُكمل. تُطبع بالشكل الحالي، وتصل للمتعلّم الرسالة المعتادة، وتظهر له في صفحة الكورس فوراً.
+- **الإلغاء** يلزمه سبب (٣٠٠ حرف)، والسبب للمدرب وحده. المتعلّم يقرأ أن الشهادة أُلغيت، ولا تصله رسالة، ولا تصدر له أخرى تلقائياً ولا يدوياً: ترجع الأولى نفسها برقمها وتاريخها.
+- **تصحيح الاسم** على الشهادة وصفحة التحقق فقط (١٢٠ حرفاً)، ولا يغيّر اسم الحساب.
+- **PDF واحد** حتى ٥٠ شهادة، صفحة لكل واحدة، بالعربية أو الإنجليزية، ولا تدخله الملغاة. **Excel** يأخذ كل نتائج البحث والتصفية لا الظاهر منها فقط، حتى ١٠ آلاف.
+- الملغاة لا تُعد في لوحة الاستوديو ولا في أرقام الموقع العام.
+
 ## التشغيل والاختبار
 
 - المعاينة: قاعدة `academiq_preview`، الواجهة على 3000، الـAPI على 8000. الاستوديو من `http://localhost:3000/login`، وموقع الطالب من `http://lms.lvh.me:3000`. البرامج الشغالة قد تخص أحمد، فلا توقفها. الكورس الذي فيه اختبار: `english-foundations`، وفيه ٤ أسئلة و٣ محاولات.
@@ -192,6 +200,7 @@
 - بعد الخطوة ٦: مجلد `tests/Feature/Lms` كامل ومعه `MigrationsRollbackTest` ناجح (661، وبعد إصلاح السحب أُعيدت ملفات الاختبارات وحدها: 161). الواجهة: `studio/quizzes` و`studio/courses` و`components/courses` و`app/(app)/lms` وصفحات الطالب ناجحة (922)، وفحص الأنواع نظيف.
 - بعد الخطوة ٧: مجلد `tests/Feature/Lms` كامل ومعه `MigrationsRollbackTest` ناجح (674). الواجهة: الشهادات والاستوديو والكورسات وصفحات الطالب والمساعدة ناجحة (1256)، وفحص الأنواع نظيف.
 - بعد الخطوة ٨: مجلد `tests/Feature/Lms` كامل ومعه `MigrationsRollbackTest` ناجح (683). الواجهة: الشهادات وصفحات الطالب وشاشة الشهادات في الاستوديو و`lib` وصفحة `/certificates` في نظام الإدارة ناجحة (848)، وفحص الأنواع نظيف.
+- بعد الخطوة ٩: مجلد `tests/Feature/Lms` كامل ومعه `MigrationsRollbackTest` ناجح (696). الواجهة: الاستوديو كله والشهادات وصفحات الطالب و`lib` ناجحة (1255)، وفحص الأنواع نظيف.
 - المعاينة بعد الخطوة ٦: الترحيل 001106 مطبّق عليها، والبنك فارغ، والاختبار رجع ٤ أسئلة بلا محاولات. بقيت ٦ سطور في `audit_log` من التجربة (الجدول لا يُحذف منه). خادم الـAPI على 8000 ليس شغالاً: شغّله من «Local preview recipe» في ذاكرة المشروع.
 - المعاينة أُعيدت إلى أصلها بعد الخطوة ٥: الترحيلات 001101 إلى 001105 مطبّقة عليها، والاختبار رجع ٤ أسئلة و٣ محاولات، والطالب التجريبي مسجل في الكورس بلا محاولات.
 - أدوات الجلسة السابقة (قيادة المتصفح، وتقسيم الاختبارات، والترجمة، والـcommit على الفرعين) محفوظة على جهاز أحمد خارج المستودع، ومكانها في ذاكرة المشروع عند Claude.

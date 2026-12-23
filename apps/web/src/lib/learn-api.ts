@@ -937,7 +937,10 @@ export interface CertificateCheck extends CertificateFacts {
 
 /** What finishing a course gives here: the certificate already earned, or what it takes. */
 export interface LearnCertificateTerms {
+  /** The certificate that stands. The trainer may have given it before the last lesson. */
   serial: string | null;
+  /** The trainer took it back: it is not shown, and finishing the course gives no other. */
+  revoked?: boolean;
   /** False: the trainer gives none for this course. */
   offered: boolean;
   /** The quiz average it takes and the learner's own, in percent. Null when none is asked for. */

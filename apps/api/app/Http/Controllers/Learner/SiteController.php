@@ -223,7 +223,7 @@ final class SiteController extends Controller
                 ->whereIn('course_id', (clone $publishedCourses)->select('id'))
                 ->count(),
             'learners' => (int) DB::table('learners')->where('status', 'ACTIVE')->count(),
-            'certificates' => (int) DB::table('course_certificates')->count(),
+            'certificates' => (int) DB::table('course_certificates')->whereNull('revoked_at')->count(),
             'books' => (int) DB::table('digital_products')
                 ->where('status', 'PUBLISHED')->whereNull('deleted_at')->count(),
             // Published articles (docs/lms/12) — the header's Blog link turns on this, so it is right

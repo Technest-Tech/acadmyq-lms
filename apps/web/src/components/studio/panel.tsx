@@ -25,7 +25,7 @@ export function StudioPageHeader({
         </h1>
         {subtitle && <p className="text-studio-muted text-[13px] leading-[1.7]">{subtitle}</p>}
       </div>
-      {action && <div className="flex shrink-0 flex-wrap items-center gap-2">{action}</div>}
+      {action && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{action}</div>}
     </header>
   );
 }

@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { legible } from "@/components/learn/new/theme";
 import { normalizeColor } from "@/components/learn/theme";
 import type { CertificatePrint } from "@/lib/learn-api";
-import { CertificatePreview, designByNumber, type CertificateRenderProps } from "./certificate-designs";
+import { CertificatePreview, designByNumber, type CertificateRenderProps, type CertLang } from "./certificate-designs";
 import { qrOf } from "./qr";
 
 /** The hardest ground of each kind to read on: the lightest of the dark ones, the darkest of the light. */
@@ -21,6 +21,11 @@ export function printedAccent(color: string, design: number): string {
     ? legible(chosen, NIGHT, "#ffffff")
     : legible(chosen, PARCHMENT, "#050507", 3);
 }
+
+const SERIAL: Record<CertLang, string> = { ar: "الرقم التسلسلي", en: "Serial" };
+
+/** The number as it is printed, in the certificate's language: the page around it may be in the other. */
+export const serialLine = (lang: CertLang, serial: string) => `${SERIAL[lang]}: ${serial}`;
 
 /** A course's certificate, wherever it is drawn: the learner's page, the PDF, the studio. */
 export function PrintedCertificate({

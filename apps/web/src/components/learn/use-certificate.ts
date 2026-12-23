@@ -21,12 +21,15 @@ export type NoCertificate =
   | { why: "lessons" }
   /** The trainer gives none for this course. */
   | { why: "none" }
+  /** The trainer took it back, and finishing again gives no other. */
+  | { why: "revoked" }
   /** Every lesson is done; the average of the quizzes is below what the certificate takes. */
   | { why: "average"; needed: number; average: number };
 
 function whyNot(error: LearnApiError): NoCertificate {
   const body = error.body as { code?: string; needed?: number; average?: number } | null | undefined;
   if (body?.code === "certificate_not_offered") return { why: "none" };
+  if (body?.code === "certificate_revoked") return { why: "revoked" };
   if (body?.code === "certificate_average_low") {
     return { why: "average", needed: body.needed ?? 0, average: body.average ?? 0 };
   }
