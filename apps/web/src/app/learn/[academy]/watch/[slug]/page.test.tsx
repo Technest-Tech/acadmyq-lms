@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LearnApiError, type LearnLesson } from "@/lib/learn-api";
 import { describeBothLooks, renderInSite, type LearnFixture } from "@/test/learn-site";
@@ -130,6 +130,33 @@ describeBothLooks("the player", () => {
       "href",
       "/learn/noor/certificate/tajweed",
     );
+  });
+
+  it("promises a finished learner only the certificate the course gives", async () => {
+    const terms = { serial: null, offered: true, min_quiz_average: 80, quiz_average: 65 };
+    const finished = (certificate: object) =>
+      api.learnPlayer.mockResolvedValue({ ...content([lesson(1)], [1]), certificate });
+    const note = P.certificateAverage.replace("{average}", "65").replace("{needed}", "80");
+
+    finished(terms);
+    show();
+    await title(1);
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /شهادتك/ })).toBeNull();
+    cleanup();
+
+    finished({ ...terms, offered: false });
+    show();
+    await title(1);
+    expect(screen.queryByText(note)).toBeNull();
+    expect(screen.queryByRole("link", { name: /شهادتك/ })).toBeNull();
+    cleanup();
+
+    // Already issued: neither a higher average nor a switched-off course takes it back.
+    finished({ ...terms, offered: false, serial: "C-1" });
+    show();
+    await title(1);
+    expect(screen.getByRole("link", { name: /شهادتك/ })).toBeInTheDocument();
   });
 
   it("never lets a quiz be ticked off by hand", async () => {

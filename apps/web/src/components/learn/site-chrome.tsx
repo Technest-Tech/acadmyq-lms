@@ -21,7 +21,7 @@ import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import type { ComponentType, ReactNode } from "react";
 import { useEffect, useState } from "react";
-import { useLearn } from "@/components/learn/context";
+import { useGivesCertificates, useLearn } from "@/components/learn/context";
 import {
   GlobeIcon,
   SOCIAL_GLYPHS,
@@ -589,10 +589,11 @@ export function useFooterFacts(): {
 } {
   const t = useTranslations("learn");
   const { site, siteName } = useLearn();
+  const certificates = useGivesCertificates();
   const { contact } = site;
 
   return {
-    note: site.footer.note || site.brand.tagline || t("footer.description", { name: siteName }),
+    note: site.footer.note || site.brand.tagline || t(certificates ? "footer.description" : "footer.descriptionWithoutCertificates", { name: siteName }),
     legalName: site.legal?.business_name?.trim() || siteName,
     contactRows: [
       contact.email && {

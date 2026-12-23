@@ -60,7 +60,7 @@ export function DiwanCertificate(props: CertificateRenderProps) {
   const ink = "#1C2230";
   const paper = "#FFFDF7";
   const display = ar ? NASKH : SERIF;
-  const sigs = signatures(content, lang);
+  const sigs = signatures(content, lang, props.signatureImages);
   const logo = logoOf(props);
   const title = pick(content, "title", lang);
   const name = recipientName || copy.recipient;
@@ -177,7 +177,7 @@ export function DiwanCertificate(props: CertificateRenderProps) {
 
       <div style={{ position: "absolute", bottom: 108, left: 168, right: 168, display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
         {sigs[1] ? (
-          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} rule={`1px solid ${ink}`} valueStyle={sigValue} captionStyle={sigCaption} />
+          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} image={sigs[1].image} rule={`1px solid ${ink}`} valueStyle={sigValue} captionStyle={sigCaption} />
         ) : (
           <SignatureBlock value={dateLabel} caption={copy.date} rule={`1px solid ${ink}`} valueStyle={{ ...sigValue, fontSize: 18 }} captionStyle={sigCaption} />
         )}
@@ -199,7 +199,7 @@ export function DiwanCertificate(props: CertificateRenderProps) {
           <polygon points={starPoints(56, 52, 20, 8.5)} fill="#FFF4CC" stroke="#8E6B12" strokeWidth={1.2} />
         </svg>
 
-        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} rule={`1px solid ${ink}`} valueStyle={sigValue} captionStyle={sigCaption} />
+        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} rule={`1px solid ${ink}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
 
       {meta && (
@@ -235,7 +235,7 @@ export function LaylCertificate(props: CertificateRenderProps) {
   const champagne = shade(gold, 0.55);
   const muted = "#A7A195";
   const display = ar ? NASKH : SERIF;
-  const sigs = signatures(content, lang);
+  const sigs = signatures(content, lang, props.signatureImages);
   const logo = logoOf(props);
   const title = pick(content, "title", lang);
   const name = recipientName || copy.recipient;
@@ -320,7 +320,7 @@ export function LaylCertificate(props: CertificateRenderProps) {
 
       <div style={{ position: "absolute", bottom: 84, left: 200, right: 200, display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
         {sigs[1] ? (
-          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} rule={`1px solid ${alpha(gold, 0.8)}`} valueStyle={sigValue} captionStyle={sigCaption} />
+          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} image={sigs[1].image} plate="#FFFDF6" rule={`1px solid ${alpha(gold, 0.8)}`} valueStyle={sigValue} captionStyle={sigCaption} />
         ) : (
           <SignatureBlock value={dateLabel} caption={copy.date} rule={`1px solid ${alpha(gold, 0.8)}`} valueStyle={{ ...sigValue, fontSize: 18 }} captionStyle={sigCaption} />
         )}
@@ -333,7 +333,7 @@ export function LaylCertificate(props: CertificateRenderProps) {
           </div>
         </div>
 
-        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} rule={`1px solid ${alpha(gold, 0.8)}`} valueStyle={sigValue} captionStyle={sigCaption} />
+        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} plate="#FFFDF6" rule={`1px solid ${alpha(gold, 0.8)}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
 
       {meta && (

@@ -88,6 +88,102 @@ export function setCourseMessages(enabled: boolean): Promise<{ enabled: boolean 
   return apiFetch("/api/courses/whatsapp-messages", { method: "PUT", body: JSON.stringify({ enabled }) });
 }
 
+/** What the trainer may write on a certificate; each in Arabic and in English. */
+export type CertificateTextField =
+  | "title"
+  | "presentation"
+  | "body"
+  | "signer_name"
+  | "signer_title"
+  | "signer2_name"
+  | "signer2_title";
+
+export interface CertificateWords {
+  ar: string;
+  en: string;
+}
+
+export interface CertificatePicture {
+  id: string;
+  url: string;
+}
+
+/** How a certificate looks and who gets one: the site's, or one course's own. */
+export interface CertificateChoice {
+  enabled: boolean;
+  /** A number of the design catalogue (components/certificates/certificate-designs.tsx). */
+  design: number;
+  /** Null: the site's own colour. */
+  color: string | null;
+  show_logo: boolean;
+  /** Null: the site's own logo. */
+  logo: CertificatePicture | null;
+  signature: CertificatePicture | null;
+  signature2: CertificatePicture | null;
+  /** The quiz average it takes, in percent. Null: finishing the course is enough. */
+  min_quiz_average: number | null;
+  /** Only what the trainer wrote; an empty field prints the ready words. `{course}` is the course's name. */
+  text: Record<CertificateTextField, CertificateWords>;
+}
+
+/** What a course does about its certificate: the site's, one of its own, or none. */
+export type CertificateMode = "SITE" | "OWN" | "OFF";
+
+export interface CertificateCourse {
+  id: string;
+  title: string;
+  status: string;
+  mode: CertificateMode;
+  settings: CertificateChoice | null;
+}
+
+/** What stands in for whatever is left empty. */
+export interface CertificateReady {
+  name: string;
+  color: string;
+  logo_url: string | null;
+  text: Partial<Record<CertificateTextField, CertificateWords>>;
+}
+
+export interface CertificateSettings {
+  site: CertificateChoice;
+  courses: CertificateCourse[];
+  defaults: CertificateReady;
+  /** The designs a course may use, by number. */
+  designs: number[];
+}
+
+/** Needs `course.manage`. */
+export function getCertificateSettings(): Promise<CertificateSettings> {
+  return apiFetch("/api/courses/certificate-settings");
+}
+
+function choiceBody({ logo, signature, signature2, ...choice }: CertificateChoice) {
+  return {
+    ...choice,
+    logo_asset_id: logo?.id ?? null,
+    signature_asset_id: signature?.id ?? null,
+    signature2_asset_id: signature2?.id ?? null,
+  };
+}
+
+/** The whole site's choice. */
+export function saveCertificateSettings(choice: CertificateChoice): Promise<CertificateSettings> {
+  return apiFetch("/api/courses/certificate-settings", { method: "PUT", body: JSON.stringify(choiceBody(choice)) });
+}
+
+/** One course: the site's (its own is forgotten), its own, or no certificate. */
+export function saveCourseCertificate(
+  courseId: string,
+  mode: CertificateMode,
+  choice: CertificateChoice,
+): Promise<CertificateSettings> {
+  return apiFetch(`/api/courses/certificate-settings/${courseId}`, {
+    method: "PUT",
+    body: JSON.stringify(mode === "OWN" ? { ...choiceBody(choice), mode } : { mode }),
+  });
+}
+
 /** Devices per learner, and the learner's name over the video. Needs `settings.manage`. */
 export interface WatchSettings {
   /** Null: no limit. */

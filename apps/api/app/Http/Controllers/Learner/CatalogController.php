@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Learner\Concerns\BuildsCourseOutline;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CourseSale;
+use App\Support\Lms\CertificateSettings;
 use App\Support\Lms\Refusal;
 use App\Support\Lms\ShareCover;
 use App\Support\LmsMedia;
@@ -186,6 +187,8 @@ final class CatalogController extends Controller
                 // The ways to pay that are really live, so the page names those and no others.
                 // Types only — the account each one pays into is shown at checkout, after sign-in.
                 'payment_methods' => $channels['sells_online'] ? $methods : [],
+                // The page lists a certificate among what the course gives only when it gives one.
+                'certificate' => (bool) CertificateSettings::forCourse($academyId, (string) $course->id)->enabled,
             ] + $channels,
             'sections' => $sections,
         ]);

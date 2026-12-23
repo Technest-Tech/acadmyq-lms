@@ -43,7 +43,7 @@ export function NoorCertificate(props: CertificateRenderProps) {
   const goldSoft = shade(gold, 0.45);
   const ink = "#F4EFE2";
   const display = ar ? NASKH : SERIF;
-  const sigs = signatures(content, lang);
+  const sigs = signatures(content, lang, props.signatureImages);
   const logo = logoOf(props);
   const title = pick(content, "title", lang);
   const name = recipientName || copy.recipient;
@@ -129,7 +129,7 @@ export function NoorCertificate(props: CertificateRenderProps) {
 
       <div style={{ position: "absolute", bottom: 78, left: 120, right: 120, display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
         {sigs[1] ? (
-          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} rule={`1px solid ${goldSoft}`} valueStyle={sigValue} captionStyle={sigCaption} />
+          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} image={sigs[1].image} plate="#FFFDF6" rule={`1px solid ${goldSoft}`} valueStyle={sigValue} captionStyle={sigCaption} />
         ) : (
           <SignatureBlock
             value={dateLabel}
@@ -147,7 +147,7 @@ export function NoorCertificate(props: CertificateRenderProps) {
           </div>
         </div>
 
-        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} rule={`1px solid ${goldSoft}`} valueStyle={sigValue} captionStyle={sigCaption} />
+        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} plate="#FFFDF6" rule={`1px solid ${goldSoft}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
 
       {meta && (
@@ -170,7 +170,7 @@ export function AndalusCertificate(props: CertificateRenderProps) {
   const ink = "#1c2b25";
   const cream = "#FBF7EC";
   const display = ar ? NASKH : SERIF;
-  const sigs = signatures(content, lang);
+  const sigs = signatures(content, lang, props.signatureImages);
   const logo = logoOf(props);
   const title = pick(content, "title", lang);
   const name = recipientName || copy.recipient;
@@ -244,7 +244,7 @@ export function AndalusCertificate(props: CertificateRenderProps) {
 
       <div style={{ position: "absolute", bottom: 112, left: 156, right: 156, display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
         {sigs[1] ? (
-          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} width={200} rule={`1.5px solid ${accent}`} valueStyle={sigValue} captionStyle={sigCaption} />
+          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} image={sigs[1].image} width={200} rule={`1.5px solid ${accent}`} valueStyle={sigValue} captionStyle={sigCaption} />
         ) : (
           <SignatureBlock
             value={dateLabel}
@@ -265,7 +265,7 @@ export function AndalusCertificate(props: CertificateRenderProps) {
           </div>
         </div>
 
-        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} width={200} rule={`1.5px solid ${accent}`} valueStyle={sigValue} captionStyle={sigCaption} />
+        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} width={200} rule={`1.5px solid ${accent}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
 
       {meta && (
@@ -306,7 +306,7 @@ export function MihrabCertificate(props: CertificateRenderProps) {
   const ink = "#3B2A1E";
   const parchment = "#F7EFDD";
   const display = ar ? NASKH : SERIF;
-  const sigs = signatures(content, lang);
+  const sigs = signatures(content, lang, props.signatureImages);
   const logo = logoOf(props);
   const title = pick(content, "title", lang);
   const name = recipientName || copy.recipient;
@@ -387,7 +387,7 @@ export function MihrabCertificate(props: CertificateRenderProps) {
 
       <div style={{ position: "absolute", bottom: 104, left: 222, right: 222, display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
         {sigs[1] ? (
-          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} width={200} rule={`1px solid ${gold}`} valueStyle={sigValue} captionStyle={sigCaption} />
+          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} image={sigs[1].image} width={200} rule={`1px solid ${gold}`} valueStyle={sigValue} captionStyle={sigCaption} />
         ) : (
           <SignatureBlock value={dateLabel} caption={copy.date} width={200} rule={`1px solid ${gold}`} valueStyle={{ ...sigValue, fontSize: 18 }} captionStyle={sigCaption} />
         )}
@@ -400,7 +400,7 @@ export function MihrabCertificate(props: CertificateRenderProps) {
           </div>
         </div>
 
-        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} width={200} rule={`1px solid ${gold}`} valueStyle={sigValue} captionStyle={sigCaption} />
+        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} width={200} rule={`1px solid ${gold}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
 
       {meta && (

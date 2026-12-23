@@ -1,4 +1,4 @@
-import { act, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { useLearnLook } from "@/components/learn/context";
 import { LearnFooter, LearnHeader } from "@/components/learn/new/chrome";
@@ -159,6 +159,17 @@ describeBothLooks("the footer", () => {
   it("omits the payment note on a site that sells nothing online", () => {
     renderInSite(<Footer />);
     expect(screen.queryByText(/Payments are confirmed/)).toBeNull();
+  });
+
+  it("promises a certificate only while the trainer gives them", () => {
+    const words = (key: "description" | "descriptionWithoutCertificates") =>
+      enMessages.learn.footer[key].replace("{name}", "Noor");
+    renderInSite(<Footer />);
+    expect(screen.getByText(words("description"))).toBeInTheDocument();
+    cleanup();
+    renderInSite(<Footer />, { commerce: { certificates: false } });
+    expect(screen.getByText(words("descriptionWithoutCertificates"))).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/certificate/i);
   });
 
   // The Blog link (docs/lms/12) turns on the published-post count that rides the site document, so

@@ -30,7 +30,11 @@ export interface CertificateRenderProps {
   serialLabel?: string;
   /** The academy logo as a data URI — a remote URL would taint the capture canvas. */
   logoDataUrl?: string | null;
+  /** A picture of each signature, first and second, as data URIs too. */
+  signatureImages?: SignatureImages;
 }
+
+export type SignatureImages = readonly [string | null, string | null];
 
 /* ── Type ─────────────────────────────────────────────────────────────────── */
 
@@ -69,13 +73,14 @@ export function pick(content: CertificateContent, base: TextBase, lang: CertLang
 export interface Signature {
   name: string;
   title: string;
+  image: string | null;
 }
 
 /** The first signature always prints (a blank line to sign on); the second only when filled. */
-export function signatures(content: CertificateContent, lang: CertLang): [Signature, Signature?] {
-  const first = { name: pick(content, "signatoryName", lang), title: pick(content, "signatoryTitle", lang) };
-  const second = { name: pick(content, "signatory2Name", lang), title: pick(content, "signatory2Title", lang) };
-  return second.name.trim() || second.title.trim() ? [first, second] : [first];
+export function signatures(content: CertificateContent, lang: CertLang, images?: SignatureImages): [Signature, Signature?] {
+  const first = { name: pick(content, "signatoryName", lang), title: pick(content, "signatoryTitle", lang), image: images?.[0] ?? null };
+  const second = { name: pick(content, "signatory2Name", lang), title: pick(content, "signatory2Title", lang), image: images?.[1] ?? null };
+  return second.name.trim() || second.title.trim() || second.image ? [first, second] : [first];
 }
 
 /**
@@ -260,10 +265,13 @@ export function LogoMark({ src, size, frame }: { src: string | null; size: numbe
 }
 
 /** One signature (or date) column: the value on a rule, its caption beneath. A long name shrinks
- *  to fit its column before it is ever cut short. */
+ *  to fit its column before it is ever cut short. A picture of the signature stands over the name, so
+ *  the rules of two columns stay level; `plate` is the light ground ink needs on a dark page. */
 export function SignatureBlock({
   value,
   caption,
+  image,
+  plate,
   width = 210,
   rule,
   valueStyle,
@@ -271,6 +279,8 @@ export function SignatureBlock({
 }: {
   value: string;
   caption: string;
+  image?: string | null;
+  plate?: string;
   width?: number;
   rule: string;
   valueStyle: CSSProperties;
@@ -280,6 +290,14 @@ export function SignatureBlock({
   const fontSize = fitText(value, base, Math.floor(width / (base * 0.5)), 0.62);
   return (
     <div style={{ width, textAlign: "center" }}>
+      {image && (
+        <div style={{ display: "flex", justifyContent: valueStyle.textAlign === "start" ? "flex-start" : "center", marginBottom: 2 }}>
+          <div style={plate ? { background: plate, borderRadius: 5, padding: "3px 10px" } : undefined}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- a data URI inside a capture tree */}
+            <img src={image} alt="" style={{ display: "block", maxWidth: width - 30, maxHeight: plate ? 38 : 46 }} />
+          </div>
+        </div>
+      )}
       <div
         style={{
           minHeight: 30,

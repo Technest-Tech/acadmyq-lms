@@ -89,7 +89,7 @@ export function BustanCertificate(props: CertificateRenderProps) {
   const palette = [accent, "#F5B301", "#3BA8E8", "#8E6BD8", "#2DBE8C"];
   const cocoa = "#4A3B2C";
   const soft = "#7A6A5A";
-  const sigs = signatures(content, lang);
+  const sigs = signatures(content, lang, props.signatureImages);
   const logo = logoOf(props);
   const title = pick(content, "title", lang);
   const name = recipientName || copy.recipient;
@@ -158,7 +158,7 @@ export function BustanCertificate(props: CertificateRenderProps) {
 
       <div style={{ position: "absolute", bottom: 106, left: 196, right: 196, display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
         {sigs[1] ? (
-          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} width={200} rule="2px dashed #EAD3B0" valueStyle={sigValue} captionStyle={sigCaption} />
+          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} image={sigs[1].image} width={200} rule="2px dashed #EAD3B0" valueStyle={sigValue} captionStyle={sigCaption} />
         ) : (
           <SignatureBlock value={dateLabel} caption={copy.date} width={200} rule="2px dashed #EAD3B0" valueStyle={sigValue} captionStyle={sigCaption} />
         )}
@@ -173,7 +173,7 @@ export function BustanCertificate(props: CertificateRenderProps) {
           <polygon points={starPoints(50, 48, 20, 8.5, 5)} fill={accent} />
         </svg>
 
-        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} width={200} rule="2px dashed #EAD3B0" valueStyle={sigValue} captionStyle={sigCaption} />
+        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} width={200} rule="2px dashed #EAD3B0" valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
 
       {meta && (
@@ -251,7 +251,7 @@ export function NujoomCertificate(props: CertificateRenderProps) {
   const copy = CERT_COPY[lang];
   const gold = content.accentColor || "#F4C542";
   const mist = "#C3CDF2";
-  const sigs = signatures(content, lang);
+  const sigs = signatures(content, lang, props.signatureImages);
   const logo = logoOf(props);
   const title = pick(content, "title", lang);
   const name = recipientName || copy.recipient;
@@ -317,7 +317,7 @@ export function NujoomCertificate(props: CertificateRenderProps) {
 
       <div style={{ position: "absolute", bottom: 136, left: 206, right: 206, display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
         {sigs[1] ? (
-          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} width={200} rule={`1.5px solid ${alpha(gold, 0.65)}`} valueStyle={sigValue} captionStyle={sigCaption} />
+          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} image={sigs[1].image} plate="#FFFDF6" width={200} rule={`1.5px solid ${alpha(gold, 0.65)}`} valueStyle={sigValue} captionStyle={sigCaption} />
         ) : (
           <SignatureBlock value={dateLabel} caption={copy.date} width={200} rule={`1.5px solid ${alpha(gold, 0.65)}`} valueStyle={sigValue} captionStyle={sigCaption} />
         )}
@@ -328,7 +328,7 @@ export function NujoomCertificate(props: CertificateRenderProps) {
           <polygon points={starPoints(48, 50, 22, 9.5, 5)} fill={shade(gold, 0.55)} />
         </svg>
 
-        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} width={200} rule={`1.5px solid ${alpha(gold, 0.65)}`} valueStyle={sigValue} captionStyle={sigCaption} />
+        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} plate="#FFFDF6" width={200} rule={`1.5px solid ${alpha(gold, 0.65)}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
 
       {meta && (

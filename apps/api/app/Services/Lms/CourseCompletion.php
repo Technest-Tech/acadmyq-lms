@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Lms;
 
 use App\Services\Lms\Quizzes\QuizPaper;
+use App\Support\Lms\CertificateSettings;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -14,7 +15,8 @@ use Illuminate\Support\Str;
  * A course is finished when every lesson that counts is COMPLETED. A quiz lesson counts only once it
  * has questions, and only a pass completes it, so "every lesson" already says "every quiz passed".
  * The certificate is issued once per learner and course, whichever lesson came last, with a serial
- * that can be read out and typed.
+ * that can be read out and typed; whether the course gives one at all, and the quiz average it takes,
+ * is the trainer's choice ({@see CertificateSettings}).
  */
 final class CourseCompletion
 {
@@ -55,8 +57,8 @@ final class CourseCompletion
         return $lessons->isEmpty() ? null : self::issueCertificate($academyId, $learnerId, (string) $lessons[0]->course_id);
     }
 
-    /** The course's certificate if every lesson that counts is done: the one it has, or a new one. */
-    public static function issueCertificate(string $academyId, string $learnerId, string $courseId): ?object
+    /** Every lesson that counts is done, and there is at least one. */
+    public static function finished(string $academyId, string $learnerId, string $courseId): bool
     {
         $left = DB::table('lessons as l')
             ->leftJoin('lesson_progress as p', function ($join) use ($learnerId): void {
@@ -67,7 +69,77 @@ final class CourseCompletion
             ->whereRaw(self::countsSql('l'))
             ->selectRaw('count(*) as total, count(p.lesson_id) as done')
             ->first();
-        if ((int) $left->total === 0 || (int) $left->done < (int) $left->total) {
+
+        return (int) $left->total > 0 && (int) $left->done >= (int) $left->total;
+    }
+
+    /**
+     * The learner's average over the course's quizzes: the best result of each, and nothing for one not
+     * taken. Null when the course has no quiz, so an average asked of it asks for nothing.
+     */
+    public static function quizAverage(string $academyId, string $learnerId, string $courseId): ?float
+    {
+        $average = DB::query()->fromSub(
+            DB::table('lessons as l')
+                ->where('l.academy_id', $academyId)
+                ->where('l.course_id', $courseId)
+                ->whereNotNull('l.quiz_id')
+                ->whereRaw(QuizPaper::readySql('l.quiz_id'))
+                ->distinct()
+                ->select('l.quiz_id'),
+            'q',
+        )->selectRaw('avg(coalesce((select max(a.score) from quiz_attempts a where a.quiz_id = q.quiz_id and a.learner_id = ?), 0)) as average', [$learnerId])
+            ->value('average');
+
+        return $average === null ? null : (float) $average;
+    }
+
+    /**
+     * Whether this course gives certificates now, and the quiz average one takes. `average` is worked
+     * out only when one is asked for; it is rounded down, so what is shown never looks like enough
+     * when it is not.
+     *
+     * @return array{offered: bool, needed: ?int, average: ?int, enough: bool}
+     */
+    public static function terms(string $academyId, string $learnerId, string $courseId): array
+    {
+        $settings = CertificateSettings::forCourse($academyId, $courseId);
+        $needed = $settings->min_quiz_average === null ? null : (int) $settings->min_quiz_average;
+        $average = $needed === null ? null : self::quizAverage($academyId, $learnerId, $courseId);
+
+        return [
+            'offered' => (bool) $settings->enabled,
+            'needed' => $average === null ? null : $needed,
+            'average' => $average === null ? null : (int) floor($average),
+            'enough' => $average === null || $average >= $needed,
+        ];
+    }
+
+    /** The certificate the learner has for a course, if any. */
+    public static function certificate(string $academyId, string $learnerId, string $courseId): ?object
+    {
+        return DB::table('course_certificates')
+            ->where('academy_id', $academyId)
+            ->where('learner_id', $learnerId)
+            ->where('course_id', $courseId)
+            ->first();
+    }
+
+    /**
+     * The course's certificate if every lesson that counts is done: the one it has, or a new one when
+     * the trainer's own terms are met too. Ending certificates, or asking for more, takes none back.
+     */
+    public static function issueCertificate(string $academyId, string $learnerId, string $courseId): ?object
+    {
+        if (! self::finished($academyId, $learnerId, $courseId)) {
+            return null;
+        }
+        $certificate = self::certificate($academyId, $learnerId, $courseId);
+        if ($certificate !== null) {
+            return $certificate;
+        }
+        $terms = self::terms($academyId, $learnerId, $courseId);
+        if (! $terms['offered'] || ! $terms['enough']) {
             return null;
         }
 
@@ -78,11 +150,7 @@ final class CourseCompletion
             'course_id' => $courseId,
             'serial' => self::serial(),
         ]);
-        $certificate = DB::table('course_certificates')
-            ->where('academy_id', $academyId)
-            ->where('learner_id', $learnerId)
-            ->where('course_id', $courseId)
-            ->first();
+        $certificate = self::certificate($academyId, $learnerId, $courseId);
 
         // Told once, by the request that really issued it — not by every later visit to the course.
         if ($issued > 0 && $certificate !== null) {

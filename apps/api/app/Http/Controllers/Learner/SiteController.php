@@ -10,6 +10,7 @@ use App\Services\Lms\CourseSale;
 use App\Services\Lms\SiteStanding;
 use App\Support\CustomDomain;
 use App\Support\Lms\BookingForms;
+use App\Support\Lms\CertificateSettings;
 use App\Support\LmsSite;
 use App\Support\LmsSiteProfile;
 use Illuminate\Http\JsonResponse;
@@ -122,6 +123,10 @@ final class SiteController extends Controller
             'codes' => $published()->where('code_enabled', true)->exists(),
             'paid' => $published()->where('price_minor', '>', 0)->exists(),
             'books' => $this->books($acceptsPayments),
+            // The site promises a certificate in several places; none of them may when the trainer
+            // ended it for every course on the site.
+            'certificates' => $published()->whereRaw(CertificateSettings::offeredSql('courses'))->exists()
+                || (! $published()->exists() && CertificateSettings::site($this->currentAcademyId())->enabled),
             // Booking forms (docs/lms/13) — "book a consultation", "book a course". The header's
             // nav links, the home page's booking band and the course page's "book" button all
             // render before any other fetch, so the list rides the site document.

@@ -2,6 +2,7 @@
 // public, per-academy surface authenticated by a Sanctum BEARER token (stored in localStorage),
 // with the academy carried in the `X-Academy` header (the subdomain handle). No cookies.
 
+import type { CertificateContent } from "@/lib/api";
 import { apiBase } from "@/lib/api-base";
 
 const tokenKey = (academy: string) => `lms_token_${academy}`;
@@ -316,6 +317,8 @@ export interface LearnSiteCommerce {
    * from an older API build, which means "no forms".
    */
   bookings?: LearnSiteBooking[];
+  /** False once the trainer ended certificates for every course: the site then promises none. */
+  certificates?: boolean;
 }
 
 /** One ACTIVE booking form, as the site document advertises it. */
@@ -485,6 +488,8 @@ export interface LearnCourseDetail {
     outcomes?: string[];
     requirements?: string[];
     audience?: string[];
+    /** Finishing it gives a certificate. Sales page only. */
+    certificate?: boolean;
   };
   sections: LearnSection[];
 }
@@ -626,6 +631,7 @@ export function learnPlayer(
     progress: Record<string, LearnProgress>;
     /** Set when the trainer wants the learner's name over the video. */
     name_on_video?: LearnWatching | null;
+    certificate: LearnCertificateTerms;
   }
 > {
   return learnFetch(academy, `/courses/${slug}/content`);
@@ -897,11 +903,34 @@ export interface LearnQuizResult {
   certificate: { serial: string } | null;
 }
 
-export interface LearnCertificate {
+/**
+ * One certificate ready to draw: the server has settled its words in both languages, its colour and
+ * its pictures. The pictures are links, and become data URIs before anything is drawn
+ * (components/certificates/print-images.ts).
+ */
+export interface CertificatePrint {
+  /** A number of the design catalogue (components/certificates/certificate-designs.tsx). */
+  design: number;
+  content: CertificateContent;
+  logo_url: string | null;
+  signature_urls: [string | null, string | null];
+}
+
+export interface LearnCertificate extends CertificatePrint {
   serial: string;
   issued_at: string | null;
   course_title: string;
   learner_name: string;
+}
+
+/** What finishing a course gives here: the certificate already earned, or what it takes. */
+export interface LearnCertificateTerms {
+  serial: string | null;
+  /** False: the trainer gives none for this course. */
+  offered: boolean;
+  /** The quiz average it takes and the learner's own, in percent. Null when none is asked for. */
+  min_quiz_average: number | null;
+  quiz_average: number | null;
 }
 
 export function learnQuiz(academy: string, lessonId: string): Promise<LearnQuizPayload> {

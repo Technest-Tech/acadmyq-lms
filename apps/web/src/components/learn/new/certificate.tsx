@@ -7,6 +7,7 @@ import {
   CERTIFICATE_PRINT_CSS,
   CertificateCapture,
   CertificateDocument,
+  noCertificateWords,
   ScaledCertificate,
 } from "@/components/learn/certificate-bits";
 import { useLearn, useLearnHref } from "@/components/learn/context";
@@ -40,31 +41,33 @@ export function LearnCertificatePage({ slug }: { slug: string }) {
   const t = useTranslations("learn");
   const href = useLearnHref();
   const { requireAuth } = useLearn();
-  const { cert, content, dateLabel, lang, state, load, captureRef, ...pdf } = useCertificate(slug);
+  const { cert, images, missing, dateLabel, lang, state, load, captureRef, ...pdf } = useCertificate(slug);
 
   if (state === "loading") return <Loading />;
-  if (state === "auth" || state === "missing") {
-    const needsAccount = state === "auth";
+  if (state === "auth") {
     return (
       <Alone>
-        <LearnEmpty
-          title={t(needsAccount ? "certificate.signInNeeded" : "certificate.notEarned")}
-          hint={t(needsAccount ? "certificate.signInHint" : "certificate.notEarnedHint")}
-        >
-          {needsAccount ? (
-            <LearnButton size="md" onClick={() => requireAuth(load)}>
-              {t("certificate.signIn")}
-            </LearnButton>
-          ) : (
-            <LearnButton size="md" arrow href={href(`/watch/${slug}`)}>
-              {t("certificate.keepLearning")}
-            </LearnButton>
-          )}
+        <LearnEmpty title={t("certificate.signInNeeded")} hint={t("certificate.signInHint")}>
+          <LearnButton size="md" onClick={() => requireAuth(load)}>
+            {t("certificate.signIn")}
+          </LearnButton>
         </LearnEmpty>
       </Alone>
     );
   }
-  if (state === "error" || !cert || !content) {
+  if (state === "missing") {
+    const words = noCertificateWords(missing, t);
+    return (
+      <Alone>
+        <LearnEmpty title={words.title} hint={words.hint}>
+          <LearnButton size="md" arrow href={href(`/watch/${slug}`)}>
+            {words.action}
+          </LearnButton>
+        </LearnEmpty>
+      </Alone>
+    );
+  }
+  if (state === "error" || !cert) {
     return (
       <Alone>
         <LearnFailed message={t("certificate.failed")} onRetry={load} />
@@ -72,7 +75,7 @@ export function LearnCertificatePage({ slug }: { slug: string }) {
     );
   }
 
-  const printed = { cert, content, dateLabel, lang };
+  const printed = { cert, images, dateLabel, lang };
 
   return (
     <section className="certificate-page relative overflow-hidden pt-4 pb-14 sm:pb-20">

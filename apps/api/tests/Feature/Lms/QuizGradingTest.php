@@ -433,7 +433,7 @@ it('is not swept away as a file nothing uses', function () {
     v5Upload($attempt, HOMEWORK, v5Png())->assertCreated();
     $this->travel(60)->days();
 
-    expect(array_column(app(StorageSweep::class)->inspect($this->academy), 'type'))->not->toContain(StorageSweep::UNUSED_ASSET);
+    expect(array_column(app(StorageSweep::class)->inspect($this->academy), 'kind'))->not->toContain(StorageSweep::UNUSED_ASSET);
 });
 
 // ── writing them, and assignments ────────────────────────────────────────────

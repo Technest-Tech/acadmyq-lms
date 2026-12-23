@@ -251,7 +251,7 @@ export function useCourseOffer(
 }
 
 /** "This course includes" — every line derived from what the course actually contains. */
-export function useCourseIncludes(sections: LearnSection[]): { icon: LucideIcon; label: string }[] {
+export function useCourseIncludes(sections: LearnSection[], certificate = true): { icon: LucideIcon; label: string }[] {
   const t = useTranslations("learn");
   const duration = useFormatDuration();
   const stats = courseStats(sections);
@@ -280,7 +280,7 @@ export function useCourseIncludes(sections: LearnSection[]): { icon: LucideIcon;
     // How long access lasts is what the site's terms say, not a promise this page can make.
     { icon: BadgeCheck, label: t("course.includesAccess") },
     { icon: Smartphone, label: t("course.includesDevices") },
-    { icon: Award, label: t("course.certificateIncluded") },
+    ...(certificate ? [{ icon: Award, label: t("course.certificateIncluded") }] : []),
   ];
 }
 

@@ -121,7 +121,7 @@ export function LearnCoursePage({ slug }: { slug: string }) {
             <Teachers page={page} />
           </div>
           <aside className="lg:sticky lg:top-26 lg:self-start">
-            <Includes sections={sections} />
+            <Includes sections={sections} certificate={course.certificate} />
           </aside>
         </div>
       </LearnContainer>
@@ -712,9 +712,9 @@ function Teachers({ page }: { page: CoursePage }) {
   );
 }
 
-function Includes({ sections }: { sections: Unit[] }) {
+function Includes({ sections, certificate }: { sections: Unit[]; certificate?: boolean }) {
   const t = useTranslations("learn");
-  const rows = useCourseIncludes(sections);
+  const rows = useCourseIncludes(sections, certificate);
   const { copied, share } = useShareLink();
 
   return (

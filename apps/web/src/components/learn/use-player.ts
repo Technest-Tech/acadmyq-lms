@@ -12,6 +12,7 @@ import {
   learnPlayer,
   learnSaveProgress,
   LearnApiError,
+  type LearnCertificateTerms,
   type LearnCourseDetail,
   type LearnLesson,
   type LearnProgress,
@@ -25,6 +26,28 @@ const MEDIA_TYPES = new Set(["VIDEO_UPLOAD", "YOUTUBE", "AUDIO"]);
 /** Watched this far in → treat the lesson as done, the same rule the big platforms use. */
 const COMPLETE_AT = 0.95;
 const AUTOPLAY_KEY = "lms_autoplay";
+
+/** What a finished course has to show: its certificate, or the average that one still takes. */
+export type CourseAward =
+  | { kind: "certificate"; justEarned: boolean }
+  | { kind: "average"; needed: number; average: number };
+
+/** Null when there is nothing to say: lessons are left, or the trainer gives no certificate here. */
+function awardOf(
+  justEarned: string | null,
+  finished: boolean,
+  terms: LearnCertificateTerms | null,
+): CourseAward | null {
+  if (justEarned !== null) return { kind: "certificate", justEarned: true };
+  if (!finished) return null;
+  if (terms !== null && terms.serial === null) {
+    if (!terms.offered) return null;
+    const { min_quiz_average: needed, quiz_average: average } = terms;
+    if (needed !== null && average !== null && average < needed) return { kind: "average", needed, average };
+  }
+  // Every lesson is done: opening the certificate's page is what gives it.
+  return { kind: "certificate", justEarned: false };
+}
 
 /**
  * The lesson player (docs/lms/09), for both looks: opening the course at the right lesson, moving
@@ -47,6 +70,8 @@ export function usePlayer(slug: string, { onMove }: { onMove?: () => void } = {}
   /** The error will not go away by asking again: no such course, or an account that is stopped. */
   const [final, setFinal] = useState(false);
   const [certificate, setCertificate] = useState<string | null>(null);
+  /** What the certificate takes, read again when a quiz moves the average. */
+  const [terms, setTerms] = useState<LearnCertificateTerms | null>(null);
 
   // The lesson to open: whatever the learner last picked in this session, else the `?lesson=` they
   // arrived with (read straight off the URL — no useSearchParams, no Suspense boundary needed).
@@ -71,6 +96,7 @@ export function usePlayer(slug: string, { onMove }: { onMove?: () => void } = {}
     learnPlayer(academy, slug)
       .then((d) => {
         setData(d);
+        setTerms(d.certificate ?? null);
         setProgress(d.progress ?? {});
         const flat = lessonsOf(d.sections);
         const asked =
@@ -231,7 +257,14 @@ export function usePlayer(slug: string, { onMove }: { onMove?: () => void } = {}
       },
     }));
     if (result.certificate) setCertificate(result.certificate.serial);
+    else if (terms?.min_quiz_average != null) {
+      void learnPlayer(academy, slug)
+        .then((d) => setTerms(d.certificate))
+        .catch(() => undefined);
+    }
   };
+
+  const finished = total > 0 && done === total;
 
   return {
     slug,
@@ -256,8 +289,7 @@ export function usePlayer(slug: string, { onMove }: { onMove?: () => void } = {}
     total,
     pct,
     currentDone,
-    finished: total > 0 && done === total,
-    certificate,
+    award: awardOf(certificate, finished, terms),
     isMedia: current ? MEDIA_TYPES.has(current.type) : false,
     setCompleted,
     goTo,

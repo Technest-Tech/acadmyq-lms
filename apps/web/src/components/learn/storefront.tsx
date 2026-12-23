@@ -275,7 +275,9 @@ export function useDefaultFaq(): { q: string; a: string }[] {
     if (!commerce.checkout) keys.push("codeGet");
     keys.push("code");
   }
-  keys.push("start", "duration", "devices", "certificate", "preview");
+  keys.push("start", "duration", "devices");
+  if (commerce.certificates !== false) keys.push("certificate");
+  keys.push("preview");
   if (commerce.checkout) keys.push("refund");
   keys.push("account", "support");
 

@@ -19,6 +19,7 @@ import {
   CERTIFICATE_PRINT_CSS,
   CertificateCapture,
   CertificateDocument,
+  noCertificateWords,
   ScaledCertificate,
 } from "@/components/learn/certificate-bits";
 import { useLearn, useLearnLook } from "@/components/learn/context";
@@ -42,8 +43,9 @@ export default function CertificatePage() {
 
 function ClassicCertificate({ slug }: { slug: string }) {
   const t = useTranslations("learn.certificate");
+  const tLearn = useTranslations("learn");
   const { academy, requireAuth } = useLearn();
-  const { cert, content, dateLabel, lang, state, load, captureRef, ...pdf } = useCertificate(slug);
+  const { cert, images, missing, dateLabel, lang, state, load, captureRef, ...pdf } = useCertificate(slug);
   const { downloading, downloadError, download } = pdf;
 
   if (state === "loading") return <CertificateLoading />;
@@ -69,26 +71,27 @@ function ClassicCertificate({ slug }: { slug: string }) {
   }
 
   if (state === "missing") {
+    const words = noCertificateWords(missing, tLearn);
     return (
       <CertificateState
         icon={<Award className="size-7" aria-hidden />}
-        eyebrow={t("achievementInProgress")}
-        title={t("notEarned")}
-        body={t("notEarnedHint")}
+        eyebrow={t(missing.why === "none" ? "credential" : "achievementInProgress")}
+        title={words.title}
+        body={words.hint}
         action={
           <Link
             href={`/learn/${academy}/watch/${slug}`}
             className="bg-primary text-primary-foreground inline-flex h-11 items-center justify-center gap-2 rounded-xl px-5 text-sm font-bold shadow-md transition-all hover:-translate-y-px hover:opacity-95"
           >
             <ArrowLeft className="size-4 rtl:rotate-180" aria-hidden />
-            {t("keepLearning")}
+            {words.action}
           </Link>
         }
       />
     );
   }
 
-  if (state === "error" || !cert || !content) {
+  if (state === "error" || !cert) {
     return (
       <CertificateState
         icon={<Award className="size-7" aria-hidden />}
@@ -99,7 +102,7 @@ function ClassicCertificate({ slug }: { slug: string }) {
     );
   }
 
-  const printed = { cert, content, dateLabel, lang };
+  const printed = { cert, images, dateLabel, lang };
 
   return (
     <section className="certificate-page relative isolate overflow-hidden py-10 sm:py-14">

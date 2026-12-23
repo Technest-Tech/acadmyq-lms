@@ -72,6 +72,11 @@ export function useLearn(): LearnContextValue {
   return ctx;
 }
 
+/** Whether the site may promise a certificate: not once the trainer ended them for every course. */
+export function useGivesCertificates(): boolean {
+  return useLearn().commerce.certificates !== false;
+}
+
 /** The look alone, for pieces that may also render outside a site's provider (which is `classic`). */
 export function useLearnLook(): LearnLook {
   return useContext(LearnContext)?.look ?? "classic";

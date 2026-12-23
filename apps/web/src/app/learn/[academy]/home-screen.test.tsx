@@ -132,3 +132,25 @@ describe("the line under the courses' heading (classic look)", () => {
     expect(renderHome([course(1), course(2)]).catalogue.getByText(L.catalog.subtitle)).toBeInTheDocument();
   });
 });
+
+describeBothLooks("a site that gives no certificates", () => {
+  it("promises none in its ready words", () => {
+    renderHome([course(1)], { commerce: { certificates: false } });
+    expect(document.body.textContent).not.toMatch(/certificate/i);
+  });
+});
+
+describe("the ready blocks of the classic look", () => {
+  it("speak of the certificate while there is one, and end on the learning when there is not", () => {
+    const { features, steps, certificateBadge } = L.defaults;
+    const award = features.items.find((item) => item.icon === "award")!.title;
+    renderHome([course(1)]);
+    for (const words of [certificateBadge, award, steps.items.at(-1)!.title]) {
+      expect(document.body).toHaveTextContent(words);
+    }
+    cleanup();
+    renderHome([course(1)], { commerce: { certificates: false } });
+    expect(document.body).toHaveTextContent(steps.lastWithoutCertificate.title);
+    expect(document.body).not.toHaveTextContent(award);
+  });
+});

@@ -101,6 +101,7 @@ use App\Http\Controllers\Levels\StudentLevelController;
 use App\Http\Controllers\Lms\BlogPostController as LmsBlogPostController;
 use App\Http\Controllers\Lms\BookingFormController as LmsBookingFormController;
 use App\Http\Controllers\Lms\BookingRequestController as LmsBookingRequestController;
+use App\Http\Controllers\Lms\CertificateSettingsController;
 use App\Http\Controllers\Lms\CodeController;
 use App\Http\Controllers\Lms\CouponController;
 use App\Http\Controllers\Lms\CourseController;
@@ -1420,6 +1421,12 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         // the settings.
         Route::get('/courses/watch-settings', [WatchSettingsController::class, 'show']);
         Route::put('/courses/watch-settings', [WatchSettingsController::class, 'update']);
+
+        // What the certificates of the courses look like and who gets one: the site's choice, and a
+        // course that differs from it. Not the management system's `/certificate-templates`.
+        Route::get('/courses/certificate-settings', [CertificateSettingsController::class, 'show']);
+        Route::put('/courses/certificate-settings', [CertificateSettingsController::class, 'update']);
+        Route::put('/courses/certificate-settings/{course}', [CertificateSettingsController::class, 'updateCourse'])->whereUuid('course');
 
         // The trainer's switch for order messages from their own WhatsApp number. Only for a client
         // holding the WhatsApp module; the number is paired on `/academy/whatsapp`.

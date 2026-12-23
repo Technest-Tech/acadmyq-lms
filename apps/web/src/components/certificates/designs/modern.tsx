@@ -40,7 +40,7 @@ export function SafaCertificate(props: CertificateRenderProps) {
   const accent = content.accentColor || "#0F4C81";
   const ink = "#101828";
   const slate = "#667085";
-  const sigs = signatures(content, lang);
+  const sigs = signatures(content, lang, props.signatureImages);
   const logo = logoOf(props);
   const title = pick(content, "title", lang);
   const name = recipientName || copy.recipient;
@@ -134,7 +134,7 @@ export function SafaCertificate(props: CertificateRenderProps) {
         <div style={{ display: "flex", gap: 36 }}>
           {sigs.map(
             (sig, i) =>
-              sig && <SignatureBlock key={i} value={sig.name} caption={sig.title} width={230} rule="1.5px solid #D0D5DD" valueStyle={sigValue} captionStyle={sigCaption} />,
+              sig && <SignatureBlock key={i} value={sig.name} caption={sig.title} image={sig.image} width={230} rule="1.5px solid #D0D5DD" valueStyle={sigValue} captionStyle={sigCaption} />,
           )}
         </div>
 
@@ -159,7 +159,7 @@ export function ManaraCertificate(props: CertificateRenderProps) {
   const navy = "#0B1F33";
   const gold = "#E0B84C";
   const slate = "#5B6B7C";
-  const sigs = signatures(content, lang);
+  const sigs = signatures(content, lang, props.signatureImages);
   const logo = logoOf(props);
   const title = pick(content, "title", lang);
   const name = recipientName || copy.recipient;
@@ -239,7 +239,7 @@ export function ManaraCertificate(props: CertificateRenderProps) {
 
       <div style={{ position: "absolute", bottom: 80, left: 236, right: 236, display: "flex", alignItems: "flex-end", justifyContent: "space-between" }}>
         {sigs[1] ? (
-          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} width={200} rule={`2px solid ${navy}`} valueStyle={sigValue} captionStyle={sigCaption} />
+          <SignatureBlock value={sigs[1].name} caption={sigs[1].title} image={sigs[1].image} width={200} rule={`2px solid ${navy}`} valueStyle={sigValue} captionStyle={sigCaption} />
         ) : (
           <SignatureBlock value={dateLabel} caption={copy.date} width={200} rule={`2px solid ${navy}`} valueStyle={sigValue} captionStyle={sigCaption} />
         )}
@@ -251,7 +251,7 @@ export function ManaraCertificate(props: CertificateRenderProps) {
           <circle cx={46} cy={50} r={5} fill="#FFFFFF" />
         </svg>
 
-        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} width={200} rule={`2px solid ${navy}`} valueStyle={sigValue} captionStyle={sigCaption} />
+        <SignatureBlock value={sigs[0].name} caption={sigs[0].title} image={sigs[0].image} width={200} rule={`2px solid ${navy}`} valueStyle={sigValue} captionStyle={sigCaption} />
       </div>
 
       {meta && (

@@ -56,7 +56,7 @@ function textOn(color: string): string {
 }
 
 /** `color`, moved towards `towards` only as far as it takes to reach `ratio` on `ground`. */
-function legible(color: string, ground: string, towards: string, ratio = READABLE): string {
+export function legible(color: string, ground: string, towards: string, ratio = READABLE): string {
   for (let step = 0; step <= 20; step++) {
     const candidate = mix(color, towards, step / 20);
     if (contrast(candidate, ground) >= ratio) return candidate;

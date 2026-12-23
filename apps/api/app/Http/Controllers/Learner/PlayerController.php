@@ -9,6 +9,7 @@ use App\Http\Controllers\Learner\Concerns\BuildsCourseOutline;
 use App\Http\Controllers\Learner\Concerns\InteractsWithLearner;
 use App\Services\Lms\CourseCompletion;
 use App\Services\Lms\Quizzes\QuizAttempts;
+use App\Support\Lms\CertificateSettings;
 use App\Support\Lms\Refusal;
 use App\Support\Lms\WatchSettings;
 use App\Support\LmsMedia;
@@ -69,7 +70,28 @@ final class PlayerController extends Controller
             'sections' => $this->outline((string) $course->id, includeContent: true),
             'progress' => $progress,
             'name_on_video' => $this->nameOnVideo($academyId),
+            'certificate' => $this->certificateState($academyId, (string) $course->id),
         ]);
+    }
+
+    /**
+     * What this course gives when it is finished: the certificate already earned, or what it takes. A
+     * course that gives none says so, and the player promises nothing.
+     *
+     * @return array{serial: ?string, offered: bool, min_quiz_average: ?int, quiz_average: ?int}
+     */
+    private function certificateState(string $academyId, string $courseId): array
+    {
+        $learnerId = (string) $this->learner()->getKey();
+        $terms = CourseCompletion::terms($academyId, $learnerId, $courseId);
+        $certificate = CourseCompletion::certificate($academyId, $learnerId, $courseId);
+
+        return [
+            'serial' => $certificate !== null ? (string) $certificate->serial : null,
+            'offered' => $terms['offered'],
+            'min_quiz_average' => $terms['needed'],
+            'quiz_average' => $terms['average'],
+        ];
     }
 
     /**
@@ -199,35 +221,51 @@ final class PlayerController extends Controller
     }
 
     /**
-     * GET /api/learn/courses/{slug}/certificate — the learner's course-completion certificate, if
-     * issued. Enrollment-gated (the same course they studied); returns the serial + printable details.
+     * GET /api/learn/courses/{slug}/certificate: the learner's certificate for a course they study,
+     * ready to draw. One they earned while the course gave none, or while it asked for a higher
+     * average, is issued here, when they come for it.
      */
     public function certificate(string $slug): JsonResponse
     {
         $academyId = $this->currentAcademyId();
         $learner = $this->learner();
+        $learnerId = (string) $learner->getKey();
 
         $course = DB::table('courses')->where('slug', $slug)->whereNull('deleted_at')
             ->first(['id', 'title']);
         if ($course === null) {
             Refusal::because('course_not_found', 'Course not found.', 404);
         }
-        $this->assertEnrolled((string) $course->id);
-        QuizAttempts::closeOverdue($academyId, (string) $learner->getKey());
+        $courseId = (string) $course->id;
+        $this->assertEnrolled($courseId);
+        QuizAttempts::closeOverdue($academyId, $learnerId);
 
-        $cert = DB::table('course_certificates')
-            ->where('learner_id', $learner->getKey())
-            ->where('course_id', $course->id)
-            ->first(['serial', 'issued_at']);
-        if ($cert === null) {
-            abort(404, 'No certificate yet — finish every lesson to earn it.');
+        $certificate = CourseCompletion::certificate($academyId, $learnerId, $courseId)
+            ?? CourseCompletion::issueCertificate($academyId, $learnerId, $courseId);
+        if ($certificate === null) {
+            $this->refuseCertificate($academyId, $learnerId, $courseId);
         }
 
+        $print = CertificateSettings::print($academyId, CertificateSettings::forCourse($academyId, $courseId), (string) $course->title);
+
         return response()->json([
-            'serial' => (string) $cert->serial,
-            'issued_at' => $this->iso($cert->issued_at),
+            'serial' => (string) $certificate->serial,
+            'issued_at' => $this->iso($certificate->issued_at),
             'course_title' => (string) $course->title,
             'learner_name' => (string) $learner->full_name,
-        ]);
+        ] + CertificateSettings::drawn($print));
+    }
+
+    private function refuseCertificate(string $academyId, string $learnerId, string $courseId): never
+    {
+        $terms = CourseCompletion::terms($academyId, $learnerId, $courseId);
+        if (! $terms['offered']) {
+            Refusal::because('certificate_not_offered', 'This course gives no certificate.', 404);
+        }
+        if (CourseCompletion::finished($academyId, $learnerId, $courseId)) {
+            Refusal::because('certificate_average_low', 'The quiz average is below what the certificate takes.', 404,
+                ['needed' => $terms['needed'], 'average' => $terms['average']]);
+        }
+        Refusal::because('certificate_not_earned', 'No certificate yet: finish every lesson to earn it.', 404);
     }
 }

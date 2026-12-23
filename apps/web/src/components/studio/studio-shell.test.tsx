@@ -88,7 +88,7 @@ const OLD_COURSE_KEYS = [
 ];
 
 /** Pages made for the studio: the old shell never had them. */
-const NEW_KEYS = ["lmsWhatsapp", "lmsWatch", "lmsCoupons"];
+const NEW_KEYS = ["lmsWhatsapp", "lmsWatch", "lmsCoupons", "lmsCertificates"];
 
 const navKeys = () => Array.from(document.querySelectorAll("[data-nav]")).map((el) => el.getAttribute("data-nav"));
 const navHrefs = () => Array.from(document.querySelectorAll("[data-nav]")).map((el) => el.getAttribute("href"));
@@ -141,7 +141,7 @@ describe("StudioShell: nothing the old shell reached is lost", () => {
       Array.from(document.querySelectorAll(`[data-nav-group="${name}"] [data-nav]`)).map((el) => el.getAttribute("data-nav"));
     expect(group("workspace")).toEqual(["lmsHome", "courses", "lmsLearners", "lmsSales"]);
     expect(group("platform")).toEqual(["lmsSite", "lmsPayments"]);
-    expect(group("tools")).toEqual(["lmsCodes", "lmsCoupons", "lmsBooks", "lmsQuizzes", "lmsBlog", "lmsBookings"]);
+    expect(group("tools")).toEqual(["lmsCodes", "lmsCoupons", "lmsBooks", "lmsQuizzes", "lmsCertificates", "lmsBlog", "lmsBookings"]);
 
     const more = screen.getByTestId("studio-more-tools");
     expect(more).toHaveAttribute("aria-expanded", "false");
@@ -256,6 +256,7 @@ describe("StudioShell: the same checks as before decide what is listed", () => {
       // and the old shell never listed the page for that person.
       if (permission === "payment_method.manage") expected.push("lmsPayments");
       if (permission === "course_coupon.manage") expected.push("lmsCoupons");
+      if (permission === "course.manage") expected.push("lmsCertificates");
       expected.sort();
       old.unmount();
 

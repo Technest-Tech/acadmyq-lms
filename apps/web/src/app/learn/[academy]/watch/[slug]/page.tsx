@@ -86,8 +86,7 @@ function ClassicPlayer() {
     total,
     pct,
     currentDone,
-    finished,
-    certificate,
+    award,
     isMedia,
     setCompleted,
     goTo,
@@ -241,14 +240,19 @@ function ClassicPlayer() {
             id={isMedia ? undefined : "lesson-stage"}
             className="mx-auto w-full max-w-4xl px-4 py-6 sm:px-6"
           >
-            {(certificate || finished) && (
+            {award?.kind === "average" && (
+              <p className="mb-6 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3.5 text-sm leading-relaxed text-amber-800">
+                {t("player.certificateAverage", { needed: award.needed, average: award.average })}
+              </p>
+            )}
+            {award?.kind === "certificate" && (
               <Link
                 href={`/learn/${academy}/certificate/${slug}`}
                 className="mb-6 flex items-center gap-3 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-3.5 text-sm font-semibold text-amber-800 transition-colors hover:bg-amber-100"
               >
                 <Award className="size-5 shrink-0" aria-hidden />
                 <span className="flex-1">
-                  {certificate ? t("player.certificateEarned") : t("player.certificateReady")}
+                  {award.justEarned ? t("player.certificateEarned") : t("player.certificateReady")}
                 </span>
                 <ChevronRight className="size-4 shrink-0 rtl:rotate-180" aria-hidden />
               </Link>

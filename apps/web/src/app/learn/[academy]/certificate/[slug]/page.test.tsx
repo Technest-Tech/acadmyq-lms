@@ -23,6 +23,25 @@ const CERT = {
   learner_name: "منى أحمد",
   course_title: "التجويد للمبتدئين",
   issued_at: "2026-03-12T10:00:00Z",
+  design: 2,
+  content: {
+    academyNameEn: "Noor",
+    academyNameAr: "نور",
+    titleEn: "Certificate of Completion",
+    titleAr: "شهادة إتمام",
+    presentationEn: "Awarded to",
+    presentationAr: "تُمنح إلى",
+    bodyEn: "For completing the course.",
+    bodyAr: "تقديرًا لإتمام الدورة.",
+    signatoryNameEn: "Noor",
+    signatoryNameAr: "نور",
+    signatoryTitleEn: "Administration",
+    signatoryTitleAr: "الإدارة",
+    accentColor: "#0e7c5a",
+    showLogo: false,
+  },
+  logo_url: null,
+  signature_urls: [null, null],
 };
 
 const show = (fixture: LearnFixture = {}) =>
@@ -71,7 +90,49 @@ describeBothLooks("the certificate page", () => {
   });
 });
 
+describeBothLooks("a course without a certificate for this learner", () => {
+  const refused = (body: object) =>
+    api.learnCertificate.mockRejectedValue(new LearnApiError(404, "x", body));
+
+  it("says when the course gives none", async () => {
+    refused({ code: "certificate_not_offered" });
+    show();
+    expect(await screen.findByText(T.certificate.none)).toBeInTheDocument();
+    expect(screen.queryByText(T.certificate.notEarned)).toBeNull();
+    expect(screen.getByRole("link", { name: T.certificate.backToCourse })).toHaveAttribute("href", "/learn/noor/watch/tajweed");
+  });
+
+  it("says which average it takes, and what theirs is", async () => {
+    refused({ code: "certificate_average_low", needed: 80, average: 65 });
+    show();
+    expect(
+      await screen.findByText(T.certificate.averageLowHint.replace("{average}", "65").replace("{needed}", "80")),
+    ).toBeInTheDocument();
+  });
+});
+
 describe("the certificate itself", () => {
+  it("prints the design, the words and the pictures the trainer chose", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, blob: async () => new Blob(["x"], { type: "image/png" }) })),
+    );
+    api.learnCertificate.mockResolvedValue({
+      ...CERT,
+      design: 6,
+      content: { ...CERT.content, titleAr: "شهادة اجتياز", showLogo: true },
+      logo_url: "https://cdn.test/logo.png",
+      signature_urls: ["https://cdn.test/sign.png", null],
+    });
+    show({ value: { look: "new" } });
+    expect((await screen.findAllByText("شهادة اجتياز")).length).toBeGreaterThan(0);
+    // As data, never as links: a picture from another host would leave the PDF empty.
+    const pictures = [...document.querySelectorAll(".certificate-scale-inner img")].map((img) => img.getAttribute("src"));
+    expect(pictures).toHaveLength(2);
+    expect(pictures.map((src) => src?.slice(0, 14))).toEqual(["data:image/png", "data:image/png"]);
+    vi.unstubAllGlobals();
+  });
+
   it("is the same document in both looks", async () => {
     api.learnCertificate.mockResolvedValue(CERT);
     show({ value: { look: "classic" } });

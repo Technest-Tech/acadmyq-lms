@@ -5,10 +5,11 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "rea
 import {
   CERT_HEIGHT,
   CERT_WIDTH,
-  CertificatePreview,
   type CertLang,
 } from "@/components/certificates/certificate-designs";
-import type { CertificateContent } from "@/lib/api";
+import type { PrintImages } from "@/components/certificates/print-images";
+import { PrintedCertificate } from "@/components/certificates/printed";
+import type { NoCertificate } from "@/components/learn/use-certificate";
 import type { LearnCertificate } from "@/lib/learn-api";
 
 /**
@@ -35,24 +36,43 @@ export const CERTIFICATE_PRINT_CSS = `
 }
 `;
 
+/** What stands where the certificate would be, and the way on from there. */
+export function noCertificateWords(
+  missing: NoCertificate,
+  t: ReturnType<typeof useTranslations<"learn">>,
+): { title: string; hint: string; action: string } {
+  switch (missing.why) {
+    case "none":
+      return { title: t("certificate.none"), hint: t("certificate.noneHint"), action: t("certificate.backToCourse") };
+    case "average":
+      return {
+        title: t("certificate.averageLow"),
+        hint: t("certificate.averageLowHint", { average: missing.average, needed: missing.needed }),
+        action: t("certificate.backToCourse"),
+      };
+    case "lessons":
+      return { title: t("certificate.notEarned"), hint: t("certificate.notEarnedHint"), action: t("certificate.keepLearning") };
+  }
+}
+
 export interface CertificateDocumentProps {
   cert: LearnCertificate;
-  content: CertificateContent;
+  images: PrintImages;
   dateLabel: string;
   lang: CertLang;
 }
 
-export function CertificateDocument({ cert, content, dateLabel, lang }: CertificateDocumentProps) {
+export function CertificateDocument({ cert, images, dateLabel, lang }: CertificateDocumentProps) {
   const t = useTranslations("learn.certificate");
   return (
-    <CertificatePreview
-      templateNumber={2}
-      content={content}
+    <PrintedCertificate
+      print={cert}
       recipientName={cert.learner_name}
       dateLabel={dateLabel}
       lang={lang}
       courseTitle={cert.course_title}
       serialLabel={`${t("serial")}: ${cert.serial}`}
+      {...images}
     />
   );
 }

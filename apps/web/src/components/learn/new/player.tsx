@@ -311,7 +311,12 @@ function OpenPlayer({ player, course }: { player: Player; course: NonNullable<Pl
         {current ? (
           <>
             {player.isMedia && <Stage lesson={current}>{content}</Stage>}
-            {(player.certificate !== null || player.finished) && (
+            {player.award?.kind === "average" && (
+              <LearnNote className="mt-6">
+                {t("player.certificateAverage", { needed: player.award.needed, average: player.award.average })}
+              </LearnNote>
+            )}
+            {player.award?.kind === "certificate" && (
               <Link
                 href={href(`/certificate/${player.slug}`)}
                 className="learn-focus bg-learn-ok-tint text-learn-ok rounded-learn mt-6 flex min-h-14 items-center gap-3 px-5 py-3 font-bold"

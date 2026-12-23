@@ -16,7 +16,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useLearn } from "@/components/learn/context";
+import { useGivesCertificates, useLearn } from "@/components/learn/context";
 import { useClosingCtaLabel, useDefaultFaq } from "@/components/learn/storefront";
 
 /**
@@ -58,12 +58,15 @@ export function useHeroCopy(): {
 } {
   const t = useTranslations("learn");
   const { site, siteName } = useLearn();
+  const certificates = useGivesCertificates();
   const { hero } = site;
+  const [pace, ...rest] = t.raw("defaults.badges") as string[];
+  const ready = [pace, certificates ? t("defaults.certificateBadge") : null, ...rest];
   return {
     eyebrow: hero.eyebrow || t("hero.eyebrow"),
     title: hero.title || t("hero.title", { name: siteName }),
     subtitle: hero.subtitle || t("hero.subtitle"),
-    badges: hero.badges.length > 0 ? hero.badges : (t.raw("defaults.badges") as string[]),
+    badges: hero.badges.length > 0 ? hero.badges : ready.filter((badge): badge is string => Boolean(badge)),
   };
 }
 
@@ -85,12 +88,15 @@ export function useFeaturesCopy(): {
 } | null {
   const t = useTranslations("learn");
   const { site } = useLearn();
+  const certificates = useGivesCertificates();
   if (!site.features.show) return null;
 
   const items =
     site.features.items.length > 0
       ? site.features.items
-      : (t.raw("defaults.features.items") as { icon: string; title: string; body: string }[]);
+      : (t.raw("defaults.features.items") as { icon: string; title: string; body: string }[]).filter(
+          (item) => certificates || item.icon !== "award",
+        );
   if (items.length === 0) return null;
 
   return {
@@ -106,12 +112,19 @@ export function useStepsCopy(): {
 } | null {
   const t = useTranslations("learn");
   const { site } = useLearn();
+  const certificates = useGivesCertificates();
   if (!site.steps.show) return null;
 
+  const ready = t.raw("defaults.steps.items") as { title: string; body: string }[];
   const items =
     site.steps.items.length > 0
       ? site.steps.items
-      : (t.raw("defaults.steps.items") as { title: string; body: string }[]);
+      : certificates
+        ? ready
+        : [
+            ...ready.slice(0, -1),
+            { title: t("defaults.steps.lastWithoutCertificate.title"), body: t("defaults.steps.lastWithoutCertificate.body") },
+          ];
   if (items.length === 0) return null;
 
   return { heading: site.steps.heading || t("defaults.steps.heading"), items };

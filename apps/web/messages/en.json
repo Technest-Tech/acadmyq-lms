@@ -8164,7 +8164,8 @@
       "notesHint": "Notes are saved in this browser only.",
       "certificateEarned": "Congratulations — your certificate is ready!",
       "questionsTitle": "Check your understanding",
-      "questionsHint": "Optional · {n, plural, one {# question} other {# questions}}"
+      "questionsHint": "Optional · {n, plural, one {# question} other {# questions}}",
+      "certificateAverage": "You finished every lesson. The certificate takes a quiz average of {needed}%, and yours is {average}%. Retake any quiz to raise it; your best result is the one that counts."
     },
     "quiz": {
       "passMark": "Pass mark: {mark}%",
@@ -8315,7 +8316,12 @@
       "notEarnedHint": "Complete the remaining course content and your verified certificate will appear here automatically.",
       "keepLearning": "Keep learning",
       "failed": "Couldn't load the certificate.",
-      "failedHint": "The credential is temporarily unavailable. Please refresh the page or try again shortly."
+      "failedHint": "The credential is temporarily unavailable. Please refresh the page or try again shortly.",
+      "none": "This course does not give a certificate.",
+      "noneHint": "Your progress is saved, and you can go back to the lessons any time.",
+      "averageLow": "Your certificate takes a higher quiz average.",
+      "averageLowHint": "Your average is {average}% and the certificate takes {needed}%. Retake any quiz you still have attempts on; your best result is the one that counts.",
+      "backToCourse": "Back to the course"
     },
     "me": {
       "signInNeeded": "Sign in to see your courses.",
@@ -8423,12 +8429,12 @@
       "poweredBy": "Powered by Acadmyq",
       "legalHeading": "Legal",
       "paymentsNote": "Payments are confirmed by {name} before a course opens.",
-      "poweredByRich": "Powered by <a>Acadmyq</a>"
+      "poweredByRich": "Powered by <a>Acadmyq</a>",
+      "descriptionWithoutCertificates": "A focused place to build practical skills and track your progress with {name}."
     },
     "defaults": {
       "badges": [
         "Learn at your own pace",
-        "Certificate when you finish",
         "Watch on any device"
       ],
       "features": {
@@ -8482,7 +8488,11 @@
             "title": "Learn and get certified",
             "body": "Work through the lessons at your own pace, and collect your certificate at the end."
           }
-        ]
+        ],
+        "lastWithoutCertificate": {
+          "title": "Learn and practise",
+          "body": "Work through the lessons at your own pace, and come back to them whenever you need."
+        }
       },
       "faq": {
         "heading": "Frequently asked questions",
@@ -8556,7 +8566,8 @@
         "subtitle": "Open the catalogue and start your first lesson today.",
         "button": "Browse courses",
         "buttonRedeem": "Redeem your code"
-      }
+      },
+      "certificateBadge": "Certificate when you finish"
     },
     "units": {
       "hm": "{h}h {m}m",
@@ -15347,7 +15358,8 @@
       "receiptsWaiting": "{count, plural, one {# receipt awaiting review} other {# receipts awaiting review}}",
       "bookingsWaiting": "{count, plural, one {# new booking request} other {# new booking requests}}",
       "toolsWaiting": "{count, plural, one {# item waiting for you} other {# items waiting for you}}",
-      "papersWaiting": "{count, plural, one {# paper to mark} other {# papers to mark}}"
+      "papersWaiting": "{count, plural, one {# paper to mark} other {# papers to mark}}",
+      "lmsCertificates": "Certificates"
     },
     "storage": {
       "title": "Storage",
@@ -16488,6 +16500,106 @@
       "nameWhere": "It shows on video lessons for learners who have the course. Free previews and audio lessons do not have it.",
       "saveFailed": "The change was not saved. Check your connection and try again.",
       "loadFailed": "The setting could not be loaded. Try again."
+    },
+    "certificates": {
+      "title": "Certificates",
+      "subtitle": "What each course's certificate looks like, and who gets one.",
+      "loadFailed": "The certificate settings did not load.",
+      "unsaved": "You have unsaved changes",
+      "save": "Save changes",
+      "saving": "Saving…",
+      "saved": "The certificate settings are saved.",
+      "saveFailed": "The changes were not saved. Please try again.",
+      "discard": "Undo",
+      "sample": {
+        "learner": "Sara Ahmed",
+        "course": "Course name",
+        "serial": "Serial: C-XXXX-XXXX-XXXX"
+      },
+      "language": {
+        "label": "Certificate language",
+        "ar": "Arabic",
+        "en": "English"
+      },
+      "scope": {
+        "title": "For which course?",
+        "label": "Course",
+        "site": "All courses",
+        "siteHint": "Applies to every course you have not set differently.",
+        "give": "Give a certificate when a course is finished",
+        "giveHint": "The learner gets it as soon as every lesson is done.",
+        "stoppedHint": "No new certificates are given and your site promises none. The ones already given stay with their learners.",
+        "modeLabel": "This course's certificate",
+        "likeSite": "Like all courses",
+        "own": "Its own",
+        "off": "None",
+        "followsHint": "It is printed with the “All courses” settings and changes with them.",
+        "followsStoppedHint": "“All courses” gives no certificates now, so this course gives none.",
+        "ownHint": "This course has its own design, words and terms, and does not change when “All courses” does.",
+        "offHint": "This course gives no certificate and its page does not mention one. The ones already given stay with their learners."
+      },
+      "preview": {
+        "title": "Preview",
+        "hint": "This is what the learner sees and downloads, in the site language they use.",
+        "none": "No certificate is given here."
+      },
+      "design": {
+        "title": "Design"
+      },
+      "color": {
+        "site": "Use my site's colour",
+        "siteHint": "The certificate follows your site's colour.",
+        "label": "Certificate colour",
+        "darkHint": "This design has a dark ground, so light colours read better on it."
+      },
+      "text": {
+        "title": "Wording",
+        "hint": "A field you leave empty prints the ready words shown in it. Write each language on its own.",
+        "heading": "Title",
+        "presentation": "The line before the learner's name",
+        "body": "Main text",
+        "bodyHint": "Two or three lines fit best. '{course}' becomes the course's name.",
+        "addCourse": "Add the course's name",
+        "startFromReady": "Edit the ready words"
+      },
+      "signatures": {
+        "title": "Signatures",
+        "name": "Signer's name",
+        "role": "Their position",
+        "picture": "Signature picture",
+        "pictureHint": "Optional. A PNG with a clear background, or a signature on white paper, works best.",
+        "second": "Second signature",
+        "name2": "Second signer's name",
+        "role2": "Second signer's position",
+        "picture2": "Second signature picture",
+        "secondHint": "Optional. With two signatures, most designs move the date to the small line at the foot.",
+        "addSecond": "Add a second signature",
+        "removeSecond": "Remove"
+      },
+      "logo": {
+        "title": "Logo",
+        "show": "Print the logo on the certificate",
+        "picture": "Logo picture",
+        "siteHint": "Your site's logo is printed. Upload a picture here for a different one.",
+        "ownHint": "This logo is printed instead of your site's.",
+        "missingHint": "Your site has no logo yet. Upload one here.",
+        "unreadable": "Your site's logo could not be read from its link, so it will not print. Upload its picture under Logo."
+      },
+      "picture": {
+        "upload": "Upload a picture",
+        "replace": "Replace",
+        "uploadNamed": "Upload: {label}",
+        "replaceNamed": "Replace: {label}",
+        "remove": "Remove: {label}"
+      },
+      "terms": {
+        "title": "Who gets one",
+        "always": "Whoever finished every lesson and passed every quiz of the course.",
+        "average": "Ask for a quiz average",
+        "averageHint": "Counted from the learner's best result in each quiz. A course without quizzes is not affected.",
+        "percent": "Lowest average (%)"
+      },
+      "darkHint": "This design has a dark ground, so your colour is lightened when it prints to keep the words clear."
     }
   }
 }

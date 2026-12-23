@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import {
   buyMethods,
@@ -447,6 +447,14 @@ describe("useDefaultFaq", () => {
     expect(
       screen.getByText(/Are any of the courses free\?/),
     ).toBeInTheDocument();
+  });
+
+  it("answers about the certificate only while the trainer gives them", () => {
+    renderInSite(<FaqProbe />, { commerce: { codes: true } });
+    expect(screen.getByRole("list")).toHaveTextContent(/certificate/i);
+    cleanup();
+    renderInSite(<FaqProbe />, { commerce: { codes: true, certificates: false } });
+    expect(screen.getByRole("list")).not.toHaveTextContent(/certificate/i);
   });
 
   it("names the academy in the answers that address it", () => {

@@ -447,7 +447,7 @@ function ClassicCoursePage({ slug }: { slug: string }) {
             <section className="space-y-4 lg:hidden">
               <h2 className="text-xl font-bold">{t("course.includes")}</h2>
               <div className="bg-card rounded-2xl border p-5">
-                <IncludesList sections={sections} />
+                <IncludesList sections={sections} certificate={course.certificate} />
               </div>
             </section>
           </div>
@@ -697,7 +697,7 @@ function EnrolCard({
 
         <div className="border-t pt-4">
           <p className="mb-3 text-sm font-bold">{t("course.includes")}</p>
-          <IncludesList sections={sections} />
+          <IncludesList sections={sections} certificate={course.certificate} />
         </div>
 
         <button
@@ -829,8 +829,8 @@ function PrimaryAction({
 }
 
 /** "This course includes". */
-function IncludesList({ sections }: { sections: LearnSection[] }) {
-  const rows = useCourseIncludes(sections);
+function IncludesList({ sections, certificate }: { sections: LearnSection[]; certificate?: boolean }) {
+  const rows = useCourseIncludes(sections, certificate);
 
   return (
     <ul className="space-y-2.5 text-sm">

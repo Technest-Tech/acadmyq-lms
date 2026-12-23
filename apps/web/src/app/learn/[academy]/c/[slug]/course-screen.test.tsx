@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as learnApi from "@/lib/learn-api";
 import { LearnApiError, type LearnCourseDetail, type LearnOrder } from "@/lib/learn-api";
@@ -201,6 +201,14 @@ describeBothLooks("the contents of a course", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Welcome/ }));
     expect(within(screen.getByRole("dialog")).getByText("playing Welcome")).toBeInTheDocument();
+  });
+
+  it("counts a certificate among what comes with it only where the course gives one", async () => {
+    await open({ certificate: true });
+    expect(screen.getAllByText(L.course.certificateIncluded).length).toBeGreaterThan(0);
+    cleanup();
+    await open({ certificate: false });
+    expect(screen.queryByText(L.course.certificateIncluded)).toBeNull();
   });
 
   it("says there is no such course, with the way back", async () => {
