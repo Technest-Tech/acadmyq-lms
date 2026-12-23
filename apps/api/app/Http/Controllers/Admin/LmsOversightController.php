@@ -13,6 +13,7 @@ use App\Support\AuthContext;
 use App\Support\CustomDomain;
 use App\Support\Entitlement;
 use App\Support\FeatureCatalog;
+use App\Support\Lms\LinkOversight;
 use App\Support\Lms\PeriodOversight;
 use App\Support\Lms\StorageOversight;
 use App\Support\LmsMedia;
@@ -35,6 +36,7 @@ use Illuminate\Validation\Rule;
  *
  * Reads:
  *   - usage()    — the LMS client roster: catalogue, learners, enrolments, redemption, storage vs cap.
+ *   - links()    — each platform's own address and whether its payment gateway takes money.
  *   - academy()  — one client's detail: subscription state, effective caps, courses, learners, activity.
  *   - activity() — the platform-wide LMS activity feed.
  *
@@ -43,6 +45,7 @@ use Illuminate\Validation\Rule;
  * What lives here is what only makes sense in LMS terms:
  *   - setLimits()       — raise/lower this client's course/learner/storage caps without minting a
  *                         bespoke plan (writes the LMS sub's `overrides.limits` via ModuleBilling).
+ *   - setSales()        — stop or resume new sales on the client's course site.
  *   - setSubdomain()    — the public course-site handle; Super-Admin-write, owner-read by design.
  *   - setCourseStatus() — publish / unpublish / archive a client's course (content moderation).
  *   - setLearnerStatus()— block / unblock a learner (abuse handling).
@@ -100,6 +103,16 @@ final class LmsOversightController extends Controller
         ]);
     }
 
+    /** GET /api/admin/lms/links — each course platform's own address and payment gateway, no keys. */
+    public function links(): JsonResponse
+    {
+        Gate::authorize('platform.manage');
+
+        return response()->json([
+            'links' => ClientTrash::without(LinkOversight::all(app(AuthContext::class)), 'academy_id'),
+        ]);
+    }
+
     /**
      * GET /api/admin/lms/academies/{id} — one client's LMS detail (404 when the academy doesn't
      * exist). The public site URL is derived here rather than in SQL so it follows the same
@@ -148,7 +161,7 @@ final class LmsOversightController extends Controller
      * POST /api/admin/lms/academies/{id}/limits — set (or clear) this client's LMS capacity caps.
      * A blank/omitted value clears that key; an all-blank payload clears the override entirely and
      * the client falls back to its LMS plan's limits. 422 when the client has no live LMS module —
-     * enabling the module belongs to the client page.
+     * enabling the module belongs to the client page. A `reason` is kept in the client's activity log.
      */
     public function setLimits(Request $request, string $id): JsonResponse
     {
@@ -160,6 +173,7 @@ final class LmsOversightController extends Controller
             'limits.maxCourses' => ['nullable', 'integer', 'min:0', 'max:100000'],
             'limits.maxLearners' => ['nullable', 'integer', 'min:0', 'max:10000000'],
             'limits.maxStorageGb' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'reason' => ['nullable', 'string', 'max:500'],
         ]);
 
         $limits = [];
@@ -180,7 +194,39 @@ final class LmsOversightController extends Controller
             ], 422);
         }
 
-        $this->audit($id, 'lms.limits_set', 'academy', $id, after: ['limits' => $limits], before: ['limits' => $before]);
+        $this->audit($id, 'lms.limits_set', 'academy', $id, after: [
+            'limits' => $limits,
+            'reason' => $data['reason'] ?? null,
+        ], before: ['limits' => $before]);
+
+        return response()->json(['ok' => true, ...$this->readAcademy($id) ?? []]);
+    }
+
+    /**
+     * POST /api/admin/lms/academies/{id}/sales — stop, or resume, new sales on the client's course site.
+     * Learners keep what they own; no new account, order, code, free join or booking starts meanwhile.
+     */
+    public function setSales(Request $request, string $id): JsonResponse
+    {
+        Gate::authorize('platform.manage');
+        $this->assertAcademyExists($id);
+
+        $data = $request->validate([
+            'paused' => ['required', 'boolean'],
+            'reason' => ['required', 'string', 'max:500'],
+        ]);
+        $paused = (bool) $data['paused'];
+
+        $before = $this->inAcademyContext($id, fn () => $this->billing->salesPausedAt($id));
+        if ($this->inAcademyContext($id, fn () => $this->billing->setSalesPaused($id, $paused)) === null) {
+            return response()->json([
+                'message' => 'This client has no active course platform.',
+                'errors' => ['paused' => ['This client has no active course platform.']],
+            ], 422);
+        }
+
+        $this->audit($id, $paused ? 'lms.sales_paused' : 'lms.sales_resumed', 'academy', $id,
+            after: ['paused' => $paused, 'reason' => $data['reason']], before: ['paused' => $before !== null]);
 
         return response()->json(['ok' => true, ...$this->readAcademy($id) ?? []]);
     }
@@ -289,6 +335,7 @@ final class LmsOversightController extends Controller
             array_flip(FeatureCatalog::limitKeysOfModule('LMS')),
         ) + (array) ($data['academy']['lms_limits'] ?? []));
         $data['academy']['lms_trial_limits'] = $this->trialLimits($id);
+        $data['academy']['sales_paused_at'] = $this->inAcademyContext($id, fn (): ?string => $this->billing->salesPausedAt($id));
         // The period the client paid for, read as the trainer's dashboard reads it, the subscription
         // row that governs the module (what the renew button names) and the latest renewals.
         $data['period'] = $this->inAcademyContext($id, function () use ($id): ?array {

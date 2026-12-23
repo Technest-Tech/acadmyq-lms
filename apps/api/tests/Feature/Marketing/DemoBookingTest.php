@@ -394,3 +394,30 @@ it('keeps a meeting open for thirty minutes but locks changes from the start', f
     $this->getJson($endpoint)->assertJsonPath('status', 'PAST')->assertJsonPath('meeting_url', null);
     $this->travelBack();
 });
+
+it('lets the office book a demo for somebody who agreed to be messaged, once per open time', function () {
+    linkPlatformNumber();
+    fakeBookingGateway();
+    [$at, $later] = openDemoTimes(72, 96);
+    $body = ['name' => 'أكاديمية تجريبية', 'phone' => '01000000088', 'product' => 'ACADEMY_MANAGEMENT', 'way' => 'MEETING', 'at' => $at, 'note' => 'سأل عن التقارير', 'consent' => true];
+
+    $this->postJson('/api/admin/demo-bookings', $body)->assertUnauthorized();
+    Sanctum::actingAs($this->makeUser(null, 'SUPER_ADMIN', ['email' => 'sa-office@test.local']));
+
+    $this->postJson('/api/admin/demo-bookings', ['consent' => false] + $body)->assertJsonValidationErrors('consent');
+    $this->postJson('/api/admin/demo-bookings', ['phone' => '12345678'] + $body)->assertJsonValidationErrors('phone');
+    $this->postJson('/api/admin/demo-bookings', ['at' => $at + 1800 * 500] + $body)->assertJsonValidationErrors('slot');
+    expect(asAcadmyq(fn () => DB::table('demo_requests')->count()))->toBe(0);
+
+    $this->postJson('/api/admin/demo-bookings', $body)->assertCreated()
+        ->assertJsonPath('bookings.0.at', $at)->assertJsonPath('bookings.0.name', 'أكاديمية تجريبية')->assertJsonPath('bookings.0.phone', '+201000000088');
+    expect(asAcadmyq(fn () => (array) DB::table('demo_requests')->first(['source', 'status', 'consent'])))
+        ->toBe(['source' => 'office', 'status' => 'CONTACTED', 'consent' => true]);
+
+    // The time is taken, and one number holds one booking.
+    $this->postJson('/api/admin/demo-bookings', ['phone' => '01000000077'] + $body)->assertJsonValidationErrors('slot');
+    $this->postJson('/api/admin/demo-bookings', ['at' => $later] + $body)->assertJsonValidationErrors('booked');
+
+    $this->artisan('demo:booking-messages')->assertSuccessful();
+    expect(count(bookingTexts()))->toBe(2);
+});

@@ -72,6 +72,20 @@ final class SiteStanding
     }
 
     /**
+     * What a visitor of the site meets: the plan's own standing, with the office's stop on sales over
+     * it. A live site the office stopped selling on behaves exactly as a lapsed one: what learners own
+     * keeps working and nothing new starts. The trainer's panel is untouched ({@see of()} stays OPEN).
+     */
+    public static function forVisitors(string $academyId): string
+    {
+        $standing = self::of($academyId);
+
+        return $standing === self::OPEN && app(ModuleBilling::class)->salesPausedAt($academyId) !== null
+            ? self::LAPSED
+            : $standing;
+    }
+
+    /**
      * When the course platform stopped by its lifecycle, or null when it did not (it is live, it was
      * switched off on purpose, the client is deleted or never had it).
      *

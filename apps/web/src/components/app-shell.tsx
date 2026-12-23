@@ -3,6 +3,7 @@
 import { ShowcaseTour } from "./showcase-tour";
 import { ClockChangeNotice, DeviceClockNotice } from "@/components/scheduling/clock-notices";
 import { academyDayStartIso, academyToday } from "@/lib/academy-clock";
+import { signInPath } from "@/lib/after-sign-in";
 import {
   AlertTriangle,
   Award,
@@ -10,7 +11,6 @@ import {
   CircleDollarSign,
   BarChart3,
   BellRing,
-  Briefcase,
   Building2,
   CalendarCheck2,
   CalendarClock,
@@ -24,11 +24,7 @@ import {
   FileCheck2,
   Globe,
   GraduationCap,
-  Handshake,
-  HeartPulse,
   History,
-  Inbox,
-  Coins,
   KeyRound,
   LayoutDashboard,
   Library,
@@ -37,7 +33,6 @@ import {
   LogOut,
   Menu,
   MessageCircle,
-  MessagesSquare,
   Newspaper,
   NotebookPen,
   NotebookText,
@@ -51,8 +46,6 @@ import {
   Vault,
   Scale,
   Settings,
-  ShieldCheck,
-  ToggleLeft,
   Users,
   UsersRound,
   UserCheck,
@@ -86,8 +79,6 @@ import {
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import {
   getBookingSummary,
-  getClientAttention,
-  getSystemHealth,
   getCourseSalesSummary,
   getDaySessionCount,
   getInvoiceFollowUp,
@@ -105,7 +96,7 @@ import { getEnrolmentSummary } from "@/lib/enrolment-api";
 import { getGroupLessonsSummary } from "@/lib/groups-api";
 import { roleLabel } from "@/lib/roles";
 import { getSubscriptionsSummary } from "@/lib/subscriptions-api";
-import { getSupportInboxSummary, getSupportSummary } from "@/lib/support-api";
+import { getSupportSummary } from "@/lib/support-api";
 import { WhatsAppDownNotice } from "@/components/whatsapp/whatsapp-down-notice";
 import { TermBreakNotice } from "@/components/term-break/term-break-notice";
 import { cn } from "@/lib/utils";
@@ -113,16 +104,6 @@ import { cn } from "@/lib/utils";
 type NavKey =
   | "dashboard"
   | "notifications"
-  | "adminHome"
-  | "adminHealth"
-  | "clients"
-  | "users"
-  | "staffDepartments"
-  | "adminAutomation"
-  | "demoRequests"
-  | "adminSales"
-  | "adminHelp"
-  | "adminFinance"
   | "guardians"
   | "students"
   | "groups"
@@ -178,11 +159,8 @@ type NavKey =
   | "financialStats"
   | "audit"
   | "support"
-  | "adminSupport"
   | "settings"
   | "whatsapp"
-  | "platformSettings"
-  | "roles"
   | "academyRoles";
 
 /**
@@ -190,8 +168,8 @@ type NavKey =
  * to scroll on a laptop and impossible to scan. It is now split by what the user is actually trying
  * to do (people / academics / scheduling), which is what makes the list skimmable.
  *
- * `platform` holds the Super-Admin links. On the platform view they are rendered as module dropdowns
- * instead (see ADMIN_MODULES); this group is what an admin sees once they've entered an academy.
+ * The platform's own pages are not here: a Super Admin outside any academy works in the platform panel
+ * (components/platform), and inside one sees that academy's menu, as its owner does.
  */
 type NavGroup =
   | "general"
@@ -201,7 +179,6 @@ type NavGroup =
   | "lms"
   | "scheduling"
   | "financial"
-  | "platform"
   | "system";
 
 const NAV_GROUPS: readonly NavGroup[] = [
@@ -211,7 +188,6 @@ const NAV_GROUPS: readonly NavGroup[] = [
   "lms",
   "scheduling",
   "financial",
-  "platform",
   "system",
 ];
 
@@ -228,7 +204,6 @@ const CENTRE_NAV_GROUPS: readonly NavGroup[] = [
   "people",
   "lms",
   "financial",
-  "platform",
   "system",
 ];
 
@@ -368,8 +343,6 @@ const CENTRE_BOTTOM_NAV: readonly NavKey[] = [
 
 /** The same phone bar for a Quran academy in the modern look: its day is lessons, not groups. */
 const MODERN_BOTTOM_NAV: readonly NavKey[] = ["dashboard", "attendance", "students", "schedule", "myPayroll"];
-/** The platform Super Admin's phone bar: the overview, the clients, the money in and out. */
-const PLATFORM_BOTTOM_NAV: readonly NavKey[] = ["adminHome", "clients", "adminFinance"];
 
 /** Items whose label a centre reads differently (`nav.<key>Centre`). */
 const CENTRE_LABEL_KEYS = new Set<NavKey>([
@@ -735,91 +708,6 @@ const NAV: ReadonlyArray<{
     group: "financial",
   },
 
-  // ── Platform (Super Admin) ──────────────────────────────────────────────
-  {
-    key: "adminHome",
-    icon: LayoutDashboard,
-    permission: "academy.read",
-    href: "/admin",
-    group: "platform",
-  },
-  {
-    key: "clients",
-    icon: Building2,
-    permission: "academy.read",
-    href: "/admin/clients",
-    group: "platform",
-  },
-  {
-    key: "users",
-    icon: Users,
-    permission: "user.read_platform",
-    href: "/admin/users",
-    group: "platform",
-  },
-  {
-    key: "staffDepartments",
-    icon: Briefcase,
-    permission: "staff_department.manage",
-    href: "/admin/staff-departments",
-    group: "platform",
-  },
-  {
-    key: "adminAutomation",
-    icon: MessageCircle,
-    permission: "automation.manage",
-    href: "/admin/automation",
-    group: "platform",
-  },
-  {
-    key: "demoRequests",
-    icon: Inbox,
-    permission: "platform.manage",
-    href: "/admin/demo-requests",
-    group: "platform",
-  },
-  {
-    // Our own prospects, from the first WhatsApp message to a paying client, and the trial
-    // account each one is handed (2026-12-02).
-    key: "adminSales",
-    icon: Handshake,
-    permission: "platform.manage",
-    href: "/admin/sales",
-    group: "platform",
-  },
-  {
-    // Every client's problems and change requests, and our answers on them (2026-11-21).
-    key: "adminSupport",
-    icon: MessagesSquare,
-    permission: "platform.manage",
-    href: "/admin/support",
-    group: "platform",
-  },
-  {
-    // The videos behind the in-app help (src/content/help): one slot per page tour and per task.
-    key: "adminHelp",
-    icon: LifeBuoy,
-    permission: "platform.manage",
-    href: "/admin/help-videos",
-    group: "platform",
-  },
-  {
-    // System health: which clients need stepping in for + is the machine running (2026-11-15).
-    key: "adminHealth",
-    icon: HeartPulse,
-    permission: "platform.manage",
-    href: "/admin/health",
-    group: "platform",
-  },
-  {
-    // Accounts: billing, subscriptions and the owner's book as ONE section (2026-11-08).
-    key: "adminFinance",
-    icon: Coins,
-    permission: "platform.manage",
-    href: "/admin/accounts",
-    group: "platform",
-  },
-
   // ── System ──────────────────────────────────────────────────────────────
   {
     key: "settings",
@@ -862,45 +750,6 @@ const NAV: ReadonlyArray<{
     href: "/staff",
     group: "system",
   },
-  {
-    key: "platformSettings",
-    icon: ToggleLeft,
-    permission: "platform.manage",
-    href: "/admin/settings",
-    group: "system",
-  },
-  {
-    key: "roles",
-    icon: ShieldCheck,
-    permission: "platform.manage",
-    href: "/admin/roles",
-    group: "system",
-  },
-];
-
-/** Platform pages filed under the "system" group: hidden, like the platform group, inside an entered academy. */
-const PLATFORM_ONLY_KEYS: ReadonlySet<NavKey> = new Set<NavKey>(["platformSettings", "roles"]);
-
-/**
- * The platform Super Admin sidebar (R2, docs/superadmin-modules/04-CLIENT-FIRST-REDESIGN §3): a
- * SHORT FLAT list — one item per job, ordered by how often the owner needs it. The Phase-4 module
- * dropdowns are gone: "module" is a property of a CLIENT (chips on /admin/clients, three rows on
- * the client page), not a section of the sidebar. Items missing from this list never render on
- * the platform view (the tenant nav is untouched).
- */
-const PLATFORM_NAV: readonly NavKey[] = [
-  "adminHome", // Overview
-  "clients", // THE hub — roster, client pages, wizard
-  "adminSupport", // every client's problems and change requests — review, accept / decline, reply
-  "adminFinance", // Accounts — every client's agreement, dues, proofs, payments, reminders, prices
-  "adminHealth", // System health — clients that need stepping in for + cron, queue, jobs, gateway
-  "adminAutomation", // WhatsApp Ops (gateway health/activity)
-  "adminSales", // our own leads: stage, follow-up date, timeline, and each one's trial account
-  "demoRequests", // the marketing site's form — prospects, before they are clients
-  "adminHelp", // the in-app help's videos, attached per page and per task
-  "users",
-  "platformSettings", // + tabs: roles matrix, staff departments (R3)
-  "audit",
 ];
 
 /**
@@ -1045,7 +894,7 @@ function NavBadge({ count, label }: { count: number; label: string }) {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const t = useTranslations();
   const tRoles = useTranslations("roles");
-  const { session, loading, can, signOut, exitAcademy, changeLocale } =
+  const { session, signedOut, loading, can, signOut, exitAcademy, changeLocale } =
     useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -1061,12 +910,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [subsOutsideCount, setSubsOutsideCount] = useState(0);
   const [salesCount, setSalesCount] = useState(0);
   const [bookingCount, setBookingCount] = useState(0);
-  // Platform view: clients with something critically wrong + critical faults in the machine itself.
-  const [healthCount, setHealthCount] = useState(0);
-  // Support: answers from the platform team nobody here has read (academy) / requests with something
-  // we have not read (platform view).
+  // Support: answers from the platform team nobody here has read.
   const [supportCount, setSupportCount] = useState(0);
-  const [supportInboxCount, setSupportInboxCount] = useState(0);
   const [trialCount, setTrialCount] = useState(0);
   const [enrolCount, setEnrolCount] = useState(0);
   const [groupOwedCount, setGroupOwedCount] = useState(0);
@@ -1086,13 +931,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   // The workspace's LOOK, apart from its shape: a centre always wears the modern design, a Quran academy
   // only once a Super Admin switched `modern_look` on for it, and then with its own sidebar, its own
   // order and its own words. Everything below that only paints keys on this, never on `centreShape`.
-  // The platform Super Admin's own panel (no academy entered) wears it too, in the navy and gold.
-  // Entering an academy shows that academy as its owner sees it.
-  const platformView = session?.role === "SUPER_ADMIN" && session.academyId === null;
+  // A Super Admin who entered an academy sees it as its owner does.
   // The courses & curricula theme (`courses_art`) is the modern design in its own colours, so it
   // brings the modern design with it: one switch for the client.
-  const coursesTheme = !centreShape && !platformView && (capabilities?.includes("courses_art") ?? false);
-  const modernLook = centreShape || platformView || coursesTheme || (capabilities?.includes("modern_look") ?? false);
+  const coursesTheme = !centreShape && (capabilities?.includes("courses_art") ?? false);
+  const modernLook = centreShape || coursesTheme || (capabilities?.includes("modern_look") ?? false);
   const workspaceLook: WorkspaceLook = centreShape ? "centre" : coursesTheme ? "courses" : modernLook ? "modern" : "classic";
   // The groups section's shape (GROUPS_SHAPE_*): a centre's always, a modern Quran academy's once it
   // teaches groups. Without groups a Quran academy's الجدول stays its calendar.
@@ -1247,55 +1090,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [session, can, capabilities, pathname]);
 
-  // System-health badge (platform view only): how many clients are being hurt right now, plus the
-  // machine's own critical faults — so a dead cron or a dropped number is seen from any page, not
-  // found out from a complaint. Every five minutes: each read fans out over every client.
-  useEffect(() => {
-    if (session === null || session.role !== "SUPER_ADMIN" || session.academyId !== null || !can("platform.manage")) {
-      setHealthCount(0);
-      return;
-    }
-    let alive = true;
-    const refresh = () =>
-      Promise.allSettled([getClientAttention(), getSystemHealth()]).then(([attention, health]) => {
-        if (!alive) return;
-        const clients = attention.status === "fulfilled" ? attention.value.counts.crit : 0;
-        const faults =
-          health.status === "fulfilled" ? health.value.problems.filter((p) => p.severity === "CRIT").length : 0;
-        setHealthCount(clients + faults);
-      });
-    const stop = pollWhileVisible(refresh, 300_000);
-    return () => {
-      alive = false;
-      stop();
-    };
-    // Not re-read on every route change like the cheap badges: the timer is enough.
-  }, [session, can]);
-
-  // Support badges. The academy's counts answers from the platform team it has not opened; the
-  // platform view counts requests with something the team has not read. Both re-read the moment a
+  // Support badge: answers from the platform team this academy has not opened. Re-read the moment a
   // request is opened, answered or raised on this tab (`support:changed`), not only on the timer.
   useEffect(() => {
-    if (session === null) {
+    if (session === null || session.academyId === null || !can("support.manage")) {
       setSupportCount(0);
-      setSupportInboxCount(0);
       return;
     }
-    const platform = session.role === "SUPER_ADMIN" && session.academyId === null && can("platform.manage");
-    const academy = !platform && session.academyId !== null && can("support.manage");
-    if (!platform) setSupportInboxCount(0);
-    if (!academy) setSupportCount(0);
-    if (!platform && !academy) return;
-
     let alive = true;
     const refresh = () =>
-      platform
-        ? getSupportInboxSummary()
-            .then((s) => alive && setSupportInboxCount(s.unread ?? 0))
-            .catch(() => {})
-        : getSupportSummary()
-            .then((s) => alive && setSupportCount(s.unread ?? 0))
-            .catch(() => {});
+      getSupportSummary()
+        .then((s) => alive && setSupportCount(s.unread ?? 0))
+        .catch(() => {});
     const stop = pollWhileVisible(refresh, 120_000);
     window.addEventListener("support:changed", refresh);
     return () => {
@@ -1425,9 +1231,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!loading && session === null) {
-      router.replace("/login");
+      router.replace(signedOut ? "/login" : signInPath());
     }
-  }, [loading, session, router]);
+  }, [loading, session, signedOut, router]);
 
   // Only dedicated sales roles start here. Owners and mixed roles keep their dashboard.
   const salesOnly = session?.role.startsWith("CR_") && can("crm.read") && capabilities?.includes("crm")
@@ -1475,11 +1281,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
-  // A platform Super Admin (not inside an entered academy) has no tenant dashboard — their
-  // home is the Platform Overview, so the generic "Dashboard" item would just be a redundant
-  // second link to the same place. Hide it for them.
-  const isPlatformAdmin =
-    session.role === "SUPER_ADMIN" && session.academyId === null;
   // A "Meet Plan" academy (the `video.only` capability) manages the video classroom and nothing
   // else — collapse the whole nav to just that.
   const videoOnly =
@@ -1503,10 +1304,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return required.every((cap) => capabilities.includes(cap));
   };
 
-  // A Super Admin inside an academy works in it as its owner would. The platform's own pages are not
-  // part of that academy: listed beside its pages they doubled the sidebar (eleven platform links,
-  // two of them only redirects) and opened platform screens in the academy's chrome. "Exit" is the
-  // way back to them.
+  // A Super Admin working inside this academy: said in the frame, with the way out.
   const inEnteredAcademy =
     session.role === "SUPER_ADMIN" && session.academyId !== null;
   const items = NAV.filter((item) => {
@@ -1520,10 +1318,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       !((can("student.update") || can("teacher.update") || can("group.manage")) && (capabilities?.includes("whatsapp.group_reminders") ?? false))
     )
       return false;
-    if (item.key === "dashboard" && isPlatformAdmin) return false;
     // A centre writes no lesson report unless it opted into the structured one (attendance-report.tsx).
     if (item.key === "lessonReports" && centre && !(capabilities?.includes("lesson_report") ?? false)) return false;
-    if (inEnteredAcademy && (item.group === "platform" || PLATFORM_ONLY_KEYS.has(item.key))) return false;
     // The Audit Log link is Super-Admin-only in the sidebar. Academy owners retain
     // audit.read (the page and API stay reachable) — this just keeps it out of the
     // owner panel's navigation.
@@ -1563,8 +1359,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     };
     return [...list].sort((a, b) => rank(a.key) - rank(b.key));
   };
-  // The panel's own identity (see the Brand block below). A platform Super Admin has no academy, so
-  // these fall back to the platform's mark; an academy with no logo uploaded gets its initials.
+  // The panel's own identity (see the Brand block below). An academy with no logo uploaded gets its
+  // initials.
   const academyName = session.academy?.displayName || "Acadmyq";
   const academyLogo = session.academy?.logoUrl ?? null;
   const academyInitials = (session.academy?.displayName ?? "")
@@ -1582,12 +1378,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     .join("")
     .toUpperCase();
 
-  // `/dashboard`, `/admin` and `/lms` are exact-match only — otherwise `/admin` would greedily
-  // claim the `/admin/accounts` and `/admin/staff-departments` routes via startsWith, and the LMS
-  // home would claim every `/lms/*` workspace page.
+  // `/dashboard` and `/lms` are exact-match only — otherwise the LMS home would claim every
+  // `/lms/*` workspace page via startsWith.
   const isExactOnly = (href: string) =>
     href === "/dashboard" ||
-    href === "/admin" ||
     href === "/lms" ||
     // Open packages must not also light up on its sibling, /packages/due.
     href === "/packages" ||
@@ -1665,12 +1459,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         label: `${trialCount} trials waiting for a decision`,
       };
     }
-    if (key === "adminHealth" && healthCount > 0) {
-      return { count: healthCount, label: `${healthCount} critical problems` };
-    }
-    if (key === "adminSupport" && supportInboxCount > 0) {
-      return { count: supportInboxCount, label: `${supportInboxCount} client requests to read` };
-    }
     if (key === "support" && supportCount > 0) {
       return { count: supportCount, label: `${supportCount} new replies from support` };
     }
@@ -1704,8 +1492,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }));
 
   /**
-   * One sidebar link — shared by the flat group layout (tenant / entered admin) and the collapsible
-   * module layout (platform Super Admin).
+   * One sidebar link.
    *
    * Active state is a single signal: an accent bar on the inline-start edge plus a tint. The old
    * design used a tint AND a trailing dot, and then suppressed the dot whenever a badge was present
@@ -1947,8 +1734,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {/* ── Brand ──────────────────────────────────────────────────────
               WHOSE panel this is. A client sees their own academy — logo (or initials) and name,
               from the session (docs/lms/02) — because the door they came through was theirs and the
-              chrome should not change hands behind it. A platform Super Admin has no academy, so
-              the platform's own mark stays. The khatam lattice behind it and the gold hairline
+              chrome should not change hands behind it. The khatam lattice behind it and the gold hairline
               under it are the same ornament the sign-in door wears, at chrome strength. */}
           <div
             className={cn(
@@ -2055,39 +1841,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             data-testid="nav"
           >
             <div className="space-y-5">
-              {isPlatformAdmin ? (
-                // Platform Super Admin: ONE short flat list, no groups to decode (R2,
-                // 04-CLIENT-FIRST-REDESIGN §3) — the module idea lives on the client, not here.
-                <div className="space-y-0.5" data-testid="platform-nav">
-                  {PLATFORM_NAV.map((key) =>
-                    items.find((item) => item.key === key),
-                  )
-                    .filter((item) => item !== undefined)
-                    .map((item) => renderNavItem(item))}
-                </div>
-              ) : (
-                // Tenant (or an admin acting inside an academy): the flat labelled groups.
-                navGroups.map((group) => {
-                  // Sub-pages render inside their parent's dropdown, not on the group's own list.
-                  const groupItems = orderIn(
-                    items.filter(
-                      (item) => groupOf(item) === group && item.parent === undefined,
-                    ),
-                  );
-                  if (groupItems.length === 0) return null;
-                  return (
-                    <div key={group}>
-                      {!(centreShape && group === "general") && groupLabel(t(`navGroup.${group}`))}
-                      <div className="space-y-0.5">
-                        {groupItems.map((item) => {
-                          const children = childrenOf(item.key);
-                          return children.length > 0 ? renderNavParent(item, children) : renderNavItem(item);
-                        })}
-                      </div>
+              {/* The flat labelled groups. */}
+              {navGroups.map((group) => {
+                // Sub-pages render inside their parent's dropdown, not on the group's own list.
+                const groupItems = orderIn(
+                  items.filter(
+                    (item) => groupOf(item) === group && item.parent === undefined,
+                  ),
+                );
+                if (groupItems.length === 0) return null;
+                return (
+                  <div key={group}>
+                    {!(centreShape && group === "general") && groupLabel(t(`navGroup.${group}`))}
+                    <div className="space-y-0.5">
+                      {groupItems.map((item) => {
+                        const children = childrenOf(item.key);
+                        return children.length > 0 ? renderNavParent(item, children) : renderNavItem(item);
+                      })}
                     </div>
-                  );
-                })
-              )}
+                  </div>
+                );
+              })}
             </div>
           </nav>
 
@@ -2199,7 +1973,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {/* A centre's phone header names the academy; its desktop header opens on the search. */}
             {modernLook && (
               <>
-                <Link href={isPlatformAdmin ? "/admin" : salesOnly ? "/crm" : "/dashboard"} className="order-1 flex min-w-0 flex-1 items-center justify-center gap-2 md:hidden">
+                <Link href={salesOnly ? "/crm" : "/dashboard"} className="order-1 flex min-w-0 flex-1 items-center justify-center gap-2 md:hidden">
                   {academyLogo && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={academyLogo} alt="" className="size-8 shrink-0 rounded-lg bg-white object-contain p-0.5" />
@@ -2457,14 +2231,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               data-testid="bottom-nav"
               className="bg-card border-border flex shrink-0 items-stretch gap-1 border-t px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] md:hidden"
             >
-              {(centreShape ? CENTRE_BOTTOM_NAV : isPlatformAdmin ? PLATFORM_BOTTOM_NAV : MODERN_BOTTOM_NAV).map((key) => items.find((item) => item.key === key))
+              {(centreShape ? CENTRE_BOTTOM_NAV : MODERN_BOTTOM_NAV).map((key) => items.find((item) => item.key === key))
                 .filter((item) => item !== undefined)
                 .slice(0, 4)
                 .map((item) => {
                   const Icon = item.icon;
-                  // A home is only itself: every /admin page sits under the overview's /admin.
                   const active =
-                    item.href === "/dashboard" || item.href === "/admin"
+                    item.href === "/dashboard"
                       ? pathname === item.href
                       : pathname === item.href || pathname.startsWith(`${item.href}/`);
                   const waiting =

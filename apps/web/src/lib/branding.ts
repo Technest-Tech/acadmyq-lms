@@ -56,9 +56,11 @@ export function applyBranding(branding: Branding): void {
  * courses & curricula theme (`courses_art`: an English or curriculum academy that is not a centre,
  * 2026-11-10 — ocean blue and coral, no Quran ornaments, `data-palette="courses"`). STUDIO is the
  * course platform's own workspace (an `lms.only` account, components/studio): the modern design's
- * kit under the studio's tokens (`data-palette="studio"`, studio-look.css).
+ * kit under the studio's tokens (`data-palette="studio"`, studio-look.css). PLATFORM is the owner's own
+ * panel (a Super Admin outside any academy, components/platform), built the same way
+ * (`data-palette="platform"`, platform-look.css).
  */
-export type WorkspaceLook = "classic" | "modern" | "centre" | "courses" | "studio";
+export type WorkspaceLook = "classic" | "modern" | "centre" | "courses" | "studio" | "platform";
 
 /**
  * Put the workspace's look on <html>. A classic academy gets exactly what it always got
@@ -80,7 +82,7 @@ export function applyWorkspaceTheme(look: WorkspaceLook): void {
   root.dataset.look = "modern";
   if (look === "centre") root.dataset.profile = "centre";
   else delete root.dataset.profile;
-  if (look === "courses" || look === "studio") root.dataset.palette = look;
+  if (look === "courses" || look === "studio" || look === "platform") root.dataset.palette = look;
   else delete root.dataset.palette;
   root.style.removeProperty("--primary");
   root.style.removeProperty("--ring");
@@ -94,6 +96,9 @@ export function clearWorkspaceTheme(): void {
   delete document.documentElement.dataset.look;
   delete document.documentElement.dataset.palette;
 }
+
+/** The looks that were designed light: they open light until the person picks a theme themselves. */
+export const LIGHT_LOOKS: readonly WorkspaceLook[] = ["studio", "platform"];
 
 /** The last workspace this browser opened, so a reload paints in its look before /auth/me answers. */
 export const WORKSPACE_KEY = "acq.workspace";
@@ -110,7 +115,9 @@ export function rememberWorkspace(look: WorkspaceLook): void {
 export function rememberedLook(): WorkspaceLook {
   try {
     const saved = localStorage.getItem(WORKSPACE_KEY);
-    return saved === "centre" || saved === "modern" || saved === "courses" || saved === "studio" ? saved : "classic";
+    return saved === "centre" || saved === "modern" || saved === "courses" || saved === "studio" || saved === "platform"
+      ? saved
+      : "classic";
   } catch {
     return "classic";
   }
@@ -120,4 +127,4 @@ export function rememberedLook(): WorkspaceLook {
  * Runs in <body> ahead of the shell's HTML on a hard load, so the loading screen wears the workspace's
  * look from the first frame instead of flashing the classic one while the session is fetched.
  */
-export const WORKSPACE_INIT_SCRIPT = `try{var w=localStorage.getItem("${WORKSPACE_KEY}"),d=document.documentElement.dataset;if(w==="centre"||w==="modern"||w==="courses"||w==="studio"){d.look="modern";if(w==="centre")d.profile="centre";if(w==="courses"||w==="studio")d.palette=w}}catch(e){}`;
+export const WORKSPACE_INIT_SCRIPT = `try{var w=localStorage.getItem("${WORKSPACE_KEY}"),d=document.documentElement.dataset;if(w==="centre"||w==="modern"||w==="courses"||w==="studio"||w==="platform"){d.look="modern";if(w==="centre")d.profile="centre";if(w==="courses"||w==="studio"||w==="platform")d.palette=w}}catch(e){}`;

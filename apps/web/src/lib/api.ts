@@ -1,5 +1,4 @@
 import type {
-  AcademyStatus,
   HealthResponse,
   InvoiceGrouping,
   ReportFieldType,
@@ -353,21 +352,6 @@ export function enterAcademy(
 
 // ── Academy management surface (Sprint 3 §7) ─────────────────────────────────
 
-/** A row in the Super Admin platform list (audited app.admin_list_academies). */
-export interface AcademyListItem {
-  id: string;
-  name: string;
-  status: AcademyStatus;
-  plan_id: string | null;
-  plan_code: string | null;
-  default_currency: string;
-  timezone: string;
-  invoice_grouping: InvoiceGrouping;
-  subdomain: string | null;
-  student_count: number;
-  teacher_count: number;
-}
-
 export interface AcademyType {
   id: string;
   code: string;
@@ -444,10 +428,6 @@ export interface CreateAcademyInput {
   trial_days?: number;
   /** Opt-in management features on from day one (e.g. `modern_look`). */
   enable_features?: string[];
-}
-
-export function listAcademies(): Promise<{ academies: AcademyListItem[] }> {
-  return apiFetch("/api/admin/academies");
 }
 
 export function getAcademyTypes(): Promise<{ academyTypes: AcademyType[] }> {
@@ -702,6 +682,8 @@ export interface ClientDirectoryEntry {
   owner_phone: string | null;
   student_count: number;
   teacher_count: number;
+  /** What kind of school a MANAGEMENT client is: a Quran academy, or a learning centre. */
+  profile?: "QURAN" | "CENTRE";
   /** Is the client using the system? The last sign-in, this month's recorded lessons. */
   last_login_at: string | null;
   lessons_this_month: number;
@@ -795,8 +777,27 @@ export function listDeletedClients(): Promise<{ clients: ClientDirectoryEntry[] 
  * Delete a client in a way that can be undone (academy.delete): it leaves the lists and nobody at
  * the client signs in, and every row stays until `restoreClient`.
  */
-export function trashClient(id: string): Promise<{ ok: boolean }> {
-  return apiFetch(`/api/admin/clients/${id}/trash`, { method: "POST" });
+export function trashClient(id: string, reason?: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/admin/clients/${id}/trash`, {
+    method: "POST",
+    ...(reason ? { body: JSON.stringify({ reason }) } : {}),
+  });
+}
+
+/** One thing the platform did to a client's account. */
+export interface ClientActivityRow {
+  id: string;
+  action: string;
+  /** Null for something the system did by itself. */
+  actor: string | null;
+  module: ModuleCode | null;
+  reason: string | null;
+  created_at: string;
+}
+
+/** What the platform did to this client's account, newest first. */
+export function getClientActivity(id: string, limit = 50): Promise<{ rows: ClientActivityRow[] }> {
+  return apiFetch(`/api/admin/clients/${id}/activity?limit=${limit}`);
 }
 
 /** Bring a deleted client back, on the status it had. */
@@ -1803,6 +1804,19 @@ export function getLmsUsage(): Promise<{
   return apiFetch("/api/admin/lms/usage");
 }
 
+/** What a course platform is joined to. `payments`: no keys, keys switched off, or the mode in force. */
+export interface LmsLinks {
+  academy_id: string;
+  host: string | null;
+  host_status: "PENDING_DNS" | "VERIFIED" | "ISSUING" | "LIVE" | "FAILED" | null;
+  payments: "NONE" | "OFF" | "TEST" | "LIVE";
+}
+
+/** Each course platform's own address and payment gateway. A read of its own: few views ask for it. */
+export function getLmsLinks(): Promise<{ links: LmsLinks[] }> {
+  return apiFetch("/api/admin/lms/links");
+}
+
 /** The per-academy LMS capacity caps a Super Admin can override (null ⇒ inherit the plan). */
 export interface LmsLimits {
   maxCourses?: number | null;
@@ -1850,6 +1864,8 @@ export interface LmsAcademyDetail {
     lms_overrides: LmsLimits | null;
     /** Caps that belong to the client's running trial and go when it is activated (null ⇒ none). */
     lms_trial_limits?: LmsLimits | null;
+    /** When the office stopped new sales on the client's course site; null while it sells. */
+    sales_paused_at?: string | null;
   };
   subscription: {
     status: string;
@@ -1944,10 +1960,20 @@ export function getLmsActivity(
 export function setLmsLimits(
   id: string,
   limits: LmsLimits,
+  /** Kept in the client's activity log. */
+  reason?: string,
 ): Promise<{ ok: boolean } & LmsAcademyDetail> {
   return apiFetch(`/api/admin/lms/academies/${id}/limits`, {
     method: "POST",
-    body: JSON.stringify({ limits }),
+    body: JSON.stringify({ limits, ...(reason ? { reason } : {}) }),
+  });
+}
+
+/** Stop (or resume) new sales on the client's course site; learners keep what they own. Audited. */
+export function setLmsSales(id: string, paused: boolean, reason: string): Promise<{ ok: boolean } & LmsAcademyDetail> {
+  return apiFetch(`/api/admin/lms/academies/${id}/sales`, {
+    method: "POST",
+    body: JSON.stringify({ paused, reason }),
   });
 }
 
@@ -3275,6 +3301,35 @@ export interface DemoBooking {
 
 export function listDemoBookings(): Promise<{ bookings: DemoBooking[] }> {
   return apiFetch("/api/admin/demo-bookings");
+}
+
+/** A demo agreed with someone by phone or WhatsApp. `consent`: they agreed to be written to about it. */
+export function createDemoBooking(booking: {
+  name: string;
+  phone: string;
+  product: DemoRequestProduct;
+  way: DemoBooking["way"];
+  /** One of the open times, in Unix seconds. */
+  at: number;
+  note: string | null;
+  consent: boolean;
+}): Promise<{ bookings: DemoBooking[] }> {
+  return apiFetch("/api/admin/demo-bookings", { method: "POST", body: JSON.stringify(booking) });
+}
+
+export interface DemoSlot {
+  /** Unix seconds. */
+  at: number;
+  booked: boolean;
+}
+
+export function listDemoSlots(): Promise<{ slots: DemoSlot[] }> {
+  return apiFetch("/api/admin/demo-slots");
+}
+
+/** Open a half hour for demos, or withdraw one nobody has booked. */
+export function changeDemoSlot(at: number, remove: boolean): Promise<{ slots: DemoSlot[] }> {
+  return apiFetch("/api/admin/demo-slots", { method: "POST", body: JSON.stringify({ at, remove }) });
 }
 
 export function moveDemoBooking(id: string, at: number): Promise<{ bookings: DemoBooking[] }> {
@@ -6185,16 +6240,6 @@ export interface AdminDashboardStats {
   type_distribution: Array<{ client_type: ClientType; client_count: number }>;
 }
 
-/** The platform home's bundle. Money (MRR, owed, dues, proofs) is Accounts → Dues (getDues). */
-export interface AdminDashboard {
-  stats: AdminDashboardStats;
-  recentActivity: AuditEntry[];
-}
-
-export function getAdminDashboard(): Promise<AdminDashboard> {
-  return apiFetch("/api/admin/dashboard");
-}
-
 // ── Super Admin → System health (2026-11-15) ─────────────────────────────────────────────────
 // Is the machine running (cron, queue, scheduled tasks, WhatsApp gateway), and which clients need
 // stepping in for. Both reads are platform-scoped (platform.manage).
@@ -6261,6 +6306,8 @@ export interface SystemHealth {
   tasks: ScheduledTask[];
   failed_jobs: FailedJob[];
   gateway: { configured: boolean; up: boolean; sessions: GatewaySessionCounts | null };
+  /** `ok` is null when the store answered without letting us look. */
+  storage: { kind: "local" | "remote"; ok: boolean | null };
   checked_at: string;
 }
 
@@ -6744,20 +6791,13 @@ export interface AcademyOwner {
   is_active: boolean;
 }
 
-/** GET /api/admin/academies/{id}/owner — the current owner login, or null if none yet. */
-export function getAcademyOwner(
-  academyId: string,
-): Promise<{ owner: AcademyOwner | null }> {
-  return apiFetch(`/api/admin/academies/${academyId}/owner`);
-}
-
 /**
  * PATCH /api/admin/academies/{id}/owner — change the current owner's login email and/or reset
  * their password directly. At least one field must be provided.
  */
 export function updateAcademyOwner(
   academyId: string,
-  input: { email?: string; password?: string },
+  input: { full_name?: string; phone?: string | null; email?: string; password?: string },
 ): Promise<{ ok: boolean; changed: string[] }> {
   return apiFetch(`/api/admin/academies/${academyId}/owner`, {
     method: "PATCH",
@@ -11577,6 +11617,9 @@ export interface FinanceDealRow {
   next_due_on: string | null;
   /** What is still owed on the next open installment (0 when nothing is due). */
   next_due_minor: number;
+  /** How many installments the schedule holds, and how many of them the money already covers. */
+  installments_count: number;
+  installments_paid: number;
   last_paid_on: string | null;
 }
 
@@ -11713,30 +11756,6 @@ export interface FinanceUpcomingDue {
   overdue: boolean;
 }
 
-export interface FinanceOverview {
-  /** The database's date — the one every "overdue" above was judged against. */
-  today: string;
-  totals: FinanceTotals[];
-  counts: {
-    clients: number;
-    active_deals: number;
-    active_subscriptions: number;
-    overdue_deals: number;
-  };
-  by_service: Array<{
-    service: FinanceService;
-    currency: string;
-    amount_minor: number;
-  }>;
-  monthly: Array<{ month: string; currency: string; amount_minor: number }>;
-  upcoming: FinanceUpcomingDue[];
-  recent_payments: FinanceLedgerRow[];
-}
-
-export function getFinanceOverview(): Promise<FinanceOverview> {
-  return apiFetch("/api/admin/finance/overview");
-}
-
 export function listFinanceClients(
   q: DataTableQuery = {},
 ): Promise<ListResult<FinanceClientRow>> {
@@ -11852,6 +11871,8 @@ export interface AccountSummary {
     interval: FinanceInterval;
     currency: string;
   } | null;
+  /** All that recurs, one figure per cycle and currency; `recurring` is only the line the agreement manages. */
+  cycles?: { interval: FinanceInterval; currency: string; amount_minor: number }[];
   next_due_on: string | null;
   next_due_minor: number | null;
   next_due_currency: string | null;

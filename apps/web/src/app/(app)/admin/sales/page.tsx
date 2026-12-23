@@ -1,10 +1,14 @@
-import { SalesScreen } from "./screen";
+import { Suspense } from "react";
+import { PlatformOnly } from "@/components/platform/only";
+import { SalesScreen } from "@/components/platform/sales/sales-screen";
 
-/**
- * Super Admin → Sales: the platform's own prospects, from the first message to a paying client,
- * and the trial account each one is handed. Platform scoped (`platform.manage`); the `sales_leads`
- * RLS policies re-assert SUPER_ADMIN on the database side.
- */
+/** Super Admin → المبيعات والتسويق: who asked about the system, their demos and trials, and the campaigns. */
 export default function AdminSalesPage() {
-  return <SalesScreen />;
+  return (
+    <PlatformOnly permission="platform.manage">
+      <Suspense fallback={null}>
+        <SalesScreen />
+      </Suspense>
+    </PlatformOnly>
+  );
 }

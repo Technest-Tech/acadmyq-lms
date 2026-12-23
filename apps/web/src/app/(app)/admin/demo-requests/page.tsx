@@ -1,10 +1,6 @@
-import { DemoRequestsScreen } from "./screen";
+import { redirect } from "next/navigation";
 
-/**
- * Super Admin → demo requests: the inbox behind the public form on the marketing site. Platform
- * scoped (`platform.manage`), and the `demo_requests` RLS policies re-assert SUPER_ADMIN on the
- * database side, so a missing capability returns nothing rather than someone else's prospects.
- */
+/** The site's requests, the booked demos and our own number are a tab of the sales section now. */
 export default function AdminDemoRequestsPage() {
-  return <DemoRequestsScreen />;
+  redirect("/admin/sales?tab=bookings");
 }

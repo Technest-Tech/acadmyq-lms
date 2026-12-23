@@ -16,6 +16,7 @@ use App\Support\Audit;
 use App\Support\AuthContext;
 use App\Support\Entitlement;
 use App\Support\LmsSite;
+use App\Support\LoginAttempts;
 use App\Support\OnlineLessons;
 use App\Support\PermissionResolver;
 use App\Support\Subdomain;
@@ -58,13 +59,24 @@ final class AuthController extends Controller
         ]);
         $credentials = ['email' => $data['email'], 'password' => $data['password']];
 
+        // Too many wrong passwords: wait, whatever the next one is. Says nothing about the account.
+        $visitor = (string) $request->ip();
+        if (($wait = LoginAttempts::wait($data['email'], $visitor)) !== null) {
+            return response()
+                ->json(['message' => 'Too many sign-in attempts.', 'code' => 'too_many_attempts', 'retry_after' => $wait], 429)
+                ->header('Retry-After', (string) $wait);
+        }
+
         // Fail closed on bad credentials: no session, no context (TC-2.2 / AC-2.13).
         if (! Auth::guard('web')->attempt($credentials)) {
+            LoginAttempts::failed($visitor);
+
             throw ValidationException::withMessages([
                 'email' => ['These credentials do not match our records.'],
             ]);
         }
 
+        LoginAttempts::clear($data['email'], $visitor);
         $user = Auth::guard('web')->user();
 
         // Inactive accounts may not establish a session (fail closed, §4.1 step 3).
@@ -403,6 +415,9 @@ final class AuthController extends Controller
                 'token' => ['This reset link is invalid or has expired. Request a new one.'],
             ]);
         }
+
+        // Whoever ran out of tries and then chose a new password signs in with it now, not later.
+        LoginAttempts::clear($data['email'], (string) $request->ip());
 
         return response()->json(['ok' => true]);
     }

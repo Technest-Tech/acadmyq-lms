@@ -1,17 +1,16 @@
 import { Suspense } from "react";
-import { ClientScreen } from "./screen";
+import { ClientFileScreen } from "@/components/platform/client-file/screen";
+import { PlatformOnly } from "@/components/platform/only";
 
-export default async function ClientPage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
+/** Super Admin → one client's file. The open tab is read from the address, which needs a Suspense boundary. */
+export default async function ClientPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
 
-  // The screen reads its open tab from `?tab=`, which needs a Suspense boundary above it.
   return (
-    <Suspense fallback={null}>
-      <ClientScreen clientId={id} />
-    </Suspense>
+    <PlatformOnly>
+      <Suspense fallback={null}>
+        <ClientFileScreen key={id} clientId={id} />
+      </Suspense>
+    </PlatformOnly>
   );
 }

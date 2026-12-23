@@ -650,6 +650,43 @@ final class ModuleBilling
     }
 
     /**
+     * Stop, or resume, new sales on this client's course site (`overrides.salesPaused`, the time it was
+     * stopped). Nothing else about the module changes: it stays paid and live, and the learners keep what
+     * they own. {@see SiteStanding::forVisitors()} is the only reader. Null when the client has no live
+     * course platform.
+     */
+    public function setSalesPaused(string $academyId, bool $paused): ?object
+    {
+        $sub = $this->container($academyId, 'LMS');
+        if ($sub === null) {
+            return null;
+        }
+
+        $ov = $this->decodeOverrides($sub->overrides);
+        if ($paused) {
+            $ov['salesPaused'] ??= now()->toIso8601String();
+        } else {
+            unset($ov['salesPaused']);
+        }
+
+        DB::table('module_subscriptions')->where('id', $sub->id)->update([
+            'overrides' => $ov === [] ? null : json_encode($ov),
+            'updated_at' => now(),
+        ]);
+
+        return $this->container($academyId, 'LMS');
+    }
+
+    /** When the office stopped new sales on this client's course site; null while it sells. */
+    public function salesPausedAt(string $academyId): ?string
+    {
+        $sub = $this->container($academyId, 'LMS');
+        $at = $sub === null ? null : ($this->decodeOverrides($sub->overrides)['salesPaused'] ?? null);
+
+        return is_string($at) ? $at : null;
+    }
+
+    /**
      * The live subscription that REPRESENTS a module for this client — the dedicated `$module` row
      * when one exists, else the live row whose PLAN belongs to that module.
      *

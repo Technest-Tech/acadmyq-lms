@@ -54,7 +54,7 @@ export function ForgotPasswordScreen() {
       ) : (
         <form className="space-y-5" onSubmit={onSubmit} noValidate>
           <div className="space-y-2">
-            <label htmlFor="email" className="text-sm font-medium">
+            <label htmlFor="email" className="block text-sm font-medium">
               {t("email")}
             </label>
             <div className="relative">

@@ -19,15 +19,6 @@ const TONE_CLASS: Record<ChipTone, string> = {
   neutral: "bg-muted text-muted-foreground",
 };
 
-/** Client/subscription lifecycle → tone, shared by the roster, client page and billing. */
-export const SUBSCRIPTION_TONE: Record<string, ChipTone> = {
-  ACTIVE: "good",
-  TRIAL: "warn",
-  SUSPENDED: "crit",
-  PAUSED: "neutral",
-  ENDED: "neutral",
-};
-
 export function StatusChip({
   tone = "neutral",
   dot = false,

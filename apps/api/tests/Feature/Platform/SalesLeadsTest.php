@@ -110,7 +110,9 @@ it('opens a trial account under the lead\'s own name, and deletes exactly that a
         ->and($trial['email'])->toMatch('/^owner@try-[a-z0-9]{6}\.demo$/')
         ->and($trial['password'])->toStartWith('Try-')
         ->and($trial['url'])->toEndWith('/login')
-        ->and($trial['expires_at'])->not->toBeNull();
+        ->and($trial['expires_at'])->not->toBeNull()
+        // Nobody has signed in yet, whatever the demo's own history says.
+        ->and($trial['last_login_at'])->toBeNull();
 
     $academyId = $trial['academy_id'];
     $this->enterAcademyAsSuperAdmin($academyId);

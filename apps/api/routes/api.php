@@ -20,11 +20,13 @@ use App\Http\Controllers\Admin\AcademyAutomationController;
 use App\Http\Controllers\Admin\AcademyController;
 use App\Http\Controllers\Admin\AcademyLogoController;
 use App\Http\Controllers\Admin\AcademySubscriptionController;
+use App\Http\Controllers\Admin\ClientActivityController;
 use App\Http\Controllers\Admin\ClientController;
 use App\Http\Controllers\Admin\ClientDeletedController;
 use App\Http\Controllers\Admin\ClientDomainController;
 use App\Http\Controllers\Admin\ClientPaymentController;
 use App\Http\Controllers\Admin\ClientToolController;
+use App\Http\Controllers\Admin\CompanyController;
 use App\Http\Controllers\Admin\DashboardController;
 use App\Http\Controllers\Admin\DemoBookingController as AdminDemoBookingController;
 use App\Http\Controllers\Admin\DemoRequestController as AdminDemoRequestController;
@@ -746,14 +748,17 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     // moderation) — module subscriptions stay the client page's job. All gated by platform.manage.
     Route::get('/admin/lms/usage', [LmsOversightController::class, 'usage']);
     Route::get('/admin/lms/activity', [LmsOversightController::class, 'activity']);
+    Route::get('/admin/lms/links', [LmsOversightController::class, 'links']);
     Route::get('/admin/lms/academies/{id}', [LmsOversightController::class, 'academy']);
     Route::post('/admin/lms/academies/{id}/limits', [LmsOversightController::class, 'setLimits']);
+    Route::post('/admin/lms/academies/{id}/sales', [LmsOversightController::class, 'setSales']);
     Route::put('/admin/lms/academies/{id}/subdomain', [LmsOversightController::class, 'setSubdomain']);
     Route::post('/admin/lms/academies/{id}/courses/{courseId}/status', [LmsOversightController::class, 'setCourseStatus']);
     Route::post('/admin/lms/academies/{id}/learners/{learnerId}/status', [LmsOversightController::class, 'setLearnerStatus']);
 
     // Maintenance (Super Admin, platform.manage): the repair commands for ONE client, from its own
     // page — list what a tool would do, then apply it. See App\Support\ClientTools for what is offered.
+    Route::get('/admin/clients/{id}/activity', [ClientActivityController::class, 'index'])->whereUuid('id'); // what the platform did to it
     Route::get('/admin/clients/{id}/tools', [ClientToolController::class, 'index'])->whereUuid('id');
     Route::post('/admin/clients/{id}/tools/{tool}', [ClientToolController::class, 'run'])->whereUuid('id');
 
@@ -807,6 +812,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::get('/admin/demo-slots', [DemoSlotController::class, 'manage']);
     Route::post('/admin/demo-slots', [DemoSlotController::class, 'change']);
     Route::get('/admin/demo-bookings', [AdminDemoBookingController::class, 'index']);
+    Route::post('/admin/demo-bookings', [AdminDemoBookingController::class, 'store']);
     Route::post('/admin/demo-bookings/{id}/move', [AdminDemoBookingController::class, 'move'])->whereUuid('id');
     Route::post('/admin/demo-bookings/{id}/cancel', [AdminDemoBookingController::class, 'cancel'])->whereUuid('id');
     Route::put('/admin/demo-bookings/{id}/link', [AdminDemoBookingController::class, 'link'])->whereUuid('id');
@@ -861,6 +867,25 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::post('/admin/finance/deals/{id}/payments', [FinanceDealController::class, 'storePayment'])->whereUuid('id');
     Route::get('/admin/finance/payments', [FinancePaymentController::class, 'index']);
     Route::delete('/admin/finance/payments/{id}', [FinancePaymentController::class, 'destroy'])->whereUuid('id');
+
+    // The company itself (Super Admin, platform.manage): our own people and salaries, what we spend and
+    // what each client costs to run, tasks written by hand, what was put off or handed over, and the
+    // how-to notes. One read; every write answers with it. See App\Services\CompanyDesk.
+    Route::get('/admin/company', [CompanyController::class, 'show']);
+    Route::get('/admin/company/rates', [ExchangeRateController::class, 'platform']);
+    Route::post('/admin/company/members', [CompanyController::class, 'storeMember']);
+    Route::patch('/admin/company/members/{id}', [CompanyController::class, 'updateMember'])->whereUuid('id');
+    Route::post('/admin/company/members/{id}/salaries', [CompanyController::class, 'paySalary'])->whereUuid('id');
+    Route::delete('/admin/company/salaries/{id}', [CompanyController::class, 'unpaySalary'])->whereUuid('id');
+    Route::post('/admin/company/expenses', [CompanyController::class, 'storeExpense']);
+    Route::post('/admin/company/expenses/{id}/remove', [CompanyController::class, 'removeExpense'])->whereUuid('id');
+    Route::put('/admin/company/client-costs/{id}', [CompanyController::class, 'setClientCost'])->whereUuid('id');
+    Route::post('/admin/company/tasks', [CompanyController::class, 'storeTask']);
+    Route::patch('/admin/company/tasks/{id}', [CompanyController::class, 'updateTask'])->whereUuid('id');
+    Route::put('/admin/company/marks', [CompanyController::class, 'mark']);
+    Route::post('/admin/company/guides', [CompanyController::class, 'storeGuide']);
+    Route::put('/admin/company/guides/{id}', [CompanyController::class, 'updateGuide'])->whereUuid('id');
+    Route::delete('/admin/company/guides/{id}', [CompanyController::class, 'destroyGuide'])->whereUuid('id');
 
     // Role ⇄ capability editor (Super Admin, platform.manage). Rewrites the role_permissions
     // catalog; a SUPER_ADMIN lockout guard + full before/after audit protect the blast radius.

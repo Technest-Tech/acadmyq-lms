@@ -21,10 +21,12 @@ use App\Jobs\PurgeExpiredRecordingsJob;
 use App\Jobs\RollSessionWindowJob;
 use App\Jobs\SendSubstituteWeeklyStatementsJob;
 use App\Services\Whatsapp\GatewayAdminClient;
+use Aws\Exception\AwsException;
 use Cron\CronExpression;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 /**
@@ -104,6 +106,7 @@ final class SystemHealth
             'tasks' => $tasks,
             'failed_jobs' => $this->failedJobs(),
             'gateway' => $gateway,
+            'storage' => $this->storage(),
             'checked_at' => now()->utc()->toIso8601String(),
         ];
     }
@@ -282,6 +285,43 @@ final class SystemHealth
             'up' => (bool) ($health['up'] ?? false),
             'sessions' => $health['sessions'] ?? null,
         ];
+    }
+
+    /**
+     * The media store: whether it answers. On this server's own disk that is a folder that can be written;
+     * a remote one is asked about a file that need not exist, at most once a minute. `ok` is null when it
+     * answered without letting us look, which says it is up and nothing about our key.
+     *
+     * @return array{kind: string, ok: ?bool}
+     */
+    private function storage(): array
+    {
+        $disk = LmsMedia::disk();
+        if (! LmsMedia::presignEnabled()) {
+            $root = (string) config("filesystems.disks.{$disk}.root");
+
+            return ['kind' => 'local', 'ok' => is_dir($root) && is_writable($root)];
+        }
+
+        // Kept as a word: a cached null reads as nothing cached.
+        $answer = Cache::remember('system_health.storage', 60, function () use ($disk): string {
+            try {
+                Storage::build([
+                    ...(array) config("filesystems.disks.{$disk}"),
+                    'throw' => true,
+                    'http' => ['connect_timeout' => 3, 'timeout' => 5],
+                    'retries' => 0,
+                ])->fileExists('system-health-probe');
+
+                return 'up';
+            } catch (Throwable $e) {
+                $cause = $e->getPrevious();
+
+                return $cause instanceof AwsException && $cause->getStatusCode() === 403 ? 'closed' : 'down';
+            }
+        });
+
+        return ['kind' => 'remote', 'ok' => $answer === 'closed' ? null : $answer === 'up'];
     }
 
     /**

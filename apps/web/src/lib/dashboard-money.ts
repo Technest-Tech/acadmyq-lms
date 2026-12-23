@@ -49,8 +49,11 @@ interface RatesPayload {
 }
 
 /** GET /api/dashboard/exchange-rates — today's rates, null when the source is unreachable. */
-export async function getDashboardRates(): Promise<FxTable | null> {
-  const r = await apiFetch<RatesPayload>("/api/dashboard/exchange-rates");
+export const getDashboardRates = (): Promise<FxTable | null> => ratesAt("/api/dashboard/exchange-rates");
+
+/** Today's rates from one of the server's rate lists (each is open to whoever may read that page's money). */
+export async function ratesAt(path: string): Promise<FxTable | null> {
+  const r = await apiFetch<RatesPayload>(path);
   if (!r.available || r.rates.length === 0) return null;
   const toHome: Record<string, number> = {};
   for (const rate of r.rates) toHome[rate.currency.toUpperCase()] = rate.to_home;

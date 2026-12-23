@@ -7,7 +7,7 @@ import {
   useEffect,
   useState,
 } from "react";
-import { rememberedLook, WORKSPACE_KEY } from "@/lib/branding";
+import { LIGHT_LOOKS, rememberedLook, WORKSPACE_KEY } from "@/lib/branding";
 
 export type Theme = "light" | "dark" | "system";
 
@@ -20,8 +20,9 @@ interface ThemeValue {
   resolved: "light" | "dark";
   setTheme: (theme: Theme) => void;
   /**
-   * What someone who never picked a theme gets. The school app follows the device; the studio was
-   * designed light, so it opens light until its trainer chooses otherwise. Never overrides a choice.
+   * What someone who never picked a theme gets. The school app follows the device; the studio and the
+   * platform panel were designed light, so they open light until the person chooses otherwise. Never
+   * overrides a choice.
    */
   setDefaultTheme: (theme: DefaultTheme) => void;
 }
@@ -53,9 +54,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     if (typeof window === "undefined") return null;
     return readStoredTheme();
   });
-  // Same answer as the inline script's: the last workspace on this device was the studio, or not.
+  // Same answer as the inline script's: the last workspace on this device was designed light, or not.
   const [fallback, setDefaultTheme] = useState<DefaultTheme>(() =>
-    typeof window !== "undefined" && rememberedLook() === "studio" ? "light" : "system",
+    typeof window !== "undefined" && LIGHT_LOOKS.includes(rememberedLook()) ? "light" : "system",
   );
   const theme: Theme = chosen ?? fallback;
 
@@ -124,7 +125,7 @@ export const THEME_INIT_SCRIPT = `
 (function () {
   try {
     var saved = localStorage.getItem('${THEME_STORAGE_KEY}');
-    var light = saved === null && localStorage.getItem('${WORKSPACE_KEY}') === 'studio';
+    var light = saved === null && ${JSON.stringify(LIGHT_LOOKS)}.indexOf(localStorage.getItem('${WORKSPACE_KEY}')) !== -1;
     var dark = saved === 'dark' ||
       ((saved === 'system' || saved === null) && !light &&
         window.matchMedia('(prefers-color-scheme: dark)').matches);

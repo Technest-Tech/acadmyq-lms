@@ -151,6 +151,18 @@ it('tells the client page and the hub whether the client is using the system', f
         ->and((string) $row['last_login_at'])->toStartWith('2026-11-01');
 });
 
+it('says in the clients list which client is a Quran academy and which is a centre', function () {
+    Sanctum::actingAs($this->admin);
+    $quran = $this->postJson('/api/admin/academies', usageCreatePayload($this->quranType, 'quran-kind@t.test'))
+        ->assertCreated()->json('academyId');
+    $centre = $this->postJson('/api/admin/academies', usageCreatePayload($this->centreType, 'centre-kind@t.test'))
+        ->assertCreated()->json('academyId');
+
+    $profiles = collect($this->getJson('/api/admin/clients')->assertOk()->json('clients'))->pluck('profile', 'id');
+    expect($profiles[$quran])->toBe(AcademyProfile::QURAN)
+        ->and($profiles[$centre])->toBe(AcademyProfile::CENTRE);
+});
+
 it('counts only the people a limit counts, and sends the limits with the module', function () {
     $academy = $this->createAcademy(typeId: $this->quranType);
     $this->createStudent($academy);

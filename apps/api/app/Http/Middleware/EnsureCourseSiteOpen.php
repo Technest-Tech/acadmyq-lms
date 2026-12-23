@@ -34,7 +34,8 @@ use Symfony\Component\HttpFoundation\Response;
  * paid the trainer. {@see SiteStanding} decides OPEN, LAPSED or CLOSED; only CLOSED is the 404. A
  * LAPSED site keeps serving what learners own and refuses anything new, and this guard leaves that
  * answer on the request for the controllers and the sale rule to read. A deliberate Super Admin
- * suspension, a deleted client and a client without the course platform are CLOSED, as before.
+ * suspension, a deleted client and a client without the course platform are CLOSED, as before. The
+ * office can also stop new sales on a live site (`setSalesPaused`): visitors then meet a LAPSED one.
  *
  * Deliberately NOT applied to `GET /api/site`. That endpoint decides which product answers on a
  * host and paints a management client's branded sign-in; a suspended school's staff must still
@@ -52,7 +53,7 @@ final class EnsureCourseSiteOpen
 
         // Read under the context ResolveAcademyContext just set: academies_select is
         // `id = app.current_academy_id()`, so this can only ever describe the host's own academy.
-        $standing = SiteStanding::of($academyId);
+        $standing = SiteStanding::forVisitors($academyId);
         if ($standing === SiteStanding::CLOSED) {
             abort(404, 'Unknown course site.');
         }

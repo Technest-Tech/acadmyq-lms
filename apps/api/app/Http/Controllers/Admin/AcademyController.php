@@ -40,6 +40,9 @@ use Throwable;
  */
 final class AcademyController extends Controller
 {
+    /** An owner's phone as it is typed: digits, spaces and the usual marks, with or without the +. */
+    private const PHONE_RULES = ['string', 'max:32', 'regex:/^\+?[0-9 ()-]{6,32}$/'];
+
     /** GET /api/admin/academies — platform-wide list via the audited function (§7). */
     public function index(): JsonResponse
     {
@@ -412,21 +415,23 @@ final class AcademyController extends Controller
             ->where('ur.academy_id', $id)
             ->where('ur.role', 'ACADEMY_OWNER')
             ->orderBy('u.created_at')
-            ->first(['u.id', 'u.full_name', 'u.email', 'u.is_active']));
+            ->first(['u.id', 'u.full_name', 'u.email', 'u.phone', 'u.is_active']));
 
         return response()->json([
             'owner' => $owner === null ? null : [
                 'id' => $owner->id,
                 'full_name' => $owner->full_name,
                 'email' => $owner->email,
+                'phone' => $owner->phone,
                 'is_active' => (bool) $owner->is_active,
             ],
         ]);
     }
 
     /**
-     * PATCH /api/admin/academies/{id}/owner — manage the current owner's login: change the email
-     * and/or reset the password directly (no set-password email). At least one field is required.
+     * PATCH /api/admin/academies/{id}/owner — manage the current owner: their name and phone, and
+     * their login (change the email and/or reset the password directly, no set-password email).
+     * At least one field is required. An empty phone clears it.
      * Gated by user.invite + role.assign (the same authority that provisions an owner).
      */
     public function updateOwner(Request $request, string $id): JsonResponse
@@ -438,12 +443,14 @@ final class AcademyController extends Controller
         }
 
         $data = $request->validate([
+            'full_name' => ['sometimes', 'string', 'max:255'],
+            'phone' => ['sometimes', 'nullable', ...self::PHONE_RULES],
             'email' => ['sometimes', 'email', 'max:255'],
             'password' => ['sometimes', 'string', 'min:8', 'max:255'],
         ]);
-        if (! array_key_exists('email', $data) && ! array_key_exists('password', $data)) {
+        if ($data === []) {
             throw ValidationException::withMessages([
-                'email' => ['Provide a new email or password to update.'],
+                'email' => ['Provide something to update: a name, phone, email or password.'],
             ]);
         }
         $ctx = app(AuthContext::class);
@@ -461,6 +468,14 @@ final class AcademyController extends Controller
 
         $update = [];
         $changed = [];
+        if (array_key_exists('full_name', $data)) {
+            $update['full_name'] = trim((string) $data['full_name']);
+            $changed[] = 'full_name';
+        }
+        if (array_key_exists('phone', $data)) {
+            $update['phone'] = trim((string) $data['phone']) ?: null;
+            $changed[] = 'phone';
+        }
         if (array_key_exists('email', $data)) {
             $update['email'] = strtolower((string) $data['email']);
             $changed[] = 'email';
@@ -777,7 +792,7 @@ final class AcademyController extends Controller
             $rules['email'] = ['required', 'email', 'max:255'];
             $rules['password'] = ['required', 'string', 'min:8', 'max:255'];
             $rules['owner_name'] = ['nullable', 'string', 'max:255'];
-            $rules['owner_phone'] = ['nullable', 'string', 'max:32', 'regex:/^\+?[0-9 ()-]{6,32}$/'];
+            $rules['owner_phone'] = ['nullable', ...self::PHONE_RULES];
             // A trial's own length; without it the platform default (Settings) applies.
             $rules['trial_days'] = ['nullable', 'integer', 'min:1', 'max:365'];
             // Opt-in features of the management module switched on from day one.

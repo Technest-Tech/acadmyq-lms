@@ -27,9 +27,9 @@ final class ClientTrash
 {
     public function __construct(private readonly PlatformAccounts $accounts) {}
 
-    public function delete(string $academyId, AuthContext $actor): void
+    public function delete(string $academyId, AuthContext $actor, ?string $reason = null): void
     {
-        Tenancy::withContext($this->inside($academyId, $actor), function () use ($academyId, $actor): void {
+        Tenancy::withContext($this->inside($academyId, $actor), function () use ($academyId, $actor, $reason): void {
             $before = DB::table('academies')->where('id', $academyId)->value('status');
 
             // now() is the database's clock, not a bound PHP timestamp (timestamptz).
@@ -43,7 +43,7 @@ final class ClientTrash
             $contracts = $this->accounts->holdForDeleted($academyId);
 
             Audit::log('client.trashed', 'academy', $academyId, $academyId, $actor->userId, 'SUPER_ADMIN',
-                after: ['deleted' => true, 'contracts' => $contracts],
+                after: ['deleted' => true, 'contracts' => $contracts, 'reason' => $reason],
                 before: ['status' => $before]);
         });
     }

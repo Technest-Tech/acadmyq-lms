@@ -19,6 +19,7 @@ import {
   type Session,
 } from "@/lib/api";
 import { rememberWorkspace } from "@/lib/branding";
+import { isPlatformAccount } from "@/components/platform/account";
 import { isStudioAccount } from "@/components/studio/account";
 import { setLatinDigits } from "@/lib/numerals";
 
@@ -29,6 +30,8 @@ interface AuthValue {
   can: (permission: string) => boolean;
   refresh: () => Promise<void>;
   signOut: () => Promise<void>;
+  /** They pressed "sign out" themselves: the next sign-in here starts at home, not on their page. */
+  signedOut?: boolean;
   changeLocale: (locale: "ar" | "en") => Promise<void>;
   exitAcademy: () => Promise<void>;
 }
@@ -71,14 +74,15 @@ async function readSession(): Promise<Session> {
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [signedOut, setSignedOut] = useState(false);
   const router = useRouter();
 
   const refresh = useCallback(async () => {
     try {
       const me = await readSession();
       // Before the session lands, so the first number the shell renders is already in its digits.
-      // The course studio writes 0-9 too, as its design does (components/studio).
-      setLatinDigits(me.academy?.profile === "CENTRE" || isStudioAccount(me));
+      // The course studio and the platform's own panel write 0-9 too, as their designs do.
+      setLatinDigits(me.academy?.profile === "CENTRE" || isStudioAccount(me) || isPlatformAccount(me));
       // And the clock every lesson time is read on, before any screen formats one.
       setAcademyClock(me.academy?.timezone, me.serverTime);
       setSession(me);
@@ -113,6 +117,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // logging out is best-effort; clear local state regardless
     }
+    setSignedOut(true);
     setSession(null);
     router.replace("/login");
   }, [router]);
@@ -125,12 +130,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Leaving an academy is a context switch, not a re-read: re-reading the session left the admin on
   // the academy page they were on (/students, /invoices…), now rendered for the platform — its
   // requests refused, its numbers stale, the academy's look still on the page. A full load onto the
-  // client they came from starts the platform clean. The platform wears the modern look, so it is
+  // client they came from starts the platform clean. The platform wears its own look, so it is
   // remembered first and the page does not flash the academy's palette on the way.
   const academyId = session?.academyId ?? null;
   const exitAcademy = useCallback(async () => {
     await apiExitAcademy();
-    rememberWorkspace("modern");
+    rememberWorkspace("platform");
     window.location.assign(academyId !== null ? `/admin/clients/${academyId}` : "/admin");
   }, [academyId]);
 
@@ -142,6 +147,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         can,
         refresh,
         signOut,
+        signedOut,
         changeLocale,
         exitAcademy,
       }}

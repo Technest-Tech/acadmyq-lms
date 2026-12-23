@@ -1,10 +1,6 @@
-import { HelpVideosScreen } from "./screen";
+import { redirect } from "next/navigation";
 
-/**
- * Super Admin → help videos: attach a recording (an upload, or a YouTube / Vimeo link) to each
- * place the in-app help can play one. Platform scoped (`platform.manage`); the `help_videos` RLS
- * policy re-asserts SUPER_ADMIN on every write.
- */
+/** The recordings behind the clients' help are part of the help centre now. */
 export default function AdminHelpVideosPage() {
-  return <HelpVideosScreen />;
+  redirect("/admin/support?tab=help");
 }
