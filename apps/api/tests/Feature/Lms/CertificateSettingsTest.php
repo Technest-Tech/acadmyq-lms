@@ -41,7 +41,7 @@ function finishCourse(array $pick = [], string $email = 'sara@example.com'): arr
     return $auth;
 }
 
-function certificateOf(array $auth)
+function learnerCertificate(array $auth)
 {
     return test()->asLearner($auth)->getJson('/api/learn/courses/'.test()->slug.'/certificate');
 }
@@ -64,7 +64,7 @@ it('keeps today\'s certificate, word for word, for a site that never chose', fun
     $auth = finishCourse();
     $site = DB::table('academies')->where('id', $this->academy)->value('name');
 
-    $cert = certificateOf($auth)->assertOk();
+    $cert = learnerCertificate($auth)->assertOk();
     expect($cert->json('design'))->toBe(2)
         ->and($cert->json('logo_url'))->toBeNull()
         ->and($cert->json('signature_urls'))->toBe([null, null])
@@ -117,7 +117,7 @@ it('prints what the trainer chose, on the learner\'s certificate', function () {
 
     $this->asTrainer()->putJson('/api/courses/site', ['brand' => ['logo_url' => 'https://cdn.test/logo.png']])->assertOk();
 
-    $cert = certificateOf(finishCourse())->assertOk();
+    $cert = learnerCertificate(finishCourse())->assertOk();
     expect($cert->json('design'))->toBe(6)
         ->and($cert->json('logo_url'))->toBe('https://cdn.test/logo.png')
         ->and($cert->json('signature_urls.0'))->toBeString()
@@ -155,7 +155,7 @@ it('offers a course every design, and the management system only its own nine', 
         saveCertificate(['design' => $design])->assertOk()->assertJsonPath('site.design', $design);
     }
     saveCertificate(['design' => 16])->assertStatus(422);
-    expect(certificateOf(finishCourse())->json('design'))->toBe(15);
+    expect(learnerCertificate(finishCourse())->json('design'))->toBe(15);
 });
 
 it('refuses a design, a colour or a picture that is not one', function () {
@@ -184,13 +184,13 @@ it('lets one course differ from the site, and go back to it', function () {
     saveCertificate(['design' => 7])->assertOk();
 
     $auth = finishCourse();
-    expect(certificateOf($auth)->json('design'))->toBe(6)
-        ->and(certificateOf($auth)->json('content.titleAr'))->toBe('شهادة الفيزياء');
+    expect(learnerCertificate($auth)->json('design'))->toBe(6)
+        ->and(learnerCertificate($auth)->json('content.titleAr'))->toBe('شهادة الفيزياء');
 
     saveCertificate(['mode' => 'SITE'], $this->courseId)->assertOk()
         ->assertJsonPath('courses.0.mode', 'SITE')
         ->assertJsonPath('courses.0.settings', null);
-    expect(certificateOf(finishCourse(email: 'omar@example.com'))->json('design'))->toBe(7);
+    expect(learnerCertificate(finishCourse(email: 'omar@example.com'))->json('design'))->toBe(7);
 });
 
 it('issues nothing for a course whose certificate is off, and promises nothing', function () {
@@ -199,7 +199,7 @@ it('issues nothing for a course whose certificate is off, and promises nothing',
     $auth = $this->joinAs();
     $result = $this->sit($auth, $this::RIGHT)->assertOk();
     expect($result->json('certificate'))->toBeNull();
-    certificateOf($auth)->assertStatus(404)->assertJsonPath('code', 'certificate_not_offered');
+    learnerCertificate($auth)->assertStatus(404)->assertJsonPath('code', 'certificate_not_offered');
 
     $this->asLearner($auth)->getJson("/api/learn/courses/{$this->slug}")->assertOk()->assertJsonPath('course.certificate', false);
     $this->asLearner($auth)->getJson('/api/learn/site')->assertOk()->assertJsonPath('commerce.certificates', false);
@@ -209,14 +209,14 @@ it('issues nothing for a course whose certificate is off, and promises nothing',
     // On again: a learner who had finished has it the next time they ask.
     saveCertificate(['mode' => 'SITE'], $this->courseId)->assertOk();
     $this->asLearner($auth)->getJson('/api/learn/site')->assertOk()->assertJsonPath('commerce.certificates', true);
-    certificateOf($auth)->assertOk()->assertJsonPath('course_title', 'Physics');
+    learnerCertificate($auth)->assertOk()->assertJsonPath('course_title', 'Physics');
 });
 
 it('leaves the certificates already given alone when they are switched off', function () {
     $auth = finishCourse();
     saveCertificate(['enabled' => false])->assertOk();
 
-    certificateOf($auth)->assertOk();
+    learnerCertificate($auth)->assertOk();
     $this->asLearner($auth)->getJson("/api/learn/courses/{$this->slug}/content")->assertOk()
         ->assertJsonPath('certificate.offered', false);
     expect($this->asLearner($auth)->getJson("/api/learn/courses/{$this->slug}/content")->json('certificate.serial'))->toBeString();
@@ -233,7 +233,7 @@ it('waits for the quiz average the trainer asked for', function () {
     $auth = $this->joinAs();
     // One of two right: 50 percent, which passes the quiz and finishes the course.
     expect($this->sit($auth, $this::HALF)->assertOk()->json('certificate'))->toBeNull();
-    certificateOf($auth)->assertStatus(404)
+    learnerCertificate($auth)->assertStatus(404)
         ->assertJsonPath('code', 'certificate_average_low')
         ->assertJsonPath('needed', 80)
         ->assertJsonPath('average', 50);
@@ -243,7 +243,7 @@ it('waits for the quiz average the trainer asked for', function () {
 
     // A better try counts, whatever came before it.
     expect($this->sit($auth, $this::RIGHT)->assertOk()->json('certificate.serial'))->toBeString();
-    certificateOf($auth)->assertOk();
+    learnerCertificate($auth)->assertOk();
 });
 
 it('asks for no average of a course without quizzes', function () {

@@ -1,10 +1,672 @@
 # النصوص العربية الجديدة، للمراجعة
 
-لقطة يوم ٢٢ ديسمبر ٢٠٢٦. كل نص عربي أُضيف أو تغيّر على هذا الفرع: 16 رسالة بريد، و830 نصاً في الواجهة، ثم 191 نصاً و4 رسائل مع الخصائص الأربع (أول قسم). النصوص المنقولة كما هي من شاشة قديمة (170) ليست هنا.
+لقطة يوم ٢٣ ديسمبر ٢٠٢٦. كل نص عربي أُضيف أو تغيّر على هذا الفرع: 16 رسالة بريد، و830 نصاً في الواجهة، ثم 191 نصاً و4 رسائل مع الخصائص الأربع، ثم 611 نصاً ورسالتان مع الاختبارات والشهادات (أول قسم). النصوص المنقولة كما هي من شاشة قديمة (170) ليست هنا.
 
 الملف للقراءة فقط. التصحيح يُكتب في `apps/web/messages/ar.json` (ومقابله في `en.json`)، والرسائل في `apps/api/app/Support/Lms/LmsMailCopy.php`، ثم يُحذف هذا الملف. النص بين قوسين معقوفين مثل `{count}`، أو بعد نقطتين مثل `:site`، متغير يملؤه النظام.
 
 **سؤال واحد قبل القراءة** — الواجهة تخلط بين «دورة» (الأغلب) و«كورس» (نحو ٤٤ نصاً، منها زر الشراء وصفحات الطلب). أيهما نعتمد؟
+
+## جديد: الاختبارات والشهادات V1-11 (611 نصاً ورسالتان)
+
+### الرسائل (2)
+
+| الرسالة | العنوان | النص | الزر | القناة |
+|---|---|---|---|---|
+| `quiz_graded` | ظهرت درجتك في «:item» | **تم تصحيح إجاباتك** أهلاً :name، صُحّحت إجاباتك في «:item». افتح الصفحة لتقرأ ما كُتب لك عليها. | شاهد التصحيح | بريد وواتساب |
+| `owner_paper_waiting` | إجابات تنتظر تصحيحك: :item | **عندك إجابات تحتاج تصحيحاً** سلّم :name «:item»، وفيه إجابات لا يصححها غيرك. تظهر له النتيجة بعد أن تضع الدرجات. / تصلك رسالة واحدة في اليوم لكل اختبار، والقائمة كاملة في صفحة الاختبارات. | ابدأ التصحيح | بريد |
+
+النص المطبوع على الشهادة لمن لم يكتب نصه: «شهادة إتمام»، «تُمنح هذه الشهادة الموثّقة بكل فخر إلى»، «تقديرًا لإتمام دورة «{course}» بنجاح وإظهار التزام متميّز بالتعلّم.»، «الإدارة الأكاديمية» (هي نفسها المطبوعة من قبل، ومكانها الآن `CertificateSettings`).
+
+### موقع الطالب: الاختبارات والواجبات (107)
+
+| النص | المفتاح |
+|---|---|
+| سُلِّمت هذه المحاولة من قبل، ربما من جهاز آخر. هذه نتيجتك الآن. | `learn.errors.quizAttemptClosed` |
+| يكتمل هذا الدرس عند النجاح في الاختبار. | `learn.errors.quizNotPassed` |
+| لا تظهر إجابات هذا الاختبار الآن. | `learn.errors.quizAnswersHidden` |
+| انتهى وقت هذه المحاولة، وسُلِّمت إجاباتك المحفوظة. | `learn.errors.quizTimeOver` |
+| لم يُفتح هذا الاختبار بعد. | `learn.errors.quizNotOpenYet` |
+| أُغلق هذا الاختبار، ولا يمكن بدء محاولة جديدة. | `learn.errors.quizClosed` |
+| لم يحن موعد محاولتك التالية بعد. | `learn.errors.quizWait` |
+| محاولتك السابقة ما زالت بانتظار التصحيح. تستطيع المحاولة من جديد بعد ظهور درجتها. | `learn.errors.quizInGrading` |
+| الملف أكبر من {max} ميغابايت. اختر ملفًا أصغر. | `learn.errors.quizFileTooLarge` |
+| لم يصل الملف. تحقّق من الاتصال ثم أعد المحاولة. | `learn.errors.quizFileFailed` |
+| هذا السؤال لا يقبل هذا النوع من الملفات. | `learn.errors.quizFileType` |
+| بلغت العدد المسموح من الملفات لهذا السؤال. احذف ملفًا لتضيف غيره. | `learn.errors.quizFilesFull` |
+| لا يستقبل الموقع ملفات الآن. تواصل مع المدرّب، وإجاباتك الأخرى محفوظة. | `learn.errors.quizFileNoRoom` |
+| أنهيت كل الدروس. الشهادة تحتاج متوسط {needed}% في الاختبارات، ومتوسطك الآن {average}%. أعِد أي اختبار لترفعه، وتُحسب لك أفضل نتيجة. | `learn.player.certificateAverage` |
+| ابدأ الاختبار | `learn.quiz.start` |
+| تُحفظ إجاباتك أثناء الحل، ويمكنك التوقف ثم الإكمال من أي جهاز. | `learn.quiz.startHint` |
+| {count, plural, one {سؤال واحد} two {سؤالان} few {# أسئلة} many {# سؤالًا} other {# سؤال}} | `learn.quiz.questions` |
+| لم تُضَف أسئلة هذا الاختبار بعد. | `learn.quiz.empty` |
+| أفضل درجة لك {score}%، والنجاح من {mark}%. تواصل مع المدرّب إذا احتجت محاولة أخرى. | `learn.quiz.usedUp` |
+| هذا الاختبار مفتوح من قبل. إجاباتك السابقة محفوظة كما تركتها. | `learn.quiz.resumed` |
+| راجع إجاباتك | `learn.quiz.review.open` |
+| محاولاتك | `learn.quiz.review.mine` |
+| المحاولة {n} | `learn.quiz.review.attempt` |
+| ناجح | `learn.quiz.review.passed` |
+| لم تنجح | `learn.quiz.review.notPassed` |
+| الورقة غير محفوظة | `learn.quiz.review.noPaper` |
+| رجوع | `learn.quiz.review.back` |
+| إجاباتك في هذا الاختبار | `learn.quiz.review.title` |
+| {right} صحيحة من {total} | `learn.quiz.review.rightOf` |
+| إجابة صحيحة | `learn.quiz.review.right` |
+| إجابة خاطئة | `learn.quiz.review.wrong` |
+| النقاط: {earned} من {points} | `learn.quiz.review.points` |
+| لم تُجب عن هذا السؤال | `learn.quiz.review.unanswered` |
+| إجابتك صحيحة | `learn.quiz.review.chosenRight` |
+| إجابتك | `learn.quiz.review.chosenWrong` |
+| الإجابة الصحيحة | `learn.quiz.review.correct` |
+| الشرح | `learn.quiz.review.explanation` |
+| راجع إجاباتك في المحاولة {n} | `learn.quiz.review.openNamed` |
+| انتهى الوقت | `learn.quiz.review.timedOut` |
+| إجابتك: | `learn.quiz.review.yours` |
+| الصحيح: | `learn.quiz.review.rightIs` |
+| (بفارق {n} على الأكثر) | `learn.quiz.review.margin` |
+| تركته فارغًا | `learn.quiz.review.leftEmpty` |
+| الموضع {n} | `learn.quiz.review.place` |
+| بانتظار التصحيح | `learn.quiz.review.waiting` |
+| نلت جزءًا من نقاط هذا السؤال | `learn.quiz.review.partly` |
+| ملاحظة المدرّب | `learn.quiz.review.comment` |
+| تظهر هنا الأسئلة التي صحّحها المدرّب بنفسه. بقية الإجابات غير معروضة. | `learn.quiz.review.handMarkedOnly` |
+| {count, plural, one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}} | `learn.quiz.duration` |
+| يُفتح الاختبار في {date} | `learn.quiz.opensAt` |
+| يُغلق في {date} | `learn.quiz.closesAt` |
+| أُغلق الاختبار في {date} | `learn.quiz.closedAt` |
+| يمكنك المحاولة من جديد في {date}. | `learn.quiz.retryAt` |
+| أفضل درجة لك {score}%، والنجاح من {mark}%. | `learn.quiz.bestSoFar` |
+| يبدأ العدّ حين تضغط الزر، ولا يتوقف إن أغلقت الصفحة. تُحفظ إجاباتك أثناء الحل، وتُسلَّم كما هي عند انتهاء الوقت. | `learn.quiz.startHintTimed` |
+| السؤال التالي | `learn.quiz.next` |
+| السؤال السابق | `learn.quiz.previous` |
+| السؤال {n} من {total}.  | `learn.quiz.questionOf` |
+| {count, plural, one {لم تُجب عن السؤال {list}. هل تسلّم إجاباتك كما هي؟} two {لم تُجب عن السؤالين {list}. هل تسلّم إجاباتك كما هي؟} other {لم تُجب عن الأسئلة {list}. هل تسلّم إجاباتك كما هي؟}} | `learn.quiz.blank` |
+| نعم، أرسلها | `learn.quiz.submitAnyway` |
+| الرجوع إلى ما تركته | `learn.quiz.backToBlank` |
+| عرض النتيجة | `learn.quiz.seeResult` |
+| خريطة الأسئلة | `learn.quiz.map.label` |
+| أجبت عن {done} من {total} | `learn.quiz.map.answered` |
+| السؤال {n}، لم تُجب عنه | `learn.quiz.map.empty` |
+| السؤال {n}، أجبت عنه | `learn.quiz.map.done` |
+| الوقت المتبقي للاختبار | `learn.quiz.timer.label` |
+| الوقت المتبقي | `learn.quiz.timer.left` |
+| {count, plural, one {بقيت دقيقة واحدة} two {بقيت دقيقتان} few {بقيت # دقائق} many {بقيت # دقيقة} other {بقيت # دقيقة}} | `learn.quiz.timer.near` |
+| انتهى الوقت وسُلِّمت إجاباتك. | `learn.quiz.timer.ended` |
+| ملف السؤال | `learn.quiz.media.question` |
+| صورة الإجابة {n} | `learn.quiz.media.option` |
+| إجابتك | `learn.quiz.answer.label` |
+| اكتب إجابتك | `learn.quiz.answer.text` |
+| اكتب الرقم | `learn.quiz.answer.number` |
+| الفراغ {n} | `learn.quiz.answer.blank` |
+| أكمل الفراغات | `learn.quiz.answer.blanksTitle` |
+| اختر ما يناسبه | `learn.quiz.answer.match` |
+| اختر لكل طرف ما يناسبه. | `learn.quiz.answer.matchHint` |
+| رتّبها بالأسهم من الأول إلى الأخير. | `learn.quiz.answer.orderHint` |
+| تحريك «{item}» لأعلى | `learn.quiz.answer.up` |
+| تحريك «{item}» لأسفل | `learn.quiz.answer.down` |
+| سُلِّمت إجاباتك وتنتظر التصحيح | `learn.quiz.waiting.title` |
+| يصحّحها المدرّب بنفسه، وتصلك رسالة على بريدك عند ظهور درجتك. | `learn.quiz.waiting.text` |
+| محاولتك الأخيرة ما زالت بانتظار التصحيح. | `learn.quiz.waiting.last` |
+| اختر ملفًا | `learn.quiz.files.add` |
+| أضف ملفًا آخر | `learn.quiz.files.addAnother` |
+| {kinds}، حتى {max} ميغابايت للملف. | `learn.quiz.files.hint` |
+| {count, plural, two {تستطيع إضافة ملفين.} few {تستطيع إضافة {shown} ملفات.} other {تستطيع إضافة {shown} ملف.}} | `learn.quiz.files.upTo` |
+| صورة | `learn.quiz.files.kinds.IMAGE` |
+| ملف PDF | `learn.quiz.files.kinds.PDF` |
+| تسجيل صوتي | `learn.quiz.files.kinds.AUDIO` |
+| جارٍ رفع {name} | `learn.quiz.files.sending` |
+| حذف {name} | `learn.quiz.files.remove` |
+| فتح | `learn.quiz.files.open` |
+| فتح {name} | `learn.quiz.files.openNamed` |
+| إعادة المحاولة | `learn.quiz.files.again` |
+| تعذّر فتح الملف. | `learn.quiz.files.failed` |
+| ابدأ الواجب | `learn.quiz.assignment.start` |
+| تسليم الواجب | `learn.quiz.assignment.submit` |
+| لم تُضَف أسئلة هذا الواجب بعد. | `learn.quiz.assignment.empty` |
+| بدأت هذا الواجب من قبل. إجاباتك محفوظة كما تركتها. | `learn.quiz.assignment.resumed` |
+| تسليم مرة أخرى | `learn.quiz.assignment.retake` |
+| اجتزت هذا الواجب ({score}%). | `learn.quiz.assignment.alreadyPassed` |
+| يُفتح الواجب في {date} | `learn.quiz.assignment.opensAt` |
+| آخر موعد للتسليم {date} | `learn.quiz.assignment.closesAt` |
+| انتهى موعد التسليم في {date} | `learn.quiz.assignment.closedAt` |
+
+### موقع الطالب: الشهادة والتحقق منها (33)
+
+| النص | المفتاح |
+|---|---|
+| هذه الدورة لا تمنح شهادة. | `learn.certificate.none` |
+| تقدّمك في الدروس محفوظ، ويمكنك الرجوع إليها في أي وقت. | `learn.certificate.noneHint` |
+| شهادتك تحتاج متوسطًا أعلى في الاختبارات. | `learn.certificate.averageLow` |
+| متوسطك الآن {average}%، والشهادة تصدر من {needed}%. أعِد أي اختبار ما زالت لديك محاولات فيه، وتُحسب لك أفضل نتيجة. | `learn.certificate.averageLowHint` |
+| العودة إلى الدورة | `learn.certificate.backToCourse` |
+| شارك شهادتك | `learn.certificate.shareTitle` |
+| من يفتح رابط التحقق يتأكد أن الشهادة صحيحة، ولا يرى إلا اسمك واسم الدورة وتاريخ الإصدار. | `learn.certificate.shareHint` |
+| انسخ رابط التحقق | `learn.certificate.copyLink` |
+| نُسخ الرابط | `learn.certificate.linkCopied` |
+| أضفها إلى LinkedIn | `learn.certificate.linkedin` |
+| أُلغيت هذه الشهادة. | `learn.certificate.revoked` |
+| ألغاها صاحب الموقع. تواصل معه إن كنت ترى في ذلك خطأ. تقدّمك في الدروس محفوظ. | `learn.certificate.revokedHint` |
+| مكان متكامل لاكتساب مهارات عملية ومتابعة تقدّمك مع {name}. | `learn.footer.descriptionWithoutCertificates` |
+| ['تعلّم بالوتيرة التي تناسبك', 'شاهد من أي جهاز'] | `learn.defaults.badges` (تغيّر) |
+| تعلّم وطبّق | `learn.defaults.steps.lastWithoutCertificate.title` |
+| ادرس الدروس بالوتيرة التي تناسبك، وارجع إليها وقتما احتجت. | `learn.defaults.steps.lastWithoutCertificate.body` |
+| شهادة عند إتمام الدورة | `learn.defaults.certificateBadge` |
+| شهادة {name}: {course} | `learn.verify.cardTitle` |
+| شهادة صحيحة. افتح الرابط لترى بياناتها. | `learn.verify.cardHint` |
+| الشهادة صحيحة | `learn.verify.valid.title` |
+| صادرة عن «{name}». قارن هذه البيانات بالمطبوع على الشهادة. | `learn.verify.valid.hint` |
+| هذه الشهادة ملغاة | `learn.verify.revoked.title` |
+| صدرت عن «{name}» ثم أُلغيت، فلم تعد صالحة. | `learn.verify.revoked.hint` |
+| لا توجد شهادة بهذا الرقم | `learn.verify.unknown.title` |
+| لم يصدر عن «{name}» الرقم {serial}. راجعه كما هو مطبوع على الشهادة. | `learn.verify.unknown.hint` |
+| تعذّر التحقق الآن | `learn.verify.failed.title` |
+| تعذّر التحقق الآن. راجع اتصالك ثم حاول مرة أخرى. | `learn.verify.failed.hint` |
+| محاولات كثيرة من هذا الجهاز. انتظر دقيقة ثم حاول مرة أخرى. | `learn.verify.failed.busy` |
+| الاسم | `learn.verify.learner` |
+| الدورة | `learn.verify.course` |
+| تاريخ الإصدار | `learn.verify.issued` |
+| الرقم التسلسلي | `learn.verify.serial` |
+| دورات الموقع | `learn.verify.toCourses` |
+
+### الاستوديو: محرر الاختبار (127)
+
+| النص | المفتاح |
+|---|---|
+| اختيار من إجابات، أو إجابة يكتبها المتعلّم، أو توصيل وترتيب. تكتب أنت الإجابة الصحيحة، ويُصحَّح الاختبار تلقائيًا. | `studio.quizzes.builder.emptyHint` (تغيّر) |
+| إجابة قصيرة يكتبها | `studio.quizzes.builder.types.TEXT` |
+| رقم | `studio.quizzes.builder.types.NUMBER` |
+| أكمل الفراغ | `studio.quizzes.builder.types.BLANKS` |
+| توصيل | `studio.quizzes.builder.types.MATCH` |
+| ترتيب | `studio.quizzes.builder.types.ORDER` |
+| إجابة طويلة تصحّحها أنت | `studio.quizzes.builder.types.LONG` |
+| ملف يرفعه المتعلّم | `studio.quizzes.builder.types.FILE` |
+| اكتب نص كل إجابة أو أضف لها صورة، أو احذف الفارغة. | `studio.quizzes.builder.missing.optionText` (تغيّر) |
+| اكتب إجابة مقبولة واحدة على الأقل. | `studio.quizzes.builder.missing.accepted` |
+| اكتب الرقم الصحيح. | `studio.quizzes.builder.missing.value` |
+| اكتب الفارق المسموح رقمًا من صفر فأكثر، أو اتركه فارغًا. | `studio.quizzes.builder.missing.tolerance` |
+| اكتب طرفي كل زوج، على أن تختلف إجابتان على الأقل. | `studio.quizzes.builder.missing.pairs` |
+| اكتب كل عنصر أو احذف الفارغ، على أن يختلف عنصران على الأقل. | `studio.quizzes.builder.missing.items` |
+| ضع ___ مكان الفراغ في نص السؤال، من فراغ واحد إلى 10. | `studio.quizzes.builder.missing.noBlank` |
+| اكتب إجابة مقبولة واحدة على الأقل لكل فراغ. | `studio.quizzes.builder.missing.blanks` |
+| اختر نوعًا واحدًا على الأقل من الملفات. | `studio.quizzes.builder.missing.kinds` |
+| اكتب المدة بالدقائق رقمًا صحيحًا من 1 إلى 1440، أو اتركها فارغة. | `studio.quizzes.builder.settings.duration` |
+| اختر موعد إغلاق بعد موعد الفتح. | `studio.quizzes.builder.settings.window` |
+| {count, plural, one {سُلِّم هذا الاختبار مرة واحدة} two {سُلِّم هذا الاختبار مرتين} few {سُلِّم هذا الاختبار # مرات} many {سُلِّم هذا الاختبار # مرة} other {سُلِّم هذا الاختبار # مرة}}. تبقى الدرجات والإجابات كما هي، ويظهر التعديل لمن يبدأ الاختبار بعد الحفظ. | `studio.quizzes.builder.answered` (تغيّر) |
+| متى يرى المتعلّم الإجابات الصحيحة؟ | `studio.quizzes.builder.showAnswers.label` |
+| بعد أن ينجح أو تنتهي محاولاته | `studio.quizzes.builder.showAnswers.AFTER_DONE` |
+| بعد كل محاولة | `studio.quizzes.builder.showAnswers.AFTER_ATTEMPT` |
+| لا يراها أبدًا | `studio.quizzes.builder.showAnswers.NEVER` |
+| يفتح ورقته بعد التسليم ويرى ما أخطأ فيه وشرح كل سؤال. من لم ينجح ولم تنتهِ محاولاته لا يرى شيئًا. | `studio.quizzes.builder.showAnswers.hint.AFTER_DONE` |
+| يرى الإجابات قبل أن يعيد الاختبار. يناسب التدريب، لا الاختبار الذي تُبنى عليه شهادة. | `studio.quizzes.builder.showAnswers.hint.AFTER_ATTEMPT` |
+| يرى درجته فقط. | `studio.quizzes.builder.showAnswers.hint.NEVER` |
+| إضافة شرح للإجابة | `studio.quizzes.builder.explain` |
+| إضافة شرح لإجابة السؤال {n} | `studio.quizzes.builder.explainNamed` |
+| شرح الإجابة | `studio.quizzes.builder.explanation` |
+| يظهر للمتعلّم مع الإجابة الصحيحة. | `studio.quizzes.builder.explanationHint` |
+| الوقت والترتيب | `studio.quizzes.builder.time.title` |
+| مدة للحل، ومواعيد فتح وإغلاق، وخلط الأسئلة. | `studio.quizzes.builder.time.summary` |
+| {count, plural, one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}} | `studio.quizzes.builder.time.minutes` |
+| {count, plural, one {ساعة واحدة} two {ساعتان} few {# ساعات} many {# ساعة} other {# ساعة}} | `studio.quizzes.builder.time.hours` |
+| {count, plural, one {يوم واحد} two {يومان} few {# أيام} many {# يومًا} other {# يوم}} | `studio.quizzes.builder.time.days` |
+| يُفتح {date} | `studio.quizzes.builder.time.opensSet` |
+| يُغلق {date} | `studio.quizzes.builder.time.closesSet` |
+| أسئلة مخلوطة | `studio.quizzes.builder.time.shuffleSet` |
+| سؤالًا سؤالًا | `studio.quizzes.builder.time.oneByOneSet` |
+| مدة الحل بالدقائق | `studio.quizzes.builder.time.duration` |
+| بلا حد | `studio.quizzes.builder.time.noDuration` |
+| يبدأ العدّ حين يفتح المتعلّم الورقة. عند انتهاء الوقت تُسلَّم إجاباته المحفوظة، ولو أغلق المتصفح. | `studio.quizzes.builder.time.durationHint` |
+| الانتظار قبل المحاولة التالية | `studio.quizzes.builder.time.wait` |
+| من تسليم المحاولة السابقة. | `studio.quizzes.builder.time.waitHint` |
+| بلا انتظار | `studio.quizzes.builder.time.noWait` |
+| موعد الفتح | `studio.quizzes.builder.time.opens_at` |
+| موعد الإغلاق | `studio.quizzes.builder.time.closes_at` |
+| لا يبدأ أحد قبله. بتوقيت {zone}. | `studio.quizzes.builder.time.opens_at_hint` |
+| لا يبدأ أحد بعده. من بدأ قبله يكمل مدته، وإن لم تكن للاختبار مدة سُلِّمت ورقته عند الإغلاق. | `studio.quizzes.builder.time.closes_at_hint` |
+| عرض الأسئلة سؤالًا سؤالًا | `studio.quizzes.builder.time.one_by_one` |
+| مع خريطة يتنقل بها المتعلّم ويرى ما لم يُجب عنه. | `studio.quizzes.builder.time.one_by_one_hint` |
+| خلط ترتيب الأسئلة | `studio.quizzes.builder.time.shuffle_questions` |
+| لكل ورقة ترتيب مختلف. | `studio.quizzes.builder.time.shuffle_questions_hint` |
+| خلط ترتيب الإجابات | `studio.quizzes.builder.time.shuffle_options` |
+| لا يشمل أسئلة صح أو خطأ. لا تستخدمه إن كان عندك خيار مثل «كل ما سبق». | `studio.quizzes.builder.time.shuffle_options_hint` |
+| درجة جزئية لمن أصاب بعض الإجابات | `studio.quizzes.builder.time.partial_credit` |
+| لكل جزء صحيح نصيبه من النقاط، في الأسئلة ذات الإجابات المتعددة والتوصيل والترتيب والفراغات. وفي «أكثر من إجابة صحيحة» كل اختيار خاطئ يُنقص نصيبًا. | `studio.quizzes.builder.time.partial_credit_hint` |
+| نص مع الصورة (اختياري) | `studio.quizzes.builder.optionWithMedia` |
+| إضافة صورة | `studio.quizzes.builder.media.IMAGE` |
+| إضافة صوت | `studio.quizzes.builder.media.AUDIO` |
+| إضافة صورة إلى السؤال {n} | `studio.quizzes.builder.media.IMAGE_named` |
+| إضافة صوت إلى السؤال {n} | `studio.quizzes.builder.media.AUDIO_named` |
+| إضافة صورة إلى الإجابة {n} | `studio.quizzes.builder.media.option_named` |
+| ملف السؤال | `studio.quizzes.builder.media.question` |
+| حذف ملف السؤال {n} | `studio.quizzes.builder.media.remove` |
+| حذف صورة الإجابة {n} | `studio.quizzes.builder.media.removeOption` |
+| الإجابات المقبولة | `studio.quizzes.builder.spec.accepted` |
+| اكتب كل إجابة في سطر. لا تهم الهمزات ولا التشكيل ولا التاء المربوطة ولا حالة الحروف اللاتينية ولا نوع الأرقام. | `studio.quizzes.builder.spec.acceptedHint` |
+| إجابة في كل سطر | `studio.quizzes.builder.spec.acceptedPlaceholder` |
+| الرقم الصحيح | `studio.quizzes.builder.spec.value` |
+| يكتبه المتعلّم بالأرقام العربية أو اللاتينية. | `studio.quizzes.builder.spec.valueHint` |
+| الفارق المسموح | `studio.quizzes.builder.spec.tolerance` |
+| بالزيادة أو النقصان. اتركه فارغًا إن كان المطلوب الرقم نفسه. | `studio.quizzes.builder.spec.toleranceHint` |
+| الأزواج | `studio.quizzes.builder.spec.pairs` |
+| اكتب كل طرف أمام ما يناسبه. تظهر الإجابات للمتعلّم بترتيب مخلوط. | `studio.quizzes.builder.spec.pairsHint` |
+| الطرف | `studio.quizzes.builder.spec.left` |
+| ما يناسبه | `studio.quizzes.builder.spec.right` |
+| طرف الزوج {n} | `studio.quizzes.builder.spec.left_named` |
+| ما يناسب طرف الزوج {n} | `studio.quizzes.builder.spec.right_named` |
+| إضافة زوج | `studio.quizzes.builder.spec.addPair` |
+| حذف الزوج {n} | `studio.quizzes.builder.spec.removePair` |
+| العناصر بترتيبها الصحيح | `studio.quizzes.builder.spec.items` |
+| اكتبها من الأول إلى الأخير. تظهر للمتعلّم مخلوطة ويرتبها هو. | `studio.quizzes.builder.spec.itemsHint` |
+| العنصر {n} | `studio.quizzes.builder.spec.item` |
+| تحريك العنصر {n} لأعلى | `studio.quizzes.builder.spec.itemUp` |
+| تحريك العنصر {n} لأسفل | `studio.quizzes.builder.spec.itemDown` |
+| إضافة عنصر | `studio.quizzes.builder.spec.addItem` |
+| حذف العنصر {n} | `studio.quizzes.builder.spec.removeItem` |
+| الفراغ {n} | `studio.quizzes.builder.spec.blank` |
+| اكتب الجملة في نص السؤال، وضع ثلاث شرطات سفلية ___ مكان كل فراغ. مثال: عاصمة مصر ___ وعاصمة فرنسا ___. | `studio.quizzes.builder.spec.blanksHint` |
+| تقرأ أنت إجابة هذا السؤال وتضع درجتها. تظهر الورقة في «بانتظار تصحيحك»، ولا يرى المتعلّم نتيجته قبل أن تصحّحها. | `studio.quizzes.builder.spec.byHand` |
+| الملفات المقبولة | `studio.quizzes.builder.spec.kinds` |
+| صور | `studio.quizzes.builder.spec.kind.IMAGE` |
+| ملفات PDF | `studio.quizzes.builder.spec.kind.PDF` |
+| تسجيلات صوتية | `studio.quizzes.builder.spec.kind.AUDIO` |
+| عدد الملفات على الأكثر | `studio.quizzes.builder.spec.maxFiles` |
+| حتى 15 ميغابايت للملف الواحد، وتُحسب من مساحة التخزين في باقتك. | `studio.quizzes.builder.spec.maxFilesHint` |
+| نوع النشاط | `studio.quizzes.builder.kind.label` |
+| اختبار | `studio.quizzes.builder.kind.QUIZ` |
+| واجب | `studio.quizzes.builder.kind.ASSIGNMENT` |
+| يجيب عنه المتعلّم في جلسة واحدة. | `studio.quizzes.builder.kind.hint.QUIZ` |
+| يعمل عليه المتعلّم على مهل ويسلّمه قبل الموعد الذي تحدده. | `studio.quizzes.builder.kind.hint.ASSIGNMENT` |
+| عدد مرات التسليم المسموح | `studio.quizzes.builder.kind.attempts` |
+| اتركه فارغًا ليسلّمه المتعلّم كما يشاء. | `studio.quizzes.builder.kind.attemptsHint` |
+| آخر موعد للتسليم | `studio.quizzes.builder.kind.deadline` |
+| بعده لا يُقبل تسليم جديد، وتُسلَّم الورقة المفتوحة بما فيها. بتوقيت {zone}. | `studio.quizzes.builder.kind.deadlineHint` |
+| من البنك | `studio.quizzes.builder.fromBank` |
+| من ملف Excel | `studio.quizzes.builder.fromFile` |
+| سهل | `studio.quizzes.builder.difficulty.EASY` |
+| متوسط | `studio.quizzes.builder.difficulty.MEDIUM` |
+| صعب | `studio.quizzes.builder.difficulty.HARD` |
+| سحب عشوائي من البنك | `studio.quizzes.builder.draws.title` |
+| غير مفعّل | `studio.quizzes.builder.draws.summary` |
+| {count, plural, one {سؤال واحد يُسحب من البنك} two {سؤالان يُسحبان من البنك} few {# أسئلة تُسحب من البنك} many {# سؤالًا تُسحب من البنك} other {# سؤال تُسحب من البنك}} | `studio.quizzes.builder.draws.set` |
+| في كل محاولة يُسحب للمتعلّم هذا العدد من أسئلة البنك عشوائيًا، فلا يتطابق اختباران. تأتي بعد الأسئلة المكتوبة في الاختبار. | `studio.quizzes.builder.draws.hint` |
+| البنك فارغ. أضف إليه أسئلة أولًا. | `studio.quizzes.builder.draws.emptyBank` |
+| التصنيف | `studio.quizzes.builder.draws.category` |
+| الصعوبة | `studio.quizzes.builder.draws.difficulty` |
+| أي مستوى | `studio.quizzes.builder.draws.anyDifficulty` |
+| عدد الأسئلة | `studio.quizzes.builder.draws.take` |
+| {count, plural, =0 {لا أسئلة متاحة} one {سؤال واحد متاح} two {سؤالان متاحان} few {# أسئلة متاحة} many {# سؤالًا متاحًا} other {# سؤال متاح}} | `studio.quizzes.builder.draws.available` |
+| {count, plural, =0 {لا أسئلة متاحة الآن، فلن يُسحب شيء.} other {المتاح # فقط، ويُسحب الموجود.}} | `studio.quizzes.builder.draws.short` |
+| حذف قاعدة السحب {n} | `studio.quizzes.builder.draws.remove` |
+| إضافة قاعدة سحب | `studio.quizzes.builder.draws.add` |
+| اكتب عدد الأسئلة رقمًا صحيحًا من 1 إلى 100. | `studio.quizzes.builder.draws.problem.take` |
+| قاعدتان بنفس التصنيف والصعوبة. اجمعهما في قاعدة واحدة. | `studio.quizzes.builder.draws.problem.same` |
+
+### الاستوديو: بنك الأسئلة والنسخ والاستيراد (117)
+
+| النص | المفتاح |
+|---|---|
+| بنك الأسئلة | `studio.quizzes.bank.title` |
+| أسئلة تكتبها مرة واحدة وتستعملها في أي اختبار. | `studio.quizzes.bank.subtitle` |
+| {count, plural, one {سؤال واحد} two {سؤالان} few {{shown} أسئلة} many {{shown} سؤالًا} other {{shown} سؤال}} | `studio.quizzes.bank.count` |
+| سؤال جديد | `studio.quizzes.bank.add` |
+| استيراد من Excel | `studio.quizzes.bank.importAction` |
+| البحث في بنك الأسئلة | `studio.quizzes.bank.search` |
+| نص السؤال | `studio.quizzes.bank.searchPlaceholder` |
+| كل التصنيفات | `studio.quizzes.bank.allCategories` |
+| بلا تصنيف | `studio.quizzes.bank.noCategory` |
+| التصنيف | `studio.quizzes.bank.category` |
+| اختر تصنيفًا أو اكتب اسمًا جديدًا، مثل اسم الدرس أو الموضوع. | `studio.quizzes.bank.categoryHint` |
+| اختياري | `studio.quizzes.bank.optional` |
+| الصعوبة | `studio.quizzes.bank.difficultyLabel` |
+| كل المستويات | `studio.quizzes.bank.anyDifficulty` |
+| غير محدّدة | `studio.quizzes.bank.noDifficulty` |
+| البنك فارغ | `studio.quizzes.bank.empty` |
+| اكتب أسئلتك هنا أو استوردها من ملف Excel، ثم أضفها إلى أي اختبار أو اجعل الاختبار يسحب منها عشوائيًا. | `studio.quizzes.bank.emptyHint` |
+| تعذّر تحميل بنك الأسئلة. | `studio.quizzes.bank.failed` |
+| لا أسئلة تطابق البحث. | `studio.quizzes.bank.noMatch` |
+| عرض المزيد | `studio.quizzes.bank.more` |
+| تعديل | `studio.quizzes.bank.edit` |
+| تعديل السؤال: {title} | `studio.quizzes.bank.editNamed` |
+| خيارات السؤال: {title} | `studio.quizzes.bank.menu` |
+| حذف | `studio.quizzes.bank.delete` |
+| حذف هذا السؤال من البنك؟ | `studio.quizzes.bank.deleteTitle` |
+| الاختبارات التي نُسخ إليها تحتفظ بنسختها، ونتائج من أجاب عنه تبقى. لن يُسحب في أي محاولة جديدة. | `studio.quizzes.bank.deleteBody` |
+| حُذف السؤال. | `studio.quizzes.bank.deleted` |
+| حُفظ السؤال. | `studio.quizzes.bank.saved` |
+| أُضيف السؤال إلى البنك. | `studio.quizzes.bank.added` |
+| تغيير اسم التصنيف | `studio.quizzes.bank.renameCategory` |
+| اسم التصنيف | `studio.quizzes.bank.renameLabel` |
+| إن كتبت اسم تصنيف موجود، تنتقل أسئلة هذا التصنيف إليه. | `studio.quizzes.bank.renameHint` |
+| حفظ | `studio.quizzes.bank.renameSave` |
+| تغيّر اسم التصنيف. | `studio.quizzes.bank.renamed` |
+| سؤال جديد في البنك | `studio.quizzes.bank.newTitle` |
+| تعديل سؤال في البنك | `studio.quizzes.bank.editTitle` |
+| إضافة أسئلة من البنك | `studio.quizzes.bank.pick.title` |
+| تُضاف نسخة من كل سؤال تختاره، فتعديلها هنا لا يغيّر البنك. | `studio.quizzes.bank.pick.hint` |
+| {count, plural, =0 {اختر أسئلة} one {إضافة سؤال واحد} two {إضافة سؤالين} few {إضافة # أسئلة} many {إضافة # سؤالًا} other {إضافة # سؤال}} | `studio.quizzes.bank.pick.submit` |
+| اكتب أسئلتك في بنك الأسئلة أولًا، ثم عُد لتختار منها. | `studio.quizzes.bank.pick.emptyHint` |
+| استيراد أسئلة من Excel | `studio.quizzes.bank.import.title` |
+| اختر ملف Excel أو CSV | `studio.quizzes.bank.import.format` |
+| سؤال في كل صف: عمود لنص السؤال، وعمود للإجابات، وعمود للإجابة الصحيحة. لن يُضاف شيء قبل أن تراجع القائمة. | `studio.quizzes.bank.import.formatHint` |
+| نموذج بأمثلة | `studio.quizzes.bank.import.template` |
+| اختيار ملف | `studio.quizzes.bank.import.choose` |
+| ملف آخر | `studio.quizzes.bank.import.another` |
+| جارٍ قراءة الملف… | `studio.quizzes.bank.import.reading` |
+| جارٍ الإضافة… | `studio.quizzes.bank.import.saving` |
+| صفوف الملف | `studio.quizzes.bank.import.rows` |
+| الصف {line} | `studio.quizzes.bank.import.line` |
+| نفس سؤال الصف {line} | `studio.quizzes.bank.import.sameAs` |
+| موجود في البنك، ولن يُضاف مرة أخرى. | `studio.quizzes.bank.import.existingHint` |
+| موجود في البنك أيضًا، ويُضاف إلى هذا الاختبار. | `studio.quizzes.bank.import.existingHintQuiz` |
+| {count, plural, =0 {لا صفوف جاهزة} one {إضافة سؤال واحد} two {إضافة سؤالين} few {إضافة # أسئلة} many {إضافة # سؤالًا} other {إضافة # سؤال}} | `studio.quizzes.bank.import.submit` |
+| {count, plural, =0 {لا صفوف جاهزة} one {إضافة سؤال واحد} two {إضافة سؤالين} few {إضافة # أسئلة} many {إضافة # سؤالًا} other {إضافة # سؤال}} | `studio.quizzes.bank.import.submitQuiz` |
+| تُضاف الصفوف الجاهزة إلى بنك الأسئلة. الصفوف المكررة والخطأ والموجودة في البنك لا تُضاف. | `studio.quizzes.bank.import.note` |
+| تُضاف الصفوف الجاهزة إلى هذا الاختبار وحده، ولا تُحفظ في البنك. الصفوف المكررة والخطأ لا تُضاف. | `studio.quizzes.bank.import.noteQuiz` |
+| {count, plural, one {أُضيف سؤال واحد إلى البنك.} two {أُضيف سؤالان إلى البنك.} few {أُضيفت # أسئلة إلى البنك.} many {أُضيف # سؤالًا إلى البنك.} other {أُضيف # سؤال إلى البنك.}} | `studio.quizzes.bank.import.done` |
+| الأسئلة | `studio.quizzes.bank.import.sheet` |
+| الكل | `studio.quizzes.bank.import.state.all` |
+| جاهز | `studio.quizzes.bank.import.state.good` |
+| في البنك | `studio.quizzes.bank.import.state.existing` |
+| مكرر | `studio.quizzes.bank.import.state.duplicate` |
+| خطأ | `studio.quizzes.bank.import.state.error` |
+| نص السؤال فارغ. | `studio.quizzes.bank.import.reason.prompt_missing` |
+| نوع السؤال غير معروف. | `studio.quizzes.bank.import.reason.type_unknown` |
+| اكتب إجابتين على الأقل. | `studio.quizzes.bank.import.reason.answers_few` |
+| عدد الإجابات أكبر من المسموح. | `studio.quizzes.bank.import.reason.answers_many` |
+| الإجابة الصحيحة غير مكتوبة. | `studio.quizzes.bank.import.reason.correct_missing` |
+| الإجابة الصحيحة ليست من الإجابات المكتوبة. | `studio.quizzes.bank.import.reason.correct_unknown` |
+| اكتب النقاط رقمًا صحيحًا من 1 إلى 100. | `studio.quizzes.bank.import.reason.points_invalid` |
+| اكتب الصعوبة: سهل أو متوسط أو صعب. | `studio.quizzes.bank.import.reason.difficulty_unknown` |
+| عدد الإجابات لا يساوي عدد الفراغات في السؤال. | `studio.quizzes.bank.import.reason.blanks_mismatch` |
+| اكتب كل زوج هكذا: الطرف = مقابله. | `studio.quizzes.bank.import.reason.pairs_invalid` |
+| اكتب عنصرين مختلفين على الأقل. | `studio.quizzes.bank.import.reason.items_few` |
+| في هذا الصف نص أطول من المسموح. | `studio.quizzes.bank.import.reason.too_long` |
+| الملف فارغ. | `studio.quizzes.bank.import.error.empty` |
+| تعذّرت قراءة الملف. احفظه بصيغة xlsx أو csv وحاول مرة أخرى. | `studio.quizzes.bank.import.error.unreadable` |
+| في الملف أكثر من {max} صف. قسّمه على أكثر من ملف. | `studio.quizzes.bank.import.error.tooLong` |
+| السؤال | `studio.quizzes.bank.import.column.prompt` |
+| النوع | `studio.quizzes.bank.import.column.type` |
+| الإجابات | `studio.quizzes.bank.import.column.answers` |
+| الإجابة الصحيحة | `studio.quizzes.bank.import.column.correct` |
+| النقاط | `studio.quizzes.bank.import.column.points` |
+| الشرح | `studio.quizzes.bank.import.column.explanation` |
+| التصنيف | `studio.quizzes.bank.import.column.category` |
+| الصعوبة | `studio.quizzes.bank.import.column.difficulty` |
+| ما عاصمة مصر؟ | `studio.quizzes.bank.import.sample.single` |
+| القاهرة \| الإسكندرية \| أسوان | `studio.quizzes.bank.import.sample.singleAnswers` |
+| القاهرة | `studio.quizzes.bank.import.sample.singleRight` |
+| القاهرة عاصمة مصر منذ أكثر من ألف عام. | `studio.quizzes.bank.import.sample.explanation` |
+| أمثلة | `studio.quizzes.bank.import.sample.category` |
+| أي هذه الأعداد أولي؟ | `studio.quizzes.bank.import.sample.multiple` |
+| الشمس نجم. | `studio.quizzes.bank.import.sample.trueFalse` |
+| ما أكبر كواكب المجموعة الشمسية؟ | `studio.quizzes.bank.import.sample.text` |
+| المشتري | `studio.quizzes.bank.import.sample.textRight` |
+| يغلي الماء عند ___ درجة مئوية ويتجمد عند ___. | `studio.quizzes.bank.import.sample.blanks` |
+| اكتب فقرة قصيرة عن أهمية القراءة. | `studio.quizzes.bank.import.sample.long` |
+| حفظ السؤال | `studio.quizzes.bank.save` |
+| نسخ إلى دورة أخرى | `studio.quizzes.copy.course.action` |
+| نسخ الاختبار إلى دورة | `studio.quizzes.copy.course.title` |
+| تُنشأ نسخة مستقلة بأسئلتها وإعداداتها في درس جديد آخر الدورة. مواعيد الفتح والإغلاق لا تُنسخ، والنتائج تبقى مع الأصل. | `studio.quizzes.copy.course.hint` |
+| الدورة | `studio.quizzes.copy.course.course` |
+| اختر دورة | `studio.quizzes.copy.course.pick` |
+| نسخ | `studio.quizzes.copy.course.submit` |
+| نُسخ الاختبار إلى {course}. | `studio.quizzes.copy.course.done` |
+| تعذّر تحميل الدورات. | `studio.quizzes.copy.course.coursesFailed` |
+| لا دورات بعد. | `studio.quizzes.copy.course.noCourses` |
+| نسخ الأسئلة إلى البنك | `studio.quizzes.copy.bank.action` |
+| نسخ أسئلة الاختبار إلى البنك | `studio.quizzes.copy.bank.title` |
+| تُضاف نسخة من كل سؤال إلى بنك الأسئلة. السؤال الموجود في البنك بالنص نفسه لا يُضاف مرة أخرى. | `studio.quizzes.copy.bank.hint` |
+| التصنيف | `studio.quizzes.copy.bank.category` |
+| يُوضع على كل الأسئلة المنسوخة. | `studio.quizzes.copy.bank.categoryHint` |
+| اختياري | `studio.quizzes.copy.bank.optional` |
+| نسخ | `studio.quizzes.copy.bank.submit` |
+| {added, plural, one {أُضيف سؤال واحد إلى البنك} two {أُضيف سؤالان إلى البنك} few {أُضيفت # أسئلة إلى البنك} many {أُضيف # سؤالًا إلى البنك} other {أُضيف # سؤال إلى البنك}}{skipped, plural, =0 {.} other {، و# موجود فيه من قبل.}} | `studio.quizzes.copy.bank.done` |
+| كل أسئلة هذا الاختبار موجودة في البنك. | `studio.quizzes.copy.bank.nothing` |
+
+### الاستوديو: أوراق المتعلّمين والتصحيح (59)
+
+| النص | المفتاح |
+|---|---|
+| بعض الأسئلة أُضيف بعد محاولات سابقة، لذلك تُحسب نسبة كل سؤال ممن ظهر له فقط. | `studio.quizzes.rewritten` (تغيّر) |
+| تعذّر تجهيز الملف. حاول مرة أخرى. | `studio.quizzes.file.failed` |
+| في الملف أحدث 10,000 محاولة فقط. | `studio.quizzes.file.cut` |
+| عرض الورقة | `studio.quizzes.paper.open` |
+| عرض ورقة {name} | `studio.quizzes.paper.openNamed` |
+| بداية الحل | `studio.quizzes.paper.startedAt` |
+| تعذّر فتح الورقة. | `studio.quizzes.paper.failed` |
+| سُلِّمت في {date} | `studio.quizzes.paper.submittedOn` |
+| المحاولات: {used} من {max} | `studio.quizzes.paper.tries` |
+| المحاولات: {used} بلا حد | `studio.quizzes.paper.triesNoLimit` |
+| منح محاولة إضافية | `studio.quizzes.paper.give` |
+| مُنح محاولة إضافية. | `studio.quizzes.paper.given` |
+| تعذّر منح المحاولة. حاول مرة أخرى. | `studio.quizzes.paper.giveFailed` |
+| حذف المحاولة | `studio.quizzes.paper.delete` |
+| تُحذف هذه الورقة ودرجتها، وتعود المحاولة إلى المتعلّم. يبقى الدرس مكتملًا إن كان قد اكتمل بها، وتبقى الشهادة إن صدرت. لا يمكن التراجع عن الحذف. | `studio.quizzes.paper.deleteWarning` |
+| تعذّر حذف المحاولة. حاول مرة أخرى. | `studio.quizzes.paper.deleteFailed` |
+| حُذفت المحاولة. | `studio.quizzes.paper.deleted` |
+| سُلِّمت هذه المحاولة قبل أن يبدأ الموقع في حفظ الأوراق، فبقيت درجتها فقط. | `studio.quizzes.paper.notKept` |
+| لم يُجب عنه | `studio.quizzes.paper.unanswered` |
+| {earned} من {points} | `studio.quizzes.paper.earned` |
+| إجابته صحيحة | `studio.quizzes.paper.chosenRight` |
+| إجابته | `studio.quizzes.paper.chosenWrong` |
+| الإجابة الصحيحة | `studio.quizzes.paper.correct` |
+| انتهى الوقت | `studio.quizzes.paper.timedOut` |
+| {count, plural, one {استغرقت دقيقة واحدة} two {استغرقت دقيقتين} few {استغرقت # دقائق} many {استغرقت # دقيقة} other {استغرقت # دقيقة}} | `studio.quizzes.paper.took` |
+| موعد إغلاق الاختبار مرّ، فلن يستطيع المتعلّم بدء محاولته حتى تمدّ الموعد من تعديل الأسئلة. | `studio.quizzes.paper.givenClosed` |
+| إجابته: | `studio.quizzes.paper.theirs` |
+| الصحيح: | `studio.quizzes.paper.rightIs` |
+| (بفارق {n} على الأكثر) | `studio.quizzes.paper.margin` |
+| تركه فارغًا | `studio.quizzes.paper.leftEmpty` |
+| الموضع {n} | `studio.quizzes.paper.place` |
+| إجابة خاطئة | `studio.quizzes.paper.partWrong` |
+| فتح | `studio.quizzes.paper.files.open` |
+| فتح {name} | `studio.quizzes.paper.files.openNamed` |
+| إعادة المحاولة | `studio.quizzes.paper.files.again` |
+| تعذّر فتح الملف. | `studio.quizzes.paper.files.failed` |
+| {count, plural, one {اكتب درجة الإجابة ثم احفظ. تصل النتيجة إلى المتعلّم برسالة على بريده.} two {اكتب درجة الإجابتين ثم احفظ. تصل النتيجة إلى المتعلّم برسالة على بريده.} few {اكتب درجات # إجابات ثم احفظ. تصل النتيجة إلى المتعلّم برسالة على بريده.} many {اكتب درجات # إجابة ثم احفظ. تصل النتيجة إلى المتعلّم برسالة على بريده.} other {اكتب درجات # إجابة ثم احفظ. تصل النتيجة إلى المتعلّم برسالة على بريده.}} | `studio.quizzes.paper.marks.hint` |
+| {points, plural, one {بلا درجة بعد، من نقطة} two {بلا درجة بعد، من نقطتين} few {بلا درجة بعد، من # نقاط} many {بلا درجة بعد، من # نقطة} other {بلا درجة بعد، من # نقطة}} | `studio.quizzes.paper.marks.none` |
+| الدرجة من {points} | `studio.quizzes.paper.marks.points` |
+| ملاحظة للمتعلّم | `studio.quizzes.paper.marks.comment` |
+| اختيارية، وتظهر له مع الدرجة | `studio.quizzes.paper.marks.commentPlaceholder` |
+| اكتب درجة من 0 إلى {points}، بمنزلتين عشريتين على الأكثر. | `studio.quizzes.paper.marks.missing` |
+| حفظ الدرجات وإرسال النتيجة | `studio.quizzes.paper.marks.save` |
+| حفظ التعديل | `studio.quizzes.paper.marks.saveChange` |
+| تعديل الدرجات | `studio.quizzes.paper.marks.change` |
+| حُفظت الدرجات، وظهرت النتيجة للمتعلّم. | `studio.quizzes.paper.marks.saved` |
+| تعذّر حفظ الدرجات. حاول مرة أخرى. | `studio.quizzes.paper.marks.failed` |
+| الورقة التالية | `studio.quizzes.paper.marks.next` |
+| بانتظار تصحيحك | `studio.quizzes.waiting.title` |
+| بانتظار التصحيح | `studio.quizzes.waiting.chip` |
+| تصحيح ورقة {name} في {title} | `studio.quizzes.waiting.open` |
+| {count, plural, one {إجابة واحدة للتصحيح} two {إجابتان للتصحيح} few {# إجابات للتصحيح} many {# إجابة للتصحيح} other {# إجابة للتصحيح}} | `studio.quizzes.waiting.toMark` |
+| {count, plural, one {منها واحدة بانتظار التصحيح} two {منها اثنتان بانتظار التصحيح} few {منها # بانتظار التصحيح} many {منها # بانتظار التصحيح} other {منها # بانتظار التصحيح}} | `studio.quizzes.waiting.ofThem` |
+| عرض الكل ({count}) | `studio.quizzes.waiting.showAll` |
+| هذه أقدم {shown} ورقة، وتظهر بقيتها كلما صحّحت منها. | `studio.quizzes.waiting.oldest` |
+| {count, plural, one {ورقة واحدة بانتظار تصحيحك، ولم تدخل في نسبة النجاح.} two {ورقتان بانتظار تصحيحك، ولم تدخلا في نسبة النجاح.} few {# أوراق بانتظار تصحيحك، ولم تدخل في نسبة النجاح.} many {# ورقة بانتظار تصحيحك، ولم تدخل في نسبة النجاح.} other {# ورقة بانتظار تصحيحك، ولم تدخل في نسبة النجاح.}} | `studio.quizzes.waiting.inFigures` |
+| {count, plural, one {متوسط الدرجة من إجابة واحدة} two {متوسط الدرجة من إجابتين} few {متوسط الدرجة من # إجابات} many {متوسط الدرجة من # إجابة} other {متوسط الدرجة من # إجابة}} | `studio.quizzes.averageShare` |
+| من بنك الأسئلة | `studio.quizzes.fromBank` |
+| {count, plural, one {منها سؤال من البنك} two {منها سؤالان من البنك} few {منها # أسئلة من البنك} many {منها # سؤالًا من البنك} other {منها # سؤال من البنك}} | `studio.quizzes.drawnOfThem` |
+
+### الاستوديو: سجل الشهادات (71)
+
+| النص | المفتاح |
+|---|---|
+| الشهادات | `studio.certificates.register.title` |
+| كل شهادة صدرت لمتعلّميك. | `studio.certificates.register.subtitle` |
+| شكل الشهادات | `studio.certificates.register.design` |
+| البحث في الشهادات | `studio.certificates.register.search` |
+| الاسم أو البريد أو رقم الشهادة | `studio.certificates.register.searchPlaceholder` |
+| كل الدورات | `studio.certificates.register.allCourses` |
+| الكل | `studio.certificates.register.status.all` |
+| سارية | `studio.certificates.register.status.VALID` |
+| ملغاة | `studio.certificates.register.status.REVOKED` |
+| رقم الشهادة | `studio.certificates.register.column.serial` |
+| المتعلّم | `studio.certificates.register.column.learner` |
+| البريد | `studio.certificates.register.column.email` |
+| الدورة | `studio.certificates.register.column.course` |
+| تاريخ الإصدار | `studio.certificates.register.column.issued` |
+| الحالة | `studio.certificates.register.column.status` |
+| تاريخ الإلغاء | `studio.certificates.register.column.revoked` |
+| سبب الإلغاء | `studio.certificates.register.column.reason` |
+| رابط التحقق | `studio.certificates.register.column.link` |
+| فتح شهادة {name} في {course} | `studio.certificates.register.openOne` |
+| شهادة {name} | `studio.certificates.register.one` |
+| اختيار شهادة {name} في {course} | `studio.certificates.register.pick` |
+| اختيار كل الشهادات الظاهرة | `studio.certificates.register.pickAll` |
+| {count, plural, one {اخترت شهادة واحدة} two {اخترت شهادتين} few {اخترت # شهادات} many {اخترت # شهادة} other {اخترت # شهادة}} | `studio.certificates.register.picked` |
+| الملف الواحد يتسع لـ{max} شهادة. | `studio.certificates.register.pickedFull` |
+| إلغاء الاختيار | `studio.certificates.register.unpick` |
+| تحميل PDF | `studio.certificates.register.pdf.one` |
+| تحميلها في ملف PDF واحد | `studio.certificates.register.pdf.several` |
+| جارٍ تجهيز الملف… | `studio.certificates.register.pdf.making` |
+| جارٍ تجهيز الشهادة {done} من {total} | `studio.certificates.register.pdf.progress` |
+| إيقاف | `studio.certificates.register.pdf.stop` |
+| {count, plural, one {نُزّل ملف فيه شهادة واحدة.} two {نُزّل ملف فيه شهادتان.} few {نُزّل ملف فيه # شهادات.} many {نُزّل ملف فيه # شهادة.} other {نُزّل ملف فيه # شهادة.}} | `studio.certificates.register.pdf.saved` |
+| تعذّر تجهيز ملف PDF. حاول مرة أخرى. | `studio.certificates.register.pdf.failed` |
+| تعذّر تجهيز ملف Excel. حاول مرة أخرى. | `studio.certificates.register.exportFailed` |
+| تعذّر تحميل الشهادات. | `studio.certificates.register.failed` |
+| تعذّر عرض الشهادة. | `studio.certificates.register.drawFailed` |
+| حاول مرة أخرى | `studio.certificates.register.retry` |
+| لم تصدر أي شهادة بعد | `studio.certificates.register.empty` |
+| تصدر شهادة المتعلّم تلقائيًا عندما ينهي دورته، وتظهر هنا. | `studio.certificates.register.emptyHint` |
+| لا شهادات بهذه الحالة | `studio.certificates.register.emptyTab` |
+| يظهر {shown} من {total} | `studio.certificates.register.shown` |
+| عرض المزيد | `studio.certificates.register.more` |
+| أُلغيت هذه الشهادة في {date}. | `studio.certificates.register.revokedOn` |
+| إرجاع الشهادة | `studio.certificates.register.restore` |
+| تصحيح الاسم | `studio.certificates.register.rename.open` |
+| الاسم على الشهادة | `studio.certificates.register.rename.label` |
+| يتغيّر على هذه الشهادة وصفحة التحقق منها، ويبقى رقمها كما هو. لا يتغيّر اسم المتعلّم في حسابه. | `studio.certificates.register.rename.hint` |
+| حفظ الاسم | `studio.certificates.register.rename.save` |
+| إلغاء الشهادة | `studio.certificates.register.revoke.open` |
+| لن يستطيع المتعلّم فتحها أو تحميلها، وستقول صفحة التحقق إنها ملغاة. لن تصدر له شهادة أخرى عن هذه الدورة، ويمكنك إرجاعها في أي وقت. | `studio.certificates.register.revoke.effect` |
+| سبب الإلغاء | `studio.certificates.register.revoke.reason` |
+| يبقى لك وحدك، ولا يظهر للمتعلّم ولا في صفحة التحقق. | `studio.certificates.register.revoke.reasonHint` |
+| إلغاء الشهادة | `studio.certificates.register.revoke.confirm` |
+| إصدار شهادة | `studio.certificates.register.issue.open` |
+| إصدار شهادة | `studio.certificates.register.issue.title` |
+| لمتعلّم في الدورة ليست له شهادة عنها. تصدر بشكل شهاداتك الحالي، وتصله رسالة بها. | `studio.certificates.register.issue.hint` |
+| اختر الدورة | `studio.certificates.register.issue.chooseCourse` |
+| الاسم أو البريد | `studio.certificates.register.issue.searchPlaceholder` |
+| كل من في هذه الدورة له شهادة، أو لم ينضم إليها أحد بعد. | `studio.certificates.register.issue.nobody` |
+| لا متعلّم بهذا الاسم ينتظر شهادة. | `studio.certificates.register.issue.noMatch` |
+| دروس الدورة لم تكتمل بعد عند <name></name>، وستصدر الشهادة رغم ذلك. | `studio.certificates.register.issue.unfinished` |
+| إصدار الشهادة | `studio.certificates.register.issue.submit` |
+| صدرت شهادة {name}، وفي الطريق رسالة بها. | `studio.certificates.register.done.issued` |
+| صُحّح الاسم على الشهادة: {name}. | `studio.certificates.register.done.renamed` |
+| أُلغيت شهادة {name}. | `studio.certificates.register.done.revoked` |
+| عادت شهادة {name} سارية. | `studio.certificates.register.done.restored` |
+| تعذّر تنفيذ الطلب. حاول مرة أخرى. | `studio.certificates.register.actionFailed` |
+| لهذا المتعلّم شهادة عن هذه الدورة بالفعل. | `studio.certificates.register.refused.certificate_exists` |
+| كانت لهذا المتعلّم شهادة وأُلغيت. افتحها من «ملغاة» وأرجعها. | `studio.certificates.register.refused.certificate_revoked` |
+| هذا المتعلّم لم يعد في الدورة. | `studio.certificates.register.refused.not_enrolled` |
+| رجوع | `studio.certificates.register.back` |
+| نسخ رابط التحقق | `studio.certificates.register.copyLink` |
+
+### الاستوديو: شكل الشهادات (87)
+
+| النص | المفتاح |
+|---|---|
+| أعمال | `certificates.designs.aamal.name` |
+| أعمدة نمو صاعدة على حافة الشهادة | `certificates.designs.aamal.hint` |
+| تقنية | `certificates.designs.taqniya.name` |
+| دائرة إلكترونية رمز التحقق شريحتها | `certificates.designs.taqniya.hint` |
+| إبداعي | `certificates.designs.ibdaa.name` |
+| أشكال هندسية ملوّنة على حافتين | `certificates.designs.ibdaa.hint` |
+| رسمي | `certificates.designs.wathiqa.name` |
+| إطار محفور وإكليل حول رمز التحقق | `certificates.designs.wathiqa.hint` |
+| بسيط | `certificates.designs.itmam.name` |
+| كلمات واضحة وحلقة تقدّم مكتملة | `certificates.designs.itmam.hint` |
+| لغات | `certificates.designs.lughat.name` |
+| ظرف بريد جوي بطابع وختم | `certificates.designs.lughat.hint` |
+| شكل الشهادات | `studio.certificates.title` |
+| شكل شهادة كل دورة، ومن يحصل عليها. | `studio.certificates.subtitle` |
+| تعذّر تحميل إعدادات الشهادات. | `studio.certificates.loadFailed` |
+| لديك تغييرات غير محفوظة | `studio.certificates.unsaved` |
+| حفظ التغييرات | `studio.certificates.save` |
+| جارٍ الحفظ… | `studio.certificates.saving` |
+| حُفظت إعدادات الشهادات. | `studio.certificates.saved` |
+| تعذّر حفظ التغييرات. حاول مرة أخرى. | `studio.certificates.saveFailed` |
+| تراجع | `studio.certificates.discard` |
+| سارة أحمد | `studio.certificates.sample.learner` |
+| اسم الدورة | `studio.certificates.sample.course` |
+| لغة الشهادة | `studio.certificates.language.label` |
+| العربية | `studio.certificates.language.ar` |
+| الإنجليزية | `studio.certificates.language.en` |
+| لأي دورة؟ | `studio.certificates.scope.title` |
+| الدورة | `studio.certificates.scope.label` |
+| كل الدورات | `studio.certificates.scope.site` |
+| يسري على كل دورة لم تختر لها إعدادًا خاصًا. | `studio.certificates.scope.siteHint` |
+| منح شهادة عند إتمام الدورة | `studio.certificates.scope.give` |
+| تصدر الشهادة تلقائيًا للمتعلّم فور إنهاء كل الدروس. | `studio.certificates.scope.giveHint` |
+| لن تصدر شهادات جديدة، ولن يَعِد موقعك بشهادة. الشهادات الصادرة تبقى لأصحابها. | `studio.certificates.scope.stoppedHint` |
+| شهادة هذه الدورة | `studio.certificates.scope.modeLabel` |
+| مثل كل الدورات | `studio.certificates.scope.likeSite` |
+| شهادة خاصة | `studio.certificates.scope.own` |
+| بدون شهادة | `studio.certificates.scope.off` |
+| تُطبع بإعداد «كل الدورات»، وتتغيّر معه. | `studio.certificates.scope.followsHint` |
+| إعداد «كل الدورات» لا يمنح شهادات الآن، فهذه الدورة بلا شهادة. | `studio.certificates.scope.followsStoppedHint` |
+| لهذه الدورة تصميمها ونصّها وشروطها، ولا تتغيّر إذا غيّرت «كل الدورات». | `studio.certificates.scope.ownHint` |
+| لا تصدر شهادة لهذه الدورة، ولا تُذكر في صفحتها. الشهادات الصادرة تبقى لأصحابها. | `studio.certificates.scope.offHint` |
+| المعاينة | `studio.certificates.preview.title` |
+| هكذا يراها المتعلّم ويحمّلها. لغة الشهادة هي لغة الموقع التي يستخدمها. | `studio.certificates.preview.hint` |
+| لا تصدر شهادة هنا. | `studio.certificates.preview.none` |
+| التصميم | `studio.certificates.design.title` |
+| استخدم لون موقعي | `studio.certificates.color.site` |
+| يتغيّر لون الشهادة مع لون موقعك. | `studio.certificates.color.siteHint` |
+| لون الشهادة | `studio.certificates.color.label` |
+| خلفية هذا التصميم داكنة، فالألوان الفاتحة أوضح عليها. | `studio.certificates.color.darkHint` |
+| نص الشهادة | `studio.certificates.text.title` |
+| كل خانة تتركها فارغة يُطبع مكانها النص الجاهز الظاهر فيها. اكتب كل لغة على حدة. | `studio.certificates.text.hint` |
+| العنوان | `studio.certificates.text.heading` |
+| السطر الذي يسبق اسم المتعلّم | `studio.certificates.text.presentation` |
+| نص الشهادة | `studio.certificates.text.body` |
+| سطران أو ثلاثة هي الأنسب. يحلّ اسم الدورة محل '{course}'. | `studio.certificates.text.bodyHint` |
+| أضف اسم الدورة | `studio.certificates.text.addCourse` |
+| عدّل على النص الجاهز | `studio.certificates.text.startFromReady` |
+| التوقيعات | `studio.certificates.signatures.title` |
+| اسم الموقّع | `studio.certificates.signatures.name` |
+| صفته | `studio.certificates.signatures.role` |
+| صورة التوقيع | `studio.certificates.signatures.picture` |
+| اختيارية. الأنسب صورة PNG بخلفية شفافة، أو توقيع على ورقة بيضاء. | `studio.certificates.signatures.pictureHint` |
+| التوقيع الثاني | `studio.certificates.signatures.second` |
+| اسم الموقّع الثاني | `studio.certificates.signatures.name2` |
+| صفة الموقّع الثاني | `studio.certificates.signatures.role2` |
+| صورة التوقيع الثاني | `studio.certificates.signatures.picture2` |
+| اختيارية. مع توقيعين ينتقل التاريخ إلى السطر الصغير أسفل الشهادة في أغلب التصميمات. | `studio.certificates.signatures.secondHint` |
+| أضف توقيعًا ثانيًا | `studio.certificates.signatures.addSecond` |
+| إزالة | `studio.certificates.signatures.removeSecond` |
+| الشعار | `studio.certificates.logo.title` |
+| اطبع الشعار على الشهادة | `studio.certificates.logo.show` |
+| صورة الشعار | `studio.certificates.logo.picture` |
+| يُطبع شعار موقعك. ارفع صورة هنا إذا أردت شعارًا مختلفًا للشهادة. | `studio.certificates.logo.siteHint` |
+| يُطبع هذا الشعار بدل شعار موقعك. | `studio.certificates.logo.ownHint` |
+| لا يوجد شعار لموقعك بعد. ارفع صورته هنا. | `studio.certificates.logo.missingHint` |
+| تعذّرت قراءة شعار موقعك من رابطه، فلن يظهر على الشهادة. ارفع صورته من خانة الشعار. | `studio.certificates.logo.unreadable` |
+| رفع صورة | `studio.certificates.picture.upload` |
+| تغيير الصورة | `studio.certificates.picture.replace` |
+| رفع: {label} | `studio.certificates.picture.uploadNamed` |
+| تغيير: {label} | `studio.certificates.picture.replaceNamed` |
+| إزالة: {label} | `studio.certificates.picture.remove` |
+| من يحصل على الشهادة | `studio.certificates.terms.title` |
+| من أنهى كل دروس الدورة واجتاز كل اختباراتها. | `studio.certificates.terms.always` |
+| اشترط متوسطًا في الاختبارات | `studio.certificates.terms.average` |
+| يُحسب من أفضل نتيجة للمتعلّم في كل اختبار. لا يؤثر على دورة بلا اختبارات. | `studio.certificates.terms.averageHint` |
+| أقل متوسط (%) | `studio.certificates.terms.percent` |
+| خلفية هذا التصميم داكنة، فيُفتَّح لونك عند طباعته حتى يبقى الكلام واضحًا. | `studio.certificates.darkHint` |
+
+### الباقي (10)
+
+| النص | المفتاح |
+|---|---|
+| محاولة في اختبار | `clients.deleted.action.quiz_attempt_delete` |
+| منح محاولة إضافية في اختبار | `adminLms.action.quiz_extra_attempt` |
+| حذف محاولة في اختبار | `adminLms.action.quiz_attempt_delete` |
+| تصحيح ورقة في اختبار | `adminLms.action.quiz_attempt_mark` |
+| {count, plural, one {ورقة واحدة تنتظر تصحيحك} two {ورقتان تنتظران تصحيحك} few {{shown} أوراق تنتظر تصحيحك} many {{shown} ورقة تنتظر تصحيحك} other {{shown} ورقة تنتظر تصحيحك}} | `lms.attention.papers` |
+| صحّح الأوراق | `lms.attention.papersAction` |
+| {count, plural, one {ورقة واحدة بانتظار التصحيح} two {ورقتان بانتظار التصحيح} few {# أوراق بانتظار التصحيح} many {# ورقة بانتظار التصحيح} other {# ورقة بانتظار التصحيح}} | `studio.nav.papersWaiting` |
+| الشهادات | `studio.nav.lmsCertificates` |
+| اختباراته | `studio.learners.quizzes.title` |
+| عرض ورقة {title}، {date} | `studio.learners.quizzes.openNamed` |
 
 ## جديد: الخصائص الأربع V1-10 (191 نصاً و4 رسائل)
 

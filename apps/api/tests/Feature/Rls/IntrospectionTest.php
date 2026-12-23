@@ -156,7 +156,9 @@ it('stores no monetary column as float or numeric', function () {
          from information_schema.columns
          where table_schema = 'public'
            and data_type in ('real','double precision','numeric')
-           and table_name not in ('group_assessments','group_assessment_scores')" // marks and weights, not money
+           -- marks and weights, not money
+           and table_name not in ('group_assessments','group_assessment_scores')
+           and (table_name, column_name) <> ('quiz_answers', 'points_earned')"
     );
     expect($offenders)->toBe([]);
 });
