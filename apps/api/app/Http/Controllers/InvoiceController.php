@@ -87,6 +87,21 @@ final class InvoiceController extends Controller
         SQL;
 
     /**
+     * A bill tied to nobody on file: a hand-made one under a typed name, with no student, family,
+     * package or subscription on it. Often a payment link sent to someone who has not enrolled yet,
+     * sometimes a real family the desk typed as its children's names, and the name cannot tell
+     * them apart. So the summary counts it apart: "owed by students" is the bills of
+     * students on file, and these are printed beside it with their own amount, never dropped (Ahmed,
+     * 2026-12-24).
+     */
+    private const UNREGISTERED_SQL = <<<'SQL'
+        (inv.student_id is null and inv.guardian_id is null
+         and not exists (select 1 from invoice_line_items ul where ul.invoice_id = inv.id and ul.student_id is not null)
+         and not exists (select 1 from lesson_packages lp where lp.invoice_id = inv.id or lp.overdraft_invoice_id = inv.id)
+         and not exists (select 1 from centre_subscriptions cs where cs.invoice_id = inv.id))
+        SQL;
+
+    /**
      * The bill can be deleted outright: one an operator typed by hand (a custom bill — free-form
      * lines only, no lesson, group month or package / centre block behind it, those are taken back
      * from where they were raised) on which no money has landed — nothing paid, no receipt or credit
@@ -672,6 +687,9 @@ final class InvoiceController extends Controller
         // still owed, and an accruing bill with nothing on it yet is OPEN and owes nothing.
         $counts['owing'] = (int) (clone $base)->where('status', '<>', 'VOID')
             ->whereColumn('total_minor', '>', 'amount_paid_minor')->count();
+        // Of those, the ones under a typed name with nobody on file behind them.
+        $counts['owing_unregistered'] = (int) (clone $base)->where('status', '<>', 'VOID')
+            ->whereColumn('total_minor', '>', 'amount_paid_minor')->whereRaw(self::UNREGISTERED_SQL)->count();
 
         $moneyRows = (clone $base)
             ->select([
@@ -684,6 +702,8 @@ final class InvoiceController extends Controller
                 // OPEN ones (manual bills are created OPEN and paid directly, and accruing auto
                 // invoices are real amounts owed). Wider than outstanding_minor, which is closed-only.
                 DB::raw("coalesce(sum(case when status <> 'VOID' then total_minor - amount_paid_minor else 0 end), 0) as due_minor"),
+                // The part of due_minor no student owes ({@see UNREGISTERED_SQL}).
+                DB::raw("coalesce(sum(case when status <> 'VOID' and ".self::UNREGISTERED_SQL.' then total_minor - amount_paid_minor else 0 end), 0) as due_unregistered_minor'),
             ])
             ->groupBy('currency')
             ->orderByDesc('billed_minor')
@@ -694,6 +714,7 @@ final class InvoiceController extends Controller
                 'collected_minor' => (int) $r->collected_minor,
                 'outstanding_minor' => (int) $r->outstanding_minor,
                 'due_minor' => (int) $r->due_minor,
+                'due_unregistered_minor' => (int) $r->due_unregistered_minor,
             ]);
 
         return response()->json([

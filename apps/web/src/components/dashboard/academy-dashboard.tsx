@@ -65,6 +65,8 @@ import {
 import {
   academyCurrency,
   commonCurrency,
+  owedByStudents,
+  owedOnTypedNames,
   sumAs,
   totalIn,
   useDashboardRates,
@@ -1026,7 +1028,7 @@ export function AcademyDashboard() {
   // with the real amounts per currency written under it (lib/dashboard-money).
   const invMoney = useMemo(() => invoiceSummary?.money ?? [], [invoiceSummary]);
   const invPart = useCallback(
-    (key: "billed_minor" | "collected_minor" | "outstanding_minor" | "due_minor"): CurrencyAmount[] =>
+    (key: "billed_minor" | "collected_minor" | "outstanding_minor"): CurrencyAmount[] =>
       invMoney.map((m) => ({ currency: m.currency, minor: m[key] })),
     [invMoney],
   );
@@ -1045,7 +1047,10 @@ export function AcademyDashboard() {
   const collected = totalIn(invPart("collected_minor"), homeCurrency, fx);
   const billed = totalIn(invPart("billed_minor"), homeCurrency, fx);
   const outstanding = totalIn(invPart("outstanding_minor"), homeCurrency, fx);
-  const totalDue = totalIn(invPart("due_minor"), homeCurrency, fx);
+  const totalDue = totalIn(owedByStudents(invMoney), homeCurrency, fx);
+  // Bills under a typed name, tied to no student: their own amount under the card's figure.
+  const typedDue = totalIn(owedOnTypedNames(invMoney), homeCurrency, fx);
+  const typedBills = invoiceSummary?.counts.owing_unregistered ?? 0;
   const billCurrency = commonCurrency(invPart("billed_minor"), homeCurrency, fx);
   const billedIn = billCurrency === null ? 0 : sumAs(invPart("billed_minor"), billCurrency, fx);
   const collectionRate = billCurrency !== null && billedIn > 0
@@ -1467,13 +1472,22 @@ export function AcademyDashboard() {
                 href={canInvoice ? "/financial-statistics" : undefined}
                 locale={locale}
               />
-              {can("invoice.read") && !ldMoney && totalDue.parts.some((p) => p.minor > 0) && (
+              {can("invoice.read") && !ldMoney && (typedBills > 0 || totalDue.parts.some((p) => p.minor > 0)) && (
                 <StatCard
                   Icon={ReceiptText}
                   color="gold"
                   label={t("kpi.totalDue")}
                   {...moneyProps(totalDue)}
-                  sub={t("kpi.totalDueSub")}
+                  sub={
+                    typedBills > 0
+                      ? t("modern.kpi.typedBills", {
+                          count: typedBills,
+                          amount: (typedDue.minor === null ? typedDue.parts : [{ currency: typedDue.currency, minor: typedDue.minor }])
+                            .map((p) => formatMoney({ amount: p.minor, currency: p.currency }, locale))
+                            .join(" + "),
+                        })
+                      : t("kpi.totalDueSub")
+                  }
                   loading={false}
                   href="/invoices"
                   alert

@@ -109,6 +109,17 @@ describe("AcademyDashboard — money across currencies", () => {
     expect((await card(t.kpi.teacherSalaries)).textContent).toContain(egp(8_000_000));
   });
 
+  it("prints bills under typed names under what students owe, with their own amount", async () => {
+    api.getInvoiceSummary.mockResolvedValue({
+      counts: { all: 3, OPEN: 3, CLOSED: 0, PAID: 0, PARTIALLY_PAID: 0, owing: 3, owing_unregistered: 1 },
+      money: [{ currency: "EGP", billed_minor: 900_000, collected_minor: 0, outstanding_minor: 0, due_minor: 900_000, due_unregistered_minor: 640_000 }],
+    });
+    render(withAuth(owner(), <AcademyDashboard />));
+    const due = await card(t.kpi.totalDue);
+    await vi.waitFor(() => expect(due.textContent).toContain(egp(260_000)));
+    expect(due.textContent).toContain(`+ ${egp(640_000)} على فاتورة واحدة باسم مكتوب يدويًا`);
+  });
+
   it("never calls for rates when the academy bills in one currency", async () => {
     api.getInvoiceSummary.mockResolvedValue({
       counts: { all: 1, OPEN: 0, CLOSED: 0, PAID: 1, PARTIALLY_PAID: 0 },

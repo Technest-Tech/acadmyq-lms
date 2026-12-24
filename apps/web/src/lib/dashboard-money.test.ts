@@ -1,10 +1,27 @@
 import { describe, expect, it } from "vitest";
-import { academyCurrency, commonCurrency, rateBetween, sumAs, totalIn, type FxTable } from "./dashboard-money";
+import { academyCurrency, commonCurrency, owedByStudents, owedOnTypedNames, rateBetween, sumAs, totalIn, type FxTable } from "./dashboard-money";
 
 // Rates as the server sends them: units of the home currency (EGP) per one unit of each other.
 const fx: FxTable = { home: "EGP", toHome: { USD: 50, GBP: 62.5, SAR: 13.25 } };
 
 describe("dashboard money across currencies", () => {
+  it("says bills under a typed name apart from what students owe, and loses none of the money", () => {
+    const rows = [
+      { currency: "USD", due_minor: 50_000, due_unregistered_minor: 35_000 },
+      { currency: "EUR", due_minor: 3_900 }, // an older API that does not say
+      { currency: "GBP", due_minor: 8_000, due_unregistered_minor: 8_000 },
+    ];
+    expect(owedByStudents(rows)).toEqual([
+      { currency: "USD", minor: 15_000 },
+      { currency: "EUR", minor: 3_900 },
+      { currency: "GBP", minor: 0 },
+    ]);
+    expect(owedOnTypedNames(rows)).toEqual([
+      { currency: "USD", minor: 35_000 },
+      { currency: "GBP", minor: 8_000 },
+    ]);
+  });
+
   it("shows a one-currency academy in its own currency, never converted into the setting", () => {
     // A dollar-only academy whose setting was left on Egyptian pounds reads dollars.
     const total = totalIn([{ currency: "USD", minor: 120_000 }], "EGP", fx);

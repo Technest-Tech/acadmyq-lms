@@ -82,6 +82,15 @@ describe("FinancialStatisticsScreen (rebuilt 2026-12-08)", () => {
     api.rates.mockResolvedValue({ home: "EGP", available: true, rates: [{ currency: "USD", to_home: 50 }] });
   });
 
+  it("prints bills under typed names on a line of their own, not in what students owe to date", async () => {
+    api.getInvoiceSummary.mockImplementation(async (q?: { period_month?: string }) =>
+      bills([q?.period_month ? bucket("EGP", 1000000, 800000, 200000) : { ...bucket("EGP", 4000000, 3500000, 500000), due_unregistered_minor: 340000 }]),
+    );
+    render(withAuth(owner, <FinancialStatisticsScreen />));
+    expect(text(await screen.findByTestId("line-due-all"))).toContain(egp(160000));
+    expect(text(screen.getByTestId("line-due-typed"))).toContain(egp(340000));
+  });
+
   it("works the month out once: collected − teachers − team − expenses", async () => {
     render(withAuth(owner, <FinancialStatisticsScreen />));
 
@@ -99,6 +108,7 @@ describe("FinancialStatisticsScreen (rebuilt 2026-12-08)", () => {
     expect(text(screen.getByTestId("line-billed"))).toContain(egp(1000000));
     expect(text(screen.getByTestId("line-remaining"))).toContain(egp(200000));
     expect(text(screen.getByTestId("line-due-all"))).toContain(egp(500000));
+    expect(screen.queryByTestId("line-due-typed")).toBeNull();
     expect(api.getRunningExpenses).toHaveBeenCalledWith(2026, 12);
   });
 

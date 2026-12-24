@@ -170,6 +170,20 @@ describe("DashboardHome — the modern look for a Quran academy", () => {
     expect(await screen.findByTestId("revenue-latest")).toBeInTheDocument();
   });
 
+  it("counts students on file in what is owed, and prints the typed-name bills beside it with their amount", async () => {
+    api.getInvoiceSummary.mockResolvedValue({
+      counts: { all: 25, OPEN: 23, CLOSED: 0, PAID: 2, PARTIALLY_PAID: 0, owing: 23, owing_unregistered: 12 },
+      money: [{ currency: "EGP", billed_minor: 9_000_000, collected_minor: 4_000_000, outstanding_minor: 0, due_minor: 5_000_000, due_unregistered_minor: 3_000_000 }],
+    });
+    render(withAuth(owner(), <DashboardHome />));
+    const egp = (minor: number) => formatMoney({ amount: minor, currency: "EGP" }, "ar", { trimZeroDecimals: true });
+    const dueCard = (await screen.findByText(t.kpi.due)).closest("[data-testid=kpi-card]") as HTMLElement;
+    await vi.waitFor(() => expect(dueCard.textContent).toContain(egp(2_000_000)));
+    expect(dueCard.textContent).not.toContain(egp(5_000_000));
+    expect(dueCard.textContent).toContain("11 فاتورة لم تُسدَّد");
+    expect(dueCard.textContent).toContain(`+ ${egp(3_000_000)} على 12 فاتورة بأسماء مكتوبة يدويًا`);
+  });
+
   it("adds dollars and pounds up in the academy's currency, never one currency's slice", async () => {
     api.getInvoiceSummary.mockResolvedValue({
       counts: { all: 30, OPEN: 3, CLOSED: 5, PAID: 20, PARTIALLY_PAID: 2, owing: 7 },

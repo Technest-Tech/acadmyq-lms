@@ -67,6 +67,8 @@ import { getGroupLessonsSummary } from "@/lib/groups-api";
 import {
   academyCurrency,
   commonCurrency,
+  owedByStudents,
+  owedOnTypedNames,
   sumAs,
   totalIn,
   useDashboardRates,
@@ -331,7 +333,7 @@ export function ModernDashboard() {
 
   // ── Up to four numbers about people and lessons, each only for someone who may read it ──
   // Money has a row of its own below (Ahmed, 11-22: "a row of financial statistics only, kept apart").
-  const due = invoices === null ? null : totalIn(invMoney.map((m) => ({ currency: m.currency, minor: m.due_minor })), currency, fx);
+  const due = invoices === null ? null : totalIn(owedByStudents(invMoney), currency, fx);
   // The currencies behind a money total, spelled out inside the card (nothing for one currency).
   const breakdownOf = (total: MoneyTotal | null) =>
     total !== null && total.parts.length > 1 ? <CurrencyBreakdown total={total} fx={fx} locale={locale} /> : undefined;
@@ -343,6 +345,12 @@ export function ModernDashboard() {
     value: total === null ? null : total.minor,
     display: total === null || total.minor === null ? undefined : money(total.minor, total.currency),
   });
+  // The bills under a typed name, tied to no student: their own amount beside the students' figure.
+  const typedBills = invoices?.counts.owing_unregistered ?? 0;
+  const studentBills = (invoices?.counts.owing ?? 0) - typedBills;
+  const typedDue = totalIn(owedOnTypedNames(invMoney), currency, fx);
+  const typedAmount =
+    typedDue.minor === null ? typedDue.parts.map((p) => money(p.minor, p.currency)).join(" + ") : money(typedDue.minor, typedDue.currency);
   const kpis: Kpi[] = [];
   if (can("student.read")) {
     kpis.push({ key: "students", Icon: GraduationCap, tone: "violet", label: t("kpi.students"), value: studentsTotal, loading, href: "/students" });
@@ -429,7 +437,10 @@ export function ModernDashboard() {
       label: t("kpi.due"),
       ...moneyFigure(due),
       // The bills that owe this money, whatever their status (not `OPEN`: a sealed month still owed is CLOSED).
-      note: joinNotes(invoices && invoices.counts.owing > 0 ? t("kpi.unpaidBills", { count: invoices.counts.owing }) : null),
+      note: joinNotes(
+        studentBills > 0 ? t("kpi.unpaidBills", { count: studentBills }) : null,
+        typedBills > 0 ? t("kpi.typedBills", { count: typedBills, amount: typedAmount }) : null,
+      ),
       breakdown: breakdownOf(due),
       loading: moneyLoading,
       href: accountingOn ? "/accounting/arrears" : "/invoices",

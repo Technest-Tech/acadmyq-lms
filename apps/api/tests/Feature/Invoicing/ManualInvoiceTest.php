@@ -87,6 +87,31 @@ it('creates a MANUAL itemized invoice as an OPEN draft with summed total', funct
         ->and($lines->whereNotNull('session_id'))->toHaveCount(0);
 });
 
+it('counts a bill under a typed name apart from what students owe, until the name is enrolled', function () {
+    Sanctum::actingAs($this->owner);
+
+    $bill = fn (array $payer, int $amount) => $this->postJson('/api/invoices/quick', $payer + ['description' => 'اشتراك', 'amount_minor' => $amount, 'currency' => 'EGP'])
+        ->assertCreated()->json('id');
+    $typed = $bill(['payer_name' => 'عميل جديد'], 6400);
+    $bill(['student_id' => $this->student], 3900);
+
+    $summary = $this->getJson('/api/invoices/summary')->assertOk();
+    // Both are still bills with money left; only one of them is a student's.
+    expect($summary->json('counts.owing'))->toBe(2)
+        ->and($summary->json('counts.owing_unregistered'))->toBe(1)
+        ->and($summary->json('money.0.due_minor'))->toBe(10300)
+        ->and($summary->json('money.0.due_unregistered_minor'))->toBe(6400);
+
+    // Enrolled: the same bill now sits on a student and is counted with the rest.
+    $this->asAcademy($this->academy);
+    DB::table('invoices')->where('id', $typed)->update(['student_id' => $this->student, 'payer_name' => null]);
+
+    $summary = $this->getJson('/api/invoices/summary')->assertOk();
+    expect($summary->json('counts.owing_unregistered'))->toBe(0)
+        ->and($summary->json('money.0.due_unregistered_minor'))->toBe(0)
+        ->and($summary->json('money.0.due_minor'))->toBe(10300);
+});
+
 it('marks an OPEN manual bill as paid directly (no close step needed)', function () {
     Sanctum::actingAs($this->owner);
 

@@ -91,6 +91,7 @@
         "todayDone": "{done} of {total} done",
         "unmarked": "{count} not marked",
         "due": "Owed by students",
+        "typedBills": "+ {amount} on {count, plural, one {# bill under a typed name} other {# bills under typed names}}",
         "unpaidBills": "{count, plural, one {# unpaid bill} other {# unpaid bills}}",
         "earnings": "My earnings this month"
       },
@@ -144,7 +145,7 @@
       "earningsThisMonth": "Earnings This Month",
       "earningsThisMonthSub": "earned so far",
       "totalDue": "Total Due",
-      "totalDueSub": "Owed across all bills",
+      "totalDueSub": "On enrolled students' bills",
       "teacherSalaries": "Teacher Salaries",
       "teacherSalariesSub": "Payroll this month",
       "netProfit": "Net Profit",
@@ -5633,6 +5634,8 @@
       "rate": "{rate}% collected",
       "dueAll": "Owed by students to date",
       "dueAllHint": "Every month, not just this one",
+      "typedNames": "Unpaid bills under typed names",
+      "typedNamesHint": "Tied to no student, so not part of what students owe",
       "invoices": "View invoices"
     },
     "expenses": {

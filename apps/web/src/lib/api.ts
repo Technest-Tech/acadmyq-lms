@@ -5432,6 +5432,8 @@ export interface InvoiceMoneyBucket {
   outstanding_minor: number;
   /** Unpaid balance of every non-VOID invoice, including OPEN ones — total owed. */
   due_minor: number;
+  /** The part of `due_minor` on bills under a typed name, tied to no student or family on file. */
+  due_unregistered_minor?: number;
 }
 
 /** Aggregate counters behind the invoices dashboard cards (GET /api/invoices/summary). */
@@ -5444,6 +5446,8 @@ export interface InvoiceSummary {
     PARTIALLY_PAID: number;
     /** Bills that still owe money, whatever their status: the count beside `due_minor`. */
     owing: number;
+    /** Of `owing`, the bills under a typed name, tied to no student or family on file. */
+    owing_unregistered?: number;
   };
   money: InvoiceMoneyBucket[];
 }

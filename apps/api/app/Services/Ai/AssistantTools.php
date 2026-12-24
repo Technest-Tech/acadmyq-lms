@@ -354,7 +354,9 @@ final class AssistantTools
                 'currency' => $c['currency'] ?? null,
                 'billed' => self::money($c['billed_minor'] ?? 0),
                 'collected' => self::money($c['collected_minor'] ?? 0),
-                'still_owed' => self::money($c['due_minor'] ?? 0),
+                // As the dashboard says it: bills under a typed name, tied to no student, are apart.
+                'still_owed_by_students' => self::money(($c['due_minor'] ?? 0) - ($c['due_unregistered_minor'] ?? 0)),
+                'still_owed_on_bills_under_a_typed_name' => self::money($c['due_unregistered_minor'] ?? 0),
             ], (array) ($res['data']['money'] ?? [])),
             'note' => 'Never add amounts of different currencies together.',
         ];

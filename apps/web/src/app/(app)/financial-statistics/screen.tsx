@@ -32,6 +32,8 @@ import { CURRENCIES } from "@/lib/countries";
 import {
   academyCurrency,
   commonCurrency,
+  owedByStudents,
+  owedOnTypedNames,
   sumAs,
   totalIn,
   useDashboardRates,
@@ -488,7 +490,8 @@ export function FinancialStatisticsScreen() {
   const billedAmounts = useMemo(() => (summary?.money ?? []).map((b) => ({ currency: b.currency, minor: b.billed_minor })), [summary]);
   const collectedAmounts = useMemo(() => (summary?.money ?? []).map((b) => ({ currency: b.currency, minor: b.collected_minor })), [summary]);
   const remainingAmounts = useMemo(() => (summary?.money ?? []).map((b) => ({ currency: b.currency, minor: Math.max(0, b.due_minor) })), [summary]);
-  const dueAmounts = useMemo(() => (allTime?.money ?? []).map((b) => ({ currency: b.currency, minor: Math.max(0, b.due_minor) })), [allTime]);
+  const dueAmounts = useMemo(() => owedByStudents(allTime?.money ?? []), [allTime]);
+  const typedDueAmounts = useMemo(() => owedOnTypedNames(allTime?.money ?? []), [allTime]);
   const teacherAmounts = useMemo(() => (monthProfit?.rows ?? []).map((r) => ({ currency: r.currency, minor: r.payouts_minor })), [monthProfit]);
   const teamAmounts = useMemo(() => team?.amounts ?? [], [team]);
   const expenseAmounts = useMemo(() => monthRows.map((e) => ({ currency: e.currency, minor: e.amount_minor })), [monthRows]);
@@ -506,8 +509,8 @@ export function FinancialStatisticsScreen() {
 
   const currency = academyCurrency(session?.academy?.defaultCurrency, collectedAmounts);
   const rateCurrencies = useMemo(
-    () => [...billedAmounts, ...dueAmounts, ...teacherAmounts, ...teamAmounts, ...expenseAmounts, ...yearAmounts].filter((a) => a.minor !== 0).map((a) => a.currency),
-    [billedAmounts, dueAmounts, teacherAmounts, teamAmounts, expenseAmounts, yearAmounts],
+    () => [...billedAmounts, ...dueAmounts, ...typedDueAmounts, ...teacherAmounts, ...teamAmounts, ...expenseAmounts, ...yearAmounts].filter((a) => a.minor !== 0).map((a) => a.currency),
+    [billedAmounts, dueAmounts, typedDueAmounts, teacherAmounts, teamAmounts, expenseAmounts, yearAmounts],
   );
   const { fx, pending: fxPending } = useDashboardRates(rateCurrencies);
 
@@ -522,6 +525,7 @@ export function FinancialStatisticsScreen() {
   const billed = totalIn(billedAmounts, currency, fx);
   const remaining = totalIn(remainingAmounts, currency, fx);
   const dueAll = totalIn(dueAmounts, currency, fx);
+  const typedDue = totalIn(typedDueAmounts, currency, fx);
   const teachers = totalIn(teacherAmounts, currency, fx);
   const teamTotal = totalIn(teamAmounts, currency, fx);
   const salaries = totalIn([...teacherAmounts, ...teamAmounts], currency, fx);
@@ -756,6 +760,17 @@ export function FinancialStatisticsScreen() {
                   locale={locale}
                   testId="line-due-all"
                 />
+                {typedDueAmounts.length > 0 && (
+                  <StatementLine
+                    label={t("collection.typedNames")}
+                    hint={t("collection.typedNamesHint")}
+                    total={typedDue}
+                    sign="+"
+                    tone="text-muted-foreground"
+                    locale={locale}
+                    testId="line-due-typed"
+                  />
+                )}
               </div>
             </>
           )}

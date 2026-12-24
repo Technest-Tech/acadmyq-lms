@@ -42,6 +42,21 @@ export interface MoneyTotal {
   missing: string[];
 }
 
+type DueRow = { currency: string; due_minor: number; due_unregistered_minor?: number };
+
+/**
+ * What STUDENTS owe, per currency: every unpaid balance except the bills under a typed name, tied to
+ * nobody on file (often a payment link sent to someone who has not enrolled). Every "owed by students" figure reads this, never `due_minor` alone, and prints
+ * {@link owedOnTypedNames} beside it: some academies type a real family's name on its bill, so that
+ * money is said apart, never dropped.
+ */
+export const owedByStudents = (rows: DueRow[]): CurrencyAmount[] =>
+  rows.map((r) => ({ currency: r.currency, minor: Math.max(0, r.due_minor - (r.due_unregistered_minor ?? 0)) }));
+
+/** The unpaid balance of the bills under a typed name, per currency. */
+export const owedOnTypedNames = (rows: DueRow[]): CurrencyAmount[] =>
+  rows.map((r) => ({ currency: r.currency, minor: r.due_unregistered_minor ?? 0 })).filter((r) => r.minor > 0);
+
 interface RatesPayload {
   home: string;
   available: boolean;
