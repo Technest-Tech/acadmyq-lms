@@ -18,7 +18,7 @@ import {
   type InboxSettings as Settings,
 } from "@/lib/inbox-api";
 import css from "./inbox.module.css";
-import styles from "./workspace.module.css";
+import styles from "./forms.module.css";
 
 type Draft = InboxLineInput & { id: string | null };
 type Pairing = { lineId: string; qr: string | null; state: string };

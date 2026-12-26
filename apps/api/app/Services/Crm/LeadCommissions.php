@@ -84,6 +84,15 @@ final class LeadCommissions
         ]);
     }
 
+    /** The payment behind it was a mistake: the lead's commission goes back, if there is one. */
+    public static function voidFor(string $leadId, string $academyId, string $actorId, string $role): void
+    {
+        $id = DB::table('crm_commissions')->where('lead_id', $leadId)->whereNull('voided_at')->value('id');
+        if ($id !== null) {
+            self::void((string) $id, $academyId, $actorId, $role);
+        }
+    }
+
     /** A manager takes a commission back; its reward leaves the salary with it. */
     public static function void(string $id, string $academyId, string $actorId, string $role): bool
     {

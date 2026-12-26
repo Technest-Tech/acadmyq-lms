@@ -7299,11 +7299,27 @@ export type LeadStatus =
   | "SUBSCRIBED"
   | "LOST";
 
-export const LEAD_STATUSES: readonly LeadStatus[] = [
+/**
+ * Where a lead stands on the leads page, one of these at a time. The server reads it from the
+ * payment, the trial and the student behind the lead, so what was saved is what shows.
+ */
+export type LeadStage =
+  | "NEW"
+  | "NO_REPLY"
+  | "CONTACTED"
+  | "TRIAL"
+  | "TRIAL_DONE"
+  | "PAYMENT"
+  | "SUBSCRIBED"
+  | "LOST";
+
+export const LEAD_STAGES: readonly LeadStage[] = [
   "NEW",
+  "NO_REPLY",
   "CONTACTED",
-  "INTERESTED",
   "TRIAL",
+  "TRIAL_DONE",
+  "PAYMENT",
   "SUBSCRIBED",
   "LOST",
 ];
@@ -7336,17 +7352,21 @@ export interface LeadRow {
   source: LeadSource;
   interested_in: string | null;
   status: LeadStatus;
+  stage: LeadStage;
   lost_reason: string | null;
   prospect_name?: string | null;
   prospect_age?: number | null;
   /** The sales section the lead is filed under. */
   department?: string | null;
-  /** What the academy's site sent with the lead (campaign, ad, country, page…). Lead page only. */
+  /** What the academy's site sent with the lead (campaign, ad, country, page…). */
   intake?: Record<string, string> | null;
   last_contact_at?: string | null;
   last_contact_by?: string | null;
   last_result?: ContactResult | null;
   last_note?: string | null;
+  /** Whoever on the team touched it last, and when. */
+  last_author?: string | null;
+  last_action_at?: string | null;
   assignee_id?: string | null;
   work_version?: number;
   payment_state?: "PENDING" | "CONFIRMED" | null;
@@ -7388,34 +7408,8 @@ export interface LeadActivity {
   created_at: string;
 }
 
-/** The whole pipeline in one payload; `today` is the academy-local date for due colouring. */
-export interface LeadBoard {
-  columns: Record<LeadStatus, LeadRow[]>;
-  counts: Record<LeadStatus, number>;
-  today: string;
-}
-
-export interface LeadSummary {
-  new: number;
-  contacted: number;
-  interested: number;
-  trial: number;
-  subscribed: number;
-  lost: number;
-  total: number;
-  /** Every lead still being worked — a booked trial included. */
-  open: number;
-  due_today: number;
-  overdue: number;
-  conversion_rate: number;
-  today: string;
-}
-
-export type LeadBucket = "overdue" | "today" | "unscheduled" | "upcoming";
-/** The four kinds of waiting a desk forgets; the WhatsApp reminder names the same four. */
-export type LeadCase = "new" | "later" | "trial" | "payment";
 export type LeadAction = "REPLY" | "CONTACT" | "CONFIRM_TRIAL" | "TRIAL_FEEDBACK" | "REBOOK" | "PAYMENT" | "ENROLL" | "DECISION";
-export type ContactResult = "CONTACTED" | "NO_REPLY" | "LATER" | "INTERESTED" | "PENDING" | "CONFIRMED" | "CANCEL_PAYMENT" | "LOST";
+export type ContactResult = "CONTACTED" | "NO_REPLY" | "LATER" | "INTERESTED" | "TRIAL" | "TRIAL_DONE" | "PENDING" | "CONFIRMED" | "CANCEL_PAYMENT" | "LOST";
 export type LeadDelays = Record<"before" | "after" | "payment" | "retry", number>;
 /** A sales section. `members` and the group come only to a manager. */
 export type SalesDepartment = {code: string; name: string; members?: string[]; group_jid?: string | null; group_name?: string | null; commission_minor?: number | null};
@@ -7451,12 +7445,13 @@ export function listSalesGroups(): Promise<{groups: SalesGroup[]}> {
 export function sendSalesReminder(): Promise<{sent: number; groups: number; leads: number; error: string | null}> {
   return apiFetch("/api/crm/workspace/reminders/send", {method:"POST"});
 }
+/** One save after a contact: where the lead stands now, the next date, a note. Any of the three. */
 export interface FollowUpInput {
   version: number;
-  result: ContactResult;
+  result?: ContactResult;
   note?: string;
-  next_action?: LeadAction;
-  due?: string;
+  /** Academy wall clock, "YYYY-MM-DDTHH:mm". Null takes the date away; left out, it stays. */
+  due?: string | null;
   quote_minor?: number;
   quote_currency?: string;
 }
@@ -7469,8 +7464,12 @@ export function configureSales(delays: LeadDelays): Promise<{delays: LeadDelays}
 export function assignLead(id:string, version:number, assignee_id:string|null): Promise<{ok:boolean}> {
   return apiFetch(`/api/crm/leads/${id}/assign`, {method:"POST",body:JSON.stringify({version,assignee_id})});
 }
-export function logContact(id:string, input:FollowUpInput):Promise<{ok:boolean}> {
+export function saveFollowUp(id:string, input:FollowUpInput):Promise<{ok:boolean; stage:LeadStage}> {
   return apiFetch(`/api/crm/leads/${id}/follow-up`, {method:"POST",body:JSON.stringify(input)});
+}
+/** WhatsApp or the dialler was opened. `keepalive`: the phone is already switching to the other app. */
+export function logLeadContact(id:string, via:"whatsapp"|"call"):Promise<{ok:boolean}> {
+  return apiFetch(`/api/crm/leads/${id}/contact`, {method:"POST",body:JSON.stringify({via}),keepalive:true});
 }
 
 export interface LeadInput {
@@ -7487,18 +7486,17 @@ export interface LeadInput {
   note?: string | null;
 }
 
-export function listLeads(
-  q: DataTableQuery = {},
-): Promise<ListResult<LeadRow> & { today: string; buckets: Partial<Record<LeadBucket,number>>; cases?: Partial<Record<LeadCase,number>> }> {
+export type LeadList = ListResult<LeadRow> & {
+  today: string;
+  /** How many leads each stage holds under the other filters, whichever tab is open. */
+  stages: Record<LeadStage, number>;
+  /** Follow-ups planned for today or earlier. */
+  due: number;
+  campaigns: { name: string; leads: number }[];
+};
+
+export function listLeads(q: DataTableQuery = {}): Promise<LeadList> {
   return apiFetch(`/api/crm/leads${toQueryString(q)}`);
-}
-
-export function getLeadBoard(): Promise<LeadBoard> {
-  return apiFetch("/api/crm/leads/board");
-}
-
-export function getLeadSummary(): Promise<LeadSummary> {
-  return apiFetch("/api/crm/leads/summary");
 }
 
 export function createLead(input: LeadInput): Promise<{ leadId: string }> {
@@ -7528,16 +7526,6 @@ export function updateLead(
   });
 }
 
-export function addLeadNote(
-  id: string,
-  body: string,
-): Promise<{ activity: LeadActivity }> {
-  return apiFetch(`/api/crm/leads/${id}/notes`, {
-    method: "POST",
-    body: JSON.stringify({ body }),
-  });
-}
-
 /** What the trial form sends: a teacher, a local wall-clock slot, and how long it runs. */
 export interface LeadTrialInput {
   teacher_id: string;
@@ -7548,6 +7536,8 @@ export interface LeadTrialInput {
   student_timezone?: string | null;
   duration_minutes: number;
   notes?: string | null;
+  /** Move the trial still to come instead of adding a second one. */
+  replace?: boolean;
 }
 
 /**

@@ -11,7 +11,7 @@ import {
 } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { formatLocalDateTime } from "@/lib/time";
-import styles from "./workspace.module.css";
+import styles from "./forms.module.css";
 
 /**
  * A month of sales commissions: what each rep earned and the leads behind it. A rep opens it on her

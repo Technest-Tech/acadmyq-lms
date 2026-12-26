@@ -11,6 +11,7 @@ use App\Services\Crm\LeadReminders;
 use App\Services\Whatsapp\WasenderClient;
 use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\Audit;
+use App\Support\LeadTimeline;
 use App\Support\LeadWork;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -225,78 +226,186 @@ final class WorkController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    /**
+     * POST /api/crm/leads/{id}/follow-up — one save: where the lead stands now, the next date and a
+     * note, any of the three.
+     *
+     * What is picked is what the page shows afterwards ({@see LeadWork::stage}). "No answer" is the
+     * exception that adds to the rest: the payment or the trial behind the lead stays as it was.
+     */
     public function followUp(Request $request, string $id): JsonResponse
     {
         Gate::authorize('crm.manage');
         $data = $request->validate([
             'version' => ['required', 'integer', 'min:0'],
-            'result' => ['required', Rule::in(['CONTACTED', 'NO_REPLY', 'LATER', 'INTERESTED', 'PENDING', 'CONFIRMED', 'CANCEL_PAYMENT', 'LOST'])],
-            'note' => ['nullable', 'required_if:result,LOST,CANCEL_PAYMENT', 'string', 'max:500'],
+            'result' => ['nullable', Rule::in(['CONTACTED', 'NO_REPLY', 'LATER', 'INTERESTED', 'TRIAL', 'TRIAL_DONE', 'PENDING', 'CONFIRMED', 'CANCEL_PAYMENT', 'LOST'])],
+            'note' => ['nullable', 'string', 'max:2000'],
             'next_action' => ['nullable', Rule::in(LeadWork::ACTIONS)],
+            // Left out = the date stays, or the desk's own delay once it has passed. Null = no date.
             'due' => ['nullable', 'date_format:Y-m-d\TH:i'],
-            'quote_minor' => ['required_if:result,PENDING', 'integer', 'min:1', 'max:99999999999'],
-            'quote_currency' => ['required_if:result,PENDING', 'regex:/^[A-Z]{3}$/'],
+            'quote_minor' => ['nullable', 'integer', 'min:1', 'max:99999999999'],
+            'quote_currency' => ['nullable', 'required_with:quote_minor', 'regex:/^[A-Z]{3}$/'],
         ]);
         $lead = $this->locked($id, (int) $data['version']);
-        $actor = $this->ctx()->userId;
-        abort_if($lead->assignee_id !== null && $lead->assignee_id !== $actor, 409, 'CRM_ASSIGNED');
-        $result = $data['result'];
+        $actor = (string) $this->ctx()->userId;
+        $role = (string) $this->ctx()->role;
+        $manager = in_array($role, LeadWork::MANAGERS, true);
+        abort_if(! $manager && $lead->assignee_id !== null && $lead->assignee_id !== $actor
+            && isset(LeadWork::team($lead->academy_id)[$lead->assignee_id]), 409, 'CRM_ASSIGNED');
+
+        $result = $data['result'] ?? null;
+        $note = trim((string) ($data['note'] ?? '')) ?: null;
+        $moves = array_key_exists('due', $data);
+        if ($result === null && $note === null && ! $moves) {
+            throw ValidationException::withMessages(['result' => ['CRM_NOTHING_TO_SAVE']]);
+        }
         $pending = $lead->payment_state === 'PENDING';
-        $converted = $lead->converted_student_id !== null || $lead->status === 'SUBSCRIBED';
-        if (($converted && ((! $pending && $result !== 'PENDING') || in_array($result, ['LOST', 'INTERESTED'], true))) ||
-            ($lead->status === 'LOST') ||
-            (in_array($result, ['CONFIRMED', 'CANCEL_PAYMENT'], true) && ! $pending) ||
-            ($lead->payment_state === 'CONFIRMED' && $result === 'PENDING')) {
+        $paid = $lead->payment_state === 'CONFIRMED';
+        $student = $lead->converted_student_id !== null || $lead->status === 'SUBSCRIBED';
+        $refused = match (true) {
+            $result === null => false,
+            // A student can still owe the first payment; nothing else is left to sell them.
+            $student => $pending ? in_array($result, ['LOST', 'INTERESTED', 'TRIAL', 'TRIAL_DONE'], true) : $result !== 'PENDING',
+            // Paid, waiting to be enrolled: only a manager can say the payment was a mistake.
+            $paid => ! $manager || $result === 'CONFIRMED',
+            default => $result === 'CANCEL_PAYMENT' && ! $pending,
+        };
+        if ($refused) {
             throw ValidationException::withMessages(['result' => ['CRM_INVALID_RESULT']]);
         }
 
+        $before = LeadWork::stageOf($id);
         $zone = $this->academyTimezone($lead->academy_id);
         $now = Carbon::now($zone);
+        // Every refusal comes before the first write: the request's transaction keeps what was written.
+        $due = isset($data['due']) ? Carbon::parse($data['due'], $zone) : null;
+        if ($due !== null && ($due->lte($now) || $due->format('Y-m-d\TH:i') !== $data['due'])) {
+            throw ValidationException::withMessages(['due' => ['CRM_FUTURE_REQUIRED']]);
+        }
         $delays = LeadWork::delays($lead->academy_id);
-        $changes = ['assignee_id' => $actor];
-        if ($result === 'PENDING') {
-            $changes += ['payment_state' => 'PENDING', 'quote_minor' => (int) $data['quote_minor'], 'quote_currency' => $data['quote_currency']];
-        } elseif ($result === 'CONFIRMED' || $result === 'CANCEL_PAYMENT') {
-            // A sales confirmation is not a ledger posting or a change to an invoice.
-            $changes['payment_state'] = $result === 'CONFIRMED' ? 'CONFIRMED' : null;
+        // The first rep to work a lead has it. A manager stepping in does not take it from the desk.
+        $changes = $manager ? [] : ['assignee_id' => $actor];
+
+        if ($result !== null && $result !== 'LOST' && ! $student) {
+            $changes['lost_reason'] = null;
+            if ($result === 'TRIAL' || $result === 'TRIAL_DONE') {
+                $trial = $this->bookedTrial($lead, $result, $actor, $role);
+                $changes['status'] = 'TRIAL';
+            } elseif ($result === 'INTERESTED' && $lead->status !== 'TRIAL') {
+                $changes['status'] = 'INTERESTED';
+            } elseif ($lead->status === 'LOST' || ($lead->status === 'NEW' && $result !== 'NO_REPLY')
+                || ($lead->status === 'TRIAL' && in_array($result, ['CONTACTED', 'LATER'], true))) {
+                $changes['status'] = 'CONTACTED';
+            }
         }
         if ($result === 'LOST') {
-            $changes += ['status' => 'LOST', 'lost_reason' => $data['note']];
-            if ($pending) {
-                $changes['payment_state'] = null;
+            $changes['status'] = 'LOST';
+            $changes['lost_reason'] = $note === null ? null : mb_substr($note, 0, 500);
+        }
+        if ($result === 'PENDING') {
+            $changes['payment_state'] = 'PENDING';
+            if (isset($data['quote_minor'])) {
+                $changes['quote_minor'] = (int) $data['quote_minor'];
+                $changes['quote_currency'] = $data['quote_currency'];
             }
-        } elseif (! $converted && $result === 'INTERESTED' && $lead->status !== 'TRIAL') {
-            $changes['status'] = 'INTERESTED';
-        } elseif ($lead->status === 'NEW' && $result !== 'NO_REPLY') {
-            $changes['status'] = 'CONTACTED';
+        } elseif ($result === 'CONFIRMED') {
+            // A sales confirmation is not a ledger posting or a change to an invoice.
+            $changes['payment_state'] = 'CONFIRMED';
+        } elseif ($result === 'CANCEL_PAYMENT' || ($result !== null && ! $student && ($paid || ($pending && $result !== 'NO_REPLY')))) {
+            $changes['payment_state'] = null;
+        }
+        if ($paid && $result !== null && ! $student) {
+            LeadCommissions::voidFor($id, $lead->academy_id, $actor, $role);
         }
 
         $payment = array_key_exists('payment_state', $changes) ? $changes['payment_state'] : $lead->payment_state;
-        // A confirmed payment ends the sales follow-up: the lead is handed to the office, which enrols the student.
-        if ($result === 'LOST' || $result === 'CONFIRMED' || ($converted && $payment !== 'PENDING')) {
+        // Paid is handed to the office, lost is over, a student is billed: nobody calls any of them again.
+        $closed = ($changes['status'] ?? $lead->status) === 'LOST' || $payment === 'CONFIRMED' || ($student && $payment !== 'PENDING');
+        if ($closed) {
             $changes += ['follow_up_at' => null, 'follow_up_time' => null, 'next_action' => null];
         } else {
-            $action = match ($payment) {
-                'PENDING' => 'PAYMENT',
-                'CONFIRMED' => 'ENROLL',
-                default => $data['next_action'] ?? 'CONTACT',
+            $changes['next_action'] = match (true) {
+                $payment === 'PENDING' => 'PAYMENT',
+                $result === 'TRIAL' => 'CONFIRM_TRIAL',
+                $result === 'TRIAL_DONE' => 'TRIAL_FEEDBACK',
+                // A date somebody chose is a plan: the message that was waiting has been seen.
+                $result === null => $due !== null && $lead->next_action === 'REPLY' ? 'CONTACT' : ($lead->next_action ?? 'CONTACT'),
+                $result === 'NO_REPLY' && ! in_array($lead->next_action, [null, 'REPLY', 'PAYMENT', 'ENROLL'], true) => $lead->next_action,
+                in_array($data['next_action'] ?? null, [null, 'REPLY', 'PAYMENT', 'ENROLL'], true) => 'CONTACT',
+                default => $data['next_action'],
             };
-            if (in_array($action, ['PAYMENT', 'ENROLL'], true) && $payment === null) {
-                throw ValidationException::withMessages(['next_action' => ['CRM_INVALID_RESULT']]);
+            $current = $lead->follow_up_at === null ? null
+                : Carbon::parse($lead->follow_up_at.' '.($lead->follow_up_time ?? '23:59:59'), $zone);
+            if ($moves && $data['due'] === null) {
+                $changes += ['follow_up_at' => null, 'follow_up_time' => null];
+            } elseif ($due !== null) {
+                $changes += LeadWork::schedule($changes['next_action'], $due);
+            } elseif ($result === 'TRIAL') {
+                $changes += LeadWork::schedule('CONFIRM_TRIAL', Carbon::parse($trial->scheduled_at_utc)->setTimezone($zone)->subMinutes($delays['before'])->max($now));
+            } elseif ($result !== null && ($current === null || $current->lte($now) || $lead->next_action === 'REPLY')) {
+                $wait = match ($result) {
+                    'PENDING' => $delays['payment'],
+                    'TRIAL_DONE' => $delays['after'],
+                    default => $delays['retry'],
+                };
+                $changes += LeadWork::schedule($changes['next_action'], $now->copy()->addMinutes($wait));
             }
-            $delay = $result === 'PENDING' ? $delays['payment'] : $delays['retry'];
-            $due = ! empty($data['due']) ? Carbon::parse($data['due'], $zone) : $now->copy()->addMinutes($delay);
-            if ($due->lte($now) || (! empty($data['due']) && $due->format('Y-m-d\TH:i') !== $data['due'])) {
-                throw ValidationException::withMessages(['due' => ['CRM_FUTURE_REQUIRED']]);
-            }
-            $changes += LeadWork::schedule($action, $due);
         }
 
-        LeadWork::write($lead, $changes, $actor, ['event' => 'CONTACT', 'result' => $result], $data['note'] ?? null);
+        LeadWork::write($lead, $changes, $actor, [
+            'event' => $result === null ? 'PLAN' : 'CONTACT',
+            'result' => $result,
+            'from' => $before,
+            // The date is part of this entry only when this save chose it.
+            'planned' => $moves && ! $closed,
+        ], $note);
+        $after = LeadWork::stageOf($id);
         if ($result === 'CONFIRMED') {
-            LeadCommissions::earn($lead, (string) $actor, $this->ctx()->role, $now);
+            LeadCommissions::earn($lead, $actor, $role, $now);
         }
-        Audit::log('crm_lead.follow_up', 'crm_lead', $id, $lead->academy_id, $actor, $this->ctx()->role, after: $changes);
+        Audit::log('crm_lead.follow_up', 'crm_lead', $id, $lead->academy_id, $actor, $role, after: $changes + ['stage' => $after], before: ['stage' => $before]);
+
+        return response()->json(['ok' => true, 'stage' => $after]);
+    }
+
+    /**
+     * The trial behind the stage picked: one still booked for TRIAL, one that has started for
+     * TRIAL_DONE. Attended is written on the trial itself too, for the trials page and its numbers.
+     */
+    private function bookedTrial(object $lead, string $result, string $actor, string $role): object
+    {
+        $trial = DB::table('trials')->where('lead_id', $lead->id)->whereNull('deleted_at')
+            ->where('status', '!=', 'CANCELLED')->orderByDesc('scheduled_at_utc')->lockForUpdate()->first();
+        $fits = $trial !== null && ($result === 'TRIAL' ? $trial->status === 'SCHEDULED' : Carbon::parse($trial->scheduled_at_utc)->isPast());
+        if (! $fits) {
+            throw ValidationException::withMessages(['result' => ['CRM_NO_TRIAL_YET']]);
+        }
+        if ($result === 'TRIAL_DONE' && in_array($trial->status, ['SCHEDULED', 'NO_SHOW'], true)) {
+            DB::table('trials')->where('id', $trial->id)->update(['status' => 'COMPLETED', 'updated_at' => now()]);
+            Audit::log('trial.update', 'trial', $trial->id, $lead->academy_id, $actor, $role, after: ['status' => 'COMPLETED'], before: ['status' => $trial->status]);
+        }
+
+        return $trial;
+    }
+
+    /**
+     * POST /api/crm/leads/{id}/contact — WhatsApp or the dialler was opened from the page. Written
+     * down with who and when, so a colleague sees it; a second tap within two minutes is the same
+     * attempt. It says nothing about the outcome: that is the follow-up.
+     */
+    public function contact(Request $request, string $id): JsonResponse
+    {
+        Gate::authorize('crm.manage');
+        $via = $request->validate(['via' => ['required', Rule::in(['whatsapp', 'call'])]])['via'];
+        $lead = DB::table('crm_leads')->where('id', $id)->whereNull('deleted_at')->first(['id', 'academy_id', 'department']);
+        abort_unless($lead && LeadWork::sees($this->sections(), $lead->department), 404);
+        $actor = (string) $this->ctx()->userId;
+        $again = DB::table('crm_lead_activities')->where('lead_id', $id)->where('created_by', $actor)
+            ->whereRaw("meta->>'event' = 'OPENED' and meta->>'via' = ?", [$via])
+            ->where('created_at', '>', Carbon::now()->subMinutes(2)->utc()->format('Y-m-d H:i:sP'))->exists();
+        if (! $again) {
+            LeadTimeline::log($lead->academy_id, $id, LeadTimeline::NOTE, null, ['event' => 'OPENED', 'via' => $via], $actor);
+        }
 
         return response()->json(['ok' => true]);
     }

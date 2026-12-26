@@ -1,11 +1,10 @@
 "use client";
 
-import styles from "./workspace.module.css";
+import styles from "./forms.module.css";
 import {
   CalendarClock,
   StickyNote,
   User,
-  GraduationCap,
   ChevronDown,
   UserRoundPlus,
   Check,
@@ -229,10 +228,6 @@ export function LeadForm({
         if (!busy) void save();
       }}
     >
-      <h3>
-        <User size={18} />
-        {t("work.fields.person")}
-      </h3>
       <Field label={t("work.contact")} required>
         <div className="relative">
           <User className="text-muted-foreground pointer-events-none absolute start-3.5 top-1/2 size-4 -translate-y-1/2" />
@@ -343,10 +338,6 @@ export function LeadForm({
           </div>
         </Field>
       )}
-      <h3>
-        <GraduationCap size={20} />
-        {t("work.fields.learner")}
-      </h3>
       <div className="grid grid-cols-[minmax(0,1fr)_5.5rem] gap-3">
         <Field label={t("work.student")}>
           <input
@@ -456,7 +447,6 @@ export function LeadForm({
           </Button>
           <Button
             type="submit"
-            variant="ghost"
             size="sm"
             disabled={busy}
             className="gap-1.5"

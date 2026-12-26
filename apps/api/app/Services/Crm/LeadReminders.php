@@ -25,6 +25,7 @@ use Throwable;
  *   • a payment link was sent and nothing came back,
  *   • the trial lesson is over and nobody asked how it went,
  *   • "we'll get back to you" and the day they named has passed,
+ *   • somebody talked to them, or tried and got no answer, and the day to call again has passed,
  *   • a new lead nobody has answered,
  *
  * and, as one count, every other follow-up that is late. A lead is "late" by the same rule as the
@@ -54,6 +55,8 @@ final class LeadReminders
         'payment' => 'اتبعتلهم رابط الدفع ولسه مدفعوش',
         'trial' => 'خلصوا التجريبي ومحتاجين متابعة',
         'later' => 'قالوا هنرد عليكم وميعادهم عدى',
+        'talked' => 'اتكلمنا معاهم وميعاد متابعتهم عدى',
+        'no_reply' => 'مردوش علينا ومحتاجين محاولة تانية',
         'new' => 'ليدز جديدة محدش رد عليها',
     ];
 
@@ -241,7 +244,7 @@ final class LeadReminders
             ->orderBy('l.follow_up_at')->orderBy('l.follow_up_time')
             ->limit(self::READ_LIMIT)
             ->get([
-                'l.id', 'l.full_name', 'l.status', 'l.payment_state', 'l.quote_minor', 'l.quote_currency',
+                'l.id', 'l.full_name', 'l.status', 'l.no_reply', 'l.payment_state', 'l.quote_minor', 'l.quote_currency',
                 'l.follow_up_at', 'l.follow_up_time', 'l.next_action', 'u.full_name as agent',
                 DB::raw("(select a.meta->>'result' from crm_lead_activities a where a.lead_id = l.id and a.meta->>'event' = 'CONTACT' order by a.created_at desc, a.id desc limit 1) as last_result"),
                 DB::raw("(select tr.scheduled_at_utc + make_interval(mins => tr.duration_minutes) from trials tr where tr.lead_id = l.id and tr.deleted_at is null order by (tr.status = 'CANCELLED') asc, tr.scheduled_at_utc desc limit 1) as trial_ends_at"),
@@ -252,7 +255,9 @@ final class LeadReminders
                 $lead->waiting = match (true) {
                     $lead->payment_state === 'PENDING' => 'payment',
                     $trialOver => 'trial',
+                    $lead->no_reply => 'no_reply',
                     $lead->last_result === 'LATER' => 'later',
+                    in_array($lead->last_result, ['CONTACTED', 'INTERESTED'], true) && $lead->status !== 'TRIAL' => 'talked',
                     $lead->last_result === null && $lead->status === 'NEW' => 'new',
                     default => 'other',
                 };

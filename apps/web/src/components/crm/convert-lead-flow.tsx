@@ -1,6 +1,6 @@
 "use client";
 
-import styles from "./workspace.module.css";
+import styles from "./forms.module.css";
 import { Link2, UserCheck } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";

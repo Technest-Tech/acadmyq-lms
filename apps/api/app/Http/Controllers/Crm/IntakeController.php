@@ -121,7 +121,7 @@ final class IntakeController extends Controller
         if ($lead->converted_student_id !== null || $lead->payment_state !== null) {
             return 'noted';
         }
-        $changes = $task + ['intake' => json_encode($intake + (array) json_decode((string) ($lead->intake ?? '{}'), true))];
+        $changes = $task + ['no_reply' => false, 'intake' => json_encode($intake + (array) json_decode((string) ($lead->intake ?? '{}'), true))];
         if ($lead->status === 'LOST') {
             $changes += ['status' => 'NEW', 'lost_reason' => null];
         }

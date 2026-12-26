@@ -13,7 +13,7 @@ import {
   type SalesReminders,
   type SalesWorkspace,
 } from "@/lib/api";
-import styles from "./workspace.module.css";
+import styles from "./forms.module.css";
 
 type Section = Required<SalesDepartment>;
 const CODE = /^[a-z0-9_-]{1,40}$/;

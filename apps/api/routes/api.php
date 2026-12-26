@@ -1434,6 +1434,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::post('/crm/workspace/reminders/send', [WorkController::class, 'remindNow'])->middleware('throttle:6,1');
         Route::post('/crm/leads/{id}/assign', [WorkController::class, 'assign'])->whereUuid('id');
         Route::post('/crm/leads/{id}/follow-up', [WorkController::class, 'followUp'])->whereUuid('id');
+        Route::post('/crm/leads/{id}/contact', [WorkController::class, 'contact'])->whereUuid('id');
         Route::get('/crm/leads', [LeadController::class, 'index']);
         Route::get('/crm/leads/board', [LeadController::class, 'board']);
         Route::get('/crm/leads/summary', [LeadController::class, 'summary']);

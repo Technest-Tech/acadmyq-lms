@@ -6,6 +6,8 @@ namespace App\Http\Controllers\Crm;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Scheduling\Concerns\InteractsWithScheduling;
+use App\Services\Crm\Inbox;
+use App\Services\Crm\LeadCommissions;
 use App\Support\Audit;
 use App\Support\DataTable;
 use App\Support\LeadTimeline;
@@ -75,8 +77,8 @@ final class LeadController extends Controller
                 'l.id', 'l.full_name', 'l.whatsapp_phone', 'l.source', 'l.interested_in',
                 'l.status', 'l.lost_reason', 'l.follow_up_at', 'l.converted_student_id',
                 'l.created_at', 'l.prospect_name', 'l.prospect_age', 'l.follow_up_time', 'l.next_action', 'l.assignee_id',
-                'l.payment_state', 'l.quote_minor', 'l.quote_currency', 'l.work_version', 'l.department',
-                's.full_name as student_name',
+                'l.payment_state', 'l.quote_minor', 'l.quote_currency', 'l.work_version', 'l.department', 'l.intake',
+                's.full_name as student_name', DB::raw(LeadWork::stage().' as stage'),
             ]);
 
         $request->validate([
@@ -89,6 +91,10 @@ final class LeadController extends Controller
             'filter.trial' => ['sometimes', 'string'],
             'filter.department' => ['sometimes', 'string', 'max:40'],
             'filter.waiting' => ['sometimes', 'string', Rule::in(LeadWork::CASES)],
+            'filter.stage' => ['sometimes', 'string', Rule::in(LeadWork::STAGES)],
+            'filter.campaign' => ['sometimes', 'string', 'max:255'],
+            'filter.from' => ['sometimes', 'date_format:Y-m-d'],
+            'filter.to' => ['sometimes', 'date_format:Y-m-d'],
         ]);
         $filters = $request->query('filter', []);
         LeadWork::scope($query, $this->sections());
@@ -118,7 +124,27 @@ final class LeadController extends Controller
         if (! empty($filters['trial'])) {
             $query->whereRaw("(select tr.status from trials tr where tr.lead_id=l.id and tr.deleted_at is null order by (tr.status='CANCELLED') asc, tr.scheduled_at_utc desc limit 1) = ?", [$filters['trial']]);
         }
-        DataTable::search($query, (string) $request->query('search', ''), ['l.full_name', 'l.whatsapp_phone', 'l.interested_in', 'l.prospect_name', 's.full_name']);
+        // The days a lead arrived on, on the academy's clock.
+        if (! empty($filters['from'])) {
+            $query->where('l.created_at', '>=', Carbon::parse($filters['from'], $clock->timezone)->startOfDay()->utc()->format('Y-m-d H:i:sP'));
+        }
+        if (! empty($filters['to'])) {
+            $query->where('l.created_at', '<', Carbon::parse($filters['to'], $clock->timezone)->addDay()->startOfDay()->utc()->format('Y-m-d H:i:sP'));
+        }
+        $campaigns = (clone $query)->select([])->selectRaw("l.intake->>'campaign' as name, count(*) as leads")
+            ->whereRaw("coalesce(l.intake->>'campaign', '') <> ''")->groupByRaw("l.intake->>'campaign'")
+            ->orderByDesc('leads')->limit(40)->get();
+        if (! empty($filters['campaign'])) {
+            $query->whereRaw("l.intake->>'campaign' = ?", [$filters['campaign']]);
+        }
+        DataTable::search($query, (string) $request->query('search', ''), ['l.full_name', 'l.whatsapp_phone', 'l.interested_in', 'l.prospect_name', 's.full_name', "l.intake->>'city'", "l.intake->>'campaign'"]);
+        // The tabs' numbers: everything the other filters leave, whichever tab is open.
+        $stages = DB::query()->fromSub((clone $query)->select([])->selectRaw(LeadWork::stage().' as stage'), 'x')
+            ->selectRaw('stage, count(*) as leads')->groupBy('stage')->pluck('leads', 'stage');
+        $dueNow = LeadWork::due(clone $query, 'planned', $clock)->count();
+        if (! empty($filters['stage'])) {
+            $query->whereRaw(LeadWork::stage().' = ?', [$filters['stage']]);
+        }
         $counts = [];
         $cases = [];
         if (! empty($filters['due'])) {
@@ -150,12 +176,16 @@ final class LeadController extends Controller
                 'name' => 'l.full_name',
             ],
             'defaultSort' => '-created_at',
+            'maxPageSize' => 500,
         ]);
 
         $result['rows'] = $result['rows']->map(fn (object $r): object => $this->presentLead($r));
         $this->attachTrials($result['rows']->all());
         $this->attachHistory($result['rows']->all());
         $result['today'] = $today;
+        $result['stages'] = array_map('intval', $stages->all() + array_fill_keys(LeadWork::STAGES, 0));
+        $result['due'] = $dueNow;
+        $result['campaigns'] = $campaigns;
         $result['buckets'] = $counts;
         $result['cases'] = $cases;
 
@@ -178,8 +208,8 @@ final class LeadController extends Controller
                 'l.id', 'l.full_name', 'l.whatsapp_phone', 'l.source', 'l.interested_in',
                 'l.status', 'l.lost_reason', 'l.follow_up_at', 'l.converted_student_id',
                 'l.created_at', 'l.prospect_name', 'l.prospect_age', 'l.follow_up_time', 'l.next_action', 'l.assignee_id',
-                'l.payment_state', 'l.quote_minor', 'l.quote_currency', 'l.work_version', 'l.department',
-                's.full_name as student_name',
+                'l.payment_state', 'l.quote_minor', 'l.quote_currency', 'l.work_version', 'l.department', 'l.intake',
+                's.full_name as student_name', DB::raw(LeadWork::stage().' as stage'),
             ]);
 
         $this->attachTrials($rows->all());
@@ -310,14 +340,12 @@ final class LeadController extends Controller
                 'l.id', 'l.full_name', 'l.whatsapp_phone', 'l.source', 'l.interested_in',
                 'l.status', 'l.lost_reason', 'l.follow_up_at', 'l.converted_student_id',
                 'l.created_at', 'l.prospect_name', 'l.prospect_age', 'l.follow_up_time', 'l.next_action', 'l.assignee_id',
-                'l.payment_state', 'l.quote_minor', 'l.quote_currency', 'l.work_version', 'l.department',
-                's.full_name as student_name',
+                'l.payment_state', 'l.quote_minor', 'l.quote_currency', 'l.work_version', 'l.department', 'l.intake',
+                's.full_name as student_name', DB::raw(LeadWork::stage().' as stage'),
             ]);
         if ($lead === null || ! LeadWork::sees($this->sections(), $lead->department)) {
             abort(404, 'Lead not found.');
         }
-        $intake = DB::table('crm_leads')->where('id', $id)->value('intake');
-        $lead->intake = $intake === null ? null : json_decode((string) $intake);
 
         $activities = DB::table('crm_lead_activities as a')
             ->leftJoin('users as u', 'u.id', '=', 'a.created_by')
@@ -448,14 +476,12 @@ final class LeadController extends Controller
                 'NEW' => 'REPLY', 'INTERESTED' => 'DECISION', 'TRIAL' => null, default => 'CONTACT',
             };
         }
-        if ($newStatus !== 'LOST' && ! $lead->follow_up_at && ! isset($after['follow_up_at']) && $after !== []) {
-            $after += LeadWork::schedule($lead->next_action ?? 'CONTACT', Carbon::now($this->academyTimezone($academyId)));
-        }
         if ($after === []) {
             return response()->json(['ok' => true, 'changed' => []]);
         }
 
-        DB::table('crm_leads')->where('id', $id)->update($after + ['updated_at' => now(), 'work_version' => $lead->work_version + 1]);
+        DB::table('crm_leads')->where('id', $id)->update($after + (isset($after['status']) ? ['no_reply' => false] : [])
+            + ['updated_at' => now(), 'work_version' => $lead->work_version + 1]);
 
         if (($after['status'] ?? null) === 'TRIAL') {
             $trialId = DB::table('trials')->where('lead_id', $id)->whereNull('deleted_at')->where('status', '!=', 'CANCELLED')->orderByDesc('scheduled_at_utc')->value('id');
@@ -589,6 +615,10 @@ final class LeadController extends Controller
                 'lead' => ['This lead is already a student — book their lessons from the calendar.'],
             ]);
         }
+        $paid = $lead->payment_state === 'CONFIRMED';
+        if ($paid && ! in_array($this->ctx()->role, LeadWork::MANAGERS, true)) {
+            throw ValidationException::withMessages(['lead' => ['CRM_INVALID_RESULT']]);
+        }
 
         $data = $request->validate([
             'teacher_id' => ['required', 'uuid'],
@@ -598,11 +628,18 @@ final class LeadController extends Controller
             'student_timezone' => ['sometimes', 'nullable', 'string', 'timezone'],
             'duration_minutes' => ['required', 'integer', 'min:1', 'max:600'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
+            'replace' => ['sometimes', 'boolean'],
         ]);
 
         $timezone = $this->academyTimezone($academyId); // the academy clock, whatever the device says
         $startUtc = $this->resolveInstant($data, $timezone);
         $duration = (int) $data['duration_minutes'];
+
+        // A trial still to come is being moved, not joined by a second one.
+        $moved = ($data['replace'] ?? false)
+            ? DB::table('trials')->where('lead_id', $id)->whereNull('deleted_at')->where('status', 'SCHEDULED')
+                ->where('scheduled_at_utc', '>', Carbon::now()->utc()->format('Y-m-d H:i:sP'))->pluck('id')->all()
+            : [];
 
         $trialId = TrialBooking::book($academyId, [
             'teacher_id' => $data['teacher_id'],
@@ -616,6 +653,13 @@ final class LeadController extends Controller
             'duration_minutes' => $duration,
             'outcome_notes' => $data['notes'] ?? null,
         ], $startUtc, $this->ctx()->userId, $this->ctx()->role);
+
+        // Only once the new one is in: a booking that was refused must leave the old one standing.
+        DB::table('trials')->whereIn('id', $moved)->update(['status' => 'CANCELLED', 'updated_at' => now()]);
+        foreach ($moved as $old) {
+            Audit::log('trial.cancel', 'trial', (string) $old, $academyId, $this->ctx()->userId, $this->ctx()->role,
+                after: ['status' => 'CANCELLED'], before: ['status' => 'SCHEDULED']);
+        }
 
         $teacherName = (string) DB::table('teachers')->where('id', $data['teacher_id'])->value('full_name');
 
@@ -634,12 +678,26 @@ final class LeadController extends Controller
             ]);
         }
 
+        // The booking is where the lead stands now, and whoever booked it follows it.
+        $moves = ['no_reply' => false];
+        if ($lead->payment_state !== null) {
+            $moves['payment_state'] = null;
+        }
+        if ($paid) {
+            LeadCommissions::voidFor($id, $academyId, (string) $this->ctx()->userId, (string) $this->ctx()->role);
+        }
+        if ($lead->assignee_id === null && ! in_array($this->ctx()->role, LeadWork::MANAGERS, true)) {
+            $moves['assignee_id'] = $this->ctx()->userId;
+        }
+        DB::table('crm_leads')->where('id', $id)->update($moves);
+
         $this->logActivity($academyId, $id, LeadTimeline::TRIAL_BOOKED, body: $data['notes'] ?? null, meta: [
             'trial_id' => $trialId,
             'teacher_id' => (string) $data['teacher_id'],
             'teacher_name' => $teacherName,
             'scheduled_at_utc' => $startUtc->toIso8601String(),
             'duration_minutes' => $duration,
+            'moved' => $moved !== [],
         ]);
 
         LeadWork::trial($academyId, $id, $trialId, $this->ctx()->userId);
@@ -799,7 +857,7 @@ final class LeadController extends Controller
         }
     }
 
-    /** Two bounded lookups per page. A note or a handoff is not a contact attempt. */
+    /** Three bounded lookups per page. A note or a handoff is not a contact attempt. */
     private function attachHistory(array $rows): void
     {
         if (! $rows) {
@@ -813,9 +871,17 @@ final class LeadController extends Controller
             ->selectRaw("distinct on (a.lead_id) a.lead_id,a.created_at,u.full_name as author,a.meta->>'result' as result")
             ->get()->keyBy('lead_id');
         $notes = (clone $events)->whereNotNull('a.body')->where('a.body', '!=', '')
-            ->where(fn ($q) => $q->where('a.type', 'NOTE')->orWhereRaw("a.meta->>'event' = 'CONTACT'"))
+            ->where(fn ($q) => $q->where('a.type', 'NOTE')->orWhereRaw("a.meta->>'event' in ('CONTACT', 'PLAN')"))
             ->selectRaw('distinct on (a.lead_id) a.lead_id,a.body')->get()->keyBy('lead_id');
+        // Who on the team touched it last, whatever they did. The system's own entries are nobody's.
+        $touched = (clone $events)->join('users as u', 'u.id', '=', 'a.created_by')
+            ->where('a.created_by', '!=', Inbox::SYSTEM_USER_ID)
+            ->selectRaw('distinct on (a.lead_id) a.lead_id, a.created_at, u.full_name as author')
+            ->get()->keyBy('lead_id');
         foreach ($rows as $lead) {
+            $hand = $touched->get($lead->id);
+            $lead->last_author = $hand?->author;
+            $lead->last_action_at = $hand ? Carbon::parse($hand->created_at)->utc()->toIso8601String() : null;
             $last = $contacts->get($lead->id);
             $lead->last_contact_at = $last ? Carbon::parse($last->created_at)->utc()->toIso8601String() : null;
             $lead->last_contact_by = $last?->author;
@@ -827,6 +893,7 @@ final class LeadController extends Controller
     /** Normalise a lead row for the client (ISO timestamps; date stays a plain Y-m-d string). */
     private function presentLead(object $lead): object
     {
+        $lead->intake = is_string($lead->intake ?? null) ? json_decode($lead->intake) : null;
         $lead->follow_up_time = $lead->follow_up_time ? substr($lead->follow_up_time, 0, 5) : null;
         $lead->created_at = Carbon::parse($lead->created_at)->utc()->toIso8601String();
 

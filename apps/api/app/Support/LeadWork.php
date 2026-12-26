@@ -17,6 +17,33 @@ final class LeadWork
 
     public const ACTIONS = ['REPLY', 'CONTACT', 'CONFIRM_TRIAL', 'TRIAL_FEEDBACK', 'REBOOK', 'PAYMENT', 'ENROLL', 'DECISION'];
 
+    /** Where a lead stands, in the words of the page: one of these at a time. */
+    public const STAGES = ['NEW', 'NO_REPLY', 'CONTACTED', 'TRIAL', 'TRIAL_DONE', 'PAYMENT', 'SUBSCRIBED', 'LOST'];
+
+    /**
+     * The stage as SQL over `crm_leads as l`. It is read from the records behind it (the payment,
+     * the trial, the student), so the list, its counts and one lead's page can never disagree.
+     */
+    public static function stage(): string
+    {
+        $trial = "(select tr.status from trials tr where tr.lead_id = l.id and tr.deleted_at is null order by (tr.status = 'CANCELLED') asc, tr.scheduled_at_utc desc limit 1)";
+
+        return "(case
+            when l.status = 'LOST' then 'LOST'
+            when l.payment_state = 'CONFIRMED' or (l.status = 'SUBSCRIBED' and l.payment_state is null) then 'SUBSCRIBED'
+            when l.no_reply then 'NO_REPLY'
+            when l.payment_state = 'PENDING' then 'PAYMENT'
+            when l.status = 'TRIAL' and {$trial} = 'SCHEDULED' then 'TRIAL'
+            when l.status = 'TRIAL' and {$trial} in ('COMPLETED', 'CONVERTED') then 'TRIAL_DONE'
+            when l.status = 'NEW' then 'NEW'
+            else 'CONTACTED' end)";
+    }
+
+    public static function stageOf(string $leadId): string
+    {
+        return (string) DB::table('crm_leads as l')->where('l.id', $leadId)->selectRaw(self::stage().' as stage')->value('stage');
+    }
+
     public static function delays(string $academyId): array
     {
         $json = DB::table('crm_settings')->where('academy_id', $academyId)->value('delays');
@@ -109,6 +136,10 @@ final class LeadWork
                 ->where(fn ($q) => $q->whereNull('l.follow_up_time')->orWhere('l.follow_up_time', '>=', $time)),
             'overdue' => $query->where(fn ($q) => $q->where('l.follow_up_at', '<', $day)
                 ->orWhere(fn ($q) => $q->where('l.follow_up_at', $day)->where('l.follow_up_time', '<', $time))),
+            // The page's "today" tab: what was planned for today or earlier. A request nobody has
+            // answered yet is not a plan; it has its own tab.
+            'planned' => $query->where('l.follow_up_at', '<=', $day)
+                ->whereRaw("not (l.status = 'NEW' and l.next_action is not distinct from 'REPLY' and not l.no_reply)"),
             default => $query->where('l.follow_up_at', '<=', $day),
         };
     }
@@ -190,7 +221,7 @@ final class LeadWork
     public static function trial(string $academyId, string $leadId, string $trialId, string $userId): void
     {
         $lead = DB::table('crm_leads')->where('id', $leadId)->whereNull('deleted_at')->lockForUpdate()->first();
-        if (! $lead || $lead->status !== 'TRIAL' || $lead->payment_state !== null) {
+        if (! $lead || $lead->payment_state !== null || in_array($lead->status, ['SUBSCRIBED', 'LOST'], true)) {
             return;
         }
         $trial = DB::table('trials')->where('lead_id', $leadId)->whereNull('deleted_at')
@@ -202,6 +233,15 @@ final class LeadWork
                 return;
             }
         }
+        $back = [];
+        if ($lead->status !== 'TRIAL') {
+            // Somebody logged a call in between: a trial that is on, or that took place, brings the
+            // lead back to it. One that fell through leaves the lead where the desk put it.
+            if (! in_array($trial?->status, ['SCHEDULED', 'COMPLETED'], true)) {
+                return;
+            }
+            $back = ['status' => 'TRIAL'];
+        }
         $zone = DB::table('academies')->where('id', $academyId)->value('timezone') ?: 'UTC';
         $now = Carbon::now($zone);
         $delays = self::delays($academyId);
@@ -211,12 +251,16 @@ final class LeadWork
             'COMPLETED' => self::schedule('TRIAL_FEEDBACK', $start->copy()->addMinutes($trial->duration_minutes + $delays['after'])->max($now)),
             default => self::schedule('REBOOK', $now),
         };
-        self::write($lead, $task, $userId, ['event' => 'TRIAL_TASK']);
+        self::write($lead, $task + $back, $userId, ['event' => 'TRIAL_TASK']);
     }
 
     /** Called under the tenant transaction, with the lead row locked. */
     public static function write(object $lead, array $changes, string $actor, array $meta, ?string $note = null): void
     {
+        // "No answer" stands until something else happens: an answer, a trial, the customer writing.
+        if (in_array($meta['event'] ?? null, ['CONTACT', 'TRIAL_TASK', 'INBOX_IN'], true)) {
+            DB::table('crm_leads')->where('id', $lead->id)->update(['no_reply' => ($meta['result'] ?? null) === 'NO_REPLY']);
+        }
         DB::table('crm_leads')->where('id', $lead->id)->update($changes + [
             'updated_at' => now(), 'work_version' => $lead->work_version + 1,
         ]);

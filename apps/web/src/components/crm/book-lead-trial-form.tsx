@@ -1,7 +1,7 @@
 "use client";
 
-import styles from "./workspace.module.css";
-import { CalendarClock, Clock, GraduationCap, UserRound } from "lucide-react";
+import styles from "./forms.module.css";
+import { CalendarClock, Clock, GraduationCap } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { AlertBanner } from "@/components/ui/alert";
@@ -40,12 +40,12 @@ function tomorrow(): string {
 }
 
 /**
- * The trial details the TRIAL stage asks for: which teacher, when, and for how long. Moving a
- * lead into that column opens this — the stage exists because a real trial was booked, so the
- * booking is the move, not a label change.
+ * The trial a lead is booked into: which teacher, when, and for how long. It stands in for the
+ * follow-up form's date and note while the stage picked is "trial booked", because the booking IS
+ * the move: the lesson is on the calendar the moment it is saved. A lead that already has one to
+ * come has it moved here.
  *
- * On save the trial lands on the academy calendar and in the trials statistics immediately. A
- * clash with another lesson or trial comes back as a WARNING rather than a refusal (§3.7): the
+ * A clash with another lesson or trial comes back as a WARNING rather than a refusal (§3.7): the
  * person booking knows things the roster does not, so they are told, not stopped.
  */
 export function BookLeadTrialForm({
@@ -132,8 +132,11 @@ export function BookLeadTrialForm({
         student_timezone: studentClock || null,
         duration_minutes: duration,
         notes: notes.trim() || null,
+        // One lead, one trial to come: a new time moves it.
+        replace: true,
       });
-      onBooked(res.warnings.map((w) => w.message));
+      // The API writes these in both languages, "English / عربي".
+      onBooked(res.warnings.map((w) => w.message.split(" / ").at(locale === "ar" ? -1 : 0) ?? w.message));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err));
     } finally {
@@ -152,25 +155,6 @@ export function BookLeadTrialForm({
           message={error}
           onDismiss={() => setError(null)}
         />
-      )}
-
-      {/* Who this trial is for — the reason the form is open. */}
-      <div className={styles.identity}>
-        <UserRound
-          className="text-primary mt-0.5 size-4 shrink-0"
-          aria-hidden
-        />
-        <div className="min-w-0 text-sm">
-          <p className="font-semibold">{lead.full_name}</p>
-          <p className="text-muted-foreground text-xs">{t("trial.intro")}</p>
-        </div>
-      </div>
-
-      {/* A lead already carrying a trial is being given another one — say so plainly. */}
-      {lead.trial_id !== null && (
-        <p className="rounded-xl border border-dashed px-3.5 py-2.5 text-xs text-muted-foreground">
-          {t("trial.existingHint")}
-        </p>
       )}
 
       <div className="space-y-1.5">
@@ -305,7 +289,6 @@ export function BookLeadTrialForm({
             type="button"
             size="sm"
             onClick={() => void book()}
-            variant="ghost"
             disabled={busy || !teacherId || !date || !time}
             className="gap-1.5"
             data-testid="crm-trial-submit"

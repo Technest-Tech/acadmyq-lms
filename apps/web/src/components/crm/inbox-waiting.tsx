@@ -16,7 +16,7 @@ import {
 } from "@/lib/inbox-api";
 import { ChatCard, sinceWords } from "./lead-chat";
 import css from "./inbox.module.css";
-import styles from "./workspace.module.css";
+import styles from "./forms.module.css";
 
 const SHOWN = 5;
 

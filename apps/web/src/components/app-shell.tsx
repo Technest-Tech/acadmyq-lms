@@ -2234,10 +2234,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className={
                 fills
                   ? "relative flex min-h-0 w-full flex-1 flex-col"
-                  : cn("relative mx-auto max-w-[1600px]", pathname === "/crm" ? "md:p-5" : "animate-page-enter p-4 md:p-6")
+                  : "animate-page-enter relative mx-auto max-w-[1600px] p-4 md:p-6"
               }
             >
-              {pathname !== "/crm" && !fills && <OrnateRule className="ornament mb-4 md:mb-5" />}
+              {!fills && <OrnateRule className="ornament mb-4 md:mb-5" />}
               {/* The device's clock disagrees with the academy's; a clock change is about to move lessons. */}
               <DeviceClockNotice className={noticeGap} />
               <ClockChangeNotice pathname={pathname} className={noticeGap} />
@@ -2250,8 +2250,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           {/* In the column's flow, not fixed: <main> shrinks to make room, so it can never cover the
               end of a page. */}
-          {pathname === "/crm" && <div id="crm-mobile-nav" className="relative z-10 shrink-0 md:hidden" />}
-          {pathname !== "/crm" && modernLook && !videoOnly && !lmsOnly && (
+          {modernLook && !videoOnly && !lmsOnly && (
             <nav
               data-testid="bottom-nav"
               className="bg-card border-border flex shrink-0 items-stretch gap-1 border-t px-2 pt-1.5 pb-[calc(0.375rem+env(safe-area-inset-bottom))] md:hidden"
