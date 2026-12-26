@@ -1,0 +1,483 @@
+/**
+ * أقسام الواتساب — the API client for /api/whatsapp-desks: the academy's three desks (sales,
+ * supervision, payments), the numbers each sends from or is read on, and where its reminders go.
+ *
+ * Only an academy with the opt-in `whatsapp.desks` has these routes, and only its owner reaches
+ * them: callers check the capability first.
+ */
+import { apiFetch, fetchPrivateFileUrl } from "@/lib/api";
+
+export const DESKS_CAPABILITY = "whatsapp.desks";
+
+export type Desk = "SALES" | "SUPERVISION" | "PAYMENTS";
+export const DESKS: Desk[] = ["SALES", "SUPERVISION", "PAYMENTS"];
+
+export type NumberKind = "SEND" | "READ";
+export type NumberStatus = "NEW" | "QR" | "CONNECTED" | "DISCONNECTED" | "LOGGED_OUT";
+
+/** An extra number the academy sends from: a desk's reminders leave from it. */
+export interface SendNumber {
+  id: string;
+  kind: "SEND";
+  name: string;
+  phone: string | null;
+  status: NumberStatus;
+  connected_at: string | null;
+  /** The desks that send from it. */
+  desks: Desk[];
+}
+
+/** A number linked for reading only: nothing is ever sent from it. */
+export interface ReadNumber {
+  id: string;
+  kind: "READ";
+  name: string;
+  phone: string | null;
+  status: NumberStatus;
+  connected_at: string | null;
+  desk: Desk;
+  user_id: string | null;
+  user_name: string | null;
+  department: string | null;
+  last_message_at: string | null;
+  /** People who wrote to it and have no answer yet. */
+  waiting: number;
+}
+
+export type DeskNumber = SendNumber | ReadNumber;
+
+/** A desk's own notices, besides the staff alerts. */
+export type DeskNotice = "FOLLOWUPS" | "WAITING" | "DAILY_REPORT" | "LINE_DOWN" | "WA_PAYMENTS" | "WATCH";
+
+export interface TargetSettings {
+  not_marked_after_minutes: number;
+  report_overdue_hours: number;
+  payment_reminder_days: number;
+}
+
+/** A place a desk's reminders go: a WhatsApp group, or a person written to privately. */
+export interface DeskTarget {
+  id: string;
+  type: "group" | "person";
+  jid: string;
+  name: string;
+  label: string | null;
+  phone: string | null;
+  user_id: string | null;
+  events: string[];
+  notices: DeskNotice[];
+  settings: TargetSettings;
+  is_active: boolean;
+}
+
+export interface TrialReminders {
+  enabled: boolean;
+  /** Minutes before the trial; 0 = no early reminder. */
+  lead_minutes: number;
+  at_start: boolean;
+  parent: boolean;
+  teacher: boolean;
+}
+
+export interface DeskWaiting {
+  id: string;
+  name: string | null;
+  phone: string | null;
+  known_as: "GUARDIAN" | "STUDENT" | "TEACHER" | "STAFF" | null;
+  line_name: string;
+  waiting_since: string;
+}
+
+/**
+ * تحويلات الواتساب — the payments desk's own switch: a customer's transfer receipt, seen on a read
+ * number, marks the bill paid when nothing is left to judgement (`AUTO`), or always waits for a
+ * person (`ASK`).
+ */
+export interface PaymentsOptions {
+  enabled: boolean;
+  mode: "AUTO" | "ASK";
+}
+
+export type ClaimReason =
+  | "ASK"
+  | "UNCLEAR"
+  | "NO_RECEIPT"
+  | "UNREADABLE"
+  | "NOT_READ"
+  | "OLD_RECEIPT"
+  | "UNKNOWN_PAYER"
+  | "NEW_CLIENT"
+  | "NO_BILL"
+  | "AMOUNT_MISMATCH"
+  | "SEVERAL_BILLS"
+  | "RECORD_FAILED"
+  | "NO_DATE";
+
+export type ClaimMethod = "INSTAPAY" | "WALLET" | "BANK_TRANSFER" | "PAYPAL" | "CARD" | "CASH" | "OTHER" | "UNKNOWN";
+
+/** A bill the payer of a waiting payment still owes. */
+export interface ClaimBill {
+  id: string;
+  payer_name: string | null;
+  /** `2026-11` */
+  period: string;
+  remaining_minor: number;
+  currency: string;
+}
+
+/** A payment read off WhatsApp: waiting for a person (`REVIEW`), or recorded (`RECORDED`). */
+export interface PaymentClaim {
+  id: string;
+  status: "REVIEW" | "RECORDED";
+  reason: ClaimReason | null;
+  desk: Desk;
+  line_name: string | null;
+  name: string | null;
+  phone: string | null;
+  payer_name: string | null;
+  payer: "GUARDIAN" | "STUDENT" | "LEAD" | null;
+  amount_minor: number | null;
+  currency: string | null;
+  method: ClaimMethod | null;
+  reference: string | null;
+  paid_on: string | null;
+  note: string | null;
+  has_proof: boolean;
+  at: string | null;
+  resolved_at: string | null;
+  bills: ClaimBill[];
+  recorded_on: string[];
+}
+
+export type AgentMode = "DRY" | "LIVE";
+export type AgentBlocked = "NO_NUMBER" | "NO_GROUP";
+export type AgentProposal = "LOST" | "REASSIGN" | "TRIAL";
+
+/**
+ * One thing the sales assistant did, wanted to do, or asked the team about: a message on the
+ * group (`SAY`), a note on a lead, a follow-up date (`PLAN`), a call result, or a question that
+ * waits for a person's yes (`PROPOSE`). `DRY` = a trial run: logged, nothing sent or changed.
+ */
+export interface AgentAction {
+  id: string;
+  kind: "SAY" | "NOTE" | "PLAN" | "RESULT" | "PROPOSE";
+  status: "DONE" | "DRY" | "REFUSED" | "FAILED" | "PENDING" | "APPROVED" | "DECLINED" | "EXPIRED";
+  text: string | null;
+  /** Why it did it, in its own words. */
+  reason: string | null;
+  at: string | null;
+  proposal: AgentProposal | null;
+  result: "CONTACTED" | "NO_REPLY" | "LATER" | "INTERESTED" | null;
+  /** `2026-11-05T17:00`, the academy's clock. */
+  due: string | null;
+  leads: { id: string; name: string | null }[];
+  people: string[];
+}
+
+/** What the owner chooses for the assistant. */
+export interface AgentOptions {
+  enabled: boolean;
+  mode: AgentMode;
+  /** False = it only talks on the group; it changes nothing on a lead. */
+  acts: boolean;
+  every_minutes: number;
+  /** One of the sales desk's own groups. */
+  group_id: string | null;
+  per_day: number;
+  per_person_daily: number;
+  /** Left out = unchanged; blank = back to the default text. */
+  instructions?: string | null;
+}
+
+/**
+ * مساعد المبيعات — Claude following the sales desk up from the owner's written instructions: it
+ * talks to the team on their group and keeps the leads' follow-ups in order.
+ */
+export interface SalesAgentState extends Required<Omit<AgentOptions, "instructions">> {
+  instructions: string;
+  default_instructions: string;
+  every_choices: number[];
+  /** Why it cannot run live yet. */
+  blocked: AgentBlocked | null;
+  /** "Look now" was pressed and the next minute has not come yet. */
+  run_requested: boolean;
+  last_run: { at: string | null; status: "RUNNING" | "OK" | "UNAVAILABLE" | "FAILED"; mode: AgentMode; summary: string | null } | null;
+  proposals: AgentAction[];
+  log: AgentAction[];
+}
+
+/** عين المدير on one desk: Claude reviewing the conversations of its read-only numbers for the owner. */
+export interface WatchOptions {
+  enabled: boolean;
+  every_minutes: number;
+  /** Left out = unchanged; blank = back to the default text. */
+  instructions?: string | null;
+}
+
+export interface DeskWatchState extends Required<Omit<WatchOptions, "instructions">> {
+  instructions: string;
+  default_instructions: string;
+  every_choices: number[];
+  /** "Review now" was pressed and the next minute has not come yet. */
+  run_requested: boolean;
+  last_run: { at: string | null; status: "RUNNING" | "OK" | "UNAVAILABLE" | "FAILED"; chats: number; findings: number } | null;
+}
+
+export type FindingKind = "NO_REPLY" | "LATE_REPLY" | "NOT_FOLLOWED" | "MISMATCH" | "WRONG_INFO" | "COMPLAINT" | "TONE" | "OTHER";
+export type FindingSeverity = "LOW" | "MEDIUM" | "HIGH";
+export type FindingStatus = "OPEN" | "DONE" | "WRONG";
+
+/** One thing the review noted for the owner, with the conversation's own lines it rests on. */
+export interface WatchFinding {
+  id: string;
+  desk: Desk;
+  source: "CHAT" | "GROUP";
+  kind: FindingKind;
+  severity: FindingSeverity;
+  status: FindingStatus;
+  title: string;
+  detail: string | null;
+  evidence: string;
+  advice: string | null;
+  /** The customer, or the group's name. */
+  contact: string;
+  /** Whose number the conversation is on. */
+  user_name: string | null;
+  line_name: string | null;
+  day: string;
+  at: string | null;
+  decided_at: string | null;
+}
+
+/** One day on a read-only number, counted from the messages themselves. Minutes are clock minutes. */
+export interface WatchNumbers {
+  line_id: string;
+  name: string;
+  desk: Desk;
+  user_name: string | null;
+  /** Times somebody started waiting for an answer. */
+  asks: number;
+  answered: number;
+  avg_minutes: number | null;
+  worst_minutes: number | null;
+  waiting_now: number;
+  groups_waiting: number;
+  notes: number;
+}
+
+export interface WatchPage {
+  day: string;
+  today: string;
+  /** The desks whose review is on. */
+  on: Desk[];
+  numbers: WatchNumbers[];
+  open: WatchFinding[];
+  open_total: number;
+  closed: WatchFinding[];
+}
+
+export interface DeskState {
+  desk: Desk;
+  /** Null = the academy's own number. */
+  send_line_id: string | null;
+  /** The staff alerts this desk may send, in the order to show them. */
+  alerts: string[];
+  notices: DeskNotice[];
+  targets: DeskTarget[];
+  trial: TrialReminders | null;
+  /** The payments desk only. */
+  payments: PaymentsOptions | null;
+  /** The sales desk only. */
+  agent: SalesAgentState | null;
+  /** The review of the desk's conversations (عين المدير). */
+  watch: DeskWatchState;
+  followups: { enabled: boolean; times: string[] } | null;
+  waiting: DeskWaiting[];
+}
+
+/** How the read numbers are watched: one set for the three desks. */
+export interface ReadingSettings {
+  reply_minutes: number;
+  escalate_minutes: number;
+  from: string;
+  to: string;
+  alerts: boolean;
+  report: boolean;
+  report_time: string;
+}
+
+export interface DesksHome {
+  own: { linked: boolean; state: string | null };
+  numbers: DeskNumber[];
+  desks: DeskState[];
+  claims: PaymentClaim[];
+  staff: { id: string; name: string; phone: string | null }[];
+  reading: ReadingSettings;
+  lead_choices: number[];
+  limits: { send: number; read: number };
+  timings: Record<keyof TargetSettings, [number, number]>;
+}
+
+/** The gateway's own word on a number: `qr` while the code waits to be scanned. */
+export interface NumberPairing {
+  state: "qr" | "connecting" | "connected" | "disconnected" | "logged_out" | "unknown" | string;
+  qr: string | null;
+  phone: string | null;
+  load: { queue: number | null; sent_today: number | null; daily_cap: number | null } | null;
+}
+
+export interface WhatsAppGroupChoice {
+  id: string;
+  subject: string;
+  size: number;
+  announce: boolean;
+  is_admin: boolean;
+  can_send: boolean;
+}
+
+export interface NumberInput {
+  name: string;
+  desk?: Desk | null;
+  user_id?: string | null;
+}
+
+export interface TargetInput {
+  label: string | null;
+  events: string[];
+  notices: DeskNotice[];
+  settings?: Partial<TargetSettings>;
+  is_active?: boolean;
+}
+
+export type NewTarget = TargetInput &
+  ({ type: "group"; jid: string } | { type: "person"; user_id: string | null; phone: string | null; name: string | null });
+
+export interface ComingTrial {
+  id: string;
+  student: string | null;
+  teacher: string | null;
+  starts_at: string;
+  group_jid: string | null;
+  group_name: string | null;
+}
+
+const json = (method: string, body?: unknown): RequestInit => ({
+  method,
+  ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+});
+
+const BASE = "/api/whatsapp-desks";
+
+export function getDesks(): Promise<DesksHome> {
+  return apiFetch<DesksHome>(BASE);
+}
+
+export function createDeskNumber(kind: NumberKind, input: NumberInput): Promise<{ id: string; kind: NumberKind }> {
+  return apiFetch<{ id: string; kind: NumberKind }>(`${BASE}/numbers`, json("POST", { kind, ...input }));
+}
+
+export function updateDeskNumber(kind: NumberKind, id: string, input: NumberInput): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/numbers/${kind}/${id}`, json("PATCH", input));
+}
+
+export function deleteDeskNumber(kind: NumberKind, id: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/numbers/${kind}/${id}`, json("DELETE"));
+}
+
+export function connectDeskNumber(kind: NumberKind, id: string): Promise<NumberPairing> {
+  return apiFetch<NumberPairing>(`${BASE}/numbers/${kind}/${id}/connect`, json("POST", {}));
+}
+
+export function getDeskNumberStatus(kind: NumberKind, id: string): Promise<NumberPairing> {
+  return apiFetch<NumberPairing>(`${BASE}/numbers/${kind}/${id}/status`);
+}
+
+/** The WhatsApp groups a sending number is in; `null` asks the academy's own number. */
+export function getSenderGroups(sendLineId: string | null): Promise<{ groups: WhatsAppGroupChoice[] }> {
+  return apiFetch<{ groups: WhatsAppGroupChoice[] }>(`${BASE}/groups?sender=${sendLineId ?? "main"}`);
+}
+
+export function updateDesk(
+  desk: Desk,
+  body: { send_line_id: string | null; trial?: TrialReminders; payments?: PaymentsOptions; agent?: AgentOptions; watch?: WatchOptions },
+): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/${desk}`, json("PUT", body));
+}
+
+export function createDeskTarget(desk: Desk, target: NewTarget): Promise<{ target: DeskTarget }> {
+  return apiFetch<{ target: DeskTarget }>(`${BASE}/${desk}/targets`, json("POST", target));
+}
+
+export function updateDeskTarget(id: string, target: TargetInput): Promise<{ target: DeskTarget }> {
+  return apiFetch<{ target: DeskTarget }>(`${BASE}/targets/${id}`, json("PATCH", target));
+}
+
+export function deleteDeskTarget(id: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/targets/${id}`, json("DELETE"));
+}
+
+export function testDeskTarget(id: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/targets/${id}/test`, json("POST", {}));
+}
+
+export function saveReadingSettings(settings: ReadingSettings): Promise<{ reading: ReadingSettings }> {
+  return apiFetch<{ reading: ReadingSettings }>(`${BASE}/reading`, json("PUT", settings));
+}
+
+export function getComingTrials(): Promise<{ trials: ComingTrial[] }> {
+  return apiFetch<{ trials: ComingTrial[] }>(`${BASE}/trials`);
+}
+
+/** The trial's own WhatsApp group; `null` goes back to private messages. */
+export function setTrialGroup(trialId: string, jid: string | null): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/trials/${trialId}/group`, json("PUT", { jid }));
+}
+
+/** The receipt's picture, as the customer sent it, as an object URL to open. */
+export function fetchClaimProofUrl(id: string): Promise<string> {
+  return fetchPrivateFileUrl(`${BASE}/claims/${id}/proof`);
+}
+
+/** Put a waiting payment on a bill: the receipt's amount, or `amountMinor` when a person corrects it. */
+export function recordClaim(id: string, invoiceId: string, amountMinor: number | null): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/claims/${id}/record`, json("POST", { invoice_id: invoiceId, amount_minor: amountMinor }));
+}
+
+/** `done`: recorded by hand already. Otherwise: it was not a payment. */
+export function dismissClaim(id: string, done: boolean): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/claims/${id}/dismiss`, json("POST", { done }));
+}
+
+/** Ask the sales assistant to look now: it does on the next minute, whatever the hour. */
+export function runAgentNow(): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/agent/run`, json("POST", {}));
+}
+
+/** The owner's own yes or no to something the assistant asked the team. */
+export function decideAgentProposal(id: string, approve: boolean): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/agent/proposals/${id}/decide`, json("POST", { approve }));
+}
+
+/** What the review found, and one day's numbers on every read-only number. */
+export function getWatch(day?: string): Promise<WatchPage> {
+  return apiFetch<WatchPage>(`${BASE}/watch${day ? `?day=${day}` : ""}`);
+}
+
+/** The owner's word on a note: dealt with, wrong, or open again. */
+export function decideFinding(id: string, status: FindingStatus): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/findings/${id}/decide`, json("POST", { status }));
+}
+
+/** Review a desk's conversations now: the next minute's sweep does it. */
+export function runWatchNow(desk: Desk): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/${desk}/watch/run`, json("POST", {}));
+}
+
+/**
+ * The code a refusal carries, wherever the API put it: `code` in the body, or the message itself
+ * (`abort(422, 'NUMBERS_FULL')`).
+ */
+export function deskErrorCode(body: unknown, message: string): string {
+  const code = (body as { code?: unknown } | undefined)?.code;
+  return typeof code === "string" && code !== "" ? code : message;
+}

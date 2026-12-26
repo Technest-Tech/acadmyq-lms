@@ -8,13 +8,16 @@ import { AbsenceAlertManager } from "@/components/settings/absence-alert-manager
 import { LessonRemindersManager } from "@/components/settings/lesson-reminders-manager";
 import { WhatsAppAssistantManager } from "@/components/settings/whatsapp-assistant-manager";
 import { WhatsAppManager } from "@/components/settings/whatsapp-manager";
+import { WhatsAppDesksManager } from "@/components/whatsapp/desks/desks-manager";
 import { useCapability } from "@/lib/capabilities";
+import { DESKS_CAPABILITY } from "@/lib/whatsapp-desks-api";
 
 /**
  * The academy's WhatsApp page: link the number by QR, then — once a Super Admin switched the
  * reminders on for this client (`whatsapp.group_reminders`, opt-in) — choose how lesson reminders
  * travel and to whom, and launch them. One place for everything the academy's number does, for a
- * Quran academy and a centre alike.
+ * Quran academy and a centre alike. An academy with the desks (`whatsapp.desks`, opt-in) also splits
+ * its WhatsApp here across sales, supervision and payments.
  *
  * The number is the owner's (settings.manage); assigning a family's group is day-to-day work, so
  * whoever edits students reaches the reminders without the rest.
@@ -27,6 +30,9 @@ export function WhatsAppPage() {
   const hasReminders = session?.capabilities?.includes("whatsapp.group_reminders") ?? false;
   // Opt-in as well: the assistant group (daily summary + answers), for the clients it is switched on for.
   const hasAssistant = session?.capabilities?.includes("whatsapp.assistant") ?? false;
+  // Opt-in too, and the owner's alone: the three desks, their numbers and where their alerts go.
+  const hasDesks =
+    (session?.capabilities?.includes(DESKS_CAPABILITY) ?? false) && (session?.role === "ACADEMY_OWNER" || session?.role === "SUPER_ADMIN");
   const hasGroups = useCapability("groups");
   const hasAbsenceAlert = (session?.capabilities?.includes("centre") ?? false) && hasGroups;
   const owner = can("settings.manage");
@@ -47,7 +53,13 @@ export function WhatsAppPage() {
   }
 
   // Steps are numbered by what this person sees, so a supervisor's list starts at 1.
-  const steps = [owner && "number", hasReminders && "reminders", owner && hasAbsenceAlert && "absence", owner && hasAssistant && "assistant"].filter(Boolean);
+  const steps = [
+    owner && "number",
+    hasReminders && "reminders",
+    owner && hasAbsenceAlert && "absence",
+    owner && hasAssistant && "assistant",
+    owner && hasDesks && "desks",
+  ].filter(Boolean);
   const n = (key: string) => steps.indexOf(key) + 1;
 
   return (
@@ -83,6 +95,12 @@ export function WhatsAppPage() {
       {owner && hasAssistant && (
         <Step n={n("assistant")} title={t("stepAssistant")}>
           <WhatsAppAssistantManager connectionVersion={connectionVersion} />
+        </Step>
+      )}
+
+      {owner && hasDesks && (
+        <Step n={n("desks")} title={t("stepDesks")}>
+          <WhatsAppDesksManager connectionVersion={connectionVersion} />
         </Step>
       )}
     </div>

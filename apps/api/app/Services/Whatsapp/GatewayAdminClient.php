@@ -25,14 +25,17 @@ final class GatewayAdminClient
      *
      * With a `$lineId` the session is a sales line ({@see Inbox}): a second number
      * of the same academy that the gateway only reads. It gets no token, cannot send, and leaves the
-     * academy's own number alone.
+     * academy's own number alone. With `$send` the line is one of the academy's desks' sending
+     * numbers ({@see Desks}): it does get a token, sends, and is not read.
      *
      * @return array{ok: bool, session_id: ?string, token: ?string, error: ?string}
      */
-    public function createSession(string $academyId, ?string $lineId = null): array
+    public function createSession(string $academyId, ?string $lineId = null, bool $send = false): array
     {
         try {
-            $res = $this->http()->post('/sessions', ['academyId' => $academyId] + ($lineId !== null ? ['lineId' => $lineId] : []));
+            $res = $this->http()->post('/sessions', ['academyId' => $academyId]
+                + ($lineId !== null ? ['lineId' => $lineId] : [])
+                + ($lineId !== null && $send ? ['send' => true] : []));
             if (! $res->successful()) {
                 return ['ok' => false, 'session_id' => null, 'token' => null, 'error' => $this->errorFrom($res->status(), $res->json())];
             }
@@ -91,6 +94,27 @@ final class GatewayAdminClient
             return ['ok' => true] + (array) $res->json();
         } catch (Throwable) {
             return ['ok' => false];
+        }
+    }
+
+    /**
+     * A picture a read line received, asked for by its message id. The gateway keeps such a
+     * message only for a few hours and forgets it on a restart: null means "not to be had".
+     *
+     * @return ?array{mime: string, bytes: string}
+     */
+    public function media(string $sessionId, string $messageId): ?array
+    {
+        try {
+            $res = $this->http()->timeout(40)->get('/sessions/'.rawurlencode($sessionId).'/media/'.rawurlencode($messageId));
+            $bytes = $res->successful() ? base64_decode((string) $res->json('data'), true) : false;
+            if ($bytes === false || $bytes === '') {
+                return null;
+            }
+
+            return ['mime' => (string) ($res->json('mime') ?? 'image/jpeg'), 'bytes' => $bytes];
+        } catch (Throwable) {
+            return null;
         }
     }
 

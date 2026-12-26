@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WAMessage } from 'baileys'
-import { INBOX_MAX_AGE_MS, INBOX_MAX_CHARS, isPrivateChat, readInboxMessage } from './inbox-message.js'
+import { INBOX_MAX_AGE_MS, INBOX_MAX_CHARS, isPrivateChat, readGroupMessage, readInboxMessage } from './inbox-message.js'
 
 // What a sales line passes to the app, and what never leaves the gateway.
 
@@ -97,4 +97,48 @@ test('history older than the catch-up window is left alone; what was missed whil
 test('a pasted wall of text is cut', () => {
   const msg = readInboxMessage(message({ message: { conversation: 'ا'.repeat(INBOX_MAX_CHARS + 500) } }), NOW)
   assert.equal(msg?.text.length, INBOX_MAX_CHARS)
+})
+
+// A read-only number's groups: read for the owner's review, never written to.
+
+const inGroup = (over: Partial<WAMessage> & { key?: Partial<WAMessage['key']> } = {}): WAMessage =>
+  message({ ...over, key: { remoteJid: '120363000000000001@g.us', participant: '201001234567@s.whatsapp.net', ...(over.key ?? {}) } })
+
+test('a message in a group is passed with who wrote it and what it answers', () => {
+  const msg = readGroupMessage(
+    inGroup({ message: { extendedTextMessage: { text: 'الحصة اتأجلت لبكرة', contextInfo: { stanzaId: 'Q1' } } } }),
+    NOW,
+  )
+  assert.deepEqual(msg, {
+    msgId: 'ABC1',
+    group: '120363000000000001@g.us',
+    fromMe: false,
+    participant: '201001234567@s.whatsapp.net',
+    participantAlt: null,
+    name: 'Mona Ali',
+    kind: 'text',
+    text: 'الحصة اتأجلت لبكرة',
+    quoted: 'Q1',
+    sentAt: seconds(NOW - 60_000) * 1000,
+  })
+})
+
+test('a member addressed by LID keeps the phone id that came with it, and our own message names nobody', () => {
+  const byLid = readGroupMessage(inGroup({ key: { participant: '9876543210@lid', participantAlt: '201001234567@s.whatsapp.net' } }), NOW)
+  assert.equal(byLid?.participant, '9876543210@lid')
+  assert.equal(byLid?.participantAlt, '201001234567@s.whatsapp.net')
+
+  const ours = readGroupMessage(inGroup({ key: { fromMe: true, participant: '201119998877@s.whatsapp.net' }, pushName: 'Supervision' }), NOW)
+  assert.equal(ours?.fromMe, true)
+  assert.equal(ours?.participant, null)
+  assert.equal(ours?.name, null)
+})
+
+test('a group reader takes groups only, and neither notices nor old history', () => {
+  assert.equal(readGroupMessage(message(), NOW), null) // a private chat is the other reader's
+  assert.equal(readInboxMessage(inGroup(), NOW), null) // and a group is not a private chat
+  assert.equal(readGroupMessage(inGroup({ messageStubType: 27 }), NOW), null) // "X joined"
+  assert.equal(readGroupMessage(inGroup({ message: { reactionMessage: { text: '👍' } } }), NOW), null)
+  assert.equal(readGroupMessage(inGroup({ messageTimestamp: seconds(NOW - INBOX_MAX_AGE_MS - 60_000) }), NOW), null)
+  assert.equal(readGroupMessage(inGroup({ message: { audioMessage: { ptt: true } } }), NOW)?.kind, 'audio')
 })

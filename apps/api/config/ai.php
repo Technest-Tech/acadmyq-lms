@@ -46,6 +46,16 @@ return [
     'default_monthly_cap_cents' => (int) env('AI_DEFAULT_MONTHLY_CAP_CENTS', 300),
 
     /**
+     * A feature that is asked on a model of its own instead of the client's. Unset, the client's
+     * model answers. The review of the WhatsApp conversations and the sales assistant judge what
+     * people did: they are worth a stronger model than the bulk reading.
+     */
+    'feature_models' => [
+        'wa_watch' => env('AI_WA_WATCH_MODEL'),
+        'sales_agent' => env('AI_SALES_AGENT_MODEL'),
+    ],
+
+    /**
      * Past this share of its cap a client on a dearer model is answered by the cheapest one, so
      * what is left of the month's money lasts. At the cap itself nothing more is answered.
      */

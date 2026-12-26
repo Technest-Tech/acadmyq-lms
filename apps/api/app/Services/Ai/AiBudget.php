@@ -87,6 +87,20 @@ final class AiBudget
         ];
     }
 
+    /**
+     * The model one feature is asked on. A feature may be given a model of its own
+     * (config `ai.feature_models`): the work that judges people wants a stronger one than the
+     * bulk reading does. Near the cap the saving still wins, and at the cap nothing is asked.
+     *
+     * @param  array{state: string, model: ?string}  $standing
+     */
+    public static function modelFor(array $standing, string $feature): ?string
+    {
+        $own = config("ai.feature_models.{$feature}");
+
+        return $standing['state'] === 'ok' && is_string($own) && self::knows($own) ? $own : $standing['model'];
+    }
+
     /** Write one call to the meter and return what it cost, in micros. */
     public function record(string $academyId, ?string $userId, string $feature, string $model, ClaudeReply $reply): int
     {

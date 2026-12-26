@@ -34,7 +34,7 @@ export function registerSendRoutes(app: FastifyInstance, manager: SessionManager
   // on this surface answers: no message, no group, no lookup leaves from a rep's number.
   const guard = async (req: FastifyRequest, reply: FastifyReply): Promise<void> => {
     await tokenGuard(req, reply)
-    if (!reply.sent && req.waSession?.lineId) await reply.code(403).send({ error: 'read_only_line' })
+    if (!reply.sent && req.waSession?.readOnly) await reply.code(403).send({ error: 'read_only_line' })
   }
 
   // POST /api/send-message {to, text?} | {to, imageUrl, caption?} -> { data: { msgId } }

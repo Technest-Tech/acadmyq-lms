@@ -66,7 +66,7 @@ final class WhatsAppSender
             return $this->result('DEEPLINK', sent: false, duplicate: true, phone: $toPhone, message: $message, deeplink: $deeplink, error: null);
         }
 
-        $token = $this->activeTokenFor($academyId);
+        $token = $this->tokenFor($academyId, Desks::deskOfSend($meta));
 
         if ($token !== null && $toPhone !== '') {
             $res = $this->wasender->sendMessage($token, $toPhone, $message);
@@ -101,7 +101,7 @@ final class WhatsAppSender
             return $this->result('WASENDER', sent: false, duplicate: true, phone: $toPhone, message: $caption, deeplink: '', error: null);
         }
 
-        $token = $this->activeTokenFor($academyId);
+        $token = $this->tokenFor($academyId, Desks::deskOfSend($meta));
 
         if ($token === null || $toPhone === '') {
             $error = $token === null ? 'no_active_session' : 'no_recipient';
@@ -127,9 +127,20 @@ final class WhatsAppSender
     /**
      * The academy's decrypted, active gateway token, or null when none is configured. Public accessor
      * for the callers that talk to the gateway directly (number-check / status on the external API).
+     *
+     * With a `$desk` ({@see Desks}) it is the token of the number that desk sends from, for an
+     * academy that gave the desk a number of its own; for every other academy, and for a desk
+     * without one, it is the academy's own number as ever.
      */
-    public function tokenFor(string $academyId): ?string
+    public function tokenFor(string $academyId, ?string $desk = null): ?string
     {
+        if ($desk !== null) {
+            $line = Desks::sender($academyId, $desk);
+            if ($line !== null) {
+                return $line['token'];
+            }
+        }
+
         return $this->activeTokenFor($academyId);
     }
 

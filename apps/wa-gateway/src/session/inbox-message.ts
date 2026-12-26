@@ -16,8 +16,8 @@ import {
  * own phone, and the app learns who wrote, who was answered and who is still waiting. The gateway
  * never sends from such a session, never marks anything read and never shows the number as online.
  *
- * Only private chats with people are passed on. Groups, status updates, broadcast lists, channels and
- * WhatsApp's own bots are dropped here and never leave the gateway. So is everything that is not a
+ * Private chats with people are passed on here, and groups by {@link readGroupMessage}. Status
+ * updates, broadcast lists, channels and WhatsApp's own bots never leave the gateway. So is everything that is not a
  * message a person wrote: reactions, edits, deletions, key exchanges, call notices.
  *
  * Media is reported by kind only ("a voice note", "a picture" with its caption); the file itself is
@@ -81,6 +81,24 @@ export function readInboxMessage(m: WAMessage, now: number): InboxMessage | null
   const sentAt = Number(m.messageTimestamp ?? 0) * 1000
   if (!sentAt || now - sentAt > INBOX_MAX_AGE_MS) return null
 
+  const written = readContent(m)
+  if (!written) return null
+
+  const fromMe = Boolean(m.key.fromMe)
+  return {
+    msgId: m.key.id,
+    fromMe,
+    jid,
+    altJid: m.key.remoteJidAlt ?? null,
+    name: fromMe ? null : (m.pushName?.trim() || null),
+    kind: written.kind,
+    text: written.text,
+    sentAt,
+  }
+}
+
+/** What a message says: its kind and its words, or null when a person did not write it. */
+function readContent(m: WAMessage): { kind: InboxKind; text: string; quoted: string | null } | null {
   const content = normalizeMessageContent(m.message)
   if (!content) return null
 
@@ -121,15 +139,58 @@ export function readInboxMessage(m: WAMessage, now: number): InboxMessage | null
   }
   if (kind === null) return null
 
+  return {
+    kind,
+    text: text.trim().slice(0, INBOX_MAX_CHARS),
+    // The message this one answers, when it was sent as a reply to one.
+    quoted: content.extendedTextMessage?.contextInfo?.stanzaId ?? null,
+  }
+}
+
+/**
+ * What a read-only number passes to the app about one message of a GROUP it is in: a lesson's
+ * group with the family and the teacher, the desk's own team group. Read like a private chat and
+ * for the same reason, so the owner's review can see what was asked there and what was answered.
+ * Nothing is ever written to a group from such a number.
+ */
+export interface GroupMessage {
+  msgId: string
+  group: string
+  /** Written from the line's own phone. */
+  fromMe: boolean
+  /** Who wrote it, as WhatsApp addressed them, and their other id when given. */
+  participant: string | null
+  participantAlt: string | null
+  name: string | null
+  kind: InboxKind
+  text: string
+  quoted: string | null
+  sentAt: number
+}
+
+/** One message of a group, or null when it is nothing the app should hear about. */
+export function readGroupMessage(m: WAMessage, now: number): GroupMessage | null {
+  const jid = m.key.remoteJid ?? ''
+  if (!m.key.id || !isJidGroup(jid)) return null
+  if (m.messageStubType != null) return null // somebody joined, the subject changed: not written
+
+  const sentAt = Number(m.messageTimestamp ?? 0) * 1000
+  if (!sentAt || now - sentAt > INBOX_MAX_AGE_MS) return null
+
+  const written = readContent(m)
+  if (!written) return null
+
   const fromMe = Boolean(m.key.fromMe)
   return {
     msgId: m.key.id,
+    group: jid,
     fromMe,
-    jid,
-    altJid: m.key.remoteJidAlt ?? null,
+    participant: fromMe ? null : (m.key.participant ?? null),
+    participantAlt: fromMe ? null : (m.key.participantAlt ?? null),
     name: fromMe ? null : (m.pushName?.trim() || null),
-    kind,
-    text: text.trim().slice(0, INBOX_MAX_CHARS),
+    kind: written.kind,
+    text: written.text,
+    quoted: written.quoted,
     sentAt,
   }
 }

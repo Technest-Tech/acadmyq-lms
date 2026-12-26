@@ -123,7 +123,7 @@ final class GroupAlerts
         $setup = $this->inAcademy($academyId, function () use ($academyId): ?array {
             $groups = $this->activeGroups($academyId);
             // Private lesson reminders need no group; everything else does.
-            if ($groups === [] && ! $this->reminders->privateLive($academyId)) {
+            if ($groups === [] && ! $this->reminders->privateLive($academyId) && Desks::trialReminders($academyId) === null) {
                 return null;
             }
             // A paused or unsold WhatsApp module stops the alerts; the groups stay linked for when it returns.
@@ -142,11 +142,18 @@ final class GroupAlerts
                 // Group lessons exist only for an academy holding the feature (docs/groups §4).
                 // A centre's alert: nothing new starts firing for any other academy holding groups.
                 'group_lessons' => in_array('groups', $capabilities, true) && in_array('centre', $capabilities, true),
+                // An academy whose desks have numbers of their own (`whatsapp.desks`); null for
+                // every other academy, which sends everything from its one number as it always has.
+                'routes' => Desks::routes($academyId),
+                'trials' => Desks::trialReminders($academyId),
             ];
         });
 
         if ($setup === null) {
             return $result;
+        }
+        if ($setup['routes'] !== null) {
+            return $this->runRouted($academyId, $setup, $now);
         }
 
         $token = $setup['token'];
@@ -155,8 +162,8 @@ final class GroupAlerts
         $reminderBudget = $connected ? $this->reminderBudget($probe) : 0;
 
         [$detected, $claimed] = $this->inAcademy($academyId, function () use ($academyId, $setup, $connected, $reminderBudget, $now): array {
-            [$inserted, $candidates] = $this->detect($academyId, $setup['groups'], $now, $setup['reminders'], $setup['reports'], $setup['group_lessons']);
-            $this->retire($academyId, $setup['groups'], $candidates, $now, $this->privateOn($setup['reminders']));
+            [$inserted, $candidates] = $this->detect($academyId, $setup['groups'], $now, $setup['reminders'], $setup['reports'], $setup['group_lessons'], $setup['trials']);
+            $this->retire($academyId, $setup['groups'], $candidates, $now, $this->privateOn($setup['reminders']), $setup['trials'] !== null);
             $this->recoverStaleClaims($academyId, $now);
 
             if (! $connected) {
@@ -186,6 +193,78 @@ final class GroupAlerts
     }
 
     /**
+     * The same run for an academy whose desks send from numbers of their own ({@see Desks}).
+     * What is owed is worked out once; then each number, the academy's own and every extra one,
+     * takes only what is its to send: the destinations that name it, and the private reminders of
+     * the desk it belongs to. A number that is down holds back its own messages and nobody else's.
+     *
+     * @param  array<string, mixed>  $setup
+     * @return array{detected:int, messages:int, confirmed:int}
+     */
+    private function runRouted(string $academyId, array $setup, CarbonImmutable $now): array
+    {
+        $routes = $setup['routes'];
+        $result = ['detected' => 0, 'messages' => 0, 'confirmed' => 0];
+
+        $result['detected'] = $this->inAcademy($academyId, function () use ($academyId, $setup, $now): int {
+            [$inserted, $candidates] = $this->detect($academyId, $setup['groups'], $now, $setup['reminders'], $setup['reports'], $setup['group_lessons'], $setup['trials']);
+            $this->retire($academyId, $setup['groups'], $candidates, $now, $this->privateOn($setup['reminders']), $setup['trials'] !== null);
+            $this->recoverStaleClaims($academyId, $now);
+
+            return $inserted;
+        });
+
+        // The academy's own number first (line null), then each extra one.
+        foreach ([null => $setup['token']] + $routes['lines'] as $lineId => $token) {
+            $lineId = $lineId === '' ? null : (string) $lineId;
+            if ($token === null) {
+                continue;
+            }
+            $probe = $this->client->status($token);
+            if (($probe['status'] ?? null) !== 'CONNECTED') {
+                continue;
+            }
+            $scope = [
+                'groups' => array_values(array_map(
+                    fn (object $g): string => (string) $g->id,
+                    array_filter($setup['groups'], fn (object $g): bool => $this->lineOf($g, $routes) === $lineId),
+                )),
+                'lesson' => $routes['lesson'] === $lineId,
+                'trial' => $routes['trial'] === $lineId,
+            ];
+            $budget = $this->reminderBudget($probe);
+            $claimed = $this->inAcademy($academyId, fn (): array => [
+                ...$this->claim($academyId, $now, reminders: false, scope: $scope),
+                ...($budget > 0 ? $this->claim($academyId, $now, reminders: true, limit: $budget, scope: $scope) : []),
+            ]);
+            $outcomes = $this->dispatch($token, $setup['groups'], $claimed, $setup['timezone'], $now, $setup['reminders']['language'] ?? 'ar', [
+                'reminder_text' => $setup['reminders']['reminder_text'] ?? null,
+                'starting_text' => $setup['reminders']['starting_text'] ?? null,
+            ]);
+            if ($outcomes !== []) {
+                $this->inAcademy($academyId, fn () => $this->record($academyId, $setup['groups'], $outcomes, $now, $lineId, routed: true));
+            }
+            $result['messages'] += count($outcomes);
+            $result['confirmed'] += $this->confirm($academyId, $token, $now, $lineId, routed: true);
+        }
+
+        return $result;
+    }
+
+    /**
+     * The number that posts to a destination: the one it names, while that number can be used;
+     * else the academy's own (null).
+     *
+     * @param  array{lines: array<string, string>}  $routes
+     */
+    private function lineOf(object $group, array $routes): ?string
+    {
+        $lineId = isset($group->send_line_id) ? (string) $group->send_line_id : null;
+
+        return $lineId !== null && isset($routes['lines'][$lineId]) ? $lineId : null;
+    }
+
+    /**
      * Send the operator's test message into a group right now, through the same ledger and the
      * same delivery tracking as a real alert — so "test worked" means the real path works.
      *
@@ -199,7 +278,9 @@ final class GroupAlerts
             return $group === null ? null : [
                 'group' => $group,
                 'timezone' => $this->timezone($academyId),
-                'token' => $this->sender->tokenFor($academyId),
+                'token' => Desks::tokenForGroup($academyId, $group, $this->sender->tokenFor($academyId)),
+                // The number the test leaves from, when the academy's desks have their own.
+                'line' => ($routes = Desks::routes($academyId)) !== null ? [$this->lineOf($group, $routes)] : null,
             ];
         });
 
@@ -232,7 +313,7 @@ final class GroupAlerts
 
         $groups = [$group->id => $group];
         $outcomes = $this->dispatch($token, $groups, $claimed, $setup['timezone'], $now);
-        $this->inAcademy($academyId, fn () => $this->record($academyId, $groups, $outcomes, $now));
+        $this->inAcademy($academyId, fn () => $this->record($academyId, $groups, $outcomes, $now, $setup['line'][0] ?? null, routed: $setup['line'] !== null));
 
         $alert = $this->inAcademy($academyId, fn () => DB::table('whatsapp_group_alerts')
             ->where('id', $claimed[0]->id ?? '')
@@ -277,7 +358,7 @@ final class GroupAlerts
      * @return array{0: int, 1: array<string, array<string, array<string, true>>>} inserted count, and
      *                                                                             group → type → subject set
      */
-    private function detect(string $academyId, array $groups, CarbonImmutable $now, ?array $reminders = null, bool $reports = true, bool $groupLessons = true): array
+    private function detect(string $academyId, array $groups, CarbonImmutable $now, ?array $reminders = null, bool $reports = true, bool $groupLessons = true, ?array $trials = null): array
     {
         $inserted = 0;
         $candidates = [];
@@ -327,9 +408,15 @@ final class GroupAlerts
             }
         }
 
-        if ($reminders !== null) {
+        if ($reminders !== null || $trials !== null) {
             $rows = [];
-            foreach ($this->reminders->due($academyId, $groups, $reminders, $now) as $hit) {
+            $due = [
+                ...($reminders !== null ? $this->reminders->due($academyId, $groups, $reminders, $now) : []),
+                // The sales desk's own reminders of a trial lesson ({@see Desks}): a twin of a
+                // reminder already owed above lands on the same ledger row and is sent once.
+                ...($trials !== null ? $this->reminders->dueTrials($academyId, $groups, $trials, $now) : []),
+            ];
+            foreach ($due as $hit) {
                 $candidates[$this->targetKey($hit['group_id'], $hit['phone'])][$hit['type']][$hit['subject']] = true;
                 $rows[] = [
                     'id' => (string) Str::uuid(),
@@ -815,7 +902,7 @@ final class GroupAlerts
      * @param  array<string, object>  $groups
      * @param  array<string, array<string, array<string, true>>>  $candidates
      */
-    private function retire(string $academyId, array $groups, array $candidates, CarbonImmutable $now, bool $privateOn = false): void
+    private function retire(string $academyId, array $groups, array $candidates, CarbonImmutable $now, bool $privateOn = false, bool $trialsOn = false): void
     {
         $iso = $now->format(self::TS);
 
@@ -853,7 +940,9 @@ final class GroupAlerts
             // A private lesson reminder: owed while private reminders are launched and the lesson
             // still stands, like its group twin.
             if ($row->group_id === null) {
-                if (! $privateOn) {
+                // A trial's reminder is owed while either the academy's private reminders or the
+                // sales desk's trial reminders are on.
+                if (! $privateOn && ! ($trialsOn && str_starts_with((string) $row->subject_key, 'trial:'))) {
                     $disabled[] = $row->id;
                 } elseif (! isset($candidates[$this->targetKey(null, (string) $row->recipient_phone)][$row->event_type][$row->subject_key])) {
                     $resolved[] = $row->id;
@@ -925,7 +1014,7 @@ final class GroupAlerts
      * @param  list<string>|null  $onlyIds
      * @return list<object>
      */
-    private function claim(string $academyId, CarbonImmutable $now, ?array $onlyIds = null, ?bool $reminders = null, int $limit = self::CLAIM_LIMIT): array
+    private function claim(string $academyId, CarbonImmutable $now, ?array $onlyIds = null, ?bool $reminders = null, int $limit = self::CLAIM_LIMIT, ?array $scope = null): array
     {
         $iso = $now->format(self::TS);
         $filter = '';
@@ -940,6 +1029,25 @@ final class GroupAlerts
         }
         if ($reminders !== null) {
             $filter .= ' and event_type '.($reminders ? 'in' : 'not in')." ('".implode("', '", GroupAlertCatalog::LESSON_REMINDERS)."')";
+        }
+        if ($scope !== null) {
+            // One number's share ({@see runRouted}): its destinations, and the private reminders
+            // of its desk — a trial's are the sales desk's, every other lesson's the supervision desk's.
+            $parts = [];
+            if ($scope['groups'] !== []) {
+                $parts[] = 'group_id in ('.implode(',', array_fill(0, count($scope['groups']), '?')).')';
+                $bindings = [...$bindings, ...$scope['groups']];
+            }
+            if ($scope['trial']) {
+                $parts[] = "(group_id is null and subject_key like 'trial:%')";
+            }
+            if ($scope['lesson']) {
+                $parts[] = "(group_id is null and subject_key not like 'trial:%')";
+            }
+            if ($parts === []) {
+                return [];
+            }
+            $filter .= ' and ('.implode(' or ', $parts).')';
         }
         $order = $reminders === true ? "(event_type = '".GroupAlertCatalog::LESSON_STARTING."') desc, due_at" : 'due_at';
         $bindings[] = $limit;
@@ -1034,7 +1142,7 @@ final class GroupAlerts
      * @param  array<string, object>  $groups
      * @param  list<array{group_id: ?string, phone?: ?string, recipient_kind?: ?string, event_type: string, ids: list<string>, ok: bool, message_id: ?string, error: ?string}>  $outcomes
      */
-    private function record(string $academyId, array $groups, array $outcomes, CarbonImmutable $now): void
+    private function record(string $academyId, array $groups, array $outcomes, CarbonImmutable $now, ?string $lineId = null, bool $routed = false): void
     {
         $iso = $now->format(self::TS);
 
@@ -1046,6 +1154,8 @@ final class GroupAlerts
                     'queued_at' => $iso,
                     'error' => null,
                     'updated_at' => $iso,
+                    // The number it left from: only that number can be asked what became of it.
+                    ...($routed ? ['send_line_id' => $lineId] : []),
                 ]);
             } else {
                 // Back off 1, 2, 4… minutes (capped) so a flapping session is not hammered every run.
@@ -1092,13 +1202,16 @@ final class GroupAlerts
      * Look up messages the gateway accepted but never reported on. A restart empties its in-memory
      * queue, and without this those alerts would read "queued" forever.
      */
-    private function confirm(string $academyId, string $token, CarbonImmutable $now): int
+    private function confirm(string $academyId, string $token, CarbonImmutable $now, ?string $lineId = null, bool $routed = false): int
     {
         $ids = $this->inAcademy($academyId, fn () => DB::table('whatsapp_group_alerts')
             ->where('academy_id', $academyId)
             ->where('status', 'QUEUED')
             ->whereNotNull('provider_message_id')
             ->where('queued_at', '<', $now->subMinutes(self::CONFIRM_AFTER_MINUTES)->format(self::TS))
+            // Asked of the number it left from: another number knows nothing of it, and "unknown"
+            // would read as lost and send it again.
+            ->when($routed, fn ($q) => $lineId === null ? $q->whereNull('send_line_id') : $q->where('send_line_id', $lineId))
             ->distinct()
             ->limit(25)
             ->pluck('provider_message_id')

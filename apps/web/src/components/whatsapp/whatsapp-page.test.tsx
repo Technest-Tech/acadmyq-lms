@@ -10,12 +10,13 @@ import { WhatsAppPage } from "./whatsapp-page";
 const auth = vi.hoisted(() => ({
   perms: new Set<string>(),
   capabilities: [] as string[] | null,
+  role: "ACADEMY_OWNER",
 }));
 
 vi.mock("@/components/auth-provider", () => ({
   useAuth: () => ({
     can: (p: string) => auth.perms.has(p),
-    session: { role: "ACADEMY_OWNER", academyId: "a1", capabilities: auth.capabilities },
+    session: { role: auth.role, academyId: "a1", capabilities: auth.capabilities },
   }),
 }));
 
@@ -27,6 +28,9 @@ vi.mock("@/components/settings/lesson-reminders-manager", () => ({
 }));
 vi.mock("@/components/settings/whatsapp-assistant-manager", () => ({
   WhatsAppAssistantManager: () => <div data-testid="assistant-card" />,
+}));
+vi.mock("@/components/whatsapp/desks/desks-manager", () => ({
+  WhatsAppDesksManager: () => <div data-testid="desks-card" />,
 }));
 vi.mock("@/components/settings/absence-alert-manager", () => ({
   AbsenceAlertManager: () => <div data-testid="absence-card" />,
@@ -43,6 +47,7 @@ describe("WhatsAppPage", () => {
   beforeEach(() => {
     auth.perms = new Set(["settings.manage", "student.update", "teacher.update"]);
     auth.capabilities = ["whatsapp.automation", "whatsapp.group_reminders"];
+    auth.role = "ACADEMY_OWNER";
   });
 
   it("walks the owner from linking the number to the reminders", () => {
@@ -81,6 +86,22 @@ describe("WhatsAppPage", () => {
     wrap();
     expect(screen.getAllByRole("heading", { level: 2 }).at(-1)).toHaveTextContent(`2${enMessages.whatsappPage.stepAssistant}`);
     expect(screen.getByTestId("assistant-card")).toBeInTheDocument();
+  });
+
+  it("adds the desks as the owner's last step, only where they are switched on and never for a manager", () => {
+    wrap();
+    expect(screen.queryByTestId("desks-card")).not.toBeInTheDocument();
+
+    auth.capabilities = ["whatsapp.automation", "whatsapp.desks"];
+    const owner = wrap();
+    expect(screen.getAllByRole("heading", { level: 2 }).at(-1)).toHaveTextContent(`2${enMessages.whatsappPage.stepDesks}`);
+    expect(screen.getByTestId("desks-card")).toBeInTheDocument();
+    owner.unmount();
+
+    // A manager may hold settings.manage; the desks are the owner's alone.
+    auth.role = "MANAGER";
+    wrap();
+    expect(screen.queryByTestId("desks-card")).not.toBeInTheDocument();
   });
 
   it("lets a supervisor who assigns groups reach the reminders, not the number", () => {

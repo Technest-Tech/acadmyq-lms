@@ -5,8 +5,13 @@ import type { SessionManager } from '../session/session-manager.js'
 import type { SettingsStore } from '../settings.js'
 import type { AppConfig } from '../config.js'
 
-// `lineId` makes it a sales line: a rep's number linked for reading only (see inbox-message.ts).
-const CreateBody = z.object({ academyId: z.string().min(1), lineId: z.string().min(1).max(64).optional() })
+// `lineId` makes it a line: a second number of the same academy. Read-only by default (a sales
+// rep's number, see inbox-message.ts); with `send` it is a number that posts a desk's reminders.
+const CreateBody = z.object({
+  academyId: z.string().min(1),
+  lineId: z.string().min(1).max(64).optional(),
+  send: z.boolean().optional(),
+})
 
 const ms = z.coerce.number().int().min(0).max(600_000)
 const cap = z.coerce.number().int().min(1).max(100_000)
@@ -50,9 +55,10 @@ export function registerAdminRoutes(
     const parsed = CreateBody.safeParse(req.body)
     if (!parsed.success) return reply.code(422).send({ error: 'invalid_body' })
     const lineId = parsed.data.lineId ?? null
-    const { sessionId, token } = await manager.create(parsed.data.academyId, lineId)
-    // A sales line never sends, so the app is given no token to send with.
-    return reply.code(201).send({ sessionId, token: lineId ? null : token })
+    const canSend = lineId !== null && parsed.data.send === true
+    const { sessionId, token } = await manager.create(parsed.data.academyId, lineId, canSend)
+    // A read-only line never sends, so the app is given no token to send with.
+    return reply.code(201).send({ sessionId, token: lineId && !canSend ? null : token })
   })
 
   // GET /sessions/:id/qr -> { state, qr? }
@@ -69,6 +75,22 @@ export function registerAdminRoutes(
     const s = manager.getById((req.params as { id: string }).id)
     if (!s) return reply.code(404).send({ error: 'not_found' })
     return reply.send(s.view())
+  })
+
+  // GET /sessions/:id/media/:msgId -> { mime, data }  (a picture a read line received, base64)
+  app.get('/sessions/:id/media/:msgId', { preHandler: guard }, async (req, reply) => {
+    const { id, msgId } = req.params as { id: string; msgId: string }
+    const s = manager.getById(id)
+    if (!s) return reply.code(404).send({ error: 'not_found' })
+    try {
+      const media = await s.downloadMedia(msgId)
+      if (media === 'gone') return reply.code(404).send({ error: 'media_gone' })
+      if (media === 'too_big') return reply.code(413).send({ error: 'media_too_big' })
+      return reply.send({ mime: media.mime, data: media.data.toString('base64') })
+    } catch (e) {
+      req.log.warn({ sessionId: id, err: String(e) }, 'media download failed')
+      return reply.code(502).send({ error: 'media_unavailable' })
+    }
   })
 
   // DELETE /sessions/:id -> { ok }  (logout + remove)

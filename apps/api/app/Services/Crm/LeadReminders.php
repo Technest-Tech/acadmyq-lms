@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Crm;
 
+use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\WasenderClient;
 use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\AcademyUrl;
@@ -145,7 +146,7 @@ final class LeadReminders
         if ($targets === []) {
             return ['sent' => 0, 'groups' => 0, 'leads' => 0, 'error' => 'no_group'];
         }
-        $token = $this->sender->tokenFor($academyId);
+        $token = $this->sender->tokenFor($academyId, Desks::SALES);
         $tz = $this->timezone($academyId);
         $out = ['sent' => 0, 'groups' => 0, 'leads' => 0, 'error' => $token === null ? 'not_connected' : null];
 
@@ -163,7 +164,7 @@ final class LeadReminders
                 $key === null ? DB::table('crm_reminder_log')->insert($values + $row) : $claim()->update($values);
             };
 
-            $leads = $this->late($academyId, $target['departments'], $target['unfiled'], $now, $tz);
+            $leads = $this->late($academyId, $target['departments'], $target['unfiled'], $now, $tz, $target['everything'] ?? false, $target['assignee'] ?? null);
             if ($leads->isEmpty()) {
                 $settle(['status' => 'EMPTY']);
 
@@ -216,6 +217,14 @@ final class LeadReminders
         if ($general !== null) {
             $targets[$general] = ['jid' => $general, 'label' => null, 'departments' => $leftover, 'unfiled' => true];
         }
+        // The sales desk's own destinations ({@see Desks}): a group hears about every late lead,
+        // a person on the team about the leads that are hers.
+        foreach (Desks::targets($academyId, Desks::SALES, Desks::FOLLOWUPS) as $t) {
+            $targets[$t['jid']] ??= [
+                'jid' => $t['jid'], 'label' => null, 'departments' => [], 'unfiled' => true, 'everything' => true,
+                'assignee' => $t['person'] ? $t['user_id'] : null,
+            ];
+        }
 
         return array_values($targets);
     }
@@ -226,18 +235,19 @@ final class LeadReminders
      * @param  list<string>  $departments
      * @return Collection<int, object>
      */
-    private function late(string $academyId, array $departments, bool $unfiled, CarbonImmutable $now, string $tz): Collection
+    private function late(string $academyId, array $departments, bool $unfiled, CarbonImmutable $now, string $tz, bool $everything = false, ?string $assignee = null): Collection
     {
         $query = DB::table('crm_leads as l')
             ->leftJoin('users as u', 'u.id', '=', 'l.assignee_id')
             ->where('l.academy_id', $academyId)
             ->whereNull('l.deleted_at')
-            ->where(function ($q) use ($departments, $unfiled): void {
+            ->when($assignee !== null, fn ($q) => $q->where('l.assignee_id', $assignee))
+            ->when(! $everything, fn ($w) => $w->where(function ($q) use ($departments, $unfiled): void {
                 $q->whereIn('l.department', $departments);
                 if ($unfiled) {
                     $q->orWhereNull('l.department');
                 }
-            });
+            }));
         LeadWork::due($query, 'overdue', Carbon::instance($now)->setTimezone($tz));
 
         return $query

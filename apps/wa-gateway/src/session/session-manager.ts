@@ -39,7 +39,7 @@ export class SessionManager {
     if (idle.rowCount) this.logger.info({ count: idle.rowCount }, 'unpaired sessions left idle')
 
     const res = await this.pool.query(
-      `select session_id, academy_id, token_hash, line_id, extract(epoch from created_at) * 1000 as created_ms
+      `select session_id, academy_id, token_hash, line_id, can_send, extract(epoch from created_at) * 1000 as created_ms
          from wa_sessions where state <> 'logged_out'`,
     )
     this.logger.info({ count: res.rows.length }, 'rehydrating sessions')
@@ -64,7 +64,7 @@ export class SessionManager {
 
     let i = 0
     for (const row of res.rows) {
-      const session = this.instantiate(row.session_id, row.academy_id, row.token_hash, Number(row.created_ms), row.line_id ?? null)
+      const session = this.instantiate(row.session_id, row.academy_id, row.token_hash, Number(row.created_ms), row.line_id ?? null, row.can_send === true)
       session.restoreQueue(bySession.get(row.session_id) ?? [])
       const delay = 200 + i * 400 + Math.random() * 200
       setTimeout(() => void session.start(), delay)
@@ -75,9 +75,9 @@ export class SessionManager {
 
   /**
    * Create a brand-new session; returns the one-time plaintext token. With `lineId` it is one of the
-   * academy's sales lines (read-only, any number of them); without, the academy's own number.
+   * academy's lines (any number of them): read-only unless `canSend`; without, the academy's own number.
    */
-  async create(academyId: string, lineId: string | null = null): Promise<{ sessionId: string; token: string }> {
+  async create(academyId: string, lineId: string | null = null, canSend = false): Promise<{ sessionId: string; token: string }> {
     // One session per academy number and one per sales line — drop the prior one of the same first.
     for (const s of this.all()) {
       if (s.academyId === academyId && s.lineId === lineId) {
@@ -90,13 +90,13 @@ export class SessionManager {
     const token = randomToken(32)
     const tokenHash = sha256Hex(token)
     const res = await this.pool.query(
-      `insert into wa_sessions (academy_id, token_hash, state, line_id) values ($1, $2, 'qr', $3)
+      `insert into wa_sessions (academy_id, token_hash, state, line_id, can_send) values ($1, $2, 'qr', $3, $4)
        returning session_id, extract(epoch from created_at) * 1000 as created_ms`,
-      [academyId, tokenHash, lineId],
+      [academyId, tokenHash, lineId, lineId !== null && canSend],
     )
     const sessionId = res.rows[0].session_id as string
     const createdMs = Number(res.rows[0].created_ms)
-    const session = this.instantiate(sessionId, academyId, tokenHash, createdMs, lineId)
+    const session = this.instantiate(sessionId, academyId, tokenHash, createdMs, lineId, canSend)
     await session.start()
     return { sessionId, token }
   }
@@ -153,9 +153,10 @@ export class SessionManager {
     tokenHash: string,
     createdAt: number,
     lineId: string | null = null,
+    canSend = false,
   ): ManagedSession {
     const session = new ManagedSession(
-      { sessionId, academyId, tokenHash, createdAt, lineId },
+      { sessionId, academyId, tokenHash, createdAt, lineId, canSend },
       this.pool,
       this.config,
       this.settings,

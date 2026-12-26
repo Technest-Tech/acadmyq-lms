@@ -2,11 +2,14 @@ import type { Pool } from 'pg'
 import {
   areJidsSameUser,
   DisconnectReason,
+  downloadMediaMessage,
   isJidGroup,
   isLidUser,
+  normalizeMessageContent,
   proto,
   type BaileysEventMap,
   type GroupMetadata,
+  type WAMessage,
   type WASocket,
 } from 'baileys'
 import { usePostgresAuthState, clearAuthState } from '../auth-store/postgres-auth-state.js'
@@ -19,7 +22,8 @@ import type { ProxyPool } from '../proxy/proxy-pool.js'
 import type { WebhookClient } from '../webhook/webhook-client.js'
 import { qrToDataUrl } from '../qr/qr.js'
 import { jidDigits } from '../util/jid.js'
-import { readInboxMessage } from './inbox-message.js'
+import { readGroupMessage, readInboxMessage } from './inbox-message.js'
+import { MediaShelf } from './media-shelf.js'
 import type { AppConfig } from '../config.js'
 import type { Logger } from '../logger.js'
 import type { SessionState, SessionStatusView } from '../types.js'
@@ -28,6 +32,8 @@ import type { SessionState, SessionStatusView } from '../types.js'
 const INBOUND_MAX_CHARS = 120
 // Older than this is history replayed after a reconnect, not somebody waiting for an answer.
 const INBOUND_MAX_AGE_MS = 120_000
+// A receipt is a screenshot; anything heavier than this is not handed to the app.
+export const MEDIA_MAX_BYTES = 6 * 1024 * 1024
 
 export interface ManagedSessionInit {
   sessionId: string
@@ -36,6 +42,8 @@ export interface ManagedSessionInit {
   createdAt: number
   /** A sales line (read-only); null or absent for the academy's own number. */
   lineId?: string | null
+  /** With a lineId: this line sends (a desk's reminder number) instead of being read. */
+  canSend?: boolean
 }
 
 /** A WhatsApp group the linked number belongs to, as the panel needs it to pick a destination. */
@@ -58,6 +66,9 @@ const SENT_KEPT = 1_000
 const SENT_KEPT_MS = 24 * 3_600_000
 /** How long a group's member list is trusted before WhatsApp is asked again. */
 const GROUP_META_MS = 30 * 60_000
+/** How long a read-only number trusts its list of group names, and how soon it may ask again for a group it does not know. */
+const GROUP_NAMES_MS = 12 * 3_600_000
+const GROUP_NAMES_RETRY_MS = 10 * 60_000
 /** A number WhatsApp confirmed is remembered for a week; a "no such number" only for a few hours. */
 const RECIPIENT_OK_MS = 7 * 86_400_000
 const RECIPIENT_MISSING_MS = 6 * 3_600_000
@@ -95,6 +106,14 @@ export class ManagedSession {
    * what it reads is the opposite of the academy's own number: private chats, never groups.
    */
   readonly lineId: string | null
+  /**
+   * A line that sends: an extra number of the academy that posts one desk's reminders. It behaves
+   * as the academy's own number does (it sends, it reads no private chat), and its events still
+   * carry the line id, so the app never mistakes it for the academy's own number.
+   */
+  readonly canSend: boolean
+  /** A line linked for reading only: every send is refused and its private chats are passed on. */
+  readonly readOnly: boolean
   readonly tokenHash: string
   private readonly createdAt: number
   // When this NUMBER first connected through the gateway; until the first open, the session's own age.
@@ -136,6 +155,12 @@ export class ManagedSession {
   private readonly recipients = new TtlCache<RecipientLookup>(RECIPIENT_OK_MS, 20_000)
   // The only chats this session reads: groups the app asked it to listen in (wa_watched_groups).
   private watched = new Set<string>()
+  /** Pictures customers sent to a read line, until the app asks to see one or they age out. */
+  private readonly media = new MediaShelf<WAMessage>()
+  /** A read-only number's groups by name ({@link groupName}). */
+  private groupNames = new Map<string, string>()
+  private groupNamesAt = 0
+  private groupNamesLoading: Promise<void> | null = null
   private watchedLoaded = false
   // Group receipts arrive once PER MEMBER; the app only needs the first of each kind per message.
   private readonly receiptsReported = new Map<string, 'delivered' | 'read'>()
@@ -155,6 +180,8 @@ export class ManagedSession {
     this.academyId = init.academyId
     const lineId = init.lineId ?? null
     this.lineId = lineId
+    this.canSend = lineId !== null && init.canSend === true
+    this.readOnly = lineId !== null && !this.canSend
     this.webhook = lineId
       ? { send: (evt) => webhook.send({ ...evt, data: { ...evt.data, lineId } }) }
       : webhook
@@ -349,7 +376,7 @@ export class ManagedSession {
    */
   async enqueueSend(jid: string, messageId: string, payload: SendPayload): Promise<void> {
     // The route already refuses; this is the last line of it. Nothing is ever sent from a rep's number.
-    if (this.lineId) throw new Error('read_only_line')
+    if (this.readOnly) throw new Error('read_only_line')
     try {
       await this.pool.query(
         'insert into wa_send_queue (message_id, session_id, jid, payload) values ($1, $2, $3, $4) on conflict do nothing',
@@ -458,6 +485,7 @@ export class ManagedSession {
       sessionId: this.sessionId,
       academyId: this.academyId,
       lineId: this.lineId,
+      canSend: this.canSend,
       state: this.state,
       phoneJid: this.phoneJid,
       lastConnectedAt: this.lastConnectedAt ? new Date(this.lastConnectedAt).toISOString() : null,
@@ -712,7 +740,7 @@ export class ManagedSession {
    * (history replayed after a reconnect) — is dropped here and never leaves the gateway.
    */
   private onMessagesUpsert(upsert: BaileysEventMap['messages.upsert']): void {
-    if (this.lineId) {
+    if (this.readOnly) {
       void this.onInboxUpsert(upsert)
       return
     }
@@ -736,6 +764,8 @@ export class ManagedSession {
           // neither known as a number there is nothing to report.
           from: this.phoneOf(m.key.participant, m.key.participantAlt),
           name: m.pushName ?? null,
+          // The message this one answers, when it was sent as a reply to one.
+          quoted: m.message?.extendedTextMessage?.contextInfo?.stanzaId ?? null,
           sentAt: new Date(sentAt).toISOString(),
         },
       })
@@ -752,6 +782,10 @@ export class ManagedSession {
     const now = Date.now()
     for (const m of upsert.messages) {
       try {
+        if (isJidGroup(m.key.remoteJid ?? '')) {
+          await this.onInboxGroupMessage(m, now)
+          continue
+        }
         const msg = readInboxMessage(m, now)
         if (!msg) continue
         const lid = [msg.jid, msg.altJid].find((j) => isLidUser(j ?? undefined)) ?? null
@@ -761,6 +795,10 @@ export class ManagedSession {
           const pn = await this.sock?.signalRepository.lidMapping.getPNForLID(lid).catch(() => null)
           if (pn) phone = jidDigits(pn)
         }
+        // A picture from the customer may be a payment receipt: its message is kept for a while so
+        // the app can ask for the file. Nothing is downloaded unless it does.
+        const hasMedia = !msg.fromMe && msg.kind === 'image'
+        if (hasMedia) this.media.keep(msg.msgId, m)
         void this.webhook.send({
           event: 'chat.message',
           sessionId: this.sessionId,
@@ -773,6 +811,7 @@ export class ManagedSession {
             name: msg.name,
             kind: msg.kind,
             text: msg.text,
+            hasMedia,
             sentAt: new Date(msg.sentAt).toISOString(),
           },
         })
@@ -782,16 +821,88 @@ export class ManagedSession {
     }
   }
 
+  /**
+   * A message in a group the read-only number is in: passed on with who wrote it and the group's
+   * name, for the owner's review. The name is asked of WhatsApp once and then kept.
+   */
+  private async onInboxGroupMessage(m: WAMessage, now: number): Promise<void> {
+    const msg = readGroupMessage(m, now)
+    if (!msg) return
+    let phone = this.phoneOf(msg.participant, msg.participantAlt)
+    const lid = [msg.participant, msg.participantAlt].find((j) => isLidUser(j ?? undefined)) ?? null
+    if (!phone && lid) {
+      const pn = await this.sock?.signalRepository.lidMapping.getPNForLID(lid).catch(() => null)
+      if (pn) phone = jidDigits(pn)
+    }
+    const groupName = await this.groupName(msg.group)
+    void this.webhook.send({
+      event: 'group.message',
+      sessionId: this.sessionId,
+      academyId: this.academyId,
+      data: {
+        msgId: msg.msgId,
+        group: msg.group,
+        groupName,
+        fromMe: msg.fromMe,
+        phone,
+        name: msg.name,
+        kind: msg.kind,
+        text: msg.text,
+        quoted: msg.quoted,
+        sentAt: new Date(msg.sentAt).toISOString(),
+      },
+    })
+  }
+
+  /**
+   * A group's name for a read-only number. Such a number stays as quiet as it can: the names of
+   * all its groups are asked of WhatsApp in ONE question, kept, and asked again only when a group
+   * nobody has heard of speaks (at most every ten minutes) or twice a day.
+   */
+  private async groupName(jid: string): Promise<string | null> {
+    const age = Date.now() - this.groupNamesAt
+    if (age > (this.groupNames.has(jid) ? GROUP_NAMES_MS : GROUP_NAMES_RETRY_MS)) {
+      this.groupNamesLoading ??= (async () => {
+        try {
+          const all = await this.sock?.groupFetchAllParticipating()
+          if (all) this.groupNames = new Map(Object.values(all).map((g) => [g.id, g.subject]))
+        } catch (e) {
+          this.logger.warn({ sessionId: this.sessionId, err: String(e) }, 'group names not loaded')
+        } finally {
+          this.groupNamesAt = Date.now()
+          this.groupNamesLoading = null
+        }
+      })()
+      await this.groupNamesLoading
+    }
+    return this.groupNames.get(jid) || null
+  }
+
+  /**
+   * The file of a picture a read line received, for the app that asked for it by message id.
+   * `gone`: not on the shelf (too old, or the gateway restarted since); `too_big`: not a screenshot.
+   */
+  async downloadMedia(msgId: string): Promise<{ mime: string; data: Buffer } | 'gone' | 'too_big'> {
+    const m = this.media.get(msgId)
+    const image = m ? normalizeMessageContent(m.message)?.imageMessage : null
+    if (!m || !image || !this.sock) return 'gone'
+    if (Number(image.fileLength ?? 0) > MEDIA_MAX_BYTES) return 'too_big'
+    const sock = this.sock
+    const data = await downloadMediaMessage(m, 'buffer', {}, { logger: this.logger, reuploadRequest: sock.updateMediaMessage })
+    if (data.length > MEDIA_MAX_BYTES) return 'too_big'
+    return { mime: image.mimetype ?? 'image/jpeg', data }
+  }
+
   /** The digits of whichever of these ids is a phone number, or '' when both are LIDs. */
   private phoneOf(...jids: Array<string | null | undefined>): string {
     const pn = jids.find((j) => typeof j === 'string' && j.endsWith('@s.whatsapp.net'))
     return pn ? jidDigits(pn) : ''
   }
 
-  /** The groups this academy's number listens in, read once per process and after every change. */
+  /** The groups this number listens in (the academy's own, or a desk's sending number), read once per process and after every change. */
   private async loadWatched(): Promise<void> {
     try {
-      const res = await this.pool.query<{ jid: string }>('select jid from wa_watched_groups where academy_id = $1', [this.academyId])
+      const res = await this.pool.query<{ jid: string }>('select jid from wa_watched_groups where academy_id = $1 and line_id = $2', [this.academyId, this.lineId ?? ''])
       this.watched = new Set(res.rows.map((r) => r.jid))
       this.watchedLoaded = true
     } catch (e) {
@@ -799,15 +910,15 @@ export class ManagedSession {
     }
   }
 
-  /** Replace the groups this academy's number listens in. */
+  /** Replace the groups this number listens in. */
   async setWatched(jids: string[]): Promise<string[]> {
     const groups = [...new Set(jids.filter((j) => isJidGroup(j)))]
     const client = await this.pool.connect()
     try {
       await client.query('begin')
-      await client.query('delete from wa_watched_groups where academy_id = $1', [this.academyId])
+      await client.query('delete from wa_watched_groups where academy_id = $1 and line_id = $2', [this.academyId, this.lineId ?? ''])
       for (const jid of groups) {
-        await client.query('insert into wa_watched_groups (academy_id, jid) values ($1, $2) on conflict do nothing', [this.academyId, jid])
+        await client.query('insert into wa_watched_groups (academy_id, line_id, jid) values ($1, $2, $3) on conflict do nothing', [this.academyId, this.lineId ?? '', jid])
       }
       await client.query('commit')
     } catch (e) {

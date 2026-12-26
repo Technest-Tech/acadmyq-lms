@@ -6,8 +6,11 @@ namespace App\Http\Controllers;
 
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
+use App\Services\Crm\SalesAgent;
 use App\Services\Whatsapp\Assistant;
+use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\GroupAlerts;
+use App\Services\Whatsapp\GroupInbox;
 use App\Services\Whatsapp\PlatformWhatsApp;
 use App\Support\AuthContext;
 use App\Support\Tenancy;
@@ -37,6 +40,8 @@ use Throwable;
  *   • chat.message      — a private message of a sales line (a rep's own number, linked for reading
  *     only): {@see Inbox} files it. Every event that carries a `lineId` belongs to such a line and
  *     is kept away from the academy's own number.
+ *   • group.message     — a message in a group such a line is in: {@see GroupInbox} keeps it for
+ *     the review of the desk's conversations. Nothing answers it.
  *   • send.paused       — the gateway's anti-ban brake stopped a number's queue because WhatsApp
  *     started refusing its messages; an operator is told, since the next step may be a ban.
  */
@@ -62,7 +67,10 @@ final class WhatsAppWebhookController extends Controller
             // A sales line (a rep's own number, read only) is not the academy's number: its events
             // never touch the academy's connection or its send log.
             if (isset($data['lineId']) && is_string($data['lineId']) && $data['lineId'] !== '') {
-                $this->onSalesLine($event, $academyId, (string) $request->json('sessionId', ''), $data);
+                // A line is either read (a rep's own number) or sent from (a desk's reminder number).
+                if (! $this->onSendLine($event, $academyId, (string) $request->json('sessionId', ''), $data)) {
+                    $this->onSalesLine($event, $academyId, (string) $request->json('sessionId', ''), $data);
+                }
 
                 return response()->json(['ok' => true]);
             }
@@ -87,6 +95,9 @@ final class WhatsAppWebhookController extends Controller
         $this->inAcademyContext($academyId, function () use ($event, $academyId, $sessionId, $data): void {
             if ($event === 'chat.message') {
                 app(Inbox::class)->receive($academyId, $data);
+            } elseif ($event === 'group.message') {
+                // A group the read-only number is in: kept for the review, never answered.
+                app(GroupInbox::class)->receive($academyId, $data);
             } elseif ($event === 'connection.update') {
                 $change = app(Inbox::class)->connection($academyId, (string) $data['lineId'], $sessionId, $data);
                 if ($change !== null && $change['down']) {
@@ -94,6 +105,59 @@ final class WhatsAppWebhookController extends Controller
                 }
             }
         });
+    }
+
+    /**
+     * An event of a desk's sending number ({@see Desks}). Its messages are in the same ledgers as
+     * the academy's own, so their delivery reports are applied the same way; its connection is its
+     * own row, never the academy's.
+     *
+     * @param  array<string,mixed>  $data
+     * @return bool false when the line is not a sending number (a read-only line, or unknown)
+     */
+    private function onSendLine(string $event, string $academyId, string $sessionId, array $data): bool
+    {
+        $lineId = (string) $data['lineId'];
+        if (! Desks::ready() || preg_match('/^[0-9a-f-]{36}$/i', $lineId) !== 1) {
+            return false;
+        }
+        $line = $this->inAcademyContext($academyId, fn () => DB::table('whatsapp_send_lines')
+            ->where('id', $lineId)->where('academy_id', $academyId)->whereNull('deleted_at')->first());
+        if ($line === null) {
+            return false;
+        }
+
+        if ($event === 'message.status') {
+            $this->onMessageStatus($academyId, $data);
+        } elseif ($event === 'message.inbound') {
+            // A text typed in a group this number listens in: the sales assistant's own group.
+            $this->inAcademyContext($academyId, fn () => SalesAgent::heard($academyId, $lineId, $data, CarbonImmutable::now()));
+        } elseif ($event === 'send.paused') {
+            $this->alertPaused($academyId, $data);
+        } elseif ($event === 'connection.update' && $line->wa_session_id === $sessionId) {
+            // Only the line's current session speaks for it.
+            $state = strtoupper((string) ($data['state'] ?? ''));
+            if (! in_array($state, ['CONNECTED', 'DISCONNECTED', 'LOGGED_OUT'], true)) {
+                return true;
+            }
+            $digits = preg_replace('/\D+/', '', explode(':', explode('@', (string) ($data['phoneJid'] ?? ''))[0])[0]) ?? '';
+            $this->inAcademyContext($academyId, function () use ($academyId, $line, $state, $digits, $data): void {
+                DB::table('whatsapp_send_lines')->where('id', $line->id)->update([
+                    'status' => $state,
+                    'updated_at' => now(),
+                    ...($state === 'CONNECTED' ? ['connected_at' => now()] + (preg_match('/^[1-9][0-9]{7,14}$/', $digits) === 1 ? ['phone' => '+'.$digits] : []) : []),
+                ]);
+                // A QR nobody scanned in time is an abandoned pairing, not a number that dropped.
+                if ($line->status === 'CONNECTED' && ($state === 'DISCONNECTED' || ($state === 'LOGGED_OUT' && ($data['reason'] ?? null) !== 'qr_timeout'))) {
+                    app(InboxAlerts::class)->senderDown($academyId, $line);
+                }
+            });
+            if ($line->status === 'CONNECTED' && $state === 'LOGGED_OUT' && ($data['reason'] ?? null) !== 'qr_timeout') {
+                $this->slack(":warning: A desk's WhatsApp number («{$line->name}») of academy `{$academyId}` was logged out. Its reminders leave from the academy's own number until it is linked again.");
+            }
+        }
+
+        return true;
     }
 
     /** @param array<string,mixed> $data */

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Crm;
 
+use App\Services\Whatsapp\Desks;
+use App\Services\Whatsapp\DeskWatch;
+use App\Services\Whatsapp\PaymentClaims;
 use App\Services\Whatsapp\WasenderClient;
 use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\AcademyUrl;
@@ -30,8 +33,10 @@ use Throwable;
  * It also has Claude read each conversation once it goes quiet ({@see InboxReader}), and throws
  * away messages older than the desk keeps.
  *
- * Every message here goes from the academy's own number to a staff group. Nothing is ever sent
- * from a sales line, and nothing to a customer.
+ * Every message here goes to the academy's own staff: a section's group, or — for an academy whose
+ * desks are set up ({@see Desks}) — whichever group or person the desk chose, from the number that
+ * desk sends from. Supervision's and payments' linked numbers are watched the same way, without
+ * leads and without Claude. Nothing is ever sent from a linked line, and nothing to a customer.
  */
 final class InboxAlerts
 {
@@ -47,10 +52,16 @@ final class InboxAlerts
     /** Names listed in one message; the rest is a count. */
     private const LISTED = 12;
 
+    /** @var array<string, list<array<string, mixed>>> a sweep's memo of each desk's destinations */
+    private array $targets = [];
+
     public function __construct(
         private readonly WasenderClient $client,
         private readonly WhatsAppSender $sender,
         private readonly InboxReader $reader,
+        private readonly PaymentClaims $payments,
+        private readonly SalesAgent $agent,
+        private readonly DeskWatch $watch,
     ) {}
 
     /**
@@ -62,12 +73,15 @@ final class InboxAlerts
     {
         $now ??= CarbonImmutable::now();
         $done = [];
+        $desks = [];
+        $this->targets = [];
         foreach (DB::select('select app.crm_inbox_academies() as id') as $r) {
             $academyId = (string) $r->id;
             $in = fn (callable $do): mixed => Tenancy::withContext(
                 new AuthContext(userId: Inbox::SYSTEM_USER_ID, academyId: $academyId, role: 'SUPER_ADMIN', permissions: []),
                 $do,
             );
+            $desks[$academyId] = $in;
             try {
                 $unread = $in(fn (): ?array => $this->unread($academyId, $now));
                 if ($unread === null) {
@@ -90,17 +104,22 @@ final class InboxAlerts
                     }
                     $read += $state === 'read' ? 1 : 0;
                 }
+                $paid = $this->payments($academyId, $in, $now);
                 $out = $in(function () use ($academyId, $now): array {
                     $settings = Inbox::settings($academyId);
                     if ($now->minute === 17) {
                         DB::table('crm_chat_messages')->where('academy_id', $academyId)
                             ->where('sent_at', '<', Inbox::ts($now->subDays($settings['keep_days'])))->delete();
+                        if (Desks::ready()) {
+                            DB::table('whatsapp_group_messages')->where('academy_id', $academyId)
+                                ->where('sent_at', '<', Inbox::ts($now->subDays($settings['keep_days'])))->delete();
+                        }
                     }
 
                     return ['alerts' => $this->alert($academyId, $settings, $now), 'report' => $this->report($academyId, $settings, $now)];
                 });
-                if ($read + $out['alerts'] + $out['report'] > 0) {
-                    $done[$academyId] = ['read' => $read] + $out;
+                if ($read + $out['alerts'] + $out['report'] + $paid > 0) {
+                    $done[$academyId] = ['read' => $read, 'payments' => $paid] + $out;
                 }
             } catch (Throwable $e) {
                 // One academy's trouble never stops the others'.
@@ -108,7 +127,59 @@ final class InboxAlerts
             }
         }
 
+        // The sales assistant thinks for a while: only once every academy's timed alerts are out.
+        foreach ($desks as $academyId => $in) {
+            try {
+                $trigger = $in(fn (): ?string => SalesAgent::due($academyId, $now));
+                if ($trigger !== null && $this->agent->run($academyId, $trigger, $in, $now) === 'ran') {
+                    $done[$academyId] = ($done[$academyId] ?? ['read' => 0, 'payments' => 0, 'alerts' => 0, 'report' => 0]) + ['agent' => $trigger];
+                }
+            } catch (Throwable $e) {
+                Log::error('sales agent sweep failed', ['academy' => $academyId, 'err' => $e->getMessage()]);
+            }
+        }
+
+        // عين المدير: one desk's conversations reviewed for the owner, and what he is told of it.
+        foreach ($desks as $academyId => $in) {
+            try {
+                $next = $in(fn (): ?array => DeskWatch::next($academyId, $now));
+                $ran = $next !== null && $this->watch->run($academyId, $next['desk'], $next['trigger'], $in, $now) === 'ran';
+                $told = $in(fn (): int => $this->watch->notify($academyId, $now));
+                if ($ran || $told > 0) {
+                    $done[$academyId] = ($done[$academyId] ?? ['read' => 0, 'payments' => 0, 'alerts' => 0, 'report' => 0])
+                        + ['watch' => $ran ? $next['desk'] : null, 'watch_told' => $told];
+                }
+            } catch (Throwable $e) {
+                Log::error('desk watch sweep failed', ['academy' => $academyId, 'err' => $e->getMessage()]);
+            }
+        }
+
         return $done;
+    }
+
+    /**
+     * The payments customers reported on the read numbers ({@see PaymentClaims}): each one read and
+     * either recorded or handed to the payments desk, in its own transaction. Its trouble is its
+     * own: who is waiting is still told.
+     *
+     * @param  callable(callable): mixed  $in  runs its argument inside the academy's context
+     */
+    private function payments(string $academyId, callable $in, CarbonImmutable $now): int
+    {
+        $settled = 0;
+        try {
+            foreach ($in(fn (): array => $this->payments->due($academyId, $now)) as $claimId) {
+                $state = $in(fn (): string => $this->payments->process($academyId, $claimId, $now));
+                $settled += in_array($state, ['recorded', 'review'], true) ? 1 : 0;
+            }
+            if ($now->minute % 5 === 0) {
+                $in(fn (): int => $this->payments->closePaidElsewhere($academyId, $now));
+            }
+        } catch (Throwable $e) {
+            Log::error('wa payments sweep failed', ['academy' => $academyId, 'err' => $e->getMessage()]);
+        }
+
+        return $settled;
     }
 
     /**
@@ -119,18 +190,19 @@ final class InboxAlerts
      */
     private function unread(string $academyId, CarbonImmutable $now): ?array
     {
-        if (! Entitlement::hasCapability($academyId, Inbox::CAPABILITY)) {
+        if (! Inbox::enabled($academyId)) {
             return null;
         }
         $settings = Inbox::settings($academyId);
-        if (! $settings['ai']) {
+        // Claude reads the sales desk's conversations: its readings are about leads.
+        if (! $settings['ai'] || ! Entitlement::hasCapability($academyId, Inbox::CAPABILITY)) {
             return [];
         }
         // Read before the group would be told, so a closing "thanks" is never announced as a wait.
         $quiet = min(self::QUIET_MINUTES, $settings['reply_minutes']);
 
         return DB::table('crm_chats as c')->join('crm_inbox_lines as l', 'l.id', '=', 'c.line_id')
-            ->where('c.academy_id', $academyId)->whereNull('l.deleted_at')
+            ->where('c.academy_id', $academyId)->whereNull('l.deleted_at')->where('l.desk', Desks::SALES)
             ->whereNotNull('c.last_in_at')
             ->where('c.last_at', '<=', Inbox::ts($now->subMinutes($quiet)))
             ->where(fn ($q) => $q->whereNull('c.read_upto')->orWhereColumn('c.read_upto', '<', 'c.last_at'))
@@ -156,7 +228,7 @@ final class InboxAlerts
             ->where('c.waiting_since', '<=', Inbox::ts($now->subMinutes($settings['reply_minutes'])))
             ->limit(200)->get();
 
-        $byGroup = [];
+        $byTarget = [];
         foreach ($waiting as $chat) {
             $since = self::counted(CarbonImmutable::parse((string) $chat->waiting_since)->setTimezone($tz), $settings);
             $minutes = $since->greaterThan($now) ? 0 : (int) $since->diffInMinutes($now, true);
@@ -165,28 +237,32 @@ final class InboxAlerts
                 $minutes >= $settings['reply_minutes'] && (int) $chat->alerts === 0 => 1,
                 default => 0,
             };
-            $group = $level > 0 ? $this->groupFor($academyId, $chat->department) : null;
-            if ($group === null) {
+            if ($level === 0) {
                 continue;
             }
             $chat->level = $level;
             $chat->minutes = $minutes;
-            $byGroup[$group['jid']] ??= $group + ['chats' => []];
-            $byGroup[$group['jid']]['chats'][] = $chat;
+            foreach ($this->hearers($academyId, $chat) as $target) {
+                $key = $target['desk'].'|'.$target['jid'];
+                $byTarget[$key] ??= $target + ['chats' => []];
+                $byTarget[$key]['chats'][] = $chat;
+            }
         }
-        if ($byGroup === []) {
+        if ($byTarget === []) {
             return 0;
-        }
-        $token = $this->sender->tokenFor($academyId);
-        if ($token === null) {
-            return 0; // the academy's own number is not linked: nothing marked, tried again next minute
         }
 
         $sent = 0;
-        foreach ($byGroup as $group) {
-            $chats = collect($group['chats']);
-            $lines = ['*واتساب المبيعات'.($group['label'] !== null ? ' · '.$group['label'] : '').'*'];
-            foreach ([1 => 'عملاء كتبوا ومستنيين رد', 2 => 'لسه محدش رد عليهم'] as $level => $heading) {
+        $told = [];
+        foreach ($byTarget as $target) {
+            $token = $this->sender->tokenFor($academyId, $target['desk']);
+            if ($token === null) {
+                continue; // no number to send from: nothing marked, tried again next minute
+            }
+            $sales = $target['desk'] === Desks::SALES;
+            $chats = collect($target['chats']);
+            $lines = ['*واتساب '.Desks::label($target['desk']).($target['label'] !== null ? ' · '.$target['label'] : '').'*'];
+            foreach ([1 => $sales ? 'عملاء كتبوا ومستنيين رد' : 'رسائل مستنية رد', 2 => 'لسه محدش رد عليهم'] as $level => $heading) {
                 $part = $chats->where('level', $level);
                 if ($part->isEmpty()) {
                     continue;
@@ -201,21 +277,25 @@ final class InboxAlerts
                 }
             }
             $lines[] = '';
-            $lines[] = rtrim(AcademyUrl::origin($academyId), '/').'/crm';
+            $lines[] = rtrim(AcademyUrl::origin($academyId), '/').($sales ? '/crm' : '/whatsapp');
             $body = implode("\n", $lines);
 
-            $res = $this->client->sendMessage($token, $group['jid'], $body);
+            $res = $this->client->sendMessage($token, $target['jid'], $body);
             // A group that cannot be reached is tried again every minute: written down twice an hour.
             if ($res['ok'] || $now->minute % 30 === 0) {
-                $this->log($academyId, null, $group, $body, $chats->count(), $res, $now);
+                $this->log($academyId, null, $target, $body, $chats->count(), $res, $now);
             }
             if (! $res['ok']) {
                 continue;
             }
             $sent++;
             foreach ($chats as $chat) {
-                DB::table('crm_chats')->where('id', $chat->id)->update(['alerts' => $chat->level, 'alerted_at' => Inbox::ts($now)]);
+                $told[(string) $chat->id] = $chat->level;
             }
+        }
+        // Told once somebody heard: a second destination that failed does not ring the first again.
+        foreach ($told as $chatId => $level) {
+            DB::table('crm_chats')->where('id', $chatId)->update(['alerts' => $level, 'alerted_at' => Inbox::ts($now)]);
         }
 
         return $sent;
@@ -223,7 +303,8 @@ final class InboxAlerts
 
     /**
      * The day in a few lines, at the desk's hour. A section's group hears about its own lines; the
-     * general group about all of them.
+     * general group about all the sales lines; a desk's destination about that desk's lines (a
+     * person who has lines of her own, about hers).
      *
      * @param  array<string, mixed>  $settings
      */
@@ -235,26 +316,38 @@ final class InboxAlerts
         if (! $settings['report'] || $local->lessThan($slot) || $local->greaterThanOrEqualTo($slot->addMinutes(self::WINDOW_MINUTES))) {
             return 0;
         }
-        $token = $this->sender->tokenFor($academyId);
-        if ($token === null) {
-            return 0;
-        }
-        $lines = DB::table('crm_inbox_lines')->where('academy_id', $academyId)->whereNull('deleted_at')->get(['id', 'name', 'department']);
-        $general = LeadReminders::settings($academyId)['group_jid'];
+        $all = DB::table('crm_inbox_lines')->where('academy_id', $academyId)->whereNull('deleted_at')->get(['id', 'name', 'department', 'desk', 'user_id']);
         $targets = [];
+
+        $lines = $all->where('desk', Desks::SALES)->values();
+        $general = LeadReminders::settings($academyId)['group_jid'];
         foreach ($lines as $line) {
             $group = $this->groupFor($academyId, $line->department);
             if ($group !== null && $group['jid'] !== $general) {
-                $targets[$group['jid']] ??= $group + ['lines' => []];
+                $targets[$group['jid']] ??= $group + ['desk' => Desks::SALES, 'lines' => []];
                 $targets[$group['jid']]['lines'][] = $line;
             }
         }
-        if ($general !== null) {
-            $targets[$general] = ['jid' => $general, 'label' => null, 'lines' => $lines->all()];
+        if ($general !== null && $lines->isNotEmpty()) {
+            $targets[$general] = ['jid' => $general, 'label' => null, 'desk' => Desks::SALES, 'lines' => $lines->all()];
+        }
+        foreach (Desks::DESKS as $desk) {
+            $lines = $all->where('desk', $desk)->values();
+            if ($lines->isEmpty()) {
+                continue;
+            }
+            foreach (Desks::targets($academyId, $desk, Desks::DAILY_REPORT) as $t) {
+                $own = $t['person'] && $t['user_id'] !== null ? $lines->where('user_id', $t['user_id'])->values() : collect();
+                $targets[$t['jid']] ??= ['jid' => $t['jid'], 'label' => null, 'desk' => $desk, 'lines' => ($own->isNotEmpty() ? $own : $lines)->all()];
+            }
         }
 
         $sent = 0;
         foreach ($targets as $target) {
+            $token = $this->sender->tokenFor($academyId, $target['desk']);
+            if ($token === null) {
+                continue;
+            }
             $key = 'inbox-report:'.$local->format('Y-m-d').':'.$target['jid'];
             $claimed = DB::table('crm_reminder_log')->insertOrIgnore([
                 'academy_id' => $academyId, 'dedupe_key' => $key, 'target' => $target['jid'],
@@ -280,26 +373,29 @@ final class InboxAlerts
 
     /**
      * @param  array<string, mixed>  $settings
-     * @param  array{jid: string, label: ?string, lines: list<object>}  $target
+     * @param  array{jid: string, label: ?string, desk: string, lines: list<object>}  $target
      */
     private function day(string $academyId, array $settings, array $target, CarbonImmutable $dayStart, CarbonImmutable $now): ?string
     {
         $lineIds = array_map(fn (object $l): string => (string) $l->id, $target['lines']);
+        $sales = $target['desk'] === Desks::SALES;
+        // A teacher who writes to the sales line is a colleague; to supervision's, the one to answer.
         $customers = fn () => DB::table('crm_chats as c')->where('c.academy_id', $academyId)->whereIn('c.line_id', $lineIds)
-            ->where(fn ($q) => $q->whereNull('c.known_as')->orWhereNotIn('c.known_as', ['STAFF', 'TEACHER']));
+            ->where(fn ($q) => $q->whereNull('c.known_as')->orWhereNotIn('c.known_as', $sales ? ['STAFF', 'TEACHER'] : ['STAFF']));
         $today = $customers()->where('c.last_at', '>=', Inbox::ts($dayStart))->get(['c.line_id', 'c.stage', 'c.lead_id']);
         $waiting = self::waiting($academyId)->whereIn('c.line_id', $lineIds)->limit(200)->get();
         if ($today->isEmpty() && $waiting->isEmpty()) {
             return null;
         }
-        $newLeads = DB::table('crm_leads')->where('academy_id', $academyId)->whereNull('deleted_at')->where('source', 'WHATSAPP')
-            ->where('created_at', '>=', Inbox::ts($dayStart))->whereIn('id', $today->pluck('lead_id')->filter()->all())->count();
 
         $out = [
-            '*تقرير واتساب المبيعات'.($target['label'] !== null ? ' · '.$target['label'] : '').'*',
+            '*تقرير واتساب '.Desks::label($target['desk']).($target['label'] !== null ? ' · '.$target['label'] : '').'*',
             'محادثات النهارده: '.$today->count(),
-            'ليدز جديدة من الواتساب: '.$newLeads,
         ];
+        if ($sales) {
+            $out[] = 'ليدز جديدة من الواتساب: '.DB::table('crm_leads')->where('academy_id', $academyId)->whereNull('deleted_at')->where('source', 'WHATSAPP')
+                ->where('created_at', '>=', Inbox::ts($dayStart))->whereIn('id', $today->pluck('lead_id')->filter()->all())->count();
+        }
         if (count($target['lines']) > 1) {
             foreach ($target['lines'] as $line) {
                 $out[] = '• '.$line->name.': '.$today->where('line_id', $line->id)->count().' محادثة، '.$waiting->where('line_id', $line->id)->count().' مستني رد';
@@ -331,7 +427,7 @@ final class InboxAlerts
             }
         }
         $out[] = '';
-        $out[] = rtrim(AcademyUrl::origin($academyId), '/').'/crm';
+        $out[] = rtrim(AcademyUrl::origin($academyId), '/').($sales ? '/crm' : '/whatsapp');
 
         return implode("\n", $out);
     }
@@ -341,31 +437,68 @@ final class InboxAlerts
      */
     public function lineDown(string $academyId, object $line, ?CarbonImmutable $now = null): void
     {
+        $desk = Inbox::deskOf($line);
+        $where = $desk === Desks::SALES ? 'المدير يفتح المبيعات ← الإعدادات ← خطوط الواتساب ويربطه من جديد.' : 'المدير يفتح صفحة الواتساب ← الأقسام والأرقام ويربطه من جديد.';
+        $targets = [];
+        if ($desk === Desks::SALES && ($group = $this->groupFor($academyId, $line->department)) !== null) {
+            $targets[$group['jid']] = $group;
+        }
+        foreach (Desks::targets($academyId, $desk, Desks::LINE_DOWN) as $t) {
+            $targets[$t['jid']] ??= ['jid' => $t['jid'], 'label' => null];
+        }
+        $this->down($academyId, $desk, 'inbox-down:'.$line->id, array_values($targets),
+            '*واتساب '.Desks::label($desk)."*\nخط «{$line->name}» اتفصل عن السيستم، ورسائله مش بتتقرا دلوقتي.\n".$where, $now);
+    }
+
+    /**
+     * A desk's sending number dropped ({@see Desks}): whoever the desks using it chose to hear of
+     * a dropped number is told, from the academy's own number, since the desk's own is the one that is down.
+     */
+    public function senderDown(string $academyId, object $line, ?CarbonImmutable $now = null): void
+    {
+        $desks = DB::table('whatsapp_desks')->where('academy_id', $academyId)->where('send_line_id', $line->id)->pluck('desk')->all();
+        $targets = [];
+        foreach ($desks as $desk) {
+            foreach (Desks::targets($academyId, (string) $desk, Desks::LINE_DOWN) as $t) {
+                $targets[$t['jid']] ??= ['jid' => $t['jid'], 'label' => null];
+            }
+        }
+        $names = implode(' و', array_map(fn ($d): string => Desks::label((string) $d), $desks));
+        $this->down($academyId, null, 'sender-down:'.$line->id, array_values($targets),
+            "*واتساب الأكاديمية*\nرقم التذكيرات «{$line->name}»".($names !== '' ? ' ('.$names.')' : '')." اتفصل عن السيستم.\nالتذكيرات هتخرج من الرقم الرئيسي لحد ما يتربط من جديد من صفحة الواتساب ← الأقسام والأرقام.", $now);
+    }
+
+    /**
+     * @param  ?string  $desk  the desk whose number sends the word; null = the academy's own number
+     * @param  list<array{jid: string, label: ?string}>  $targets
+     */
+    private function down(string $academyId, ?string $desk, string $subject, array $targets, string $body, ?CarbonImmutable $now): void
+    {
         $now ??= CarbonImmutable::now();
-        $group = $this->groupFor($academyId, $line->department);
-        $token = $this->sender->tokenFor($academyId);
-        if ($group === null || $token === null) {
+        $token = $this->sender->tokenFor($academyId, $desk);
+        if ($token === null) {
             return;
         }
-        $key = 'inbox-down:'.$line->id.':'.$now->utc()->format('Y-m-d-H');
-        $body = "*واتساب المبيعات*\nخط «{$line->name}» اتفصل عن السيستم، ورسائله مش بتتقرا دلوقتي.\nالمدير يفتح المبيعات ← الإعدادات ← خطوط الواتساب ويربطه من جديد.";
-        $claimed = DB::table('crm_reminder_log')->insertOrIgnore([
-            'academy_id' => $academyId, 'dedupe_key' => $key, 'target' => $group['jid'], 'department' => $group['label'],
-            'status' => 'CLAIMED', 'body' => $body, 'created_at' => Inbox::ts($now),
-        ]);
-        if ($claimed === 0) {
-            return;
+        foreach ($targets as $target) {
+            $key = $subject.':'.$now->utc()->format('Y-m-d-H').':'.$target['jid'];
+            $claimed = DB::table('crm_reminder_log')->insertOrIgnore([
+                'academy_id' => $academyId, 'dedupe_key' => $key, 'target' => $target['jid'], 'department' => $target['label'],
+                'status' => 'CLAIMED', 'body' => $body, 'created_at' => Inbox::ts($now),
+            ]);
+            if ($claimed === 0) {
+                continue;
+            }
+            $res = $this->client->sendMessage($token, $target['jid'], $body);
+            DB::table('crm_reminder_log')->where('academy_id', $academyId)->where('dedupe_key', $key)
+                ->update(['status' => $res['ok'] ? 'SENT' : 'FAILED', 'error' => $res['ok'] ? null : (string) $res['error']]);
         }
-        $res = $this->client->sendMessage($token, $group['jid'], $body);
-        DB::table('crm_reminder_log')->where('academy_id', $academyId)->where('dedupe_key', $key)
-            ->update(['status' => $res['ok'] ? 'SENT' : 'FAILED', 'error' => $res['ok'] ? null : (string) $res['error']]);
     }
 
     /**
      * Customers who wrote last and are owed an answer, longest wait first, each with its line and
      * the name to call them by.
      */
-    public static function waiting(string $academyId): Builder
+    public static function waiting(string $academyId, ?string $desk = null): Builder
     {
         return DB::table('crm_chats as c')
             ->join('crm_inbox_lines as l', 'l.id', '=', 'c.line_id')
@@ -374,11 +507,15 @@ final class InboxAlerts
             ->whereNotNull('c.waiting_since')
             // What was already unanswered when the number was linked is history, not a wait.
             ->whereColumn('c.waiting_since', '>=', 'l.created_at')
-            ->where(fn ($q) => $q->whereNull('c.known_as')->orWhereNotIn('c.known_as', ['STAFF', 'TEACHER']))
+            ->when($desk !== null, fn ($q) => $q->where('l.desk', $desk))
+            // A colleague is never "a customer waiting". A teacher is one on the sales line only:
+            // on supervision's or payments' number the teacher is exactly who is owed an answer.
+            ->where(fn ($q) => $q->whereNull('c.known_as')->orWhere(fn ($k) => $k->where('c.known_as', '<>', 'STAFF')
+                ->where(fn ($t) => $t->where('c.known_as', '<>', 'TEACHER')->orWhere('l.desk', '<>', Desks::SALES))))
             ->orderBy('c.waiting_since')
             ->select([
                 'c.id', 'c.line_id', 'c.lead_id', 'c.contact_name', 'c.contact_phone', 'c.known_as', 'c.waiting_since', 'c.last_at',
-                'c.alerts', 'c.summary', 'c.stage', 'c.next_step', 'l.name as line_name', 'l.department', 'l.user_id as line_user_id',
+                'c.alerts', 'c.summary', 'c.stage', 'c.next_step', 'l.name as line_name', 'l.department', 'l.desk', 'l.user_id as line_user_id',
                 'd.full_name as lead_name', 'd.assignee_id',
             ]);
     }
@@ -401,6 +538,32 @@ final class InboxAlerts
         $opens = $local->setTimeFromTimeString($settings['from'].':00');
 
         return $opens->greaterThan($local) ? $opens : $opens->addDay();
+    }
+
+    /**
+     * Everyone who hears that this conversation is waiting: the section's group as the sales desk
+     * set it up, and the destinations the conversation's desk chose ({@see Desks}). A person who is
+     * on the team hears about her own — her line's conversations, her leads — and not her colleagues'.
+     *
+     * @return list<array{jid: string, label: ?string, desk: string}>
+     */
+    private function hearers(string $academyId, object $chat): array
+    {
+        $desk = in_array($chat->desk ?? null, Desks::DESKS, true) ? (string) $chat->desk : Desks::SALES;
+        $out = [];
+        if ($desk === Desks::SALES && ($group = $this->groupFor($academyId, $chat->department)) !== null) {
+            $out[$group['jid']] = $group + ['desk' => $desk];
+        }
+        $this->targets[$academyId.$desk] ??= Desks::targets($academyId, $desk, Desks::WAITING);
+        foreach ($this->targets[$academyId.$desk] as $t) {
+            $owners = array_filter([$chat->line_user_id ?? null, $chat->assignee_id ?? null]);
+            if ($t['person'] && $t['user_id'] !== null && $owners !== [] && ! in_array($t['user_id'], $owners, true)) {
+                continue;
+            }
+            $out[$t['jid']] ??= ['jid' => $t['jid'], 'label' => null, 'desk' => $desk];
+        }
+
+        return array_values($out);
     }
 
     /**

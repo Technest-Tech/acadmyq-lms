@@ -188,6 +188,92 @@ final class LessonGroupReminders
     }
 
     /**
+     * The sales desk's reminders of a trial lesson ({@see Desks}), owed whether or not the academy
+     * has launched its lesson reminders: a trial that has its own WhatsApp group is announced
+     * there; one without is announced privately, to the family (a student's guardian, or the
+     * number the lead booked with) and to the teacher, as the desk chose.
+     *
+     * The subject is the one {@see due()} gives the same trial, so a reminder owed both ways is one
+     * row in the ledger and one message.
+     *
+     * @param  array<string, object>  $groups  the academy's active groups, by id
+     * @param  array{lead_minutes: int, at_start: bool, parent: bool, teacher: bool}  $settings
+     * @return list<array{group_id: ?string, phone: ?string, recipient_kind: ?string, recipient_name: ?string, type: string, subject: string, due_at: CarbonImmutable, payload: array<string,mixed>}>
+     */
+    public function dueTrials(string $academyId, array $groups, array $settings, CarbonImmutable $now): array
+    {
+        $lead = $settings['lead_minutes'];
+        $atStart = $settings['at_start'];
+        if ($lead <= 0 && ! $atStart) {
+            return [];
+        }
+        $from = $atStart ? $now->subMinutes(GroupAlertCatalog::MAX_AGE_MINUTES[GroupAlertCatalog::LESSON_STARTING]) : $now;
+        $to = $now->addMinutes(max(0, $lead));
+
+        $rows = DB::table('trials as tr')
+            ->leftJoin('teachers as te', 'te.id', '=', 'tr.teacher_id')
+            ->leftJoin('students as st', 'st.id', '=', 'tr.student_id')
+            ->leftJoin('guardians as gu', fn (JoinClause $j) => $j->on('gu.id', '=', 'st.guardian_id')->whereNull('gu.deleted_at'))
+            ->leftJoin('crm_leads as cl', 'cl.id', '=', 'tr.lead_id')
+            ->where('tr.academy_id', $academyId)
+            ->where('tr.status', 'SCHEDULED')
+            ->whereNull('tr.deleted_at')
+            ->whereBetween('tr.scheduled_at_utc', [$from->format(self::TS), $to->format(self::TS)])
+            ->orderBy('tr.scheduled_at_utc')
+            ->limit(self::LESSON_LIMIT)
+            ->get([
+                'tr.id', 'tr.scheduled_at_utc', 'tr.duration_minutes', 'tr.whatsapp_group_id as trial_group', 'te.full_name as teacher',
+                DB::raw('coalesce(st.full_name, cl.full_name, tr.lead_name) as student'),
+                DB::raw('case when st.deleted_at is null then gu.whatsapp_phone end as guardian_phone'),
+                DB::raw('coalesce(case when st.deleted_at is null then st.whatsapp_phone end, cl.whatsapp_phone, tr.lead_whatsapp) as student_phone'),
+                DB::raw('case when te.deleted_at is null then te.phone end as teacher_phone'),
+                DB::raw('case when te.deleted_at is null then te.meeting_url end as teacher_link'),
+            ]);
+
+        $found = [];
+        foreach ($rows as $t) {
+            $lesson = $this->lesson('TRIAL', (string) $t->id, $t, [], ['student' => $t->student]);
+            $start = $lesson['start'];
+            if ($start->greaterThan($now)) {
+                if ($lead <= 0) {
+                    continue;
+                }
+                [$type, $dueAt] = [GroupAlertCatalog::LESSON_REMINDER, $start->subMinutes($lead)];
+            } elseif ($atStart) {
+                [$type, $dueAt] = [GroupAlertCatalog::LESSON_STARTING, $start];
+            } else {
+                continue;
+            }
+
+            $targets = [];
+            $groupId = $this->id($t->trial_group);
+            if ($groupId !== null && isset($groups[$groupId])) {
+                // Everybody concerned is in the trial's own group: one message there, none privately.
+                $targets[] = ['group_id' => $groupId, 'phone' => null, 'recipient_kind' => null, 'recipient_name' => null];
+            } else {
+                $people = [
+                    ...($settings['parent'] ? [$this->studentPhone($t)] : []),
+                    ...($settings['teacher'] ? [['phone' => $t->teacher_phone, 'kind' => 'TEACHER', 'name' => (string) $t->teacher]] : []),
+                ];
+                $seen = [];
+                foreach ($people as $person) {
+                    $phone = self::phone($person['phone']);
+                    if ($phone === null || isset($seen[$phone])) {
+                        continue;
+                    }
+                    $seen[$phone] = true;
+                    $targets[] = ['group_id' => null, 'phone' => $phone, 'recipient_kind' => $person['kind'], 'recipient_name' => $person['name']];
+                }
+            }
+            foreach ($targets as $target) {
+                $found[] = $target + ['type' => $type, 'subject' => $lesson['subject'], 'due_at' => $dueAt, 'payload' => $lesson['payload']];
+            }
+        }
+
+        return $found;
+    }
+
+    /**
      * Roughly how many messages the next 24 hours will take with these settings, whether launched or
      * not — so the page can warn before the number's daily cap is hit, not after.
      *

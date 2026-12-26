@@ -6,6 +6,8 @@ export interface SessionStatusView {
   academyId: string
   /** Set on a sales line (read-only); null on the academy's own number. */
   lineId: string | null
+  /** A line that sends (a desk's reminder number); false on a read-only line and on the academy's own number. */
+  canSend: boolean
   state: SessionState
   phoneJid: string | null
   lastConnectedAt: string | null

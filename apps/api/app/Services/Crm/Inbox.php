@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Crm;
 
+use App\Services\Whatsapp\Desks;
+use App\Services\Whatsapp\PaymentClaims;
 use App\Support\Audit;
 use App\Support\Entitlement;
 use App\Support\LeadTimeline;
@@ -12,6 +14,7 @@ use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -83,6 +86,21 @@ final class Inbox
         ];
     }
 
+    /**
+     * May this academy's linked numbers be read? The sales desk's own switch, or the desks feature
+     * (whose supervision and payments numbers are read the same way).
+     */
+    public static function enabled(string $academyId): bool
+    {
+        return Entitlement::hasCapability($academyId, self::CAPABILITY) || Desks::on($academyId);
+    }
+
+    /** The desk a linked number belongs to: sales unless it was linked for another desk. */
+    public static function deskOf(object $line): string
+    {
+        return in_array($line->desk ?? null, Desks::DESKS, true) ? (string) $line->desk : Desks::SALES;
+    }
+
     /** A timestamp bound with its offset: a naive one lands hours off in a timestamptz column. */
     public static function ts(CarbonInterface $at): string
     {
@@ -101,7 +119,7 @@ final class Inbox
         $now ??= CarbonImmutable::now();
         $lineId = (string) ($data['lineId'] ?? '');
         $waId = mb_substr((string) ($data['msgId'] ?? ''), 0, 120);
-        if (! Str::isUuid($lineId) || $waId === '' || ! Entitlement::hasCapability($academyId, self::CAPABILITY)) {
+        if (! Str::isUuid($lineId) || $waId === '' || ! self::enabled($academyId)) {
             return;
         }
         $line = DB::table('crm_inbox_lines')->where('id', $lineId)->where('academy_id', $academyId)->whereNull('deleted_at')->first();
@@ -128,8 +146,9 @@ final class Inbox
         $kind = in_array($data['kind'] ?? null, self::KINDS, true) ? (string) $data['kind'] : 'other';
         $body = mb_substr(trim((string) ($data['text'] ?? '')), 0, self::BODY_MAX);
         $name = $fromMe ? null : (mb_substr(trim((string) ($data['name'] ?? '')), 0, 120) ?: null);
+        $hasMedia = (bool) ($data['hasMedia'] ?? false);
 
-        DB::transaction(function () use ($academyId, $line, $phone, $lid, $name, $sentAt, $waId, $fromMe, $kind, $body, $now): void {
+        DB::transaction(function () use ($academyId, $line, $phone, $lid, $name, $sentAt, $waId, $fromMe, $kind, $body, $hasMedia, $now): void {
             DB::select('select pg_advisory_xact_lock(hashtextextended(?, 0))', [$line->id.':chat:'.($phone ?? 'lid:'.$lid)]);
             $chat = $this->chatFor($academyId, $line, $phone, $lid, $name, $sentAt);
 
@@ -147,6 +166,15 @@ final class Inbox
 
             if ($chat->lead_id === null && $chat->known_as === null && $chat->contact_phone !== null) {
                 $chat = $this->link($academyId, $line, $chat, $fromMe, $now);
+            }
+            // A word about paying, or a receipt's picture: the payments desk's to work out.
+            // In a savepoint of its own: whatever goes wrong there, the message itself is kept.
+            if (! $fromMe) {
+                try {
+                    DB::transaction(fn () => PaymentClaims::notice($academyId, $line, $chat, $waId, $kind, $body !== '' ? $body : null, $hasMedia, $sentAt, $now));
+                } catch (Throwable $e) {
+                    Log::error('wa payments: could not note a message', ['academy' => $academyId, 'chat' => $chat->id, 'err' => $e->getMessage()]);
+                }
             }
             // Only the conversation's latest word moves the lead: a replayed old message says
             // nothing about where things stand now.
@@ -287,6 +315,17 @@ final class Inbox
     private function link(string $academyId, object $line, object $chat, bool $fromMe, CarbonImmutable $now): object
     {
         $phone = (string) $chat->contact_phone;
+        // Supervision's and payments' numbers talk to families and teachers the academy already
+        // has: whoever writes is recognised when known, and nobody is made a lead.
+        if (self::deskOf($line) !== Desks::SALES) {
+            $known = self::knownAs($academyId, $phone);
+            if ($known !== null) {
+                DB::table('crm_chats')->where('id', $chat->id)->update(['known_as' => $known]);
+                $chat->known_as = $known;
+            }
+
+            return $chat;
+        }
         DB::select('select pg_advisory_xact_lock(hashtextextended(?, 0))', [$academyId.':crm:'.$phone]);
         $leadId = DB::table('crm_leads')->where('academy_id', $academyId)->whereNull('deleted_at')
             ->where('whatsapp_phone', $phone)->orderByDesc('created_at')->value('id');

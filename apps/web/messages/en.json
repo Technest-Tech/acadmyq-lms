@@ -13602,7 +13602,8 @@
     "stepNumber": "Link your number",
     "stepReminders": "Lesson reminders",
     "stepAbsence": "Absence alert",
-    "noAccess": "You don't have access to this page."
+    "noAccess": "You don't have access to this page.",
+    "stepDesks": "Desks and numbers"
   },
   "accounts": {
     "agreement": {
@@ -17702,6 +17703,528 @@
       "tickets": "{count, plural, one {1 open request, {urgent} urgent:} other {{n} open requests, {urgent} urgent:}}",
       "noTickets": "No support requests are waiting.",
       "reminders": "{count, plural, one {1 draft can be prepared, for review only.} other {{n} drafts can be prepared, for review only.}}"
+    }
+  },
+  "whatsappDesks": {
+    "intro": "Split the academy's WhatsApp across its three desks: the number each one sends from, the numbers that are only read, and where its alerts go. A desk with no number of its own sends from the academy's number, as it does today.",
+    "save": "Save",
+    "cancel": "Cancel",
+    "edit": "Edit",
+    "remove": "Remove",
+    "removeConfirm": "Confirm removal",
+    "errors": {
+      "generic": "That did not go through. Please try again.",
+      "GATEWAY_UNAVAILABLE": "The WhatsApp service is not answering right now. Try again shortly.",
+      "NUMBERS_FULL": "You have reached the limit for numbers of this kind.",
+      "NUMBER_NOT_FOUND": "That number is no longer there. Refresh the page.",
+      "STAFF_NOT_FOUND": "That person is no longer on the team.",
+      "PHONE_REQUIRED": "Enter a WhatsApp number in international format, like +201001234567.",
+      "ALREADY_LINKED": "This destination is already added to one of the desks.",
+      "NOT_A_MEMBER": "The desk's number is not in that group. Add it to the group first.",
+      "ADMINS_ONLY": "Only admins can post in that group. Make the desk's number an admin.",
+      "NOT_CONNECTED": "The number this desk sends from is not linked right now. Link it first.",
+      "GROUP_INACTIVE": "This destination is switched off. Switch it on, then test.",
+      "BILL_NOT_OPEN": "This bill is no longer open. Refresh the page.",
+      "AGENT_OFF": "The sales assistant is not switched on.",
+      "AGENT_NO_NUMBER": "The sales desk needs a sending number of its own, linked, for the assistant to work.",
+      "AGENT_NO_GROUP": "Choose the team group the assistant talks to first.",
+      "AGENT_TRIAL_FROM_PAGE": "A trial is booked from the lead's page, or by answering the assistant on the group.",
+      "GROUP_NOT_FOUND": "This group is no longer one of the sales desk's destinations. Refresh the page.",
+      "WATCH_OFF": "The review is not on for this desk."
+    },
+    "status": {
+      "NEW": "Not linked",
+      "QR": "Waiting for the scan",
+      "CONNECTED": "Linked",
+      "DISCONNECTED": "Dropped, reconnecting",
+      "LOGGED_OUT": "Signed out, link again"
+    },
+    "since": {
+      "minutes": "{n} min",
+      "hours": "{n} h",
+      "days": "{n} d"
+    },
+    "numbers": {
+      "title": "Numbers",
+      "description": "Every WhatsApp number of the academy in one place: the ones that send and the ones that are only read.",
+      "own": "The academy's main number",
+      "ownHint": "Linked at the top of this page. Every desk without a number of its own sends from it.",
+      "sendTitle": "Sending numbers",
+      "sendHint": "An extra number one or more desks send their reminders from, so one number does not carry every message.",
+      "readTitle": "Read-only numbers",
+      "readHint": "The number a desk talks to people from. The system reads what is written on it and never sends a message from it.",
+      "add": "Add a number",
+      "kind": {
+        "SEND": "Sending number",
+        "READ": "Read-only number"
+      },
+      "kindHint": {
+        "SEND": "Reminders and alerts leave from it.",
+        "READ": "Only read: who wrote and has no answer."
+      },
+      "kindFull": "You have reached the limit ({n}).",
+      "name": "Name of the number",
+      "namePlaceholder": {
+        "SEND": "e.g. Reminders number",
+        "READ": "e.g. Asmaa's phone"
+      },
+      "desk": "Desk",
+      "person": "Whose number",
+      "noPerson": "Nobody in particular",
+      "saveAndLink": "Save and link the number",
+      "saved": "Number saved.",
+      "removed": "Number removed.",
+      "paired": "Number linked.",
+      "pairTimeout": "The code expired. Press Link for a new one.",
+      "qrAlt": "WhatsApp linking code",
+      "qrSteps": {
+        "SEND": "On the phone: WhatsApp → Linked devices → Link a device, then scan the code.",
+        "READ": "On the owner's phone: WhatsApp → Linked devices → Link a device, then scan the code. The number is only read."
+      },
+      "connect": "Link",
+      "reconnect": "Link again",
+      "usedBy": "Sends for: {desks}",
+      "unused": "No desk sends from it yet. Choose it on a desk's card.",
+      "waiting": "{n} waiting for an answer",
+      "load": "Sent today {sent} of {cap} · queued {queue}",
+      "removeHint": {
+        "SEND": "The desks that send from it go back to the academy's main number.",
+        "READ": "The messages kept from this number are deleted, and the system stops reading it."
+      }
+    },
+    "reading": {
+      "title": "Late-answer alert",
+      "hint": "On the read-only numbers: when somebody writes and has no answer within the wait, an alert goes to the desk's destinations that hear \"Waiting for an answer\".",
+      "replyMinutes": "Wait before the alert (minutes)",
+      "escalateMinutes": "Second alert after (minutes)",
+      "from": "Working hours start",
+      "to": "Working hours end",
+      "report": "The day's report at",
+      "reportTime": "Time of the day's report",
+      "escalateAfter": "The second alert has to come after the first wait.",
+      "saved": "Settings saved."
+    },
+    "desk": {
+      "SALES": {
+        "title": "Sales",
+        "description": "Trial lessons and following up leads.",
+        "sends": "Trial-lesson reminders and the desk's alerts leave from this number."
+      },
+      "SUPERVISION": {
+        "title": "Supervision",
+        "description": "Lessons, attendance and reports.",
+        "sends": "Lesson reminders to families and teachers and the desk's alerts leave from this number."
+      },
+      "PAYMENTS": {
+        "title": "Payments",
+        "description": "Bills, packages and collection.",
+        "sends": "Bills, receipts, payment reminders and the desk's alerts leave from this number."
+      }
+    },
+    "sender": {
+      "label": "Sends from",
+      "own": "The academy's main number",
+      "notLinked": "not linked",
+      "fallback": "This number is not linked right now, so the desk's messages leave from the academy's main number until you link it.",
+      "ownDown": "The academy's main number is not linked: this desk's messages will not leave until you link it.",
+      "addFirst": "To give this desk a number of its own, add a sending number on the Numbers card.",
+      "saved": "Sending number changed."
+    },
+    "readers": {
+      "title": "Read-only numbers",
+      "none": "This desk has no read-only number. Add one on the Numbers card."
+    },
+    "targets": {
+      "title": "Where the alerts go",
+      "addGroup": "Group",
+      "addPerson": "Person",
+      "none": "No destination yet. Add the team's group, or a person who gets the alerts privately.",
+      "type": {
+        "group": "Group",
+        "person": "Private message"
+      },
+      "active": "Switch {name} on",
+      "hearsNothing": "Nothing reaches it. Press Edit and choose what does.",
+      "test": "Test message",
+      "tested": "A test message was sent to {name}.",
+      "removed": "Destination removed.",
+      "saved": "Saved.",
+      "memberHint": "The number a desk sends from has to be a member of its groups. If you change the number, add the new one to them."
+    },
+    "target": {
+      "editTitle": "What reaches {name}",
+      "addTitle": {
+        "group": "A group for {desk}",
+        "person": "A person on {desk}"
+      },
+      "intro": {
+        "group": "Choose a group the desk's sending number is in, then what reaches it.",
+        "person": "Gets the alerts as a private message from the desk's number."
+      },
+      "group": "Group",
+      "groupsLoading": "Loading the groups…",
+      "chooseGroup": "Choose a group",
+      "groupTaken": "already added",
+      "groupAdminsOnly": "admins only",
+      "groupHint": "Cannot see the group? Add the desk's number to it in WhatsApp, then open this window again.",
+      "staff": "From the team",
+      "notStaff": "A number outside the team",
+      "phone": "WhatsApp number",
+      "name": "Name",
+      "staffHint": "A team member gets only what is theirs.",
+      "label": "Short note (optional)",
+      "labelPlaceholder": "e.g. Sales manager",
+      "alerts": "Work alerts",
+      "notices": "Desk alerts",
+      "personHint": "A team member gets only what concerns their own leads and number. A number outside the team gets everything."
+    },
+    "events": {
+      "SESSION_STARTED": {
+        "label": "Lesson starting",
+        "desc": "At the start time of every lesson."
+      },
+      "SESSION_NOT_MARKED": {
+        "label": "Lesson not marked",
+        "desc": "Nobody marked attended, absent or cancelled after it started."
+      },
+      "GROUP_LESSON_NOT_MARKED": {
+        "label": "Group register not saved",
+        "desc": "A group lesson ended and its register was not saved."
+      },
+      "REPORT_OVERDUE": {
+        "label": "Report not written",
+        "desc": "A lesson was given and its report is missing."
+      },
+      "TRIAL_STARTED": {
+        "label": "Trial lesson starting",
+        "desc": "At the time of every trial lesson, with the lead's number."
+      },
+      "TRIAL_NOT_MARKED": {
+        "label": "Trial with no outcome",
+        "desc": "It ended and nobody marked attended or no-show."
+      },
+      "PAYMENT_RECEIVED": {
+        "label": "Payment recorded",
+        "desc": "Every payment recorded: cash, transfer or online."
+      },
+      "PAYMENT_OVERDUE": {
+        "label": "Unpaid bills reminder",
+        "desc": "A repeated reminder of every bill still unpaid, until the payment is recorded."
+      },
+      "PACKAGE_LOW": {
+        "label": "Package nearly used up",
+        "desc": "About one lesson is left in the package."
+      },
+      "PACKAGE_ENDED": {
+        "label": "Package ended",
+        "desc": "The package was used up or closed."
+      },
+      "SUBSCRIPTION_FINISHED": {
+        "label": "Subscription finished",
+        "desc": "A group subscription ran out of lessons."
+      },
+      "SUBSCRIPTION_UNPAID": {
+        "label": "Subscription unpaid",
+        "desc": "A subscription started and was not paid."
+      }
+    },
+    "timing": {
+      "not_marked_after_minutes": "After how many minutes",
+      "report_overdue_hours": "After how many hours",
+      "payment_reminder_days": "Remind again every (days)"
+    },
+    "notices": {
+      "FOLLOWUPS": {
+        "label": "Late follow-ups",
+        "desc": "Leads whose follow-up is overdue, at the sales reminder hours."
+      },
+      "WAITING": {
+        "label": "Waiting for an answer",
+        "desc": "Somebody wrote to a read-only number and has no answer within the wait."
+      },
+      "DAILY_REPORT": {
+        "label": "The day's report",
+        "desc": "A daily summary of the read-only numbers."
+      },
+      "LINE_DOWN": {
+        "label": "Number dropped",
+        "desc": "One of the desk's numbers dropped and has to be linked again."
+      },
+      "WA_PAYMENTS": {
+        "label": "WhatsApp payments",
+        "desc": "A transfer read off WhatsApp: recorded by itself, or waiting for somebody to record it."
+      },
+      "WATCH": {
+        "label": "Review notes",
+        "desc": "An important note as soon as it is written, and the day's notes at the report's hour. For the manager, not for the team."
+      }
+    },
+    "trial": {
+      "title": "Trial-lesson reminder",
+      "hint": "Goes to the family and the teacher privately. A trial that has a group of its own gets one message in the group instead.",
+      "lead": "Reminder before the lesson",
+      "noLead": "No reminder before it",
+      "leadMinutes": "{n} minutes before",
+      "atStart": "A message when the lesson starts",
+      "parent": "To the family",
+      "teacher": "To the teacher",
+      "never": "No message will be sent: choose a reminder before the lesson or a message at its start.",
+      "nobody": "Without the family and the teacher no private messages go out; only trials with a group get one.",
+      "saved": "Trial-lesson reminder saved.",
+      "coming": "Coming trial lessons ({n})",
+      "noneComing": "No trial lessons in the next two weeks.",
+      "unnamed": "No name",
+      "inGroup": "in the group \"{name}\"",
+      "private": "private messages",
+      "pickGroup": "Choose a group",
+      "changeGroup": "Change the group",
+      "showAll": "Show all ({n})",
+      "groupSaved": "The trial's group was saved.",
+      "groupTitle": "Group for {name}'s trial",
+      "groupIntro": "The group with the family, the teacher and the desk in it. The reminder is posted there from the sales number.",
+      "noGroup": "No group (private messages)"
+    },
+    "followups": {
+      "on": "The late follow-ups alert goes out at {times}. The hours are set on the sales page.",
+      "off": "The late follow-ups alert is off. It is switched on from the sales page."
+    },
+    "waiting": {
+      "title": "Waiting for an answer ({n})",
+      "since": "for {time}",
+      "knownAs": {
+        "GUARDIAN": "guardian",
+        "STUDENT": "student",
+        "TEACHER": "teacher",
+        "STAFF": "team"
+      }
+    },
+    "payments": {
+      "title": "WhatsApp payments",
+      "hint": "When a customer sends the transfer receipt to a read number, in sales or supervision, the receipt is read and recorded on their bill with the payment method written on it. What cannot be told for certain goes to this desk's destinations for one of you to record.",
+      "mode": {
+        "label": "How it records",
+        "AUTO": "By itself when certain; asks the desk otherwise",
+        "ASK": "Nothing by itself: every transfer is shown to the desk"
+      },
+      "rule": "It records by itself only when the receipt is clear, comes from a number you have on file, and the amount equals one open bill or everything the customer owes. A new customer with no bill is always shown to the desk.",
+      "saved": "WhatsApp payments settings saved.",
+      "noReader": "No read number is linked yet, so nothing is read. Add a read number for sales or supervision from the numbers card.",
+      "nobodyHears": "No active destination hears “WhatsApp payments”, so nobody will be told. Add the payments group and tick this notice for it.",
+      "waitingTitle": "Transfers waiting to be recorded ({n})",
+      "noneWaiting": "No transfers are waiting to be recorded.",
+      "recordedTitle": "Recorded in the last two weeks ({n})",
+      "amountUnread": "The amount was not read",
+      "reference": "Reference",
+      "payer": {
+        "GUARDIAN": "Parent",
+        "STUDENT": "Student",
+        "LEAD": "New customer",
+        "unknown": "Number not on file"
+      },
+      "method": {
+        "INSTAPAY": "InstaPay",
+        "WALLET": "Wallet",
+        "BANK_TRANSFER": "Bank transfer",
+        "PAYPAL": "PayPal",
+        "CARD": "Card",
+        "CASH": "Cash",
+        "OTHER": "Another method",
+        "UNKNOWN": "Method not clear"
+      },
+      "reason": {
+        "ASK": "Recording by itself is switched off.",
+        "UNCLEAR": "The receipt is not clear, or the amount was not read for certain.",
+        "NO_RECEIPT": "The customer said they paid and sent no receipt.",
+        "UNREADABLE": "The picture could not be opened. Check it in the customer's chat.",
+        "NOT_READ": "It could not be read automatically. Check it in the customer's chat.",
+        "OLD_RECEIPT": "The receipt's date is old.",
+        "UNKNOWN_PAYER": "The number is not on the academy's files.",
+        "NEW_CLIENT": "A new customer with no bill yet.",
+        "NO_BILL": "This customer has no open bill in this currency.",
+        "AMOUNT_MISMATCH": "The amount matches no open bill.",
+        "SEVERAL_BILLS": "More than one bill has this amount.",
+        "RECORD_FAILED": "It could not be recorded automatically.",
+        "NO_DATE": "The receipt shows no date that could be read."
+      },
+      "viewReceipt": "View receipt",
+      "receiptTitle": "Receipt from {name}",
+      "receiptAlt": "The receipt's picture",
+      "record": "Record on a bill",
+      "done": "Recorded by hand",
+      "notPayment": "Not a payment",
+      "noBills": "This customer has no open bill. Create their bill or record the payment from Accounts, then press “Recorded by hand”.",
+      "recordTitle": "Record the transfer from {name}",
+      "bill": "Bill",
+      "billOption": "{name} · {period} · {amount} left",
+      "amount": "Amount ({currency})",
+      "amountOver": "The amount is more than what the bill still owes ({amount}).",
+      "otherCurrency": "The receipt is in {paid} and the bill is in {bill}. Enter the amount in the bill's currency.",
+      "confirmRecord": "Record the payment",
+      "recorded": "The payment is recorded on the bill.",
+      "dismissed": "Removed from the list.",
+      "recordedOn": "On: {bills}",
+      "showAll": "Show all ({n})"
+    },
+    "agent": {
+      "title": "Sales assistant",
+      "hint": "Follows the sales team up through the day from instructions you write in your own words: it talks to them on their group and keeps the leads' follow-ups in order. It never messages a customer.",
+      "switchedOn": "The sales assistant is on.",
+      "switchedOff": "The sales assistant is off.",
+      "saved": "The assistant's settings were saved.",
+      "mode": {
+        "label": "How it works",
+        "DRY": "Trial run: it only writes to the log",
+        "LIVE": "Live",
+        "dryHint": "In a trial run it sends nothing and changes nothing: the log shows what it would have done and why. Try it for a few days before going live.",
+        "liveHint": "Live, it posts on the group from the sales number and hears the team's replies."
+      },
+      "group": "The team group it talks to",
+      "noGroup": "Not chosen",
+      "addGroupFirst": "Add the sales team's group to this desk's destinations first, then choose it here.",
+      "every": "It looks every",
+      "perDay": "Most messages a day",
+      "perPerson": "Most nudges per person a day",
+      "acts": "It changes lead records",
+      "actsHint": "It writes a note on the lead, sets the follow-up date and records the result of a contact. Without it, it only talks on the group.",
+      "instructions": "Instructions",
+      "instructionsHint": "Write them in your own words, one rule per line: what to follow up, when, and with whom. It reads them at every look.",
+      "restoreDefault": "Back to the default instructions",
+      "never": "What it never does: delete a lead, confirm a payment, or message a customer. Closing a lead, handing it over or booking a trial only happens with a yes from someone on the team.",
+      "runNow": "Look now",
+      "runAsked": "It will look within a minute.",
+      "runWaiting": "It will look within a minute…",
+      "neverRan": "It has not looked yet.",
+      "lastRun": {
+        "OK": "Last look {time} ago",
+        "RUNNING": "Looking now (started {time} ago)",
+        "UNAVAILABLE": "Last try {time} ago: the AI assistant is unavailable right now or the month's budget is used up",
+        "FAILED": "Last try {time} ago did not finish"
+      },
+      "blocked": {
+        "NO_NUMBER": "It will not run live until the sales desk has a sending number of its own, linked. Choose it under \"The number it sends from\" at the top of the card.",
+        "NO_GROUP": "It will not run live until you choose the team group it talks to."
+      },
+      "proposalsTitle": "Waiting for a yes ({n})",
+      "approve": "Yes",
+      "decline": "No",
+      "approved": "Done, under your name.",
+      "declined": "Declined.",
+      "trialFromPage": "Booking a trial needs a teacher and a time: answer it on the group, or book from the lead's page.",
+      "proposal": {
+        "LOST": "Proposal: close the lead",
+        "REASSIGN": "Proposal: hand the lead over",
+        "TRIAL": "Proposal: book a trial lesson"
+      },
+      "kind": {
+        "SAY": "Message on the group",
+        "NOTE": "Note on the lead",
+        "PLAN": "Follow-up date",
+        "RESULT": "Contact result",
+        "PROPOSE": "Proposal"
+      },
+      "result": {
+        "CONTACTED": "Contacted",
+        "NO_REPLY": "No reply",
+        "LATER": "Later",
+        "INTERESTED": "Interested"
+      },
+      "status": {
+        "DRY": "Trial run",
+        "PENDING": "Waiting for a yes",
+        "APPROVED": "Done with a yes",
+        "DECLINED": "Declined",
+        "EXPIRED": "Nobody answered",
+        "FAILED": "Not sent",
+        "REFUSED": "Refused"
+      },
+      "due": "Follow-up",
+      "why": "Why: {reason}",
+      "unnamed": "Unnamed lead",
+      "logTitle": "What the assistant did",
+      "logEmpty": "Nothing yet. Press \"Look now\" or wait for the next look.",
+      "showAll": "Show all ({n})"
+    },
+    "watch": {
+      "title": "Conversation review",
+      "hint": "Claude reads the conversations on this desk's read-only numbers, private chats and groups, and notes what deserves your attention: somebody left unanswered, a promise nobody kept, something said on WhatsApp that the system does not show. It only reads and notes: it messages nobody and changes nothing.",
+      "switchedOn": "The conversation review is on.",
+      "switchedOff": "The conversation review is off.",
+      "saved": "The review's settings were saved.",
+      "every": "It reviews every",
+      "instructions": "What to note",
+      "instructionsHint": "Write it in your own words, one thing per line. It reads the list at every review.",
+      "restoreDefault": "Back to the default list",
+      "runNow": "Review now",
+      "runAsked": "It will review within a minute.",
+      "runWaiting": "It will review within a minute…",
+      "neverRan": "It has not reviewed yet.",
+      "lastRun": {
+        "OK": "Last review {time} ago: {chats} conversations, {findings} notes",
+        "RUNNING": "Reviewing now (started {time} ago)",
+        "UNAVAILABLE": "Last try {time} ago: the AI assistant is unavailable right now or the month's budget is used up",
+        "FAILED": "Last try {time} ago did not finish"
+      },
+      "noReaders": "This desk has no read-only number yet. Add one first, so there is something to review.",
+      "nobodyHears": "No destination hears \"Review notes\": the notes will show only in the manager's eye at the top of the page."
+    },
+    "eye": {
+      "title": "The manager's eye",
+      "hint": "What the review noticed in the desks' conversations, with the conversation's own lines as evidence, and the day's numbers on every read-only number.",
+      "off": "The review is not on for any desk. Switch it on under \"Conversation review\" inside a desk.",
+      "numbers": {
+        "title": "The day's numbers",
+        "hint": "Counted from the messages themselves, no judgement in them. Minutes are clock minutes, not working minutes.",
+        "day": "Day",
+        "number": "Number",
+        "asks": "Asks",
+        "answered": "Answered",
+        "avg": "Average reply",
+        "worst": "Longest wait",
+        "waiting": "Waiting now",
+        "groups": "Groups waiting",
+        "notes": "Notes",
+        "minutes": "{n} min",
+        "empty": "There are no read-only numbers yet."
+      },
+      "openTitle": "Open notes ({n})",
+      "empty": "There are no open notes.",
+      "more": "Showing the top {shown} of {total}.",
+      "showClosed": "Show the recently closed ({n})",
+      "hideClosed": "Hide the closed ones",
+      "severity": {
+        "HIGH": "Important",
+        "MEDIUM": "Medium",
+        "LOW": "For your information"
+      },
+      "kind": {
+        "NO_REPLY": "No reply",
+        "LATE_REPLY": "Late reply",
+        "NOT_FOLLOWED": "Promise not kept",
+        "MISMATCH": "Does not match the system",
+        "WRONG_INFO": "Wrong information",
+        "COMPLAINT": "Complaint",
+        "TONE": "Tone of the reply",
+        "OTHER": "Other"
+      },
+      "source": {
+        "CHAT": "Private chat",
+        "GROUP": "Group"
+      },
+      "owner": "Handled by: {name}",
+      "onNumber": "On the number {name}",
+      "advice": "To do: {text}",
+      "evidence": "Evidence from the conversation",
+      "done": "Done",
+      "wrong": "Not correct",
+      "reopen": "Reopen",
+      "wrongHint": "What you mark \"Not correct\" is shown to the review next time, so it does not write the like again.",
+      "decided": {
+        "DONE": "Dealt with",
+        "WRONG": "Not correct"
+      },
+      "markedDone": "The note was closed.",
+      "markedWrong": "Marked as not correct; the like will not be noted again.",
+      "reopened": "The note was reopened."
     }
   }
 }

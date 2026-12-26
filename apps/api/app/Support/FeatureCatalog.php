@@ -29,6 +29,7 @@ final class FeatureCatalog
         'whatsapp.automation' => 'WhatsApp automation & notifications',
         'whatsapp.group_reminders' => 'WhatsApp page — the academy links its number and launches lesson reminders (groups, private or both)',
         'whatsapp.assistant' => 'WhatsApp assistant — the academy makes one group from the panel; its number posts the day\'s summary (lessons, trials) there at the chosen hours and answers typed requests',
+        'whatsapp.desks' => 'WhatsApp desks — sales, supervision and payments each get their own numbers: extra numbers that send a desk\'s reminders, numbers linked for reading only, and a choice of where every reminder goes (a staff group or a person privately)',
         'staff' => 'Non-teaching staff management',
         'custom_roles' => 'Custom roles & permissions builder',
         'trials' => 'Free trials pipeline & availability matcher',
@@ -218,7 +219,7 @@ final class FeatureCatalog
             'crm_inbox',
         ],
         'VIDEO' => ['video.conferencing'],
-        'WHATSAPP' => ['whatsapp.automation', 'whatsapp.group_reminders', 'whatsapp.assistant'],
+        'WHATSAPP' => ['whatsapp.automation', 'whatsapp.group_reminders', 'whatsapp.assistant', 'whatsapp.desks'],
         'LMS' => ['lms'],
     ];
 
@@ -243,6 +244,9 @@ final class FeatureCatalog
         'whatsapp.group_reminders',
         // Makes a WhatsApp group and reads what is typed in it (Alrayan first, 2026-12-08).
         'whatsapp.assistant',
+        // Sales, supervision and payments with numbers of their own (Alrayan, 2026-12-26): more
+        // numbers linked and reminders leaving from them, so only where Ahmed sets it up.
+        'whatsapp.desks',
         // The new workspace design for an academy that is not a centre (a centre always has it): the
         // whole panel changes in front of the client's staff, so only for the clients we pick.
         'modern_look',

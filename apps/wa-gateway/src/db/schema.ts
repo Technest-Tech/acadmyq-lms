@@ -8,7 +8,7 @@
  *   wa_webhook_outbox — durable retry buffer for webhooks that failed to reach Laravel
  *   wa_send_queue     — the messages waiting to go out, so a restart does not lose them
  *   wa_numbers        — per-number age + today's send count (warm-up and daily cap survive restarts)
- *   wa_watched_groups — the groups whose typed messages are passed to the app (the assistant)
+ *   wa_watched_groups — the groups whose typed messages are passed to the app (the assistant), per number
  *   wa_proxy_assignments — which proxy each academy dials through (sticky; only with PROXY_URLS)
  */
 export const SCHEMA_SQL = `
@@ -27,6 +27,9 @@ create index if not exists wa_sessions_academy_idx on wa_sessions (academy_id);
 -- A sales line: a rep's number linked for READING only (the app's crm_inbox_lines.id). Null on the
 -- academy's own number, which is the one that sends.
 alter table wa_sessions add column if not exists line_id text;
+-- A line that SENDS: an extra number of the academy that posts a desk's reminders (the app's
+-- whatsapp_send_lines.id). False on a sales line, which is read and never written from.
+alter table wa_sessions add column if not exists can_send boolean not null default false;
 
 create table if not exists wa_signal_keys (
   session_id uuid not null references wa_sessions(session_id) on delete cascade,
@@ -104,4 +107,9 @@ create table if not exists wa_watched_groups (
   created_at timestamptz not null default now(),
   primary key (academy_id, jid)
 );
+-- A desk's own sending number listens in groups of its own (the sales assistant's group): the
+-- list is per number. '' is the academy's own number, as every row was before.
+alter table wa_watched_groups add column if not exists line_id text not null default '';
+alter table wa_watched_groups drop constraint if exists wa_watched_groups_pkey;
+alter table wa_watched_groups add constraint wa_watched_groups_pkey primary key (academy_id, line_id, jid);
 `

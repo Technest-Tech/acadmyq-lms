@@ -188,6 +188,7 @@ use App\Http\Controllers\Video\VideoModerationController;
 use App\Http\Controllers\Video\VideoRecordingController;
 use App\Http\Controllers\Video\VideoRoomController;
 use App\Http\Controllers\WhatsAppAssistantController;
+use App\Http\Controllers\WhatsAppDeskController;
 use App\Http\Controllers\WhatsAppWebhookController;
 use App\Http\Controllers\XpayCheckoutController;
 use App\Http\Controllers\XpayWebhookController;
@@ -1121,6 +1122,35 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::post('/whatsapp-assistant/group', [WhatsAppAssistantController::class, 'createGroup'])->middleware('throttle:5,1');
         Route::post('/whatsapp-assistant/number', [WhatsAppAssistantController::class, 'linkNumber'])->middleware('throttle:5,1');
         Route::post('/whatsapp-assistant/send-now', [WhatsAppAssistantController::class, 'sendNow'])->middleware('throttle:6,1');
+    });
+
+    // WhatsApp page → الأقسام والأرقام: sales, supervision and payments with numbers of their own
+    // (extra sending numbers, read-only numbers) and a destination for every reminder. Opt-in per
+    // client; the owner's and the Super Admin's screen (checked inside).
+    Route::middleware('entitled:whatsapp.desks')->group(function () {
+        Route::get('/whatsapp-desks', [WhatsAppDeskController::class, 'index']);
+        Route::get('/whatsapp-desks/groups', [WhatsAppDeskController::class, 'groups']);
+        Route::post('/whatsapp-desks/numbers', [WhatsAppDeskController::class, 'storeNumber']);
+        Route::patch('/whatsapp-desks/numbers/{kind}/{id}', [WhatsAppDeskController::class, 'updateNumber'])->whereUuid('id');
+        Route::delete('/whatsapp-desks/numbers/{kind}/{id}', [WhatsAppDeskController::class, 'destroyNumber'])->whereUuid('id');
+        Route::post('/whatsapp-desks/numbers/{kind}/{id}/connect', [WhatsAppDeskController::class, 'connect'])->whereUuid('id')->middleware('throttle:12,1');
+        Route::get('/whatsapp-desks/numbers/{kind}/{id}/status', [WhatsAppDeskController::class, 'status'])->whereUuid('id');
+        Route::put('/whatsapp-desks/reading', [WhatsAppDeskController::class, 'updateReading']);
+        Route::post('/whatsapp-desks/agent/run', [WhatsAppDeskController::class, 'runAgent'])->middleware('throttle:6,1');
+        Route::post('/whatsapp-desks/agent/proposals/{id}/decide', [WhatsAppDeskController::class, 'decideProposal'])->whereUuid('id');
+        Route::get('/whatsapp-desks/watch', [WhatsAppDeskController::class, 'watch']);
+        Route::post('/whatsapp-desks/findings/{id}/decide', [WhatsAppDeskController::class, 'decideFinding'])->whereUuid('id');
+        Route::post('/whatsapp-desks/{desk}/watch/run', [WhatsAppDeskController::class, 'runWatch'])->whereIn('desk', ['SALES', 'SUPERVISION', 'PAYMENTS'])->middleware('throttle:6,1');
+        Route::get('/whatsapp-desks/claims/{id}/proof', [WhatsAppDeskController::class, 'claimProof'])->whereUuid('id');
+        Route::post('/whatsapp-desks/claims/{id}/record', [WhatsAppDeskController::class, 'recordClaim'])->whereUuid('id');
+        Route::post('/whatsapp-desks/claims/{id}/dismiss', [WhatsAppDeskController::class, 'dismissClaim'])->whereUuid('id');
+        Route::get('/whatsapp-desks/trials', [WhatsAppDeskController::class, 'trials']);
+        Route::put('/whatsapp-desks/trials/{id}/group', [WhatsAppDeskController::class, 'trialGroup'])->whereUuid('id');
+        Route::patch('/whatsapp-desks/targets/{id}', [WhatsAppDeskController::class, 'updateTarget'])->whereUuid('id');
+        Route::delete('/whatsapp-desks/targets/{id}', [WhatsAppDeskController::class, 'destroyTarget'])->whereUuid('id');
+        Route::post('/whatsapp-desks/targets/{id}/test', [WhatsAppDeskController::class, 'testTarget'])->whereUuid('id')->middleware('throttle:10,1');
+        Route::put('/whatsapp-desks/{desk}', [WhatsAppDeskController::class, 'updateDesk'])->whereIn('desk', ['SALES', 'SUPERVISION', 'PAYMENTS']);
+        Route::post('/whatsapp-desks/{desk}/targets', [WhatsAppDeskController::class, 'storeTarget'])->whereIn('desk', ['SALES', 'SUPERVISION', 'PAYMENTS']);
     });
 
     // Per-academy teacher specializations (Settings). Read for the teacher-form dropdown;

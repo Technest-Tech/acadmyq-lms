@@ -9,6 +9,7 @@ use App\Http\Controllers\Scheduling\Concerns\InteractsWithScheduling;
 use App\Services\Ai\AiBudget;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
+use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\GatewayAdminClient;
 use App\Support\Audit;
 use App\Support\LeadWork;
@@ -48,10 +49,10 @@ final class InboxController extends Controller
         $manager = $this->manages();
 
         $lines = DB::table('crm_inbox_lines as l')->leftJoin('users as u', 'u.id', '=', 'l.user_id')
-            ->where('l.academy_id', $academy)->whereNull('l.deleted_at')->orderBy('l.created_at')
+            ->where('l.academy_id', $academy)->whereNull('l.deleted_at')->where('l.desk', Desks::SALES)->orderBy('l.created_at')
             ->get(['l.id', 'l.name', 'l.department', 'l.user_id', 'u.full_name as user_name', 'l.phone', 'l.status', 'l.connected_at', 'l.last_message_at'])
             ->filter(fn (object $l): bool => LeadWork::sees($mine, $l->department))->values();
-        $waiting = LeadWork::scope(InboxAlerts::waiting($academy), $mine, 'l.department')->limit(100)->get();
+        $waiting = LeadWork::scope(InboxAlerts::waiting($academy, Desks::SALES), $mine, 'l.department')->limit(100)->get();
         $dayStart = CarbonImmutable::now()->setTimezone(Inbox::timezone($academy))->startOfDay();
         $today = DB::table('crm_chats')->where('academy_id', $academy)->where('last_at', '>=', Inbox::ts($dayStart))
             ->groupBy('line_id')->selectRaw('line_id, count(*) as n')->pluck('n', 'line_id');
@@ -109,7 +110,7 @@ final class InboxController extends Controller
         $this->managersOnly();
         $academy = $this->currentAcademyId();
         $data = $this->lineInput($request, $academy);
-        $count = DB::table('crm_inbox_lines')->where('academy_id', $academy)->whereNull('deleted_at')->count();
+        $count = DB::table('crm_inbox_lines')->where('academy_id', $academy)->whereNull('deleted_at')->where('desk', Desks::SALES)->count();
         abort_if($count >= self::MAX_LINES, 422, 'INBOX_LINES_FULL');
 
         $id = (string) Str::uuid7();
@@ -288,7 +289,7 @@ final class InboxController extends Controller
     private function chats(): Builder
     {
         $query = DB::table('crm_chats as c')->join('crm_inbox_lines as l', 'l.id', '=', 'c.line_id')
-            ->where('c.academy_id', $this->currentAcademyId())->whereNull('l.deleted_at')
+            ->where('c.academy_id', $this->currentAcademyId())->whereNull('l.deleted_at')->where('l.desk', Desks::SALES)
             ->select(['c.*', 'l.name as line_name', 'l.department']);
 
         return LeadWork::scope($query, $this->sections(), 'l.department');
@@ -325,7 +326,8 @@ final class InboxController extends Controller
 
     private function line(string $id): object
     {
-        $line = DB::table('crm_inbox_lines')->where('id', $id)->where('academy_id', $this->currentAcademyId())->whereNull('deleted_at')->first();
+        $line = DB::table('crm_inbox_lines')->where('id', $id)->where('academy_id', $this->currentAcademyId())
+            ->whereNull('deleted_at')->where('desk', Desks::SALES)->first();
         abort_if($line === null, 404);
 
         return $line;

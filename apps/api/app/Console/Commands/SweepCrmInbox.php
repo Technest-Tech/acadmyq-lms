@@ -36,7 +36,7 @@ final class SweepCrmInbox extends Command
         }
 
         foreach ($done as $academyId => $n) {
-            $this->line("{$academyId}: read {$n['read']}, alerts {$n['alerts']}, report {$n['report']}");
+            $this->line("{$academyId}: read {$n['read']}, payments {$n['payments']}, alerts {$n['alerts']}, report {$n['report']}".(isset($n['agent']) ? ", assistant looked ({$n['agent']})" : ''));
         }
 
         return self::SUCCESS;
