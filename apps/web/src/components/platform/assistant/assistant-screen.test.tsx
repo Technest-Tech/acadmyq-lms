@@ -7,7 +7,7 @@ import { quietDay } from "../testing-answers";
 import { InScope, openPanel } from "../testing-panel";
 import { AssistantScreen } from "./assistant-screen";
 
-// «المساعد»: ready answers read off the panel's own data, and typed questions answered by Claude.
+// «المساعد»: ready answers read off the panel's own data, and a talk with Claude about anything else.
 
 const nav = vi.hoisted(() => ({ push: vi.fn() }));
 vi.mock("next/navigation", () => {
@@ -86,12 +86,34 @@ it("sends a typed question to Claude, and what follows in the same conversation"
   await ask("عليه كام؟");
   await waitFor(() => expect(screen.getAllByTestId("assistant-turn")[1]).toHaveTextContent("عليه 1,000 ج.م"));
   expect(vi.mocked(askPlatformAssistant).mock.calls).toEqual([
-    ["عندي كام عميل؟", null],
-    ["عليه كام؟", "c1"],
+    ["عندي كام عميل؟", null, false],
+    ["عليه كام؟", "c1", false],
   ]);
   // A new chat starts from nothing.
   await userEvent.click(screen.getByTestId("assistant-new"));
   expect(screen.queryByTestId("assistant-thread")).toBeNull();
+});
+
+it("talks about the system too, looks deeper when asked to, and its answer can be copied", async () => {
+  vi.mocked(askPlatformAssistant).mockResolvedValue({ status: "answered", answer: "ابدأ بصفحة الرواتب", conversation_id: "c1" });
+  openPanel(<AssistantScreen />);
+  await userEvent.click(screen.getByTestId("talk-errors"));
+  await waitFor(() => expect(screen.getByTestId("assistant-turn")).toHaveTextContent("ابدأ بصفحة الرواتب"));
+  await userEvent.click(screen.getByTestId("assistant-deep"));
+  // Shift+Enter starts a line, Enter sends.
+  await userEvent.type(screen.getByTestId("assistant-input"), "الصفحة دي{Shift>}{Enter}{/Shift}تتحسن ازاي؟{Enter}");
+  await waitFor(() => expect(screen.getAllByTestId("assistant-turn")).toHaveLength(2));
+  expect(vi.mocked(askPlatformAssistant).mock.calls).toEqual([
+    [text.talk.errors, null, false],
+    ["الصفحة دي\nتتحسن ازاي؟", "c1", true],
+  ]);
+  // Dearer, so it is asked for each time.
+  expect(screen.getByTestId("assistant-deep")).not.toBeChecked();
+  const written = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, "clipboard", { value: { writeText: written }, configurable: true });
+  await userEvent.click((await screen.findAllByTestId("assistant-copy"))[0]!);
+  expect(written).toHaveBeenCalledWith("ابدأ بصفحة الرواتب");
+  await waitFor(() => expect(screen.getAllByTestId("assistant-copy")[0]).toHaveTextContent(text.copied));
 });
 
 it("says why there is no answer, and asks again on request", async () => {
@@ -99,16 +121,18 @@ it("says why there is no answer, and asks again on request", async () => {
     .mockResolvedValueOnce({ status: "capped", answer: null, conversation_id: "c1" })
     .mockRejectedValueOnce(new api.ApiError(429, "slow down"))
     .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ message: "Server Error" } as never)
+    .mockResolvedValueOnce({ status: "deep_capped", answer: null, conversation_id: "c1" })
     .mockResolvedValueOnce({ status: "answered", answer: "تمام", conversation_id: "c1" });
   openPanel(<AssistantScreen />);
-  const said = [text.note.capped, text.note.rateLimited, text.note.failed];
+  const said = [text.note.capped, text.note.rateLimited, text.note.failed, text.note.failed, text.note.deep_capped];
   for (const [i, words] of said.entries()) {
     await ask(`سؤال ${i}`);
     await waitFor(() => expect(screen.getAllByTestId("assistant-turn")[i]).toHaveTextContent(words));
   }
-  await userEvent.click(screen.getByTestId("assistant-retry"));
-  await waitFor(() => expect(screen.getAllByTestId("assistant-turn")[3]).toHaveTextContent("تمام"));
-  expect(askPlatformAssistant).toHaveBeenLastCalledWith("سؤال 2", "c1");
+  await userEvent.click(screen.getAllByTestId("assistant-retry")[1]!);
+  await waitFor(() => expect(screen.getAllByTestId("assistant-turn")[5]).toHaveTextContent("تمام"));
+  expect(askPlatformAssistant).toHaveBeenLastCalledWith("سؤال 3", "c1", false);
 });
 
 it("keeps to the scope that was chosen", async () => {

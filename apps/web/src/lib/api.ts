@@ -5814,15 +5814,17 @@ export type AdjustmentType = "REWARD" | "DEDUCTION";
  *  • MANUAL          — a human typed it on the payroll or Discounts & Awards page.
  *  • QUALITY         — derived from a quality report; recomputed until the payout is finalized.
  *  • AUTO_UNREPORTED — the hourly sweep docked an unmarked lesson.
+ *  • SUBSTITUTE_PAID — a substitute's lesson the office already paid by hand, taken off the salary.
  *
  * The teacher reads this statement, so a derived row must never be presented as a manager's
  * decision — and only MANUAL rows can be deleted (see `sourceOf` handling in the ledger UI).
  */
-export type AdjustmentSource = "MANUAL" | "QUALITY" | "AUTO_UNREPORTED";
+export type AdjustmentSource = "MANUAL" | "QUALITY" | "AUTO_UNREPORTED" | "SUBSTITUTE_PAID";
 export const ADJUSTMENT_SOURCES: readonly AdjustmentSource[] = [
   "MANUAL",
   "QUALITY",
   "AUTO_UNREPORTED",
+  "SUBSTITUTE_PAID",
 ];
 
 /** A reward (bonus) or deduction on a payout statement, with reason + optional details. */

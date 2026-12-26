@@ -14,6 +14,7 @@ use App\Support\Entitlement;
 use App\Support\PayoutDestination;
 use App\Support\Phone;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -525,6 +526,22 @@ final class TeacherController extends Controller
             app(Payroll::class)->syncFixedSalary($id, $this->ctx()->userId, $this->ctx()->role);
         }
 
+        // The one exception: lessons at zero because this teacher had no price yet. A teacher coming
+        // off a fixed salary is not one of them: that salary was their pay.
+        if (array_intersect(array_keys($after), ['session_rate_minor', 'student_rates', 'pay_type', 'lesson40_minor']) !== []
+            && (int) $existing->session_rate_minor === 0
+            && $existing->pay_type !== Payroll::PAY_FIXED) {
+            $pricedBefore = $existing->pay_type === Payroll::PAY_PER_STUDENT
+                ? ($before['student_rates'] ?? DB::table('teacher_student_rates')->where('teacher_id', $id)->pluck('rate_minor', 'student_id')->all())
+                : [];
+            app(Payroll::class)->priceUnpricedLessons(
+                $id,
+                array_map(strval(...), array_keys($pricedBefore)),
+                (string) $this->ctx()->userId,
+                $this->ctx()->role,
+            );
+        }
+
         return response()->json(['ok' => true, 'changed' => array_keys($after)]);
     }
 
@@ -578,6 +595,10 @@ final class TeacherController extends Controller
      * (session_id nulled) rather than removed, so billing totals stay intact. The teacher's
      * login is deleted too; if it ever wrote an append-only audit entry (which cannot be
      * unlinked under RLS) the account is disabled instead so audit attribution is preserved.
+     *
+     * Refused (422, `code`) when part of that history belongs to others as well: a group's lessons
+     * are its students' attendance and their families' charges, and a student's package holds the
+     * lessons taken off it. Such a teacher is taken off the list instead ({@see deactivate()}).
      */
     public function destroy(string $id): JsonResponse
     {
@@ -586,6 +607,18 @@ final class TeacherController extends Controller
         $teacher = DB::table('teachers')->where('id', $id)->first();
         if ($teacher === null) {
             abort(404, 'Teacher not found.');
+        }
+
+        $leads = DB::table('class_groups')->where('teacher_id', $id)->where('status', 'ACTIVE')->count();
+        $groupLessons = DB::table('class_group_lessons')
+            ->where(fn ($q) => $q->where('teacher_id', $id)->orWhere('original_teacher_id', $id))->count();
+        if ($leads > 0 || $groupLessons > 0) {
+            return response()->json([
+                'message' => 'This teacher has group lessons, which are the group\'s own record. Take them off the list instead.',
+                'code' => 'teacher_has_group_lessons',
+                'groups' => $leads,
+                'lessons' => $groupLessons,
+            ], 422);
         }
 
         $sessionIds = DB::table('sessions')->where('teacher_id', $id)->pluck('id')->all();
@@ -599,7 +632,10 @@ final class TeacherController extends Controller
             'reports' => DB::table('teacher_reports')->where('teacher_id', $id)->count(),
         ];
 
-        DB::transaction(function () use ($teacher, $id, $sessionIds, $scheduleIds) {
+        $delete = function () use ($teacher, $id, $sessionIds, $scheduleIds): void {
+            // Requests to cancel or free their lessons, asked by them or for a lesson of theirs.
+            DB::table('session_cancellation_requests')
+                ->where(fn ($q) => $q->where('teacher_id', $id)->orWhereIn('session_id', $sessionIds))->delete();
             if ($sessionIds !== []) {
                 // Keep the guardian's invoice intact — just unlink the deleted session.
                 DB::table('invoice_line_items')->whereIn('session_id', $sessionIds)->update(['session_id' => null]);
@@ -646,7 +682,22 @@ final class TeacherController extends Controller
                     ]);
                 }
             }
-        });
+        };
+
+        try {
+            DB::transaction($delete);
+        } catch (QueryException $e) {
+            // Something of someone else's still points at them (a package's lessons, a trial). It
+            // stays, so they do: nothing was deleted.
+            if ((string) $e->getCode() !== '23503') {
+                throw $e;
+            }
+
+            return response()->json([
+                'message' => 'Other records still depend on this teacher. Take them off the list instead.',
+                'code' => 'teacher_has_records',
+            ], 422);
+        }
 
         Audit::log('teacher.delete', 'teacher', $id, $this->currentAcademyId(), $this->ctx()->userId, $this->ctx()->role, before: [
             'full_name' => $teacher->full_name,

@@ -14,6 +14,7 @@ import {
   LayoutDashboard,
   Layers,
   LifeBuoy,
+  ListTodo,
   MessageCircle,
   NotebookPen,
   NotebookText,
@@ -71,6 +72,15 @@ export const HELP_TOPICS: readonly HelpTopicDef[] = [
       { id: "tabs" },
       { id: "approve", anyOf: ["session.cancel_approve", "session.free_approve"] },
     ],
+  },
+  {
+    id: "tasks",
+    icon: ListTodo,
+    group: "start",
+    href: "/tasks",
+    routes: ["/tasks"],
+    anyOf: ["task.manage"],
+    tasks: [{ id: "add" }, { id: "later" }, { id: "finish" }],
   },
   {
     id: "assistant",

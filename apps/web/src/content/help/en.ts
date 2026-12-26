@@ -77,6 +77,39 @@ const en: HelpContent = {
     },
   },
 
+  tasks: {
+    title: "Follow-up tasks",
+    summary:
+      "One list management and supervision share of everything to come back to. A task stays on it until someone finishes it.",
+    tasks: {
+      add: {
+        title: "How do I add a task?",
+        steps: [
+          "Type the task in the box above the list, for example: ask Ahmed about his lesson times.",
+          "Choose when to [[Follow up]]: [[Now]], [[In an hour]], or any day and time.",
+          "Press [[Add details]] to write anything that helps whoever follows it up.",
+          "Press [[Add]].",
+        ],
+        note: "Everyone in management and supervision sees the tasks. Teachers do not.",
+      },
+      later: {
+        title: "How do I put a task off until a set time?",
+        steps: [
+          "Press [[Change the time]] on the task, choose the day and time, then [[Save]].",
+          "The task moves to [[Put off until later]] and is not counted in the number beside the page.",
+          "When its time comes it returns by itself to [[To follow up now]] and the number goes up.",
+        ],
+      },
+      finish: {
+        title: "How do I finish a task?",
+        steps: [
+          "Press the circle beside the task. It moves to [[Finished]] with the name of whoever finished it.",
+          "If it needs following up again, open [[Finished]] and press [[Put back on the list]].",
+        ],
+      },
+    },
+  },
+
   students: {
     title: "Students",
     summary:

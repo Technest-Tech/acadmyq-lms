@@ -140,6 +140,9 @@ final class PermissionCatalog
         // The academy's Support page: raise a problem or a change request with the platform team,
         // follow where each one stands and answer the team's questions on it.
         'support.manage',
+        // متابعة المهام: the office's shared list of what it has to come back to. Management and
+        // supervision; not a TEACHER's, who is often who the task is about.
+        'task.manage',
         // Ask the AI assistant (opt-in `ai.assistant`). It reads for a person only what that person's
         // other capabilities already let them read, so this is "may ask", not "may see everything".
         'assistant.use',
@@ -230,6 +233,7 @@ final class PermissionCatalog
         ['key' => 'access', 'kind' => 'operations', 'view' => [], 'manage' => ['user.invite', 'role.assign', 'role.manage']],
         ['key' => 'audit', 'kind' => 'operations', 'view' => ['audit.read'], 'manage' => []],
         ['key' => 'support', 'kind' => 'operations', 'view' => [], 'manage' => ['support.manage']],
+        ['key' => 'tasks', 'kind' => 'operations', 'view' => [], 'manage' => ['task.manage']],
         ['key' => 'assistant', 'kind' => 'operations', 'view' => [], 'manage' => ['assistant.use']],
 
         ['key' => 'invoices', 'kind' => 'financial', 'view' => ['invoice.read'], 'manage' => ['invoice.create', 'invoice.close', 'invoice.mark_paid', 'invoice.send_link']],
@@ -416,6 +420,8 @@ final class PermissionCatalog
             'audit.read',
             // Raise and follow support requests with the platform team.
             'support.manage',
+            // The office's shared follow-up list.
+            'task.manage',
             // Ask the AI assistant; what it reads for them is their own capabilities' reach.
             'assistant.use',
             'staff.read', 'staff.create', 'staff.update', 'staff.deactivate',

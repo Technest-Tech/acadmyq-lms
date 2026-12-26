@@ -14,8 +14,10 @@ interface Claude
      * @param  list<array<string, mixed>>  $messages  the conversation so far; an assistant turn's
      *                                                content is passed back exactly as it came
      * @param  list<array<string, mixed>>  $tools
+     * @param  bool  $longRun  the conversation will be sent again with more added (many look-ups):
+     *                         keep what was sent so far in the cache, not only the instructions
      *
      * @throws AiUnavailable when the model cannot be reached or refuses the call outright
      */
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort): ClaudeReply;
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply;
 }

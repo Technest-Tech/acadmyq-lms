@@ -139,6 +139,9 @@ final class PayoutController extends Controller
             'filters' => [
                 'period_year' => fn ($q, $v) => $q->where('p.period_year', (int) $v),
                 'period_month' => fn ($q, $v) => $q->where('p.period_month', (int) $v),
+                // The months the teacher's own date window touches, as in index().
+                'period_from' => fn ($q, $v) => $q->whereRaw('p.period_year * 100 + p.period_month >= ?', [self::periodKey($v)]),
+                'period_to' => fn ($q, $v) => $q->whereRaw('p.period_year * 100 + p.period_month <= ?', [self::periodKey($v)]),
             ],
             'sortable' => [
                 'period' => DB::raw('p.period_year * 100 + p.period_month'),

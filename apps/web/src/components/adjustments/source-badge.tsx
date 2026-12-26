@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, ClipboardCheck, TrendingDown, TrendingUp, User } from "lucide-react";
+import { Bot, ClipboardCheck, HandCoins, TrendingDown, TrendingUp, User } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { AdjustmentSource, AdjustmentType } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -30,11 +30,18 @@ const SOURCE_META: Record<
     icon: Bot,
     chip: "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300",
   },
+  SUBSTITUTE_PAID: {
+    icon: HandCoins,
+    chip: "bg-teal-100 text-teal-700 dark:bg-teal-950/40 dark:text-teal-300",
+  },
 };
 
 export function SourceBadge({ source }: { source: AdjustmentSource }) {
   const t = useTranslations("adjustments");
-  const meta = SOURCE_META[source];
+  // The server can learn a new source before this page does. A badge is not worth a whole salary
+  // statement: an unknown one is left out, and the row still says its reason and its amount.
+  const meta = (SOURCE_META as Partial<typeof SOURCE_META>)[source];
+  if (meta === undefined) return null;
   const Icon = meta.icon;
 
   return (

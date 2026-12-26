@@ -1127,6 +1127,10 @@ html[dir="ltr"] .pf-flip {
 .pf-messages > div > span {
   white-space: pre-wrap;
 }
+.pf-messages > div > .pf-copy {
+  justify-self: start;
+  margin-top: 6px;
+}
 .pf-messages > .pf-internal {
   background: var(--pf-orange);
   color: var(--pf-orange-ink);
@@ -1892,16 +1896,22 @@ html[dir="rtl"] .pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
 .pf-query:focus-within {
   border-color: var(--pf-accent);
 }
-.pf-query input {
+.pf-query :is(input, textarea) {
   flex: 1;
   min-width: 0;
   background: transparent;
   color: var(--pf-ink);
 }
-.pf-query input::placeholder {
+.pf-query textarea {
+  max-height: 40dvh;
+  line-height: 1.8;
+  resize: none;
+  field-sizing: content;
+}
+.pf-query :is(input, textarea)::placeholder {
   color: #6e7d94;
 }
-.pf-ui .pf-query input:focus-visible {
+.pf-ui .pf-query :is(input, textarea):focus-visible {
   outline: 0;
 }
 .pf-results :is(a, button) {
@@ -1922,8 +1932,12 @@ html[dir="rtl"] .pf-field input:is([type="tel"], [type="email"], [dir="ltr"]) {
 }
 .pf-askline {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+}
+.pf-askline .pf-query {
+  flex-basis: 260px;
 }
 
 .pf-spin {

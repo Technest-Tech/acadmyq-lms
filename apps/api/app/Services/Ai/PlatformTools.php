@@ -77,9 +77,19 @@ final class PlatformTools
             $data = null;
         }
 
-        return $data === null
-            ? ['ok' => false, 'content' => '{"error":"failed","message":"This look-up failed. Say you could not read it; do not guess."}']
-            : ['ok' => true, 'content' => (string) json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
+        return $data === null ? self::failed() : self::told($data);
+    }
+
+    /** @return array{ok: bool, content: string} */
+    public static function failed(): array
+    {
+        return ['ok' => false, 'content' => '{"error":"failed","message":"This look-up failed. Say you could not read it; do not guess."}'];
+    }
+
+    /** @return array{ok: bool, content: string} */
+    public static function told(array $data): array
+    {
+        return ['ok' => true, 'content' => (string) json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE)];
     }
 
     /** @return array<string, mixed> */
@@ -251,7 +261,7 @@ final class PlatformTools
     }
 
     /** Letters people write either way are read as one, as in the panel's own search. */
-    private static function plain(string $text): string
+    public static function plain(string $text): string
     {
         return trim(str_replace(['أ', 'إ', 'آ', 'ى', 'ة'], ['ا', 'ا', 'ا', 'ي', 'ه'], Str::lower($text)));
     }

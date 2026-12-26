@@ -23,13 +23,14 @@ final class AnthropicClaude implements Claude
 {
     private ?Client $client = null;
 
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort): ClaudeReply
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply
     {
         try {
             $message = $this->client()->messages->create(
                 maxTokens: $maxTokens,
                 messages: $messages,
                 model: $model,
+                cacheControl: $longRun ? ['type' => 'ephemeral'] : null,
                 outputConfig: ['effort' => $effort],
                 system: [['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral']]],
                 tools: $tools === [] ? null : $tools,

@@ -113,18 +113,22 @@ export function saveClientAi(
   });
 }
 
-// ── Super Admin: his own assistant, about the company ─────────────────────────
+// ── Super Admin: his own assistant, about the company and the system ─────────────────────────
 
 export interface PlatformAskResult {
-  status: Exclude<AskStatus, "rate_limited">;
+  /** deep_capped: what is left of the month is kept for quick questions. */
+  status: Exclude<AskStatus, "rate_limited"> | "deep_capped";
   answer: string | null;
   conversation_id: string;
 }
 
-export function askPlatformAssistant(question: string, conversationId: string | null): Promise<PlatformAskResult> {
+export const PLATFORM_QUESTION_MAX = 4000;
+
+/** `deep`: a dearer model that reads more before it answers. It can take over a minute. */
+export function askPlatformAssistant(question: string, conversationId: string | null, deep: boolean): Promise<PlatformAskResult> {
   return apiFetch<PlatformAskResult>("/api/admin/assistant/ask", {
     method: "POST",
-    body: JSON.stringify({ question, conversation_id: conversationId }),
+    body: JSON.stringify({ question, conversation_id: conversationId, deep }),
   });
 }
 

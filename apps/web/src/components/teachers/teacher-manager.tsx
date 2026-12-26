@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { HeroPill, PageHero } from "@/components/ui/page-hero";
 import { SegmentTile } from "@/components/ui/segment-tile";
-import { ApiError, deleteTeacher, listTeachers } from "@/lib/api";
+import { ApiError, deactivateTeacher, deleteTeacher, listTeachers } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -27,7 +27,22 @@ import { formatMoney } from "@/lib/money";
 type ModalState =
   | { kind: "closed" }
   | { kind: "new" }
-  | { kind: "delete"; id: string; name: string };
+  | { kind: "delete"; id: string; name: string; refused?: Refusal };
+
+/** Why a teacher cannot be deleted for good: what they hold that is somebody else's record too. */
+interface Refusal {
+  /** Running groups still in their name. */
+  groups: number;
+  /** Group lessons they taught. */
+  lessons: number;
+}
+
+function refusalOf(err: unknown): Refusal | null {
+  if (!(err instanceof ApiError) || err.status !== 422) return null;
+  const body = err.body as { code?: string; groups?: number; lessons?: number } | undefined;
+  if (body?.code !== "teacher_has_group_lessons" && body?.code !== "teacher_has_records") return null;
+  return { groups: body.groups ?? 0, lessons: body.lessons ?? 0 };
+}
 
 /**
  * The roster, cut three ways. Each tile is a saved view: the count and the rows below it come
@@ -115,6 +130,11 @@ export function TeacherManager() {
       refresh();
       showAlert("success", t("detail.deleted"));
     } catch (err) {
+      const why = refusalOf(err);
+      if (why !== null) {
+        setModal((open) => (open.kind === "delete" ? { ...open, refused: why } : open));
+        return;
+      }
       setModal({ kind: "closed" });
       showAlert(
         "error",
@@ -122,6 +142,22 @@ export function TeacherManager() {
           ? t("detail.deleteFailed")
           : String(err),
       );
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  /** The way out of a refused delete: off the list, login closed, what they taught kept. */
+  async function confirmDeactivate(id: string) {
+    setDeleteBusy(true);
+    try {
+      await deactivateTeacher(id);
+      setModal({ kind: "closed" });
+      refresh();
+      showAlert("success", t("detail.deactivated"));
+    } catch (err) {
+      setModal({ kind: "closed" });
+      showAlert("error", err instanceof ApiError && err.status === 422 ? t("detail.deactivateBlocked") : t("detail.deleteFailed"));
     } finally {
       setDeleteBusy(false);
     }
@@ -283,10 +319,45 @@ export function TeacherManager() {
       <Modal
         open={modal.kind === "delete"}
         onClose={() => setModal({ kind: "closed" })}
-        title={t("detail.delete")}
+        title={modal.kind === "delete" && modal.refused ? t("detail.cannotDelete") : t("detail.delete")}
         size="sm"
       >
-        {modal.kind === "delete" && (
+        {modal.kind === "delete" && modal.refused && (
+          <div className="space-y-4" data-testid="delete-teacher-refused">
+            <p className="text-sm font-medium">{modal.name}</p>
+            <p className="text-sm text-muted-foreground">
+              {modal.refused.groups > 0
+                ? t("detail.leadsGroupsBody", { count: modal.refused.groups })
+                : modal.refused.lessons > 0
+                  ? t("detail.groupLessonsBody", { count: modal.refused.lessons })
+                  : t("detail.recordsBody")}
+            </p>
+            <div className="flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={deleteBusy}
+                onClick={() => setModal({ kind: "closed" })}
+              >
+                {t("detail.deactivateCancel")}
+              </Button>
+              {/* Running groups with no teacher at their head would be worse than the delete. */}
+              {modal.refused.groups === 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={deleteBusy}
+                  data-testid="deactivate-teacher-instead"
+                  onClick={() => void confirmDeactivate(modal.id)}
+                >
+                  {t("detail.deactivate")}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+        {modal.kind === "delete" && !modal.refused && (
           <div className="space-y-4">
             <p className="text-sm text-muted-foreground">
               {t("detail.deleteConfirmBody")}

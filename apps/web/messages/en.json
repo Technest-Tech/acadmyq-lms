@@ -389,6 +389,7 @@
     "adminHelp": "Help videos",
     "assistant": "AI assistant",
     "support": "Support & requests",
+    "tasks": "Follow-up tasks",
     "adminSupport": "Client requests"
   },
   "navGroup": {
@@ -1512,6 +1513,10 @@
       "delete": "Delete teacher",
       "deleted": "Teacher permanently deleted.",
       "deleteFailed": "Couldn't delete this teacher. Please try again.",
+      "cannotDelete": "This teacher can't be deleted for good",
+      "groupLessonsBody": "This teacher taught {count, plural, one {# group lesson} other {# group lessons}}, which hold the students' attendance and charges. Deactivate them instead: they leave the teachers list and their login closes, and the lessons stay as they are.",
+      "leadsGroupsBody": "This teacher still leads {count, plural, one {# active group} other {# active groups}}. Choose another teacher for them on the Groups page first.",
+      "recordsBody": "Other records still belong to this teacher, such as a student's package or a trial lesson. Deactivate them instead: they leave the teachers list and their login closes, and the records stay as they are.",
       "deleteConfirmBody": "This permanently removes the teacher and ALL of their history — schedule, sessions, attendance, payroll and reports — along with their login. This cannot be undone.",
       "deleteYes": "Yes, delete permanently",
       "noSpecialization": "No specialization",
@@ -9551,6 +9556,10 @@
       "support": {
         "label": "Support & requests",
         "hint": "Send a problem or change request to the support team, follow it and answer it"
+      },
+      "tasks": {
+        "label": "Follow-up tasks",
+        "hint": "One list management and supervision share of everything to come back to: add a task, put it off, finish it"
       }
     }
   },
@@ -9600,7 +9609,8 @@
       "expense": "Expenses",
       "cashbox": "Cash box",
       "assistant": "AI assistant",
-      "support": "Support & requests"
+      "support": "Support & requests",
+      "task": "Follow-up tasks"
     },
     "items": {
       "crm_read": {
@@ -10022,6 +10032,10 @@
       "support_manage": {
         "label": "Support & requests",
         "desc": "Send problems and change requests to the support team and follow them"
+      },
+      "task_manage": {
+        "label": "Follow-up tasks",
+        "desc": "See the shared task list, add to it, put tasks off and finish them"
       }
     }
   },
@@ -10333,7 +10347,8 @@
     "source": {
       "MANUAL": "By hand",
       "QUALITY": "Quality report",
-      "AUTO_UNREPORTED": "Automatic"
+      "AUTO_UNREPORTED": "Automatic",
+      "SUBSTITUTE_PAID": "Paid outside the salary"
     },
     "autoReason": "The lesson on {date} was never marked in the system.",
     "autoReasonNoDate": "A lesson was never marked in the system.",
@@ -13905,6 +13920,75 @@
       "yesterday": "Yesterday",
       "week": "Last seven days",
       "older": "Older"
+    }
+  },
+  "tasks": {
+    "title": "Follow-up tasks",
+    "noPermission": "You don't have access to this page.",
+    "loading": "Loading",
+    "loadFailed": "Couldn't load the tasks.",
+    "retry": "Try again",
+    "failed": "Not saved. Try again.",
+    "gone": "This task was deleted.",
+    "added": "Task added.",
+    "saved": "Saved.",
+    "finished": "Task finished.",
+    "reopened": "The task is back on the list.",
+    "removed": "Task deleted.",
+    "more": "Show more",
+    "close": "Close",
+    "cancel": "Cancel",
+    "save": "Save",
+    "note": "Details",
+    "notePlaceholder": "Anything that helps whoever follows it up",
+    "tiles": {
+      "waiting": "To follow up now",
+      "later": "Put off until later",
+      "done": "Finished"
+    },
+    "empty": {
+      "waiting": "Nothing to follow up right now.",
+      "later": "No tasks put off.",
+      "done": "No task finished yet."
+    },
+    "add": {
+      "label": "Task",
+      "placeholder": "e.g. Ask Ahmed about his lesson times",
+      "submit": "Add",
+      "withNote": "Add details"
+    },
+    "when": {
+      "label": "Follow up",
+      "now": "Now",
+      "hour": "In an hour",
+      "tomorrow": "Tomorrow 10 AM",
+      "week": "In a week",
+      "pick": "Day and time",
+      "hint": "The task leaves the \"To follow up now\" list and comes back by itself at this time."
+    },
+    "row": {
+      "done": "Finish task: {title}",
+      "doneShort": "Finish task",
+      "reopen": "Put the task back on the list: {title}",
+      "reopenShort": "Put back on the list",
+      "move": "Change the time",
+      "edit": "Edit",
+      "remove": "Delete",
+      "cameUp": "Came up: {when}",
+      "comesUp": "Comes up {when}",
+      "addedBy": "Added by {name} {when}",
+      "addedAt": "Added {when}",
+      "doneBy": "Finished by {name} {when}",
+      "doneAt": "Finished {when}"
+    },
+    "edit": {
+      "title": "Edit task",
+      "move": "Change the time"
+    },
+    "remove": {
+      "title": "Delete task",
+      "body": "Delete a task typed by mistake. If it was followed up, finish it instead so it stays under Finished.",
+      "yes": "Delete"
     }
   },
   "support": {
@@ -17750,15 +17834,25 @@
     },
     "assistant": {
       "title": "Management assistant",
-      "fromPanel": "From the panel’s data",
-      "about": "Ask in your own words; the answer comes from the panel’s data: clients, dues, support and sales. It only reads: it sends and changes nothing. It can be wrong, so check the numbers that matter before you act.",
-      "placeholder": "Type your question…",
+      "fromPanel": "Reads only",
+      "about": "Talk to it about anything: the company’s numbers, improving a page or a feature, the errors people run into, mistakes in clients’ data, or a message to write. It reads the panel, the system’s code and the error log, and sends and changes nothing. It can be wrong, so check what matters before you act.",
+      "placeholder": "Type a question or an idea…",
       "send": "Ask",
-      "thinking": "Looking through the panel’s data…",
+      "thinking": "Looking and thinking…",
+      "thinkingDeep": "Reading and thinking it through. This can take more than a minute…",
+      "deep": "A deeper look: better on improvements and errors, but slower and much dearer",
+      "copy": "Copy",
+      "copied": "Copied",
+      "talk": {
+        "improve": "What most needs improving in the system?",
+        "errors": "What errors do people run into?",
+        "data": "Which clients have mistakes in their data?"
+      },
       "newChat": "New chat",
       "retry": "Try again",
       "note": {
         "capped": "The assistant has reached its monthly cost limit. It is back on the first of next month.",
+        "deep_capped": "The deeper look has reached its limit for this month. Ask without it; quick answers go on.",
         "rateLimited": "Too many questions in a short time. Wait a minute and try again.",
         "refused": "The assistant cannot answer this question. Try wording it differently.",
         "failed": "Could not answer right now."

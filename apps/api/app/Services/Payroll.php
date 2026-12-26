@@ -999,7 +999,8 @@ final class Payroll implements PayoutHook
      * Lines are snapshotted at attendance on purpose (R-PAY-1/3), so a rate set AFTER lessons were
      * marked — the common case when an academy configures pay mid-month — would otherwise never
      * reach them. This is the owner's explicit "apply the new rates to this month", never an
-     * automatic side effect of editing a teacher. Each line moves by its own delta and the net by
+     * automatic side effect of editing a teacher (a FIRST price is the exception, and only for
+     * lessons at zero: {@see priceUnpricedLessons()}). Each line moves by its own delta and the net by
      * their sum, so the finalize integrity check still means something.
      *
      * @return int the net change applied to the statement (may be negative or zero)
@@ -1070,6 +1071,76 @@ final class Payroll implements PayoutHook
         $this->quality()->syncPayout($payoutId);
 
         return $linesDelta + $baseAfter - $baseBefore;
+    }
+
+    /**
+     * A teacher who had no price has just been given one: price the lessons that sit at zero on the
+     * statements still open. Nobody agreed on that zero, it only means the lessons were marked before
+     * the price was typed, and an office that types it on the 12th expects the 3rd to be paid too
+     * (الإحسان, December 2026: a month of salaries at zero, twice, until someone pressed recalculate).
+     *
+     * Only lines at zero move, so a changed price still reaches nothing already priced
+     * ({@see repricePayout()} is the explicit way). Left alone: a sealed statement, one whose money
+     * has gone out, one in another currency, a free lesson, and a student priced at zero on purpose
+     * (`$zeroOnPurpose`).
+     *
+     * @param  list<string>  $zeroOnPurpose  students who had a price of their own before this change
+     * @return int what the statements gained
+     */
+    public function priceUnpricedLessons(string $teacherId, array $zeroOnPurpose, string $actorUserId, string $actorRole): int
+    {
+        $teacher = DB::table('teachers')->where('id', $teacherId)->first();
+        if ($teacher === null || $teacher->pay_type === self::PAY_FIXED) {
+            return 0;
+        }
+
+        $gained = 0;
+        $open = DB::table('payouts')->where('teacher_id', $teacherId)->whereNull('finalized_at')
+            ->whereNull('transferred_at')->where('currency', $teacher->currency)->get();
+        foreach ($open as $payout) {
+            if ($this->paidOutMinor((string) $payout->id) > 0) {
+                continue;
+            }
+
+            $zero = DB::table('payout_line_items as li')
+                ->join('sessions as se', 'se.id', '=', 'li.session_id')
+                ->where('li.payout_id', $payout->id)
+                ->where('li.amount_minor', 0)
+                ->whereNotIn('se.student_id', $zeroOnPurpose)
+                ->pluck('li.id')->map(static fn ($id): string => (string) $id)->all();
+            $lines = array_values(array_filter(
+                $this->repricedLines((string) $payout->id, $teacher),
+                static fn (array $line): bool => $line['fresh'] > 0 && in_array($line['id'], $zero, true),
+            ));
+            if ($lines === []) {
+                continue;
+            }
+
+            $delta = array_sum(array_column($lines, 'fresh'));
+            DB::transaction(function () use ($lines, $delta, $payout, $teacher, $actorUserId, $actorRole): void {
+                foreach ($lines as $line) {
+                    DB::table('payout_line_items')->where('id', $line['id'])->update(['amount_minor' => $line['fresh']]);
+                }
+                DB::table('payouts')->where('id', $payout->id)->update([
+                    'total_minor' => DB::raw('total_minor + '.$delta),
+                    'updated_at' => now(),
+                ]);
+                Audit::log('payout.repriced', 'payout', (string) $payout->id, (string) $payout->academy_id, $actorUserId, $actorRole,
+                    after: [
+                        'pay_type' => $teacher->pay_type,
+                        'first_price' => true,
+                        'lines_changed' => count($lines),
+                        'lines_delta_minor' => $delta,
+                        'total_minor' => (int) $payout->total_minor + $delta,
+                    ],
+                    before: ['total_minor' => (int) $payout->total_minor],
+                );
+                $this->quality()->syncPayout((string) $payout->id);
+            });
+            $gained += $delta;
+        }
+
+        return $gained;
     }
 
     /**

@@ -30,6 +30,7 @@ import {
   Library,
   LifeBuoy,
   ListChecks,
+  ListTodo,
   LogOut,
   Menu,
   MessageCircle,
@@ -98,6 +99,7 @@ import { getGroupLessonsSummary } from "@/lib/groups-api";
 import { roleLabel } from "@/lib/roles";
 import { getSubscriptionsSummary } from "@/lib/subscriptions-api";
 import { getSupportSummary } from "@/lib/support-api";
+import { getTaskSummary } from "@/lib/tasks-api";
 import { WhatsAppDownNotice } from "@/components/whatsapp/whatsapp-down-notice";
 import { TermBreakNotice } from "@/components/term-break/term-break-notice";
 import { cn } from "@/lib/utils";
@@ -105,6 +107,7 @@ import { cn } from "@/lib/utils";
 type NavKey =
   | "dashboard"
   | "notifications"
+  | "tasks"
   | "assistant"
   | "guardians"
   | "students"
@@ -386,6 +389,14 @@ const NAV: ReadonlyArray<{
     icon: BellRing,
     permission: "notification.read",
     href: "/notifications",
+    group: "general",
+  },
+  // متابعة المهام: what management and supervision have to come back to, in one shared list.
+  {
+    key: "tasks",
+    icon: ListTodo,
+    permission: "task.manage",
+    href: "/tasks",
     group: "general",
   },
   // المساعد الذكي: ask about the academy's own data in plain words. Shown only where the opt-in
@@ -929,6 +940,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [bookingCount, setBookingCount] = useState(0);
   // Support: answers from the platform team nobody here has read.
   const [supportCount, setSupportCount] = useState(0);
+  // Follow-up tasks nobody has finished, whose time has come.
+  const [taskCount, setTaskCount] = useState(0);
   const [trialCount, setTrialCount] = useState(0);
   const [enrolCount, setEnrolCount] = useState(0);
   const [groupOwedCount, setGroupOwedCount] = useState(0);
@@ -1127,6 +1140,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       window.removeEventListener("support:changed", refresh);
     };
   }, [session, can, pathname]);
+
+  // Follow-up tasks badge: open tasks waiting now. One put off until later is not counted before its
+  // time, and comes back on the badge by itself. Re-read at once on a change here (`tasks:changed`).
+  useEffect(() => {
+    const listed = !(capabilities?.includes("lms.only") || capabilities?.includes("video.only"));
+    if (session === null || session.academyId === null || !listed || !can("task.manage")) {
+      setTaskCount(0);
+      return;
+    }
+    let alive = true;
+    const refresh = () =>
+      getTaskSummary()
+        .then((s) => alive && setTaskCount(s.waiting ?? 0))
+        .catch(() => {});
+    const stop = pollWhileVisible(refresh);
+    window.addEventListener("tasks:changed", refresh);
+    return () => {
+      alive = false;
+      stop();
+      window.removeEventListener("tasks:changed", refresh);
+    };
+  }, [session, can, capabilities, pathname]);
 
   // Bookings badge (docs/lms/13): requests nobody has picked up yet. Derived, like the sales badge —
   // it clears when someone moves the request to "contacted", not when they glance at the inbox.
@@ -1479,6 +1514,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         count: trialCount,
         label: `${trialCount} trials waiting for a decision`,
       };
+    }
+    if (key === "tasks" && taskCount > 0) {
+      return { count: taskCount, label: `${taskCount} tasks to follow up` };
     }
     if (key === "support" && supportCount > 0) {
       return { count: supportCount, label: `${supportCount} new replies from support` };

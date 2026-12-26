@@ -63,11 +63,26 @@ return [
 
     /**
      * The platform's own assistant (Super Admin → المساعد). It answers us, not a client, so it has
-     * its own model and its own monthly cap and is charged to nobody.
+     * its own model and its own monthly cap and is charged to nobody. It also reads the system's
+     * own code and errors to say what to improve, which takes more look-ups and longer answers.
+     *
+     * `look_seconds`: past this it stops looking and answers with what it has.
+     * `deep`: what answers when he asks for a deeper look. It finds causes the quick model misses,
+     * and one such question can cost as much as a hundred quick ones, so it is his choice each time.
      */
     'platform' => [
         'model' => env('AI_PLATFORM_MODEL', 'claude-haiku-5-5'),
         'monthly_cap_cents' => (int) env('AI_PLATFORM_MONTHLY_CAP_CENTS', 500),
+        'effort' => env('AI_PLATFORM_EFFORT', 'medium'),
+        'max_tokens' => 6000,
+        'max_steps' => 14,
+        /** Earlier questions of the same conversation it is reminded of. */
+        'history_turns' => 10,
+        'look_seconds' => 28,
+        'deep' => [
+            'model' => env('AI_PLATFORM_DEEP_MODEL', 'claude-opus-5-6'),
+            'look_seconds' => 60,
+        ],
     ],
 
     'assistant' => [

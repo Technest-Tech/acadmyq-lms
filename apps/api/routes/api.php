@@ -7,6 +7,7 @@ use App\Http\Controllers\AcademyExportController;
 use App\Http\Controllers\AcademyProfileController;
 use App\Http\Controllers\AcademyRoleController;
 use App\Http\Controllers\AcademySettingsController;
+use App\Http\Controllers\AcademyTaskController;
 use App\Http\Controllers\AcademyWhatsAppController;
 use App\Http\Controllers\Accounting\AccountingController;
 use App\Http\Controllers\Accounting\DiscountPresetController;
@@ -816,6 +817,15 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::get('/admin/support/{id}', [SupportInboxController::class, 'show'])->whereUuid('id');
     Route::post('/admin/support/{id}/messages', [SupportInboxController::class, 'respond'])->whereUuid('id');
     Route::patch('/admin/support/{id}', [SupportInboxController::class, 'update'])->whereUuid('id');
+
+    // متابعة المهام (task.manage): the office's shared list of what it has to come back to.
+    Route::get('/tasks', [AcademyTaskController::class, 'index']);
+    Route::get('/tasks/summary', [AcademyTaskController::class, 'summary']);
+    Route::post('/tasks', [AcademyTaskController::class, 'store']);
+    Route::patch('/tasks/{id}', [AcademyTaskController::class, 'update'])->whereUuid('id');
+    Route::post('/tasks/{id}/done', [AcademyTaskController::class, 'done'])->whereUuid('id');
+    Route::post('/tasks/{id}/reopen', [AcademyTaskController::class, 'reopen'])->whereUuid('id');
+    Route::delete('/tasks/{id}', [AcademyTaskController::class, 'destroy'])->whereUuid('id');
 
     // Marketing demo requests (Super Admin, platform.manage) — the inbox behind the public form on
     // acadmyq.com. Platform-scoped: these prospects belong to no academy, which is exactly why they

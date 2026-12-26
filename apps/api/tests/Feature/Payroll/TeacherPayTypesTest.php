@@ -291,6 +291,75 @@ it('re-prices an open month at the teacher\'s current rates only when asked', fu
     expect(($this->payoutOf)($teacher)->finalized_at)->not->toBeNull();
 });
 
+// ── الإحسان, December 2026: rates typed on the 12th, and a month of lessons left at zero ──
+it('prices the lessons already on an open statement when a teacher gets their first price', function () {
+    $teacher = $this->createTeacher($this->academy, ['session_rate_minor' => 0]);
+    $hour = ($this->lesson)($teacher, $this->yusuf, '2026-06-10 10:00:00+00', 60);
+    $half = ($this->lesson)($teacher, $this->maryam, '2026-06-11 10:00:00+00', 30);
+    expect((int) ($this->payoutOf)($teacher)->total_minor)->toBe(0);
+
+    $this->patchJson("/api/teachers/{$teacher}", ['session_rate_minor' => 8000])->assertOk();
+
+    expect(($this->lineFor)($hour))->toBe(8000)
+        ->and(($this->lineFor)($half))->toBe(4000)
+        ->and((int) ($this->payoutOf)($teacher)->total_minor)->toBe(12000)
+        ->and(DB::table('audit_log')->where('action', 'payout.repriced')->count())->toBe(1);
+
+    // From here on it is a changed price, and that reaches nothing already priced.
+    $this->patchJson("/api/teachers/{$teacher}", ['session_rate_minor' => 9000])->assertOk();
+    expect((int) ($this->payoutOf)($teacher)->total_minor)->toBe(12000);
+});
+
+it('reaches a sealed statement with a first price only when asked', function () {
+    $teacher = $this->createTeacher($this->academy, ['session_rate_minor' => 0]);
+    ($this->lesson)($teacher, $this->yusuf, '2026-05-10 10:00:00+00', 60);
+    $this->asAcademy($this->academy);
+    DB::table('payouts')->where('teacher_id', $teacher)->update(['finalized_at' => '2026-06-03 00:00:00+00']);
+
+    $this->patchJson("/api/teachers/{$teacher}", ['session_rate_minor' => 8000])->assertOk();
+
+    expect((int) ($this->payoutOf)($teacher, 5)->total_minor)->toBe(0);
+});
+
+it('gives each student\'s first price to their own lessons, and leaves a price of zero typed on purpose', function () {
+    $teacher = $this->createTeacher($this->academy, ['session_rate_minor' => 0, 'pay_type' => 'PER_STUDENT']);
+    DB::table('teacher_student_rates')->insert([
+        'academy_id' => $this->academy, 'teacher_id' => $teacher, 'student_id' => $this->maryam, 'rate_minor' => 0,
+    ]);
+    $yusuf = ($this->lesson)($teacher, $this->yusuf, '2026-06-10 10:00:00+00', 60);
+    $maryam = ($this->lesson)($teacher, $this->maryam, '2026-06-11 10:00:00+00', 60);
+
+    $this->patchJson("/api/teachers/{$teacher}", ['student_rates' => [
+        ['student_id' => $this->yusuf, 'rate_minor' => 7000],
+        ['student_id' => $this->maryam, 'rate_minor' => 5000],
+    ]])->assertOk();
+
+    expect(($this->lineFor)($yusuf))->toBe(7000)
+        ->and(($this->lineFor)($maryam))->toBe(0)
+        ->and((int) ($this->payoutOf)($teacher)->total_minor)->toBe(7000);
+});
+
+it('does not pay by the lesson what a fixed salary already covered', function () {
+    $teacher = $this->createTeacher($this->academy, ['session_rate_minor' => 0, 'pay_type' => 'FIXED', 'fixed_salary_minor' => 300000]);
+    $lesson = ($this->lesson)($teacher, $this->yusuf, '2026-06-10 10:00:00+00', 60);
+
+    $this->patchJson("/api/teachers/{$teacher}", ['pay_type' => 'HOURLY', 'session_rate_minor' => 8000])->assertOk();
+
+    expect(($this->lineFor)($lesson))->toBe(0);
+});
+
+it('narrows a teacher\'s own statements to the months they asked for', function () {
+    $user = $this->makeUser($this->academy, 'TEACHER', ['email' => 'own-months@test.local']);
+    $teacher = $this->createTeacher($this->academy, ['session_rate_minor' => 5000, 'user_id' => $user->id]);
+    ($this->lesson)($teacher, $this->yusuf, '2026-05-10 10:00:00+00', 60);
+    ($this->lesson)($teacher, $this->yusuf, '2026-06-10 10:00:00+00', 60);
+
+    Sanctum::actingAs($user);
+    expect($this->getJson('/api/me/payouts')->json('total'))->toBe(2);
+    $may = $this->getJson('/api/me/payouts?filter[period_from]=2026-05&filter[period_to]=2026-05')->assertOk();
+    expect($may->json('total'))->toBe(1)->and($may->json('rows.0.period_month'))->toBe(5);
+});
+
 it('previews what the new rates change on the open statements and last month\'s, and applies it to an open one', function () {
     // Alrayan, 2026-11-02: October ran on one rate; the per-student rates were entered afterwards.
     $teacher = $this->createTeacher($this->academy, ['session_rate_minor' => 5000, 'pay_type' => 'HOURLY']);

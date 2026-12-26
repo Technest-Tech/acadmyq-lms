@@ -1,11 +1,11 @@
 "use client";
 
-import { Send } from "lucide-react";
+import { Copy, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
-import { ASSISTANT_QUESTION_MAX, askPlatformAssistant } from "@/lib/assistant-api";
+import { PLATFORM_QUESTION_MAX, askPlatformAssistant } from "@/lib/assistant-api";
 import { formatNumber } from "@/lib/money";
 import { dueMoney, dueRows } from "../accounts/books";
 import { clientRows, matchesStatus, owedByClient } from "../clients";
@@ -18,7 +18,7 @@ import { usePerformance } from "../performance/use-performance";
 import { usePlatformData } from "../platform-data";
 import { belongsTo } from "../scope";
 import { useWorkText } from "../work-row";
-import { QUESTIONS, type Question } from "./questions";
+import { QUESTIONS, TALKS, type Question } from "./questions";
 
 /** How many names an answer gives before it only counts. */
 const NAMED = 3;
@@ -30,18 +30,21 @@ interface Answer {
 }
 
 /** Why a question has no answer under it. */
-type Note = "capped" | "rateLimited" | "refused" | "failed";
+const NOTES = ["capped", "deep_capped", "rateLimited", "refused", "failed"] as const;
+type Note = (typeof NOTES)[number];
 
 interface Turn {
   key: number;
   question: string;
+  deep: boolean;
   answer: string | null;
   note: Note | null;
 }
 
 /**
- * «المساعد»: a question typed here goes to Claude, which reads this panel's own pages and answers about the company
- * (it changes and sends nothing). The six ready questions are answered on the spot, from what the panel already read.
+ * «المساعد»: what is typed here goes to Claude, which talks about the company, the system (what to improve, what
+ * breaks, whose data looks wrong) or anything else, and changes and sends nothing. "A deeper look" asks a dearer model
+ * that reads more first. The six ready questions are answered on the spot, from what the panel already read.
  */
 export function AssistantScreen() {
   const t = useTranslations("platform.assistant");
@@ -52,13 +55,27 @@ export function AssistantScreen() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [conversation, setConversation] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [deep, setDeep] = useState(false);
+  const [copied, setCopied] = useState<number | null>(null);
   const thread = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (thread.current !== null) thread.current.scrollTop = thread.current.scrollHeight;
+    // The latest question at the top, so a long answer is read from its beginning.
+    const box = thread.current;
+    const last = box?.lastElementChild;
+    if (box && last) box.scrollTop += last.getBoundingClientRect().top - box.getBoundingClientRect().top;
   }, [turns]);
 
-  const send = async (raw: string) => {
+  const copy = async (turn: Turn) => {
+    try {
+      await navigator.clipboard.writeText(turn.answer ?? "");
+      setCopied(turn.key);
+    } catch {
+      // No clipboard here: the answer is on screen to select.
+    }
+  };
+
+  const send = async (raw: string, deeper = deep) => {
     const question = raw.trim();
     if (question.length < 2 || busy) return;
     const key = turns.length;
@@ -66,9 +83,13 @@ export function AssistantScreen() {
     setBusy(true);
     setTyped("");
     setAsked(null);
-    setTurns((list) => [...list, { key, question, answer: null, note: null }]);
+    // Ticked for one question at a time: it costs too much to be left on by mistake.
+    setDeep(false);
+    setTurns((list) => [...list, { key, question, deep: deeper, answer: null, note: null }]);
     try {
-      const said = await askPlatformAssistant(question, conversation);
+      const said = await askPlatformAssistant(question, conversation, deeper);
+      // The reply starts before the work does, so a server that dies half-way still looks like a success.
+      if (!NOTES.includes(said.status as Note) && said.status !== "answered") throw new Error("cut off");
       setConversation(said.conversation_id);
       settle(said.status === "answered" ? { answer: said.answer } : { note: said.status });
     } catch (e) {
@@ -91,15 +112,26 @@ export function AssistantScreen() {
                   {t(`ask.${key}`)}
                 </button>
               ))}
+              {TALKS.map((key) => (
+                <button key={key} type="button" disabled={busy} onClick={() => void send(t(`talk.${key}`))} data-testid={`talk-${key}`}>
+                  {t(`talk.${key}`)}
+                </button>
+              ))}
             </div>
             {turns.length > 0 && (
               <div className="pf-messages pf-chat" ref={thread} aria-live="polite" data-testid="assistant-thread">
                 {turns.map((turn) => (
                   <div key={turn.key} data-testid="assistant-turn">
                     <b dir="auto">{turn.question}</b>
-                    <span dir="auto">{turn.answer ?? t(turn.note === null ? "thinking" : `note.${turn.note}`)}</span>
+                    <span dir="auto">{turn.answer ?? t(turn.note !== null ? `note.${turn.note}` : turn.deep ? "thinkingDeep" : "thinking")}</span>
+                    {turn.answer !== null && (
+                      <button type="button" className="pf-btn pf-copy" onClick={() => void copy(turn)} data-testid="assistant-copy">
+                        <Copy size={14} aria-hidden />
+                        {t(copied === turn.key ? "copied" : "copy")}
+                      </button>
+                    )}
                     {turn.note === "failed" && (
-                      <button type="button" className="pf-btn" disabled={busy} onClick={() => void send(turn.question)} data-testid="assistant-retry">
+                      <button type="button" className="pf-btn" disabled={busy} onClick={() => void send(turn.question, turn.deep)} data-testid="assistant-retry">
                         {t("retry")}
                       </button>
                     )}
@@ -116,12 +148,20 @@ export function AssistantScreen() {
               }}
             >
               <label className="pf-query">
-                <input
+                <textarea
+                  rows={2}
+                  dir={typed === "" ? undefined : "auto"}
                   value={typed}
                   onChange={(e) => setTyped(e.target.value)}
+                  onKeyDown={(e) => {
+                    // Enter sends, Shift+Enter starts a line; an Enter that picks a word on the keyboard does neither.
+                    if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+                    e.preventDefault();
+                    void send(typed);
+                  }}
                   placeholder={t("placeholder")}
                   aria-label={t("placeholder")}
-                  maxLength={ASSISTANT_QUESTION_MAX}
+                  maxLength={PLATFORM_QUESTION_MAX}
                   data-testid="assistant-input"
                 />
               </label>
@@ -144,6 +184,10 @@ export function AssistantScreen() {
                 </button>
               )}
             </form>
+            <label className="pf-tick">
+              <input type="checkbox" checked={deep} onChange={(e) => setDeep(e.target.checked)} data-testid="assistant-deep" />
+              {t("deep")}
+            </label>
           </div>
         </PfPanel>
       </div>
