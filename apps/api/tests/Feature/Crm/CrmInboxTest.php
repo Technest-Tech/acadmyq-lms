@@ -37,7 +37,7 @@ final class ReadingClaude implements Claude
     /** @var list<array{model: string, system: string, prompt: string, effort: string}> */
     public array $calls = [];
 
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort): ClaudeReply
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply
     {
         $this->calls[] = ['model' => $model, 'system' => $system, 'prompt' => (string) $messages[0]['content'], 'effort' => $effort];
         $next = array_shift($this->readings) ?? throw new RuntimeException('ReadingClaude ran out of readings.');

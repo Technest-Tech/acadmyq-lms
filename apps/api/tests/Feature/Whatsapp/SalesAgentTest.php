@@ -42,7 +42,7 @@ final class ScriptedClaude implements Claude
     /** @var array<string, string> a lead's name → the handle Claude was shown for it; a script says "@Amal" */
     public array $handles = [];
 
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort): ClaudeReply
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply
     {
         $last = end($messages)['content'];
         $this->calls[] = [
