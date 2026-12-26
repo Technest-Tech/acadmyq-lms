@@ -38,6 +38,7 @@ import {
   type RingSlice,
 } from "@/components/dashboard/centre-kit";
 import { CurrencyBreakdown } from "@/components/dashboard/currency-breakdown";
+import { CurrencyCards } from "@/components/dashboard/currency-cards";
 import { MyLessonsToday } from "@/components/dashboard/my-lessons-today";
 import { SubscriptionBanner } from "@/components/dashboard/subscription-banner";
 import { PlanUsageBanner } from "@/components/entitlements/plan-limit";
@@ -261,10 +262,6 @@ export function ModernDashboard() {
     () => (monthInvoices?.money ?? []).map((m) => ({ currency: m.currency, minor: m.collected_minor })),
     [monthInvoices],
   );
-  const monthBilled = useMemo<CurrencyAmount[]>(
-    () => (monthInvoices?.money ?? []).map((m) => ({ currency: m.currency, minor: m.billed_minor })),
-    [monthInvoices],
-  );
   const monthPayouts = useMemo<CurrencyAmount[]>(
     () => (revenue?.[revenue.length - 1]?.rows ?? []).map((r) => ({ currency: r.currency, minor: r.payouts_minor })),
     [revenue],
@@ -272,7 +269,7 @@ export function ModernDashboard() {
   const { fx, pending: fxPending } = useDashboardRates([
     ...invMoney.filter((m) => m.due_minor !== 0).map((m) => m.currency),
     ...revenueAmounts.filter((a) => a.minor !== 0).map((a) => a.currency),
-    ...[...monthCollected, ...monthBilled, ...monthPayouts, ...teamSalaries, ...monthExpenses].filter((a) => a.minor !== 0).map((a) => a.currency),
+    ...[...monthCollected, ...monthPayouts, ...teamSalaries, ...monthExpenses].filter((a) => a.minor !== 0).map((a) => a.currency),
   ]);
   const money = (minor: number, cur = currency) => formatMoney({ amount: minor, currency: cur }, locale, { trimZeroDecimals: true });
   const timeOf = (iso: string) =>
@@ -393,8 +390,9 @@ export function ModernDashboard() {
   const readsBills = seesTotals && can("invoice.read");
   const readsPay = seesTotals && can("payout.read");
   const moneyLoading = loading || fxPending;
-  const collectedMonth = monthInvoices === null ? null : totalIn(monthCollected, currency, fx);
-  const billedMonth = monthInvoices === null ? null : totalIn(monthBilled, currency, fx);
+  // The academy's month, the one the month's bills above were read for.
+  const statsYear = Number(academyToday().slice(0, 4));
+  const statsMonth = Number(academyToday().slice(5, 7));
   const salariesMonth = revenue === null ? null : totalIn(monthPayouts, currency, fx);
   // Net = collected this month − everything the month costs (teacher salaries, team salaries,
   // running expenses): the financial-statistics page's own sum, so the two screens agree. In ONE
@@ -415,21 +413,6 @@ export function ModernDashboard() {
           };
   const moneyKpis: Kpi[] = [];
   if (readsBills) {
-    moneyKpis.push({
-      key: "collected",
-      Icon: BadgeDollarSign,
-      tone: "emerald",
-      label: t("money.collected"),
-      ...moneyFigure(collectedMonth),
-      note: joinNotes(
-        billedMonth && billedMonth.minor !== null && billedMonth.minor > 0
-          ? t("money.collectedOf", { amount: money(billedMonth.minor, billedMonth.currency) })
-          : null,
-      ),
-      breakdown: breakdownOf(collectedMonth),
-      loading: moneyLoading,
-      href: accountingOn ? "/accounting" : "/invoices",
-    });
     moneyKpis.push({
       key: "due",
       Icon: Wallet,
@@ -572,6 +555,30 @@ export function ModernDashboard() {
               </Link>
             )}
           </div>
+          {/* What came in, per currency: the same cards and figures as the financial-statistics page. */}
+          {readsBills &&
+            (moneyLoading ? (
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3" aria-hidden>
+                {[0, 1, 2].map((i) => (
+                  <div key={i} className="bg-muted h-[5.25rem] animate-pulse rounded-xl" />
+                ))}
+              </div>
+            ) : monthInvoices !== null ? (
+              <CurrencyCards
+                money={monthInvoices.money}
+                year={statsYear}
+                month={statsMonth}
+                home={currency}
+                fx={fx}
+                locale={locale}
+                out={[
+                  { key: "teachers", amounts: monthPayouts },
+                  { key: "team", amounts: teamSalaries },
+                  { key: "expenses", amounts: monthExpenses },
+                ]}
+                billsHref={accountingOn ? "/accounting" : "/invoices"}
+              />
+            ) : null)}
           <div className={"grid grid-cols-2 gap-3 sm:gap-4 " + (moneyKpis.length >= 4 ? "xl:grid-cols-4" : moneyKpis.length === 3 ? "xl:grid-cols-3" : "")}>
             {moneyKpis.map(({ key, ...kpi }) => (
               <KpiCard key={key} {...kpi} locale={locale} />

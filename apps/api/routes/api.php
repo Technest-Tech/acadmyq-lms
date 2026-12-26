@@ -1762,6 +1762,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::middleware('entitled:invoicing')->group(function () {
         Route::get('/invoices', [InvoiceController::class, 'index']);
         Route::get('/invoices/summary', [InvoiceController::class, 'summary']);
+        Route::get('/invoices/currency-breakdown', [InvoiceController::class, 'currencyBreakdown']);
         Route::get('/invoices/follow-up', [InvoiceController::class, 'followUp']);
         Route::get('/invoices/advance-quote', [InvoiceController::class, 'advanceQuote']);
         Route::post('/invoices', [InvoiceController::class, 'store']);

@@ -15,6 +15,7 @@ const api = {
   updateRunningExpense: vi.fn(),
   deleteRunningExpense: vi.fn(),
   rates: vi.fn(),
+  getInvoiceCurrencyBreakdown: vi.fn(),
 };
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
@@ -23,6 +24,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     // lib/dashboard-money reads today's rates through apiFetch.
     apiFetch: async (path: string, init?: RequestInit) => (path === "/api/dashboard/exchange-rates" ? api.rates() : actual.apiFetch(path, init)),
     getInvoiceSummary: (q?: unknown) => api.getInvoiceSummary(q),
+    getInvoiceCurrencyBreakdown: (c: string, y: number, m: number) => api.getInvoiceCurrencyBreakdown(c, y, m),
     getProfitSummary: (y: number, m: number) => api.getProfitSummary(y, m),
     listStaff: (q: unknown) => api.listStaff(q),
     getRunningExpenses: (y: number, m: number) => api.getRunningExpenses(y, m),
@@ -38,6 +40,7 @@ vi.mock("@/lib/academy-clock", async (importOriginal) => ({
 }));
 
 const egp = (minor: number) => formatMoney({ amount: minor, currency: "EGP" }, "ar");
+const whole = (minor: number, currency: string) => formatMoney({ amount: minor, currency }, "ar", { trimZeroDecimals: true });
 // The raw text: toHaveTextContent folds the non-breaking space Intl puts between figure and currency.
 const text = (el: HTMLElement) => el.textContent ?? "";
 
@@ -94,7 +97,11 @@ describe("FinancialStatisticsScreen (rebuilt 2026-12-08)", () => {
   it("works the month out once: collected − teachers − team − expenses", async () => {
     render(withAuth(owner, <FinancialStatisticsScreen />));
 
-    expect(text(await screen.findByTestId("stat-collected"))).toContain(egp(800000));
+    const card = await screen.findByTestId("currency-card-EGP");
+    expect(text(card)).toContain(whole(800000, "EGP"));
+    expect(text(card)).toContain(whole(1000000, "EGP"));
+    // All of it is already in the academy's currency: nothing to convert.
+    expect(screen.queryByTestId("currency-converted")).toBeNull();
     // 3,000 teachers + 1,500 team.
     expect(text(screen.getByTestId("stat-salaries"))).toContain(egp(450000));
     expect(text(screen.getByTestId("stat-expenses"))).toContain(egp(150000));
@@ -112,17 +119,93 @@ describe("FinancialStatisticsScreen (rebuilt 2026-12-08)", () => {
     expect(api.getRunningExpenses).toHaveBeenCalledWith(2026, 12);
   });
 
-  it("adds every currency up in the academy's own at today's rate", async () => {
+  it("leads with each currency's own total, the converted one a quieter card after them", async () => {
+    api.getInvoiceSummary.mockImplementation(async (q?: { period_month?: string }) =>
+      q?.period_month ? bills([bucket("EGP", 500000, 400000, 100000), bucket("USD", 12000, 10000, 2000), bucket("SAR", 7000, 0, 7000)]) : bills([]),
+    );
+    render(withAuth(owner, <FinancialStatisticsScreen />));
+
+    // 100 USD × 50 = 5,000 EGP is worth more than 4,000 EGP, and SAR has brought nothing in yet.
+    const cards = within(await screen.findByTestId("currency-cards")).getAllByRole("button");
+    expect(cards.map((c) => c.getAttribute("data-testid"))).toEqual(["currency-card-USD", "currency-card-EGP", "currency-card-SAR"]);
+    expect(text(cards[0]!)).toContain(whole(10000, "USD"));
+    expect(text(cards[0]!)).toContain(whole(12000, "USD"));
+    expect(text(cards[1]!)).toContain(whole(400000, "EGP"));
+    expect(text(screen.getByTestId("currency-converted"))).toContain(whole(900000, "EGP"));
+
+    // The month's account needs one currency: 9,000 − 3,000 − 1,500 − 1,500.
+    expect(text(screen.getByTestId("line-collected"))).toContain(egp(900000));
+    expect(text(screen.getByTestId("stat-net"))).toContain(egp(300000));
+    // The collection panel gives the real amounts, whatever they are worth.
+    expect(text(screen.getByTestId("line-billed"))).toContain(formatMoney({ amount: 12000, currency: "USD" }, "ar"));
+  });
+
+  it("still shows every currency when there is no exchange rate", async () => {
+    api.rates.mockResolvedValue({ home: "EGP", available: false, rates: [] });
     api.getInvoiceSummary.mockImplementation(async (q?: { period_month?: string }) =>
       q?.period_month ? bills([bucket("EGP", 500000, 500000, 0), bucket("USD", 10000, 10000, 0)]) : bills([]),
     );
     render(withAuth(owner, <FinancialStatisticsScreen />));
 
-    // 5,000 EGP + 100 USD × 50 = 10,000 EGP; the real amounts stay underneath.
-    expect(text(await screen.findByTestId("stat-collected"))).toContain(egp(1000000));
-    expect(text(screen.getByTestId("line-collected"))).toContain(formatMoney({ amount: 10000, currency: "USD" }, "ar"));
-    // 10,000 − 3,000 − 1,500 − 1,500.
-    expect(text(screen.getByTestId("stat-net"))).toContain(egp(400000));
+    expect(text(await screen.findByTestId("currency-card-USD"))).toContain(whole(10000, "USD"));
+    expect(text(screen.getByTestId("currency-card-EGP"))).toContain(whole(500000, "EGP"));
+    expect(text(screen.getByTestId("currency-converted"))).toContain("—");
+  });
+
+  it("opens a currency's own money: its bills, how they were paid, and what went out in it", async () => {
+    const user = userEvent.setup();
+    api.getInvoiceSummary.mockImplementation(async (q?: { period_month?: string }) =>
+      q?.period_month ? bills([bucket("EGP", 1000000, 800000, 200000), bucket("USD", 16000, 12000, 4000)]) : bills([]),
+    );
+    api.getInvoiceCurrencyBreakdown.mockResolvedValue({
+      currency: "USD",
+      paid: [
+        { id: "b1", payer_name: "أم سارة", children: ["سارة"], amount_minor: 7000, total_minor: 7000, paid_at: "2026-12-05T10:00:00+00:00", payment_method: "GATEWAY", has_proof: false },
+        { id: "b2", payer_name: "مازن", children: ["مازن"], amount_minor: 5000, total_minor: 9000, paid_at: null, payment_method: "BANK_TRANSFER", has_proof: true },
+      ],
+      owing: [{ id: "b2", payer_name: "مازن", children: ["مازن"], amount_minor: 4000, total_minor: 9000 }],
+    });
+    render(withAuth(owner, <FinancialStatisticsScreen />));
+    await user.click(await screen.findByTestId("currency-card-USD"));
+
+    expect(api.getInvoiceCurrencyBreakdown).toHaveBeenCalledWith("USD", 2026, 12);
+    const detail = within(await screen.findByRole("dialog"));
+    expect(text(detail.getByTestId("detail-collected"))).toContain(whole(12000, "USD"));
+    expect(text(detail.getByTestId("detail-collected"))).toContain(whole(600000, "EGP"));
+    expect(text(detail.getByTestId("detail-billed"))).toContain(whole(16000, "USD"));
+    expect(text(detail.getByTestId("detail-owing"))).toContain(whole(4000, "USD"));
+
+    const paid = await detail.findAllByTestId("detail-paid-bill");
+    expect(paid).toHaveLength(2);
+    expect(text(paid[0]!)).toContain("أم سارة");
+    expect(text(paid[0]!)).toContain("سارة · دفع إلكتروني");
+    expect(text(paid[0]!)).toContain(whole(7000, "USD"));
+    // Part of a bill: its own part, out of the whole; the student who is the payer is not named twice.
+    expect(text(paid[1]!)).toContain(whole(5000, "USD"));
+    expect(text(paid[1]!)).toContain(whole(9000, "USD"));
+    expect(text(paid[1]!).split("مازن")).toHaveLength(2);
+    expect(text(detail.getByTestId("detail-methods"))).toContain("تحويل بنكي");
+    expect(text(detail.getByTestId("detail-owing-bill"))).toContain(whole(4000, "USD"));
+    // Nobody is paid in dollars here; the pounds' own card carries the salaries and the expenses.
+    expect(detail.queryByTestId("detail-out")).toBeNull();
+
+    await user.click(detail.getByRole("button", { name: "إغلاق" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    api.getInvoiceCurrencyBreakdown.mockResolvedValue({ currency: "EGP", paid: [], owing: [] });
+    await user.click(screen.getByTestId("currency-card-EGP"));
+    const out = text(await screen.findByTestId("detail-out"));
+    expect(out).toContain(whole(300000, "EGP"));
+    expect(out).toContain(whole(150000, "EGP"));
+  });
+
+  it("says so when a currency's bills cannot be read, and keeps its figures", async () => {
+    const user = userEvent.setup();
+    api.getInvoiceCurrencyBreakdown.mockRejectedValue(new Error("down"));
+    render(withAuth(owner, <FinancialStatisticsScreen />));
+    await user.click(await screen.findByTestId("currency-card-EGP"));
+
+    expect(await screen.findByText(/تعذّر تحميل الفواتير/)).toBeInTheDocument();
+    expect(text(screen.getByTestId("detail-collected"))).toContain(whole(800000, "EGP"));
   });
 
   it("adds an expense and reads the month again", async () => {

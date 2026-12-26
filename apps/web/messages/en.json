@@ -113,8 +113,6 @@
       "money": {
         "title": "Financial statistics",
         "viewAll": "View all",
-        "collected": "Collected this month",
-        "collectedOf": "of {amount} billed this month",
         "salaries": "Teacher salaries this month",
         "net": "Net profit this month",
         "netNote": "Collected minus teacher and team salaries and expenses"
@@ -5653,9 +5651,42 @@
       "year": "Year",
       "month": "Month"
     },
+    "currencies": {
+      "title": "Collected on {month} bills",
+      "hint": "Each currency on its own. Press one for its details.",
+      "empty": "No bills in {month}.",
+      "ofBilled": "of {amount} billed this month",
+      "converted": "Total converted to {currency}",
+      "todayRate": "approximate, at today's rate",
+      "noRate": "no exchange rate right now",
+      "missing": "without {currencies}: no exchange rate",
+      "method": {
+        "GATEWAY": "Online payment",
+        "BANK_TRANSFER": "Bank transfer",
+        "CASH": "Cash",
+        "OTHER": "Another way",
+        "NONE": "Method not recorded"
+      },
+      "detail": {
+        "basis": "{month} bills in this currency, even when they were paid in another month.",
+        "collected": "Collected",
+        "billed": "Billed",
+        "owing": "Not collected yet",
+        "out": "Paid out in this currency",
+        "methods": "How it was paid",
+        "paidBills": "Paid bills",
+        "owingBills": "Unpaid bills",
+        "billCount": "{count, plural, one {# bill} other {# bills}}",
+        "partOf": "part of {amount}",
+        "leftOf": "left of {amount}",
+        "hasProof": "proof attached",
+        "noPaid": "Nothing has been paid in this currency yet.",
+        "loadFailed": "Could not load the bills. Close this and open it again.",
+        "allBills": "All bills",
+        "close": "Close"
+      }
+    },
     "cards": {
-      "collected": "Collected",
-      "collectedHint": "From {month}'s invoices",
       "salaries": "Salaries",
       "salariesHint": "Teachers and team",
       "expenses": "Expenses",

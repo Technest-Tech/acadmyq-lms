@@ -5474,6 +5474,36 @@ export function getInvoiceSummary(
   return apiFetch(`/api/invoices/summary${s ? `?${s}` : ""}`);
 }
 
+/** One bill behind a currency's figure: `amount_minor` is only its part of that figure. */
+export interface CurrencyBill {
+  id: string;
+  payer_name: string | null;
+  /** The students the bill is for. */
+  children: string[];
+  amount_minor: number;
+  total_minor: number;
+}
+
+export interface PaidCurrencyBill extends CurrencyBill {
+  /** Null on a bill only partly paid: it has no settling date yet. */
+  paid_at: string | null;
+  /** GATEWAY (online), CASH, BANK_TRANSFER, OTHER; null when nothing was recorded. */
+  payment_method: string | null;
+  has_proof: boolean;
+}
+
+/** The bills that make one currency's figures: `paid` adds up to collected_minor, `owing` to due_minor. */
+export interface CurrencyBreakdownPage {
+  currency: string;
+  paid: PaidCurrencyBill[];
+  owing: CurrencyBill[];
+}
+
+export function getInvoiceCurrencyBreakdown(currency: string, year: number, month: number): Promise<CurrencyBreakdownPage> {
+  const params = new URLSearchParams({ currency, period_year: String(year), period_month: String(month) });
+  return apiFetch(`/api/invoices/currency-breakdown?${params.toString()}`);
+}
+
 /**
  * Hand-made bills still unpaid a day after they were raised (GET /api/invoices/follow-up) — the
  * sidebar's red badge and the custom-bills tab's alert. `grace_hours` is the server's own rule.

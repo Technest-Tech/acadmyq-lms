@@ -251,12 +251,13 @@ describe("DashboardHome — the modern look for a Quran academy", () => {
     const moneyRow = await screen.findByTestId("money-row");
     expect(within(moneyRow).getByText(t.money.title)).toBeInTheDocument();
     const cards = () => within(moneyRow).getAllByTestId("kpi-card").map((c) => c.textContent ?? "");
-    expect(cards()).toHaveLength(4);
+    expect(cards()).toHaveLength(3);
     await vi.waitFor(() => {
-      const [collected, due, salaries, net] = cards();
-      // Collected on this month's bills, out of what they billed.
-      expect(collected).toContain(t.money.collected);
+      const [due, salaries, net] = cards();
+      // Collected on this month's bills, out of what they billed: a card per currency.
+      const collected = within(moneyRow).getByTestId("currency-card-EGP").textContent ?? "";
       expect(collected).toContain(egp(1_500_000));
+      expect(collected).toContain(egp(2_000_000));
       // Owed: every unpaid bill, whatever its month.
       expect(due).toContain(t.kpi.due);
       expect(due).toContain(egp(2_500_000));
@@ -312,7 +313,7 @@ describe("DashboardHome — the modern look for a Quran academy", () => {
 
     const moneyRow = await screen.findByTestId("money-row");
     await vi.waitFor(() => {
-      const [, , salaries, net] = within(moneyRow).getAllByTestId("kpi-card").map((c) => c.textContent ?? "");
+      const [, salaries, net] = within(moneyRow).getAllByTestId("kpi-card").map((c) => c.textContent ?? "");
       // The salaries card stays the teachers' (it opens the payroll page).
       expect(salaries).toContain(egp(400_000));
       // 15,000 collected − 4,000 teachers − 3,000 team − 1,000 expenses.

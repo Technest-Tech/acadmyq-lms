@@ -15,8 +15,10 @@ use App\Support\AuthContext;
 use App\Support\BrandShareImage;
 use App\Support\CentreBooks;
 use App\Support\DataTable;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -690,27 +692,8 @@ final class InvoiceController extends Controller
     {
         Gate::authorize('invoice.read');
 
-        $base = DB::table('invoices as inv')->whereRaw('not '.self::EMPTY_AUTO_SQL);
-
-        if ($request->filled('kind')) {
-            $base->where('kind', (string) $request->query('kind'));
-        }
-        if (isset(self::SOURCE_SQL[(string) $request->query('source', '')])) {
-            $base->whereRaw(self::SOURCE_SQL[(string) $request->query('source')]);
-        }
-        if ($request->filled('period_year')) {
-            $base->where('period_year', (int) $request->query('period_year'));
-        }
-        if ($request->filled('period_month')) {
-            $base->where('period_month', (int) $request->query('period_month'));
-        }
-
-        // A centre's bills all stay OPEN: for them the counts read what is paid on the bill, over the
-        // same bills the list shows (see index()).
+        $base = $this->summaryBills($request);
         $centre = CentreBooks::enabledFor((string) app(AuthContext::class)->academyId);
-        if ($centre) {
-            $base->where('status', '<>', 'VOID')->whereRaw('(total_minor > 0 or amount_paid_minor > 0)');
-        }
         $statusOf = $centre
             ? "case when total_minor > 0 and amount_paid_minor >= total_minor then 'PAID' when amount_paid_minor > 0 then 'PARTIALLY_PAID' else 'OPEN' end"
             : 'status';
@@ -767,6 +750,101 @@ final class InvoiceController extends Controller
         return response()->json([
             'counts' => $counts,
             'money' => $moneyRows->values(),
+        ]);
+    }
+
+    /**
+     * The bills a summary adds up, under the request's period / kind / source filters. The one base
+     * for {@see summary()} and {@see currencyBreakdown()}, so a card's figure and the bills listed
+     * behind it can never come from two different sets.
+     */
+    private function summaryBills(Request $request): Builder
+    {
+        $base = DB::table('invoices as inv')->whereRaw('not '.self::EMPTY_AUTO_SQL);
+
+        if ($request->filled('kind')) {
+            $base->where('kind', (string) $request->query('kind'));
+        }
+        if (isset(self::SOURCE_SQL[(string) $request->query('source', '')])) {
+            $base->whereRaw(self::SOURCE_SQL[(string) $request->query('source')]);
+        }
+        if ($request->filled('period_year')) {
+            $base->where('period_year', (int) $request->query('period_year'));
+        }
+        if ($request->filled('period_month')) {
+            $base->where('period_month', (int) $request->query('period_month'));
+        }
+
+        // A centre's bills all stay OPEN: for them the counts read what is paid on the bill, over the
+        // same bills the list shows (see index()).
+        if (CentreBooks::enabledFor((string) app(AuthContext::class)->academyId)) {
+            $base->where('status', '<>', 'VOID')->whereRaw('(total_minor > 0 or amount_paid_minor > 0)');
+        }
+
+        return $base;
+    }
+
+    // -------------------------------------------------------------------------
+    // GET /api/invoices/currency-breakdown
+    // -------------------------------------------------------------------------
+
+    /**
+     * The bills behind one currency's card on the financial statistics (Ahmed, 2026-12-26: "press
+     * it and see where this currency's money is"): the ones with money on them, and the ones still
+     * owing. `paid` adds up to the summary's `collected_minor` for the currency and `owing` to its
+     * `due_minor` (a bill paid past its total owes nothing); a part-paid bill is on both lists, each
+     * with its own part. Every bill is sent: a list cut short would no longer explain the figure.
+     */
+    public function currencyBreakdown(Request $request): JsonResponse
+    {
+        Gate::authorize('invoice.read');
+
+        $validated = $request->validate([
+            'currency' => ['required', 'string', 'size:3'],
+            'period_year' => ['nullable', 'integer'],
+            'period_month' => ['nullable', 'integer', 'between:1,12'],
+        ]);
+        $currency = strtoupper((string) $validated['currency']);
+
+        $rows = DB::table('invoices as inv')
+            ->leftJoin('guardians as g', 'g.id', '=', 'inv.guardian_id')
+            ->leftJoin('students as s', 's.id', '=', 'inv.student_id')
+            ->whereIn('inv.id', $this->summaryBills($request)->where('inv.currency', $currency)->select('inv.id'))
+            ->select([
+                'inv.id',
+                'inv.status',
+                'inv.total_minor',
+                'inv.amount_paid_minor',
+                'inv.paid_at',
+                'inv.payment_method',
+                DB::raw('(inv.payment_proof_path is not null) as has_proof'),
+                DB::raw('coalesce(g.full_name, s.full_name, inv.payer_name) as payer_name'),
+                DB::raw(self::CHILDREN_SQL.' as children'),
+            ])
+            ->orderByRaw('inv.paid_at desc nulls last')
+            ->orderByDesc('inv.total_minor')
+            ->orderBy('inv.id')
+            ->get();
+
+        $bill = fn (object $r, int $amount): array => [
+            'id' => (string) $r->id,
+            'payer_name' => $r->payer_name,
+            'children' => json_decode((string) $r->children, true) ?: [],
+            'amount_minor' => $amount,
+            'total_minor' => (int) $r->total_minor,
+        ];
+
+        return response()->json([
+            'currency' => $currency,
+            'paid' => $rows->filter(fn (object $r): bool => (int) $r->amount_paid_minor !== 0)
+                ->map(fn (object $r): array => $bill($r, (int) $r->amount_paid_minor) + [
+                    'paid_at' => $r->paid_at !== null ? Carbon::parse($r->paid_at)->toIso8601String() : null,
+                    'payment_method' => $r->payment_method,
+                    'has_proof' => (bool) $r->has_proof,
+                ])->values(),
+            'owing' => $rows->filter(fn (object $r): bool => $r->status !== 'VOID' && (int) $r->total_minor > (int) $r->amount_paid_minor)
+                ->map(fn (object $r): array => $bill($r, (int) $r->total_minor - (int) $r->amount_paid_minor))
+                ->sortByDesc('amount_minor')->values(),
         ]);
     }
 

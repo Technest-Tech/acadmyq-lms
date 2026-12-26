@@ -1,6 +1,6 @@
 "use client";
 
-import { BarChart3, Megaphone, Pencil, Plus, Receipt, Scale, Trash2, TrendingDown, TrendingUp, Users, Wallet } from "lucide-react";
+import { BarChart3, Megaphone, Pencil, Plus, Receipt, Scale, Trash2, TrendingDown, TrendingUp, Users } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -8,6 +8,7 @@ import { dayLabel, toMajorText, toMinor } from "@/components/accounting/accounti
 import { useAuth } from "@/components/auth-provider";
 import { apiErrorMessage } from "@/components/groups/group-form";
 import { fieldClass } from "@/components/groups/group-format";
+import { CurrencyCards } from "@/components/dashboard/currency-cards";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -47,7 +48,8 @@ import { cn } from "@/lib/utils";
 /**
  * The financial statistics page: one month of the academy's money, read top to bottom.
  *
- *   cards       collected · salaries · expenses · net profit
+ *   currencies  what the month's bills brought in, a small card per currency; press one for its bills
+ *   cards       salaries · expenses · net profit
  *   statement   what came in, what went out (teachers, team, expenses by category), what is left
  *   collection  the month's bills: invoiced, collected, still to come — and what students owe to date
  *   expenses    the lines typed by hand (an ad campaign, a tool, rent): add, correct, delete
@@ -55,9 +57,13 @@ import { cn } from "@/lib/utils";
  *
  * Rebuilt 2026-12-08 (Ahmed: "clearer, more organised, only what matters, and expenses I add
  * myself"). It used to be eight cards, a donut, per-currency cards three times over, a rates table
- * and a list of invoices, and its two "net profit" figures disagreed. Now every figure is ONE total
- * in the academy's currency (lib/dashboard-money, the same rule as the dashboards) with the real
- * amounts per currency underneath, and the month's net is worked out once.
+ * and a list of invoices, and its two "net profit" figures disagreed. The month's net is worked out
+ * once, in ONE currency (lib/dashboard-money, the same rule as the dashboards).
+ *
+ * What came in leads per currency, never as one converted total (Ahmed, 2026-12-26: the money really
+ * received comes first, the total in Egyptian pounds is only a guide). So the currency cards open the
+ * page, and the collection panel prints the real amounts with the converted total small beside them.
+ * The statement alone stays converted: a subtraction needs one currency.
  *
  * Team salaries are the current monthly salaries, as before: there is no salary history to read a
  * past month from, so the year chart leaves them out rather than paint them on every month.
@@ -150,6 +156,7 @@ function StatementLine({
   tone,
   locale,
   testId,
+  byCurrency = false,
 }: {
   label: string;
   hint?: string | null;
@@ -158,8 +165,26 @@ function StatementLine({
   tone: string;
   locale: string;
   testId?: string;
+  /** Lead with each currency's real amount; the converted total is only a small guide beside the label. */
+  byCurrency?: boolean;
 }) {
   const parts = partsText(total, locale);
+  if (byCurrency && parts !== null) {
+    return (
+      <div className="py-2.5" data-testid={testId}>
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="text-sm font-medium">{label}</p>
+          <p className="text-muted-foreground shrink-0 text-xs tabular-nums">≈ {figures(total, locale)[0]}</p>
+        </div>
+        {hint && <p className="text-muted-foreground text-xs break-words">{hint}</p>}
+        <p className={cn("mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-sm font-semibold tabular-nums", tone)}>
+          {total.parts.map((p) => (
+            <span key={p.currency}>{formatMoney({ amount: p.minor, currency: p.currency }, locale)}</span>
+          ))}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="flex items-start justify-between gap-3 py-2.5" data-testid={testId}>
       <div className="min-w-0">
@@ -638,29 +663,44 @@ export function FinancialStatisticsScreen() {
 
       {failed && <AlertBanner variant="error" message={t("loadFailed")} />}
 
-      {/* ── The four figures ──────────────────────────────────────────────── */}
+      {/* ── What came in, per currency; then what went out and what is left ── */}
       {loading ? (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {Array.from({ length: 4 }).map((_, i) => (
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
             <Skeleton key={i} className="h-[4.25rem]" />
           ))}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard tone="emerald" icon={Wallet} label={t("cards.collected")} values={figures(collected, locale)} hint={t("cards.collectedHint", { month: monthLabel })} testId="stat-collected" />
-          <StatCard tone="violet" icon={Users} label={t("cards.salaries")} values={figures(salaries, locale)} hint={t("cards.salariesHint")} testId="stat-salaries" />
-          {expensesOn && (
-            <StatCard tone="amber" icon={Megaphone} label={t("cards.expenses")} values={figures(spent, locale)} hint={t("cards.expensesHint", { count: monthRows.length })} testId="stat-expenses" />
-          )}
-          <StatCard
-            tone={netPositive ? "sky" : "rose"}
-            icon={netPositive ? TrendingUp : TrendingDown}
-            label={t("cards.net")}
-            values={[netText]}
-            hint={net === null ? t("cards.noRate") : margin === null ? undefined : net < 0 ? t("cards.netLoss") : t("cards.netHint", { margin })}
-            testId="stat-net"
+        <>
+          <CurrencyCards
+            money={summary?.money ?? []}
+            year={year}
+            month={month}
+            home={currency}
+            fx={fx}
+            locale={locale}
+            out={[
+              { key: "teachers", amounts: teacherAmounts },
+              { key: "team", amounts: teamAmounts },
+              { key: "expenses", amounts: expenseAmounts },
+            ]}
+            billsHref={accountingOn ? "/accounting" : "/invoices"}
           />
-        </div>
+          <div className={cn("grid grid-cols-1 gap-3", expensesOn ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
+            <StatCard tone="violet" icon={Users} label={t("cards.salaries")} values={figures(salaries, locale)} hint={t("cards.salariesHint")} testId="stat-salaries" />
+            {expensesOn && (
+              <StatCard tone="amber" icon={Megaphone} label={t("cards.expenses")} values={figures(spent, locale)} hint={t("cards.expensesHint", { count: monthRows.length })} testId="stat-expenses" />
+            )}
+            <StatCard
+              tone={netPositive ? "sky" : "rose"}
+              icon={netPositive ? TrendingUp : TrendingDown}
+              label={t("cards.net")}
+              values={[netText]}
+              hint={net === null ? t("cards.noRate") : margin === null ? undefined : net < 0 ? t("cards.netLoss") : t("cards.netHint", { margin })}
+              testId="stat-net"
+            />
+          </div>
+        </>
       )}
 
       {/* ── The month's account, and its collection ───────────────────────── */}
@@ -746,15 +786,16 @@ export function FinancialStatisticsScreen() {
                 </div>
               )}
               <div className="divide-y">
-                <StatementLine label={t("collection.billed")} total={billed} sign="+" tone="text-foreground" locale={locale} testId="line-billed" />
-                <StatementLine label={t("collection.collected")} total={collected} sign="+" tone="text-emerald-700 dark:text-emerald-300" locale={locale} />
-                <StatementLine label={t("collection.remaining")} total={remaining} sign="+" tone="text-amber-700 dark:text-amber-300" locale={locale} testId="line-remaining" />
+                <StatementLine label={t("collection.billed")} total={billed} byCurrency sign="+" tone="text-foreground" locale={locale} testId="line-billed" />
+                <StatementLine label={t("collection.collected")} total={collected} byCurrency sign="+" tone="text-emerald-700 dark:text-emerald-300" locale={locale} />
+                <StatementLine label={t("collection.remaining")} total={remaining} byCurrency sign="+" tone="text-amber-700 dark:text-amber-300" locale={locale} testId="line-remaining" />
               </div>
               <div className="bg-muted/50 mt-2 rounded-xl px-3.5">
                 <StatementLine
                   label={t("collection.dueAll")}
                   hint={t("collection.dueAllHint")}
                   total={dueAll}
+                  byCurrency
                   sign="+"
                   tone="text-amber-700 dark:text-amber-300"
                   locale={locale}
@@ -765,6 +806,7 @@ export function FinancialStatisticsScreen() {
                     label={t("collection.typedNames")}
                     hint={t("collection.typedNamesHint")}
                     total={typedDue}
+                    byCurrency
                     sign="+"
                     tone="text-muted-foreground"
                     locale={locale}
