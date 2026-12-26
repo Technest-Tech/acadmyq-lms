@@ -28,6 +28,7 @@ import {
   type LessonPackageSummary,
 } from "@/lib/api";
 import { formatNumber } from "@/lib/money";
+import { useCapability } from "@/lib/capabilities";
 import { cn } from "@/lib/utils";
 
 /**
@@ -72,6 +73,9 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
   const { can } = useAuth();
   const canManage = can("package.manage");
   const canSendInvoice = can("invoice.send_link");
+  const canMarkPaid = can("invoice.mark_paid");
+  // Kept by receipts: a family pays into its account, which already takes everything at once.
+  const accounting = useCapability("accounting");
   const timezone = useMemo(
     () => academyTimeZone(),
     [],
@@ -128,7 +132,7 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
     if (variant === "success") setTimeout(() => setAlert(null), 4500);
   }
 
-  const { actionProps, openNew, openDetail, openPrepay, modals } = usePackageActions({
+  const { actionProps, openNew, openDetail, openPrepay, openFamilyPaid, openUndoPaid, modals } = usePackageActions({
     onChanged: refresh,
     onAlert: showAlert,
     studentsWithHistory,
@@ -395,7 +399,7 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
             hand). Due's Paid tab stays a compact table from laptop width up, cards below it. */}
         {duePaid && visible.length > 0 ? (
           <>
-            <PaidTable rows={visible} timezone={timezone} onOpenDetail={openDetail} />
+            <PaidTable rows={visible} timezone={timezone} onOpenDetail={openDetail} onUndo={canMarkPaid ? openUndoPaid : undefined} />
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:hidden">
               {visible.map((row) => (
                 <PaidPackageCard
@@ -403,6 +407,7 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
                   row={row}
                   timezone={timezone}
                   onOpenDetail={() => openDetail(row)}
+                  onUndo={canMarkPaid ? () => openUndoPaid(row) : undefined}
                 />
               ))}
             </div>
@@ -418,6 +423,7 @@ export function PackagesManager({ view = "open" }: { view?: PackagesView }) {
                 actionProps={actionProps}
                 onMessageOpened={() => showAlert("success", t("alerts.paymentReady"))}
                 onPrepay={can("package.manage") && can("invoice.mark_paid") ? openPrepay : undefined}
+                onFamilyPaid={canMarkPaid && !accounting ? openFamilyPaid : undefined}
               />
             ))}
           </FamilyColumns>

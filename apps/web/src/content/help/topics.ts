@@ -281,6 +281,7 @@ export const HELP_TOPICS: readonly HelpTopicDef[] = [
     tasks: [
       { id: "read" },
       { id: "pay", anyOf: ["invoice.mark_paid"] },
+      { id: "undo", anyOf: ["invoice.mark_paid"], withoutCapability: "accounting" },
       { id: "send", anyOf: ["invoice.send_link"] },
       { id: "custom", anyOf: ["invoice.create"] },
       { id: "close", anyOf: ["invoice.close"], withoutCapability: "centre" },
@@ -299,6 +300,7 @@ export const HELP_TOPICS: readonly HelpTopicDef[] = [
       { id: "pages" },
       { id: "open", anyOf: ["package.manage"] },
       { id: "pay", anyOf: ["invoice.mark_paid"] },
+      { id: "family", anyOf: ["invoice.mark_paid"], withoutCapability: "accounting" },
       { id: "renew", anyOf: ["package.manage"] },
     ],
   },

@@ -2,6 +2,7 @@
 
 import {
   AlertTriangle,
+  BadgeCheck,
   BellRing,
   CalendarCheck,
   Check,
@@ -234,6 +235,7 @@ export function FamilyDueGroup({
   actionProps,
   onMessageOpened,
   onPrepay,
+  onFamilyPaid,
 }: {
   family: DueFamily;
   timezone: string;
@@ -242,6 +244,8 @@ export function FamilyDueGroup({
   onMessageOpened: () => void;
   /** Pay coming packages ahead for these children's running blocks (one payment). */
   onPrepay?: (rows: LessonPackageRow[]) => void;
+  /** One transfer paid for all of these children's packages. */
+  onFamilyPaid?: (family: DueFamily) => void;
 }) {
   const t = useTranslations("packages");
   const locale = useLocale();
@@ -250,6 +254,7 @@ export function FamilyDueGroup({
   const { prepayable, payable, familyLink, busy, copied, error, sendMessage, copyLink } = useFamilyPayLink(family, onMessageOpened);
   const showFamilyLink = canSendInvoice && familyLink;
   const showPrepay = onPrepay !== undefined && prepayable.length > 0;
+  const showPaid = onFamilyPaid !== undefined && payable.length > 1;
 
   return (
     <FamilyCard
@@ -269,8 +274,19 @@ export function FamilyDueGroup({
         </p>
       }
       tools={
-        showFamilyLink || showPrepay ? (
+        showFamilyLink || showPrepay || showPaid ? (
           <>
+            {showPaid && (
+              <button
+                type="button"
+                onClick={() => onFamilyPaid(family)}
+                className={cn(actionClass(), "min-w-full border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700")}
+                data-testid="due-family-paid"
+              >
+                <BadgeCheck className="size-3.5 shrink-0" aria-hidden />
+                <span className="truncate">{t("familyPaid.button", { count: payable.length, n: formatNumber(payable.length, locale) })}</span>
+              </button>
+            )}
             {showFamilyLink && (
               <>
                 <button
@@ -281,7 +297,7 @@ export function FamilyDueGroup({
                   data-testid="due-family-send"
                 >
                   {busy ? <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden /> : <Link2 className="size-3.5 shrink-0" aria-hidden />}
-                  <span className="truncate">{t("family.sendFamilyLink", { count: payable.length })}</span>
+                  <span className="truncate">{showPrepay ? t("family.linkShort") : t("family.sendFamilyLink", { count: payable.length })}</span>
                 </button>
                 <button
                   type="button"
@@ -307,7 +323,7 @@ export function FamilyDueGroup({
               >
                 <CalendarCheck className="size-3.5 shrink-0" aria-hidden />
                 <span className="truncate">
-                  {prepayable.length > 1 ? t("prepay.familyButton", { count: prepayable.length }) : t("prepay.oneButton")}
+                  {prepayable.length > 1 && !showFamilyLink ? t("prepay.familyButton", { count: prepayable.length }) : t("prepay.oneButton")}
                 </span>
               </button>
             )}
@@ -433,7 +449,17 @@ function DueRow({
         <span className="min-w-0 truncate">
           <PackageShape row={row} />
         </span>
-        <span className="ms-auto shrink-0">
+        <span className="ms-auto flex shrink-0 items-center gap-1">
+          {/* Part of it is in already: the figure above is only what is left. */}
+          {owes && row.invoice_paid_minor > 0 && (
+            <span
+              className="rounded bg-emerald-500/12 px-1.5 py-px text-[10px] font-semibold text-emerald-700 tabular-nums dark:text-emerald-300"
+              title={t("family.partPaidOf", { total: formatMoney({ amount: row.invoice_total_minor, currency: row.currency }, locale) })}
+              data-testid="due-package-part-paid"
+            >
+              {t("family.partPaid", { amount: formatMoney({ amount: row.invoice_paid_minor, currency: row.currency }, locale) })}
+            </span>
+          )}
           <WaitingChip createdAt={row.created_at} />
         </span>
       </div>

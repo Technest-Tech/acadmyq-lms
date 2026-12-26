@@ -8,7 +8,10 @@ use App\Enums\SessionStatus;
 use App\Http\Controllers\Accounting\SettlementController;
 use App\Http\Controllers\Scheduling\Concerns\InteractsWithScheduling;
 use App\Services\AttendanceService;
+use App\Services\BillPayments;
+use App\Services\Ledger;
 use App\Services\LessonPackages;
+use App\Services\PackageBillTwins;
 use App\Services\PackageLessonCounting;
 use App\Services\PackageLessonLog;
 use App\Services\PackageLessonMove;
@@ -265,6 +268,11 @@ final class LessonPackageController extends Controller
      * student's or the parent's name, or raised on the chosen parent ({@see
      * LessonPackages::firstPackageMatches}). The form preselects the first; the package opens on it
      * and marks it paid. None found: the package raises its own bill, marked paid.
+     *
+     * With `student_id` (a student on file) it answers the "open a package" form instead: that
+     * student's, their family's and their typed-name hand-made bills of the last
+     * {@see PackageBillTwins::OPEN_DAYS} days, so the desk is asked whether one of them is this
+     * package's money before a second bill is raised for it.
      */
     public function paidBills(Request $request, LessonPackages $packages): JsonResponse
     {
@@ -275,9 +283,10 @@ final class LessonPackageController extends Controller
             'name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'parent_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'currency' => ['sometimes', 'nullable', 'string', 'size:3'],
+            'student_id' => ['sometimes', 'nullable', 'uuid'],
         ]);
 
-        $rows = $packages->firstPackageMatches(
+        $rows = ($data['student_id'] ?? null) !== null ? app(PackageBillTwins::class)->beforeOpening((string) $data['student_id']) : $packages->firstPackageMatches(
             (string) app(AuthContext::class)->academyId,
             $data['guardian_id'] ?? null,
             [(string) ($data['name'] ?? ''), (string) ($data['parent_name'] ?? '')],
@@ -537,6 +546,8 @@ final class LessonPackageController extends Controller
             'course' => ['sometimes', 'nullable', 'string', 'max:80'],
             // Sold in lessons of this length (a centre): display only, the block still runs on minutes.
             'lesson_minutes' => ['sometimes', 'nullable', 'integer', 'min:5', 'max:600'],
+            // The hand-made bill the desk says is this package's money: the package opens on it.
+            'link_invoice_id' => ['sometimes', 'nullable', 'uuid'],
         ]);
 
         $ctx = app(AuthContext::class);
@@ -557,6 +568,7 @@ final class LessonPackageController extends Controller
             'expires_on' => $validated['expires_on'] ?? null,
             'carry_over' => (bool) ($validated['carry_over'] ?? false),
             'auto_renew' => (bool) ($validated['auto_renew'] ?? true),
+            'link_invoice_id' => $validated['link_invoice_id'] ?? null,
         ], $ctx->userId, $ctx->role));
 
         return response()->json([
@@ -1205,6 +1217,7 @@ final class LessonPackageController extends Controller
                 'i.paid_at as invoice_paid_at',
                 'i.payment_method', 'i.payment_reason', 'i.payment_reference', 'i.payment_proof_path',
                 'p.prepayment_id',
+                DB::raw(Ledger::enabledFor((string) app(AuthContext::class)->academyId) ? 'false as can_undo_payment' : BillPayments::undoableSql('i').' as can_undo_payment'),
                 // Blocks the family paid ahead and not used yet (PackagePrepayments), and the newest
                 // such prepayment — the one a "take back" acts on.
                 DB::raw('(select coalesce(sum(pp.blocks_total - pp.blocks_used), 0) from package_prepayments pp
@@ -1794,6 +1807,8 @@ final class LessonPackageController extends Controller
             'payment_proof_url' => $row->payment_proof_path !== null
                 ? "/api/invoices/{$row->invoice_id}/payment-proof"
                 : null,
+            // The desk recorded this payment by hand and may take it back ({@see BillPayments::undo()}).
+            'can_undo_payment' => (bool) ($row->can_undo_payment ?? false),
             // Receipts that paid this bill — accounting academies only; empty elsewhere.
             'receipts' => $row->invoice_id !== null ? ($receipts[(string) $row->invoice_id] ?? []) : [],
             'overdraft_billed' => $row->overdraft_invoice_id !== null,

@@ -117,3 +117,31 @@ describe("InvoiceRowActions — delete a custom bill", () => {
     expect(screen.queryByRole("menuitem", { name: t.deleteInvoice })).not.toBeInTheDocument();
   });
 });
+
+describe("InvoiceRowActions — pay and undo", () => {
+  it("puts recording the payment on the row of a bill still owed", async () => {
+    renderActions(row(), ["invoice.read", "invoice.mark_paid"]);
+    await userEvent.click(screen.getByTestId("invoice-pay-inv-1"));
+    expect(await screen.findByTestId("mark-paid-amount")).toBeInTheDocument();
+  });
+
+  it("offers no payment to someone who cannot record one, or on a paid bill", () => {
+    renderActions(row(), ["invoice.read"]);
+    expect(screen.queryByTestId("invoice-pay-inv-1")).toBeNull();
+    renderActions(row({ id: "inv-2", status: "PAID", amount_paid_minor: 5000 }), ["invoice.read", "invoice.mark_paid"]);
+    expect(screen.queryByTestId("invoice-pay-inv-2")).toBeNull();
+  });
+
+  it("takes a payment back only where the server allows it", async () => {
+    renderActions(row({ status: "PAID", amount_paid_minor: 5000, can_undo_payment: true }), ["invoice.read", "invoice.mark_paid"]);
+    await openMenu();
+    await userEvent.click(screen.getByRole("menuitem", { name: t.undo.action }));
+    expect(await screen.findByTestId("undo-payment")).toBeInTheDocument();
+  });
+
+  it("hides taking back a payment made by card or receipt", async () => {
+    renderActions(row({ status: "PAID", amount_paid_minor: 5000, can_undo_payment: false }), ["invoice.read", "invoice.mark_paid"]);
+    await openMenu();
+    expect(screen.queryByRole("menuitem", { name: t.undo.action })).toBeNull();
+  });
+});

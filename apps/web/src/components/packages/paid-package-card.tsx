@@ -1,6 +1,6 @@
 "use client";
 
-import { BadgeCheck, BookOpenCheck, ExternalLink, FileImage, Receipt } from "lucide-react";
+import { BadgeCheck, BookOpenCheck, ExternalLink, FileImage, Receipt, Undo2 } from "lucide-react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -72,10 +72,13 @@ export function PaidPackageCard({
   row,
   timezone,
   onOpenDetail,
+  onUndo,
 }: {
   row: LessonPackageRow;
   timezone: string;
   onOpenDetail: () => void;
+  /** Take back a payment recorded by mistake. */
+  onUndo?: () => void;
 }) {
   const t = useTranslations("packages");
   const locale = useLocale();
@@ -190,6 +193,12 @@ export function PaidPackageCard({
           <BookOpenCheck className="size-3.5" aria-hidden />
           {t("actions.viewLessons")}
         </Button>
+        {onUndo && row.can_undo_payment && (
+          <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive gap-1.5" onClick={onUndo} data-testid="paid-undo">
+            <Undo2 className="size-3.5" aria-hidden />
+            {t("actions.undoPayment")}
+          </Button>
+        )}
       </div>
     </article>
   );

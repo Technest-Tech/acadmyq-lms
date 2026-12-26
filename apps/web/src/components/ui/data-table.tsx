@@ -133,6 +133,15 @@ export interface DataTableProps<T> {
    * plain value so a user's own edits to the selects are never fought by a re-render.
    */
   filterPreset?: { values: Record<string, string>; token: number };
+  /**
+   * For a screen that narrows the list itself, inside its `fetcher` (a stat card that is a view of
+   * the list, a month): name what it is showing now. A new name goes back to page 1 and to
+   * `defaultSort`, in the same render, so the list is asked for once. The search and the table's own
+   * filters stay as they are.
+   */
+  viewKey?: string;
+  /** The controls for that view ({@link RailSelect}), ahead of the table's own filters. */
+  railFilters?: React.ReactNode;
   /** Number the rows — the running index within the current page, ERP-style. */
   showIndex?: boolean;
   /**
@@ -140,6 +149,54 @@ export interface DataTableProps<T> {
    * stay pinned; pass `undefined` to let the table grow and scroll with the page instead.
    */
   maxBodyHeight?: string;
+}
+
+/** One select on the table's control rail: lit while it narrows the list. */
+export function RailSelect({
+  label,
+  value,
+  onChange,
+  options,
+  active,
+  testId,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: ReadonlyArray<{ value: string; label: string }>;
+  active: boolean;
+  testId?: string;
+}) {
+  return (
+    <div className="relative min-w-0">
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={cn(
+          "h-9 w-full cursor-pointer appearance-none truncate rounded-lg border pe-8 ps-3 text-sm font-medium shadow-sm outline-none transition-all sm:w-auto",
+          "focus:ring-2 focus:ring-primary/20 focus:outline-none",
+          active
+            ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
+            : "border-input bg-card text-foreground hover:bg-muted/60 focus:border-primary",
+        )}
+        data-testid={testId}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      <ChevronDown
+        className={cn(
+          "pointer-events-none absolute end-2.5 top-1/2 size-3.5 -translate-y-1/2 transition-colors",
+          active ? "text-primary" : "text-muted-foreground",
+        )}
+        aria-hidden
+      />
+    </div>
+  );
 }
 
 const inputClass =
@@ -167,6 +224,8 @@ export function DataTable<T>({
   testId = "data-table",
   refreshToken = 0,
   filterPreset,
+  viewKey,
+  railFilters,
   showIndex = false,
   maxBodyHeight = "min(68vh, 44rem)",
 }: DataTableProps<T>) {
@@ -210,9 +269,20 @@ export function DataTable<T>({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presetToken]);
 
+  // Adjusted while rendering, not in an effect: the list is then fetched once, already on page 1.
+  const [seenView, setSeenView] = useState(viewKey);
+  if (viewKey !== seenView) {
+    setSeenView(viewKey);
+    setPage(1);
+    setSort(defaultSort ?? "");
+  }
+
   const filterKey = JSON.stringify(filterValues);
+  const lastRequest = useRef(0);
 
   const load = useCallback(async () => {
+    // Two quick clicks are two requests: only the last one asked for may fill the table.
+    const request = ++lastRequest.current;
     setLoading(true);
     setError(null);
     try {
@@ -223,11 +293,11 @@ export function DataTable<T>({
         pageSize: size,
         filter: filterValues,
       });
-      setData(result);
+      if (request === lastRequest.current) setData(result);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : String(err));
+      if (request === lastRequest.current) setError(err instanceof ApiError ? err.message : String(err));
     } finally {
-      setLoading(false);
+      if (request === lastRequest.current) setLoading(false);
     }
     // filterKey stands in for filterValues; eslint-safe and stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -356,7 +426,7 @@ export function DataTable<T>({
             </div>
           )}
 
-          {filters.some((f) => !f.hidden) && (
+          {(railFilters || filters.some((f) => !f.hidden)) && (
             // On a phone the selects share an even two-up grid instead of a ragged wrap where
             // every row is a different width.
             <div className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
@@ -364,40 +434,18 @@ export function DataTable<T>({
                 className="text-muted-foreground/70 hidden size-3.5 shrink-0 sm:block"
                 aria-hidden
               />
-              {filters.filter((f) => !f.hidden).map((f) => {
-                const isActive = !!filterValues[f.key];
-                return (
-                  <div key={f.key} className="relative min-w-0">
-                    <select
-                      aria-label={f.label}
-                      value={filterValues[f.key] ?? ""}
-                      onChange={(e) => setFilter(f.key, e.target.value)}
-                      className={cn(
-                        "h-9 w-full cursor-pointer appearance-none truncate rounded-lg border pe-8 ps-3 text-sm font-medium shadow-sm outline-none transition-all sm:w-auto",
-                        "focus:ring-2 focus:ring-primary/20 focus:outline-none",
-                        isActive
-                          ? "border-primary/40 bg-primary/10 text-primary hover:bg-primary/15"
-                          : "border-input bg-card text-foreground hover:bg-muted/60 focus:border-primary",
-                      )}
-                      data-testid={`dt-filter-${f.key}`}
-                    >
-                      <option value="">{f.label}</option>
-                      {f.options.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown
-                      className={cn(
-                        "pointer-events-none absolute end-2.5 top-1/2 size-3.5 -translate-y-1/2 transition-colors",
-                        isActive ? "text-primary" : "text-muted-foreground",
-                      )}
-                      aria-hidden
-                    />
-                  </div>
-                );
-              })}
+              {railFilters}
+              {filters.filter((f) => !f.hidden).map((f) => (
+                <RailSelect
+                  key={f.key}
+                  label={f.label}
+                  value={filterValues[f.key] ?? ""}
+                  onChange={(value) => setFilter(f.key, value)}
+                  options={[{ value: "", label: f.label }, ...f.options]}
+                  active={!!filterValues[f.key]}
+                  testId={`dt-filter-${f.key}`}
+                />
+              ))}
             </div>
           )}
 
@@ -653,7 +701,7 @@ export function DataTable<T>({
           {/* Table for >= sm. The BODY scrolls (not the page) so the header stays readable at
               row 40 — and so a wide row can scroll sideways without dragging the panel with it. */}
           <div
-            className="relative hidden rounded-xl border sm:block"
+            className="bg-card relative hidden rounded-xl border sm:block"
             data-testid="dt-table-wrap"
           >
             {/* A refetch keeps the current rows on screen and dims them: the layout never

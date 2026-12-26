@@ -5434,6 +5434,8 @@ export interface InvoiceMoneyBucket {
   due_minor: number;
   /** The part of `due_minor` on bills under a typed name, tied to no student or family on file. */
   due_unregistered_minor?: number;
+  /** The part of `due_minor` that is late: a passed month's lesson bill, or a hand-made one past its date. */
+  late_minor?: number;
 }
 
 /** Aggregate counters behind the invoices dashboard cards (GET /api/invoices/summary). */
@@ -5448,6 +5450,8 @@ export interface InvoiceSummary {
     owing: number;
     /** Of `owing`, the bills under a typed name, tied to no student or family on file. */
     owing_unregistered?: number;
+    /** Of `owing`, the late ones (the bills behind `late_minor`). */
+    late?: number;
   };
   money: InvoiceMoneyBucket[];
 }
@@ -5476,6 +5480,11 @@ export function getInvoiceSummary(
  */
 export function getInvoiceFollowUp(): Promise<{ count: number; grace_hours: number }> {
   return apiFetch("/api/invoices/follow-up");
+}
+
+/** The late bills of each list on the invoices page: the number on its tab. */
+export async function getLateBillCounts(): Promise<{ hand: number; lessons: number }> {
+  return (await apiFetch<{ late: { hand: number; lessons: number } }>("/api/invoices/follow-up?late=1")).late;
 }
 
 /** Close every OPEN invoice for the caller's academy in the given period. */
@@ -5553,6 +5562,92 @@ export function listPaidBills(q: {
   if (q.currency) params.set("currency", q.currency);
   const s = params.toString();
   return apiFetch(`/api/packages/paid-bills${s ? `?${s}` : ""}`);
+}
+
+/**
+ * For a student already on file: their, their family's and their typed-name hand-made bills of the
+ * last weeks, asked about before a package raises a second bill for the same money.
+ */
+export function listStudentHandBills(studentId: string): Promise<{ bills: PaidBill[] }> {
+  return apiFetch(`/api/packages/paid-bills?student_id=${encodeURIComponent(studentId)}`);
+}
+
+/** Two bills that may hold the same money: a package's own, and one typed by hand (App\Services\PackageBillTwins). */
+export interface BillTwin {
+  /** The bill that was asked about. */
+  invoice_id: string;
+  asked_on: "PACKAGE" | "HAND_MADE";
+  package: { id: string; no: number; label: string; student_name: string; invoice_id: string; total_minor: number; amount_paid_minor: number };
+  hand_made: { id: string; description: string | null; total_minor: number; amount_paid_minor: number; raised_on: string };
+  currency: string;
+  /** The OTHER bill is paid for exactly this amount: recording again needs a second thought. */
+  already_paid: boolean;
+  /** The hand-made bill can take the place of the package's own. */
+  can_link: boolean;
+}
+
+export function listBillTwins(invoiceIds: string[]): Promise<{ twins: BillTwin[] }> {
+  const params = new URLSearchParams();
+  for (const id of invoiceIds) params.append("invoice_ids[]", id);
+  return apiFetch(`/api/packages/bill-twins?${params.toString()}`);
+}
+
+/** The hand-made bill IS this package's money: it becomes the package's bill, and the package's own is voided. */
+export function linkPackageBill(packageId: string, invoiceId: string): Promise<{ ok: true; invoice_id: string; paid: boolean }> {
+  return apiFetch(`/api/packages/${packageId}/link-bill`, { method: "POST", body: JSON.stringify({ invoice_id: invoiceId }) });
+}
+
+export type HandPaymentMethod = "CASH" | "BANK_TRANSFER" | "OTHER";
+
+/** How money recorded by hand came in; the same fields on one bill and on a whole family's. */
+export interface HandPayment {
+  method: HandPaymentMethod;
+  reference?: string;
+  note?: string;
+  proof?: File | null;
+}
+
+function paymentForm(payment: HandPayment): FormData {
+  const form = new FormData();
+  form.set("payment_method", payment.method);
+  if (payment.reference?.trim()) form.set("payment_reference", payment.reference.trim());
+  if (payment.note?.trim()) form.set("payment_reason", payment.note.trim());
+  if (payment.proof) form.set("payment_proof", payment.proof);
+  return form;
+}
+
+/**
+ * Record money on a bill. `receivedMinor` is what came in now and adds to what is already on it;
+ * left out, the bill is paid in full. `seenPaidMinor` = what the screen showed as already paid, so a
+ * payment recorded meanwhile is never counted twice.
+ */
+export function recordBillPayment(
+  invoiceId: string,
+  payment: HandPayment,
+  amounts: { receivedMinor?: number; seenPaidMinor?: number } = {},
+): Promise<{ ok: boolean; status: string; amount_paid_minor: number }> {
+  const form = paymentForm(payment);
+  if (amounts.receivedMinor !== undefined) form.set("received_minor", String(amounts.receivedMinor));
+  if (amounts.seenPaidMinor !== undefined) form.set("seen_paid_minor", String(amounts.seenPaidMinor));
+  return apiFetch(`/api/invoices/${invoiceId}/mark-paid`, { method: "POST", body: form });
+}
+
+/** One transfer for a family's packages: each package's own bill is paid in full. */
+export function payPackagesTogether(
+  bills: { invoice_id: string; due_minor: number }[],
+  payment: HandPayment,
+): Promise<{ ok: true; count: number; amounts: { currency: string; amount_minor: number }[] }> {
+  const form = paymentForm(payment);
+  bills.forEach((b, i) => {
+    form.set(`bills[${i}][invoice_id]`, b.invoice_id);
+    form.set(`bills[${i}][due_minor]`, String(b.due_minor));
+  });
+  return apiFetch("/api/packages/pay-together", { method: "POST", body: form });
+}
+
+/** Take back a payment recorded by mistake: the bill owes its whole total again. */
+export function undoBillPayment(invoiceId: string, reason: string): Promise<{ ok: true; status: string; undone_minor: number }> {
+  return apiFetch(`/api/invoices/${invoiceId}/undo-payment`, { method: "POST", body: JSON.stringify({ reason }) });
 }
 
 /** Set (or clear, with null) a hand-made bill's pay-by date. */
@@ -10317,6 +10412,8 @@ export interface LessonPackageRow {
   payment_reason: string | null;
   payment_reference: string | null;
   payment_proof_url: string | null;
+  /** The desk recorded this payment by hand and may take it back. */
+  can_undo_payment?: boolean;
   /** Receipts that paid this bill (accounting academies), newest first; empty elsewhere. */
   receipts?: PackageReceipt[];
   overdraft_billed: boolean;
@@ -10799,6 +10896,8 @@ export function openLessonPackage(input: {
   teacher_id?: string | null;
   /** A centre sells it in lessons of this length. */
   lesson_minutes?: number;
+  /** A hand-made bill that is this package's money: the package opens on it instead of raising another. */
+  link_invoice_id?: string;
 }): Promise<{
   id: string;
   invoice_id: string | null;

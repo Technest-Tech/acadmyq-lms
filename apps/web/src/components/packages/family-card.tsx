@@ -110,7 +110,7 @@ export function FamilyCard({
 
       <ul className="divide-border/60 divide-y">{children}</ul>
 
-      {tools && <footer className="bg-muted/25 flex items-stretch gap-1.5 border-t py-1.5 ps-3.5 pe-2.5">{tools}</footer>}
+      {tools && <footer className="bg-muted/25 flex flex-wrap items-stretch gap-1.5 border-t py-1.5 ps-3.5 pe-2.5">{tools}</footer>}
     </article>
   );
 }

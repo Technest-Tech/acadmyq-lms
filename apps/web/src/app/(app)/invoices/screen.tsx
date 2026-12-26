@@ -1,20 +1,12 @@
 "use client";
 
-import { academyTimeZone } from "@/lib/academy-clock";
-import {
-  AlertTriangle,
-  CircleCheck,
-  ListChecks,
-  Lock,
-  Plus,
-  Receipt,
-  Sparkles,
-} from "lucide-react";
+import { AlertTriangle, ListChecks, Lock, Plus, Sparkles } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
-import { useCapability } from "@/lib/capabilities";
-import { Octagram } from "@/components/ornaments";
+import { BillStateBadge, billState } from "@/components/invoices/bill-state";
+import { BillStats, type BillView } from "@/components/invoices/bill-stats";
 import { ClosePeriodModal } from "@/components/invoices/close-period-modal";
 import { DueDateChip } from "@/components/invoices/due-date";
 import { InvoiceDetailModal } from "@/components/invoices/invoice-detail-modal";
@@ -22,25 +14,23 @@ import { InvoiceRowActions } from "@/components/invoices/invoice-row-actions";
 import { QuickBillModal } from "@/components/invoices/quick-bill-modal";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { PageHero } from "@/components/ui/page-hero";
-import {
-  DataTable,
-  type ColumnDef,
-  type FilterDef,
-} from "@/components/ui/data-table";
+import { DataTable, RailSelect, type ColumnDef, type FilterDef } from "@/components/ui/data-table";
+import { academyTimeZone, academyToday } from "@/lib/academy-clock";
 import {
   apiFetch,
-  getInvoiceFollowUp,
   getInvoiceSummary,
+  getLateBillCounts,
   toQueryString,
   type BillPayMessage,
   type DataTableQuery,
   type InvoiceSummary,
   type ListResult,
 } from "@/lib/api";
-import { type ExcelColumn } from "@/lib/export-excel";
 import { avatarTone, initials } from "@/lib/avatar";
-import { formatMoney, formatNumber } from "@/lib/money";
+import { useCapability } from "@/lib/capabilities";
+import { type ExcelColumn } from "@/lib/export-excel";
+import { formatMoney } from "@/lib/money";
+import { numeralLocale } from "@/lib/numerals";
 import { cn } from "@/lib/utils";
 
 // ── Invoice list row shape (mirrors the API response) ──────────────────────────
@@ -66,6 +56,8 @@ export interface InvoiceRow {
   needs_follow_up: boolean;
   /** A custom bill nothing is paid on and nothing stands behind — it can be deleted. */
   can_delete?: boolean;
+  /** The desk recorded its payment by hand and may take it back. */
+  can_undo_payment?: boolean;
   /** The academy-local day a hand-made bill is to be paid by, if one was set. */
   due_on?: string | null;
   /** What the bill is for: its first line's description, and how many lines it has. */
@@ -75,382 +67,62 @@ export interface InvoiceRow {
   pay_message?: BillPayMessage | null;
 }
 
-// ── Status badge ───────────────────────────────────────────────────────────────
-
-const STATUS_STYLES: Record<InvoiceRow["status"], string> = {
-  OPEN: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
-  CLOSED:
-    "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
-  PAID: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
-  PARTIALLY_PAID:
-    "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300",
-  VOID: "bg-muted text-muted-foreground",
-};
-
-const STATUS_DOT: Record<InvoiceRow["status"], string> = {
-  OPEN: "bg-blue-500",
-  CLOSED: "bg-amber-500",
-  PAID: "bg-emerald-500",
-  PARTIALLY_PAID: "bg-orange-500",
-  VOID: "bg-muted-foreground/50",
-};
-
-function InvoiceStatusBadge({ status }: { status: InvoiceRow["status"] }) {
-  const t = useTranslations("invoices");
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLES[status]}`}
-    >
-      <span
-        className={`size-1.5 rounded-full ${STATUS_DOT[status]}`}
-        aria-hidden
-      />
-      {t(`status.${status}`)}
-    </span>
-  );
-}
-
-// ── Period filter helpers ──────────────────────────────────────────────────────
-
-const MONTHS = Array.from({ length: 12 }, (_, i) => i + 1);
-const YEARS = Array.from({ length: 6 }, (_, i) => new Date().getFullYear() - i);
-
-// ── Summary strip ─────────────────────────────────────────────────────────────
-
-/** One "label value" pair inside the strip. */
-function Stat({ label, value, tone }: { label: string; value: string; tone?: string }) {
-  return (
-    <span className="inline-flex items-baseline gap-1.5">
-      <span className="text-muted-foreground text-xs">{label}</span>
-      <span className={cn("text-sm font-semibold tabular-nums", tone)}>{value}</span>
-    </span>
-  );
-}
-
-const Divider = () => <span className="bg-border h-5 w-px shrink-0" aria-hidden />;
-
-/**
- * Every invoice figure in a single line: the counts, then one segment per currency the academy
- * bills in (money is NEVER summed across currencies — 500 EGP + 20 USD is not 520 of anything).
- * The line never wraps; on a narrow screen it scrolls sideways, so no amount is ever truncated.
- */
-function SummaryCards({
-  summary,
-  locale,
-}: {
-  summary: InvoiceSummary | null;
-  locale: string;
-}) {
-  // A centre's bills stay open however much is paid: what is outstanding is everything still owed.
-  const centre = useCapability("centre");
-  const t = useTranslations("invoices");
-
-  if (!summary) {
-    return (
-      <div className="bg-card h-11 animate-pulse rounded-xl border shadow-sm" aria-hidden />
-    );
-  }
-
-  const numFmt = new Intl.NumberFormat(locale);
-  const pctFmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
-  const awaiting = summary.counts.CLOSED + summary.counts.PARTIALLY_PAID;
-
-  return (
-    <div
-      className="bg-card no-scrollbar flex items-center gap-x-4 overflow-x-auto whitespace-nowrap rounded-xl border px-4 py-2.5 shadow-sm"
-      data-testid="invoice-summary"
-    >
-      <span className="inline-flex shrink-0 items-center gap-1.5">
-        <Receipt className="text-muted-foreground size-4" aria-hidden />
-        <Stat label={t("summaryTotal")} value={numFmt.format(summary.counts.all)} />
-      </span>
-      <Stat label={t("summaryPaid")} value={numFmt.format(summary.counts.PAID)} />
-      <Stat label={t("summaryAwaiting")} value={numFmt.format(awaiting)} />
-
-      {summary.money.map((bucket) => {
-        const fmt = (minor: number) =>
-          formatMoney({ amount: minor, currency: bucket.currency }, locale);
-        const rate =
-          bucket.billed_minor > 0
-            ? Math.round((bucket.collected_minor / bucket.billed_minor) * 100)
-            : 0;
-
-        return (
-          <span
-            key={bucket.currency}
-            className="inline-flex shrink-0 items-center gap-x-4"
-            data-testid={`currency-total-${bucket.currency}`}
-          >
-            <Divider />
-            <span className="bg-primary/10 text-primary rounded-md px-1.5 py-0.5 text-[0.65rem] font-bold tracking-wide">
-              {bucket.currency}
-            </span>
-            <Stat label={t("summaryBilled")} value={fmt(bucket.billed_minor)} />
-            <Stat
-              label={t("summaryCollected")}
-              value={fmt(bucket.collected_minor)}
-              tone="text-emerald-600 dark:text-emerald-400"
-            />
-            <Stat
-              label={t("summaryOutstanding")}
-              value={fmt(centre ? bucket.due_minor : bucket.outstanding_minor)}
-              tone="text-amber-600 dark:text-amber-400"
-            />
-            <span className="inline-flex items-center gap-1.5" title={t("summaryCollectionRate")}>
-              <span className="bg-muted h-1.5 w-14 overflow-hidden rounded-full">
-                <span
-                  className="block h-full rounded-full bg-emerald-500"
-                  style={{ width: `${Math.max(0, Math.min(100, rate))}%` }}
-                />
-              </span>
-              <span className="text-muted-foreground text-xs tabular-nums">
-                {pctFmt.format(rate)}%
-              </span>
-            </span>
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-// ── The hand-made bills' header ───────────────────────────────────────────────
-
-/** "جنيه مصري" for EGP, in the workspace's language; the code itself when the browser has no name. */
-function currencyName(code: string, locale: string): string {
-  try {
-    return new Intl.DisplayNames([locale.startsWith("ar") ? "ar" : "en"], { type: "currency" }).of(code) ?? code;
-  } catch {
-    return code;
-  }
-}
-
-/** A thin bar: how much of the whole is done. */
-function ShareBar({ done, whole, tone, title }: { done: number; whole: number; tone: string; title?: string }) {
-  const width = whole > 0 ? Math.max(0, Math.min(100, (done / whole) * 100)) : 0;
-  return (
-    <span className="bg-muted block h-1.5 overflow-hidden rounded-full" title={title} aria-hidden>
-      <span className={cn("block h-full rounded-full", tone)} style={{ width: `${width}%` }} />
-    </span>
-  );
-}
-
-/**
- * One currency's money on its own card (Ahmed 2026-11-17: three tall tiles, each a list of seven
- * currencies, made you read across boxes to put one currency together). What is still owed is the
- * big figure — it is what this screen is for; the bar is how much of what was billed is in, then
- * the two figures behind it. A currency with nothing owed says so in words.
- */
-function CurrencyMoneyCard({ bucket, locale }: { bucket: InvoiceSummary["money"][number]; locale: string }) {
-  const t = useTranslations("invoices");
-  const money = (minor: number) => formatMoney({ amount: minor, currency: bucket.currency }, locale);
-  // A hand-made bill is owed from the day it is raised: everything unpaid, open bills included.
-  const owed = bucket.due_minor;
-  const settled = owed <= 0;
-  const rate = bucket.billed_minor > 0 ? Math.round((bucket.collected_minor / bucket.billed_minor) * 100) : 0;
-
-  return (
-    <div className="bg-muted/30 flex flex-col rounded-xl border p-3.5" data-testid={`currency-total-${bucket.currency}`}>
-      <div className="flex min-w-0 items-center gap-2">
-        <span className="bg-primary/10 text-primary shrink-0 rounded-md px-1.5 py-0.5 text-[0.65rem] font-bold tracking-wide">
-          {bucket.currency}
-        </span>
-        <span className="text-muted-foreground min-w-0 truncate text-xs">{currencyName(bucket.currency, locale)}</span>
-      </div>
-
-      <p className="text-muted-foreground mt-3 text-[11px] font-medium">{t("stats.outstanding")}</p>
-      {settled ? (
-        <p className="mt-0.5 inline-flex items-center gap-1.5 text-base font-bold text-emerald-700 dark:text-emerald-400">
-          <CircleCheck className="size-4 shrink-0" aria-hidden />
-          {t("stats.settled")}
-        </p>
-      ) : (
-        <p className="mt-0.5 text-xl leading-tight font-bold break-words text-amber-700 tabular-nums dark:text-amber-300">
-          {money(owed)}
-        </p>
-      )}
-
-      <div className="mt-3">
-        <ShareBar
-          done={bucket.collected_minor}
-          whole={bucket.billed_minor}
-          tone="bg-emerald-500"
-          title={`${t("summaryCollectionRate")} ${formatNumber(rate, locale)}%`}
-        />
-      </div>
-
-      <dl className="mt-2 divide-y text-xs">
-        <div className="flex items-baseline justify-between gap-3 py-1.5">
-          <dt className="text-muted-foreground">{t("summaryCollected")}</dt>
-          <dd className="font-semibold break-words text-emerald-700 tabular-nums dark:text-emerald-400">{money(bucket.collected_minor)}</dd>
-        </div>
-        <div className="flex items-baseline justify-between gap-3 pt-1.5">
-          <dt className="text-muted-foreground">{t("stats.billed")}</dt>
-          <dd className="font-semibold break-words tabular-nums">{money(bucket.billed_minor)}</dd>
-        </div>
-      </dl>
-    </div>
-  );
-}
-
-/**
- * The hand-made bills at a glance, in one panel: how many bills and how many are paid (a bar), the
- * ones past their date to chase — then one card per currency, money never summed across them.
- * Currencies with money still owed come first.
- */
-export function ManualStats({
-  summary,
-  followUpCount,
-  followUpOnly,
-  onToggleFollowUp,
-}: {
-  summary: InvoiceSummary | null;
-  followUpCount: number;
-  followUpOnly: boolean;
-  onToggleFollowUp: () => void;
-}) {
-  const t = useTranslations("invoices");
-  const locale = useLocale();
-
-  if (!summary) {
-    return <div className="bg-card h-56 animate-pulse rounded-2xl border shadow-sm" aria-hidden />;
-  }
-
-  const num = (n: number) => formatNumber(n, locale);
-  const paid = summary.counts.PAID;
-  const unpaid = summary.counts.OPEN + summary.counts.CLOSED + summary.counts.PARTIALLY_PAID;
-  const buckets = [...summary.money].sort((a, b) => Number(b.due_minor > 0) - Number(a.due_minor > 0));
-
-  return (
-    <section className="bg-card rounded-2xl border shadow-sm" data-testid="invoice-summary">
-      {/* The bills: how many, how many paid — and the ones to chase. */}
-      <div className="flex flex-col gap-3 border-b p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
-          <span className="bg-primary/10 text-primary flex size-10 shrink-0 items-center justify-center rounded-xl">
-            <Receipt className="size-5" aria-hidden />
-          </span>
-          <div className="min-w-0 flex-1 sm:max-w-sm">
-            <p className="text-muted-foreground text-xs font-medium">{t("stats.count")}</p>
-            <p className="mt-0.5 flex flex-wrap items-baseline gap-x-2.5">
-              <span className="text-2xl leading-none font-bold tabular-nums">{num(summary.counts.all)}</span>
-              <span className="text-muted-foreground text-xs">{t("stats.countSplit", { paid: num(paid), unpaid: num(unpaid) })}</span>
-            </p>
-            <div className="mt-2">
-              <ShareBar done={paid} whole={paid + unpaid} tone="bg-emerald-500" />
-            </div>
-          </div>
-        </div>
-
-        {/* Past their date and still unpaid — someone has to chase them. */}
-        {followUpCount > 0 && (
-          <div
-            className="flex items-center gap-3 rounded-xl border border-red-300 bg-red-50 px-3.5 py-2.5 dark:border-red-900/60 dark:bg-red-950/30"
-            role="alert"
-            title={t("followUpHint")}
-            data-testid="manual-follow-up-alert"
-          >
-            <AlertTriangle className="size-5 shrink-0 text-red-600 dark:text-red-300" aria-hidden />
-            <p className="min-w-0 flex-1 text-sm font-semibold text-red-800 dark:text-red-200">
-              <span className="me-1.5 text-lg font-bold tabular-nums" aria-label={t("followUpTitle", { count: followUpCount })}>
-                {num(followUpCount)}
-              </span>
-              {t("stats.followUp")}
-            </p>
-            <button
-              type="button"
-              onClick={onToggleFollowUp}
-              aria-pressed={followUpOnly}
-              className={cn(
-                "shrink-0 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors",
-                followUpOnly
-                  ? "border border-red-300 bg-white text-red-700 hover:bg-red-100 dark:border-red-800 dark:bg-transparent dark:text-red-300"
-                  : "bg-red-600 text-white hover:bg-red-700",
-              )}
-              data-testid="manual-follow-up-toggle"
-            >
-              {followUpOnly ? t("followUpShowAll") : t("followUpShowOnly")}
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* The money, one card per currency. */}
-      {buckets.length > 0 && (
-        <div className="p-4">
-          <p className="text-muted-foreground mb-2.5 text-xs font-medium">{t("stats.byCurrency")}</p>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {buckets.map((b) => (
-              <CurrencyMoneyCard key={b.currency} bucket={b} locale={locale} />
-            ))}
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
-
-// ── Payer avatar ──────────────────────────────────────────────────────────────
+// ── Cells ─────────────────────────────────────────────────────────────────────
 
 /** The bill reads as the family's: the parent's name, even on a bill addressed to one child. */
 function payerLabel(row: InvoiceRow): string {
   return row.guardian_name ?? row.payer_name;
 }
 
+/** Who pays, and under the name the children it is for: one column, so the money fits beside it. */
 function PayerCell({ row }: { row: InvoiceRow }) {
   const t = useTranslations("invoices");
+  const locale = useLocale();
   const name = payerLabel(row);
+  // A child who pays for themselves would only repeat the name above.
+  const children = row.children.filter((child) => child !== name);
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex items-center gap-2.5">
       <span
-        className={cn(
-          "flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold text-white shadow-sm",
-          avatarTone(name),
-        )}
+        className={cn("flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold text-white shadow-sm", avatarTone(name))}
         aria-hidden
       >
         {initials(name)}
       </span>
       <div className="flex min-w-0 flex-col">
-        <span className="truncate font-medium">{name}</span>
-        <span className="text-muted-foreground text-xs">
-          {t(row.guardian_name !== null ? "payerGuardian" : "payerTyped")}
-        </span>
+        <span className="font-semibold break-words">{name}</span>
+        {children.length > 0 ? (
+          <span className="text-muted-foreground text-xs break-words" data-testid={`invoice-children-${row.id}`}>
+            {new Intl.ListFormat(locale, { type: "conjunction" }).format(children)}
+          </span>
+        ) : row.guardian_name === null && row.children.length === 0 ? (
+          <span className="text-muted-foreground text-xs">{t("payerTyped")}</span>
+        ) : null}
       </div>
     </div>
   );
 }
 
-function ChildrenCell({ row }: { row: InvoiceRow }) {
-  if (row.children.length === 0) return <span className="text-muted-foreground">—</span>;
-  return (
-    <div className="flex max-w-64 flex-wrap gap-1" data-testid={`invoice-children-${row.id}`}>
-      {row.children.map((name) => (
-        <span key={name} className="bg-muted/60 rounded-full px-2 py-0.5 text-xs font-medium">
-          {name}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-/** When a hand-made bill was raised — and, a day on and still unpaid, a red "follow up" under it. */
+/** When a hand-made bill was raised. A late one with no pay-by date says so here: the date chip cannot. */
 function CreatedCell({ row }: { row: InvoiceRow }) {
   const t = useTranslations("invoices");
   const locale = useLocale();
   const created = new Date(row.created_at);
   const days = Math.max(1, Math.floor((Date.now() - created.getTime()) / 86_400_000));
+  const timeZone = academyTimeZone();
+  const tag = numeralLocale(locale);
   return (
-    <div className="flex flex-col">
-      <span className={cn("tabular-nums", row.needs_follow_up ? "font-medium text-red-700 dark:text-red-400" : "text-muted-foreground")}>
-        {new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: academyTimeZone() }).format(created)}
+    <div className="flex flex-col" title={new Intl.DateTimeFormat(tag, { dateStyle: "medium", timeStyle: "short", timeZone }).format(created)}>
+      <span className="text-muted-foreground whitespace-nowrap tabular-nums">
+        {new Intl.DateTimeFormat(tag, { dateStyle: "medium", timeZone }).format(created)}
       </span>
-      {row.needs_follow_up && (
+      {row.needs_follow_up && !row.due_on && (
         <span
-          className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400"
+          className="inline-flex items-center gap-1 text-xs font-semibold whitespace-nowrap text-red-600 dark:text-red-400"
           data-testid={`invoice-follow-up-${row.id}`}
         >
-          <AlertTriangle className="size-3" aria-hidden />
-          {t("followUpRow", { ago: new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(-days, "day") })}
+          <AlertTriangle className="size-3 shrink-0" aria-hidden />
+          {t("followUpRow", { ago: new Intl.RelativeTimeFormat(tag, { numeric: "auto" }).format(-days, "day") })}
         </span>
       )}
     </div>
@@ -459,33 +131,54 @@ function CreatedCell({ row }: { row: InvoiceRow }) {
 
 /** Nothing left to pay on the bill (or it was voided). */
 function isSettled(row: InvoiceRow): boolean {
-  return row.status === "VOID" || row.status === "PAID" || (row.total_minor > 0 && row.amount_paid_minor >= row.total_minor);
+  return billState(row) !== "unpaid" && billState(row) !== "part";
 }
 
-/** The bill's total, and under it what is still owed (or "paid in full"). */
-function AmountCell({ row }: { row: InvoiceRow }) {
-  // A centre's bills stay open however much is paid, so they read by the money on them.
-  const centre = useCapability("centre");
+/** The academy's current month as one number, comparable with a bill's `year * 12 + month`. */
+function thisMonth(): number {
+  const today = academyToday();
+  return Number(today.slice(0, 4)) * 12 + Number(today.slice(5, 7));
+}
+
+/** The server's own "late" for a lesson bill: its month is over, or (billed ahead) its pay-by date is. */
+function isLateLessonBill(row: InvoiceRow): boolean {
+  return row.needs_follow_up || (!isSettled(row) && row.period_year * 12 + row.period_month < thisMonth());
+}
+
+/** The month a lesson bill is for, with "late" under it once it is. */
+function PeriodCell({ row }: { row: InvoiceRow }) {
   const t = useTranslations("invoices");
   const locale = useLocale();
-  // A voided bill owes nothing, whatever its total still says.
-  const voided = row.status === "VOID";
-  const due = voided ? 0 : Math.max(0, row.total_minor - row.amount_paid_minor);
+  const late = isLateLessonBill(row);
+  return (
+    <div className="flex flex-col">
+      <span className={cn("font-medium whitespace-nowrap", !late && "text-muted-foreground")}>
+        {monthLabel(row.period_year, row.period_month, locale)}
+      </span>
+      {late && (
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400" data-testid={`invoice-late-${row.id}`}>
+          <AlertTriangle className="size-3 shrink-0" aria-hidden />
+          {t("late")}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The bill's total. Only a part-paid one says more: the badge beside it already says the rest. */
+function AmountCell({ row }: { row: InvoiceRow }) {
+  const t = useTranslations("invoices");
+  const locale = useLocale();
+  const state = billState(row);
   return (
     <div className="flex flex-col items-end">
-      <span className={cn("font-semibold tabular-nums", voided && "text-muted-foreground line-through")}>
+      <span className={cn("font-bold tabular-nums", state === "void" && "text-muted-foreground font-medium line-through")}>
         {formatMoney({ amount: row.total_minor, currency: row.currency }, locale)}
       </span>
-      {voided ? (
-        <span className="text-muted-foreground text-xs">{t("status.VOID")}</span>
-      ) : row.status === "PAID" || (centre && row.total_minor > 0 && due === 0) ? (
-        <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">{t("paidInFull")}</span>
-      ) : (row.status === "CLOSED" || row.status === "PARTIALLY_PAID" || centre) && due > 0 ? (
-        <span className="text-xs font-medium text-amber-700 tabular-nums dark:text-amber-300">
-          {t("dueAmount", { amount: formatMoney({ amount: due, currency: row.currency }, locale) })}
+      {state === "part" && (
+        <span className="text-xs font-semibold whitespace-nowrap text-orange-700 tabular-nums dark:text-orange-300" data-testid={`invoice-left-${row.id}`}>
+          {t("leftAmount", { amount: formatMoney({ amount: row.total_minor - row.amount_paid_minor, currency: row.currency }, locale) })}
         </span>
-      ) : (
-        <span className="text-muted-foreground text-xs">{t(`status.${row.status}`)}</span>
       )}
     </div>
   );
@@ -504,96 +197,50 @@ function DescriptionCell({ row }: { row: InvoiceRow }) {
   );
 }
 
+// ── Columns ───────────────────────────────────────────────────────────────────
+
+function monthLabel(year: number, month: number, locale: string): string {
+  return new Intl.DateTimeFormat(numeralLocale(locale), { month: "long", year: "numeric" }).format(new Date(year, month - 1, 1));
+}
+
+/** The lesson bills: who, which month, how much, where it stands. */
+function useAutoColumns(): ColumnDef<InvoiceRow>[] {
+  const t = useTranslations("invoices");
+  return [
+    { key: "payer", header: t("colGuardian"), sortKey: "payer_name", render: (row) => <PayerCell row={row} /> },
+    { key: "period", header: t("colPeriod"), sortKey: "period", render: (row) => <PeriodCell row={row} /> },
+    { key: "amount", header: t("colTotal"), sortKey: "total_minor", className: "text-end", render: (row) => <AmountCell row={row} /> },
+    { key: "status", header: t("colStatus"), render: (row) => <BillStateBadge bill={row} /> },
+  ];
+}
+
 /**
- * The hand-made bills' table (Ahmed 2026-11-22: "a table, not cards"): who pays, for which
- * children, what for, the money, the pay-by date, where it stands and when it was raised. The row's
- * actions sit in the table's own actions column.
+ * The hand-made bills (Ahmed 2026-11-22: "a table, not cards"): who, what for, how much, where it
+ * stands, by when, and when it was raised.
  */
 function useManualColumns(): ColumnDef<InvoiceRow>[] {
   const t = useTranslations("invoices");
   return [
     { key: "payer", header: t("colGuardian"), sortKey: "payer_name", render: (row) => <PayerCell row={row} /> },
-    { key: "children", header: t("colChildren"), render: (row) => <ChildrenCell row={row} /> },
     { key: "description", header: t("liDescription"), render: (row) => <DescriptionCell row={row} /> },
     { key: "amount", header: t("colTotal"), sortKey: "total_minor", className: "text-end", render: (row) => <AmountCell row={row} /> },
+    { key: "status", header: t("colStatus"), render: (row) => <BillStateBadge bill={row} /> },
     {
       key: "due_on",
       header: t("due.label"),
       sortKey: "due_on",
+      className: "whitespace-nowrap",
       render: (row) => <DueDateChip dueOn={row.due_on} settled={isSettled(row)} testId={`invoice-due-${row.id}`} />,
     },
-    { key: "status", header: t("colStatus"), render: (row) => <InvoiceStatusBadge status={row.status} /> },
     { key: "created", header: t("colCreated"), sortKey: "created_at", render: (row) => <CreatedCell row={row} /> },
   ];
 }
 
-// ── Shared list columns ──────────────────────────────────────────────────────
-
-/** The automatic invoices' table columns. Row click + the row-actions cluster handle opening /
- *  acting on a bill, so there is no inline action column. The manual tab has its own
- *  ({@link useManualColumns}). */
-function useInvoiceColumns(): ColumnDef<InvoiceRow>[] {
-  const t = useTranslations("invoices");
-  const locale = useLocale();
-  const monthFmt = useMemo(
-    () => new Intl.DateTimeFormat(locale, { month: "short", year: "numeric" }),
-    [locale],
-  );
-
-  return [
-    {
-      key: "payer",
-      header: t("colGuardian"),
-      sortKey: "payer_name",
-      render: (row) => <PayerCell row={row} />,
-    },
-    {
-      key: "children",
-      header: t("colChildren"),
-      render: (row) => <ChildrenCell row={row} />,
-    },
-    {
-      key: "period",
-      header: t("colPeriod"),
-      sortKey: "period",
-      render: (row) => (
-        <span className="text-muted-foreground font-medium">
-          {monthFmt.format(new Date(row.period_year, row.period_month - 1, 1))}
-        </span>
-      ),
-    },
-    {
-      key: "status",
-      header: t("colStatus"),
-      render: (row) => <InvoiceStatusBadge status={row.status} />,
-    },
-    {
-      key: "currency",
-      header: t("currency"),
-      render: (row) => (
-        <span className="text-muted-foreground font-medium tabular-nums">
-          {row.currency}
-        </span>
-      ),
-    },
-    {
-      key: "amount",
-      header: t("colTotal"),
-      sortKey: "total_minor",
-      className: "text-end",
-      render: (row) => <AmountCell row={row} />,
-    },
-  ];
-}
-
 /** Export columns for the invoice list — flat values (no badges), shared by both tabs. */
-function useInvoiceExportColumns({ manual = false }: { manual?: boolean } = {}): ExcelColumn<InvoiceRow>[] {
+function useInvoiceExportColumns(manual: boolean): ExcelColumn<InvoiceRow>[] {
   const t = useTranslations("invoices");
   const locale = useLocale();
-  const monthFmt = useMemo(
-    () => new Intl.DateTimeFormat(locale, { month: "short", year: "numeric" }),
-    [locale],
-  );
+  const money = (row: InvoiceRow, amount: number) => formatMoney({ amount, currency: row.currency }, locale);
 
   return [
     { header: t("colGuardian"), value: (row) => payerLabel(row), width: 26 },
@@ -606,294 +253,118 @@ function useInvoiceExportColumns({ manual = false }: { manual?: boolean } = {}):
               new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: academyTimeZone() }).format(new Date(row.created_at)),
             width: 22,
           },
-          {
-            header: t("followUpColumn"),
-            value: (row: InvoiceRow) => (row.needs_follow_up ? t("followUpYes") : ""),
-          },
+          { header: t("followUpColumn"), value: (row: InvoiceRow) => (row.needs_follow_up ? t("followUpYes") : "") },
           { header: t("liDescription"), value: (row: InvoiceRow) => row.description ?? "", width: 34 },
           { header: t("due.label"), value: (row: InvoiceRow) => row.due_on ?? "" },
         ]
       : []),
-    {
-      header: t("colPeriod"),
-      value: (row) =>
-        monthFmt.format(new Date(row.period_year, row.period_month - 1, 1)),
-    },
-    { header: t("colStatus"), value: (row) => t(`status.${row.status}`) },
+    { header: t("colPeriod"), value: (row) => monthLabel(row.period_year, row.period_month, locale) },
+    { header: t("colStatus"), value: (row) => t(`state.${billState(row)}`) },
     { header: t("currency"), value: (row) => row.currency },
-    {
-      header: t("colTotal"),
-      value: (row) =>
-        formatMoney({ amount: row.total_minor, currency: row.currency }, locale),
-    },
-    {
-      header: t("amountPaid"),
-      value: (row) =>
-        formatMoney(
-          { amount: row.amount_paid_minor, currency: row.currency },
-          locale,
-        ),
-    },
-    {
-      header: t("balanceDue"),
-      value: (row) =>
-        formatMoney(
-          {
-            amount: row.status === "VOID" ? 0 : Math.max(0, row.total_minor - row.amount_paid_minor),
-            currency: row.currency,
-          },
-          locale,
-        ),
-    },
+    { header: t("colTotal"), value: (row) => money(row, row.total_minor) },
+    { header: t("amountPaid"), value: (row) => money(row, row.amount_paid_minor) },
+    { header: t("balanceDue"), value: (row) => money(row, isSettled(row) ? 0 : row.total_minor - row.amount_paid_minor) },
   ];
 }
 
-const STATUS_FILTER_OPTIONS = (
-  t: ReturnType<typeof useTranslations>,
-  /** The list leaves voided bills out (the automatic tab; a centre's both), so they are found here. */
-  withVoid: boolean,
-): FilterDef => ({
-  key: "status",
-  label: t("filterStatus"),
-  options: [
-    { value: "OPEN", label: t("status.OPEN") },
-    { value: "CLOSED", label: t("status.CLOSED") },
-    { value: "PAID", label: t("status.PAID") },
-    { value: "PARTIALLY_PAID", label: t("status.PARTIALLY_PAID") },
-    ...(withVoid ? [{ value: "VOID", label: t("status.VOID") }] : []),
-  ],
-});
+// ── One list: its cards, its filters, its table ───────────────────────────────
 
-const INPUT_CLASS =
-  "border-input bg-background focus:border-primary focus:ring-primary/15 h-8 rounded-lg border px-3 text-sm outline-none transition-colors focus:ring-3";
+type Tab = "auto" | "manual";
 
-// ── Automatic invoices tab (the original Sprint 7 dashboard: the lesson bills, source=lessons) ─
+const VIEW_FILTER: Record<BillView, Record<string, string>> = {
+  owing: { status: "OWING" },
+  late: { late: "1" },
+  part: { status: "PARTIALLY_PAID" },
+  paid: { status: "PAID" },
+  void: { status: "VOID" },
+  all: {},
+};
+const VIEWS = Object.keys(VIEW_FILTER) as BillView[];
 
-function AutomaticTab() {
-  const t = useTranslations("invoices");
-  const locale = useLocale();
-  const { can } = useAuth();
-  // A centre's bills never close: there is no month to shut.
-  const centre = useCapability("centre");
+/** What the server files each tab's bills under (InvoiceController::SOURCE_SQL). */
+const SOURCE: Record<Tab, { source: "lessons" | "hand"; kind?: string }> = {
+  // The automatic bills, and the few that became MANUAL on the way (re-issued without the package
+  // lessons, moved with a child): they are on no other list.
+  auto: { source: "lessons" },
+  // Only what the desk typed: a package's or a subscription's bill is MANUAL too, but those are
+  // chased on their own Due pages (Ahmed 2026-11-22).
+  manual: { source: "hand", kind: "MANUAL" },
+};
 
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [refreshToken, setRefreshToken] = useState(0);
-  const [periodYear, setPeriodYear] = useState<string>(() =>
-    String(new Date().getFullYear()),
-  );
-  const [periodMonth, setPeriodMonth] = useState<string>(() =>
-    String(new Date().getMonth() + 1),
-  );
-  const [summary, setSummary] = useState<InvoiceSummary | null>(null);
-  const [closeOpen, setCloseOpen] = useState(false);
-  const [flash, setFlash] = useState<string | null>(null);
-
-  const refreshAll = useCallback(() => setRefreshToken((n) => n + 1), []);
-  const columns = useInvoiceColumns();
-  const exportColumns = useInvoiceExportColumns();
-
-  // Summary tracks the active period filters + the global refresh token (source=lessons).
-  useEffect(() => {
-    let cancelled = false;
-    setSummary(null);
-    getInvoiceSummary({
-      source: "lessons",
-      ...(periodYear ? { period_year: periodYear } : {}),
-      ...(periodMonth ? { period_month: periodMonth } : {}),
-    })
-      .then((res) => {
-        if (!cancelled) setSummary(res);
-      })
-      .catch(() => {
-        if (!cancelled)
-          setSummary({
-            counts: { all: 0, OPEN: 0, CLOSED: 0, PAID: 0, PARTIALLY_PAID: 0, owing: 0 },
-            money: [],
-          });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [periodYear, periodMonth, refreshToken]);
-
-  const fetcher = useCallback(
-    (q: DataTableQuery): Promise<ListResult<InvoiceRow>> => {
-      const merged: DataTableQuery = {
-        ...q,
-        filter: {
-          ...(q.filter ?? {}),
-          // The lesson bills: the automatic ones, and the few that became MANUAL on the way (re-issued
-          // without the package lessons, moved with a child) — they are on no other list.
-          source: "lessons",
-          ...(periodYear ? { period_year: periodYear } : {}),
-          ...(periodMonth ? { period_month: periodMonth } : {}),
-        },
-      };
-      return apiFetch(`/api/invoices${toQueryString(merged)}`);
-    },
-    [periodYear, periodMonth],
-  );
-
-  return (
-    <div className="space-y-6">
-      {can("invoice.close") && !centre && (
-        <div className="flex justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setCloseOpen(true)}
-          >
-            <Lock className="size-3.5" aria-hidden />
-            {t("closePeriod")}
-          </Button>
-        </div>
-      )}
-
-      {flash && (
-        <AlertBanner
-          variant="success"
-          message={flash}
-          onDismiss={() => setFlash(null)}
-        />
-      )}
-
-      <SummaryCards summary={summary} locale={locale} />
-
-      {/* Period selectors (outside DataTable's built-in filters) */}
-      <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label={t("filterYear")}
-          value={periodYear}
-          onChange={(e) => setPeriodYear(e.target.value)}
-          className={INPUT_CLASS}
-        >
-          <option value="">{t("filterYear")}</option>
-          {YEARS.map((y) => (
-            <option key={y} value={String(y)}>
-              {y}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label={t("filterMonth")}
-          value={periodMonth}
-          onChange={(e) => setPeriodMonth(e.target.value)}
-          className={INPUT_CLASS}
-        >
-          <option value="">{t("filterMonth")}</option>
-          {MONTHS.map((m) => (
-            <option key={m} value={String(m)}>
-              {String(m).padStart(2, "0")}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* ── Panel ────────────────────────────────────────────────────── */}
-      <section className="bg-card overflow-hidden rounded-2xl border shadow-sm">
-        <div className="relative border-b">
-          <div className="from-primary/[0.07] via-primary/[0.025] flex items-center gap-3 bg-gradient-to-r to-transparent px-5 py-4">
-            <div className="bg-primary/10 ring-primary/15 flex size-10 shrink-0 items-center justify-center rounded-xl ring-1">
-              <Receipt className="text-primary size-5" aria-hidden />
-            </div>
-            <div className="min-w-0">
-              <h2 className="flex items-center gap-2 text-sm font-bold tracking-tight">
-                {t("panelAuto")}
-                <Octagram className="text-gold/60 size-2 shrink-0" />
-              </h2>
-              <p className="text-muted-foreground mt-0.5 truncate text-xs">
-                {t("panelAutoHint")}
-              </p>
-            </div>
-          </div>
-          <span
-            className="via-gold/45 absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent to-transparent"
-            aria-hidden
-          />
-        </div>
-        <div className="p-4">
-        <DataTable<InvoiceRow>
-          fetcher={fetcher}
-          columns={columns}
-          getRowId={(row) => row.id}
-          searchable
-          filters={[STATUS_FILTER_OPTIONS(t, true)]}
-          defaultSort="-period"
-          onRowClick={(row) => setSelectedId(row.id)}
-          rowActions={(row) => (
-            <InvoiceRowActions
-              row={row}
-              onView={() => setSelectedId(row.id)}
-              onChanged={refreshAll}
-            />
-          )}
-          emptyMessage={t("empty")}
-          testId="invoices-table"
-          exportConfig={{
-            fileName: "invoices-automatic",
-            sheetName: t("tabs.auto"),
-            columns: exportColumns,
-          }}
-          refreshToken={refreshToken}
-        />
-        </div>
-      </section>
-
-      <InvoiceDetailModal
-        invoiceId={selectedId}
-        onClose={() => {
-          setSelectedId(null);
-          refreshAll();
-        }}
-      />
-
-      <ClosePeriodModal
-        open={closeOpen}
-        defaultYear={periodYear ? Number(periodYear) : undefined}
-        defaultMonth={periodMonth ? Number(periodMonth) : undefined}
-        onClose={() => setCloseOpen(false)}
-        onSuccess={(closed, period) => {
-          setCloseOpen(false);
-          setFlash(t("closePeriodSuccess", { count: closed, period }));
-          refreshAll();
-        }}
-      />
-    </div>
-  );
+/** The months the lesson bills can be narrowed to: the coming one (billed ahead), then two years back. */
+function recentMonths(): string[] {
+  return Array.from({ length: 25 }, (_, i) => {
+    const index = thisMonth() - i; // counted from 0, so the current month's number is the coming month
+    return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, "0")}`;
+  });
 }
 
-// ── Manual invoices tab (create + list the bills typed at the desk, source=hand) ────────
-
-function ManualTab({
-  followUpCount,
+function BillList({
+  tab,
+  month,
+  onMonth,
+  refreshToken,
+  onOpen,
   onChanged,
-  createOpen,
-  setCreateOpen,
 }: {
-  /** Hand-made bills unpaid a day after they were raised (owned by the screen — the tab shows it too). */
-  followUpCount: number;
+  tab: Tab;
+  /** "YYYY-MM", or "" for every month. Only the lesson bills have one. */
+  month: string;
+  onMonth: (month: string) => void;
+  refreshToken: number;
+  onOpen: (id: string) => void;
   onChanged: () => void;
-  /** The "new bill" form: its button sits on the screen's tab row, so the screen holds the switch. */
-  createOpen: boolean;
-  setCreateOpen: (open: boolean) => void;
 }) {
-  const centre = useCapability("centre");
   const t = useTranslations("invoices");
-
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [refreshToken, setRefreshToken] = useState(0);
+  const locale = useLocale();
+  const manual = tab === "manual";
+  // The lesson bills open on what is still owed, every month of it: they used to open on the current
+  // month, and a family's unpaid bill from the month before was nowhere on the screen.
+  const [view, setView] = useState<BillView>(manual ? "all" : "owing");
   const [summary, setSummary] = useState<InvoiceSummary | null>(null);
-  const [followUpOnly, setFollowUpOnly] = useState(false);
+  const [summaryState, setSummaryState] = useState<"loading" | "ready" | "failed">("loading");
 
-  const refreshAll = useCallback(() => {
-    setRefreshToken((n) => n + 1);
-    onChanged();
-  }, [onChanged]);
-  // Stable: the modal holds text inputs, and a fresh onClose each render steals their focus.
-  const closeCreate = useCallback(() => setCreateOpen(false), [setCreateOpen]);
-  const columns = useManualColumns();
-  const exportColumns = useInvoiceExportColumns({ manual: true });
+  const autoColumns = useAutoColumns();
+  const manualColumns = useManualColumns();
+  const exportColumns = useInvoiceExportColumns(manual);
+  const months = useMemo(recentMonths, []);
+  const [periodYear, periodMonth] = month === "" ? ["", ""] : [month.slice(0, 4), String(Number(month.slice(5)))];
+
+  useEffect(() => {
+    let live = true;
+    setSummaryState("loading");
+    getInvoiceSummary({ ...SOURCE[tab], ...(periodYear ? { period_year: periodYear, period_month: periodMonth } : {}) })
+      .then((res) => {
+        if (!live) return;
+        setSummary(res);
+        setSummaryState("ready");
+      })
+      .catch(() => {
+        if (!live) return;
+        setSummary(null);
+        setSummaryState("failed");
+      });
+    return () => {
+      live = false;
+    };
+  }, [tab, periodYear, periodMonth, refreshToken]);
+
+  const fetcher = useCallback(
+    (q: DataTableQuery): Promise<ListResult<InvoiceRow>> =>
+      apiFetch(
+        `/api/invoices${toQueryString({
+          ...q,
+          filter: {
+            ...(q.filter ?? {}),
+            ...SOURCE[tab],
+            ...VIEW_FILTER[view],
+            ...(periodYear ? { period_year: periodYear, period_month: periodMonth } : {}),
+          },
+        })}`,
+      ),
+    [tab, view, periodYear, periodMonth],
+  );
+
   const dueFilter: FilterDef = {
     key: "due",
     label: t("due.filter"),
@@ -904,123 +375,72 @@ function ManualTab({
     ],
   };
 
-  // Nothing left to chase ⇒ the "only these" view has nothing to show either.
-  useEffect(() => {
-    if (followUpCount === 0) setFollowUpOnly(false);
-  }, [followUpCount]);
-
-  // Manual-only summary, refreshed alongside the list after every mutation.
-  useEffect(() => {
-    let cancelled = false;
-    setSummary(null);
-    getInvoiceSummary({ kind: "MANUAL", source: "hand" })
-      .then((res) => {
-        if (!cancelled) setSummary(res);
-      })
-      .catch(() => {
-        if (!cancelled)
-          setSummary({
-            counts: { all: 0, OPEN: 0, CLOSED: 0, PAID: 0, PARTIALLY_PAID: 0, owing: 0 },
-            money: [],
-          });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshToken]);
-
-  const fetcher = useCallback(
-    (q: DataTableQuery): Promise<ListResult<InvoiceRow>> => {
-      const merged: DataTableQuery = {
-        ...q,
-        // Only what the desk typed: a package's or a subscription's bill is MANUAL too, but those
-        // are chased on their own Due pages (Ahmed 2026-11-22).
-        filter: { ...(q.filter ?? {}), kind: "MANUAL", source: "hand", ...(followUpOnly ? { follow_up: "1" } : {}) },
-      };
-      return apiFetch(`/api/invoices${toQueryString(merged)}`);
-    },
-    [followUpOnly],
-  );
+  // Money still owed is read oldest first: who has waited longest is who to call.
+  const oldestFirst = view === "owing" || view === "late";
+  const sort = manual ? "created_at" : "period";
 
   return (
     <div className="space-y-4">
-      <ManualStats
-        summary={summary}
-        followUpCount={followUpCount}
-        followUpOnly={followUpOnly}
-        onToggleFollowUp={() => setFollowUpOnly((v) => !v)}
-      />
+      <BillStats summary={summary} failed={summaryState === "failed"} loading={summaryState === "loading"} view={view} onView={setView} />
 
-      <section className="bg-card overflow-hidden rounded-2xl border shadow-sm">
-        <div className="relative border-b">
-          <div className="from-primary/[0.07] via-primary/[0.025] flex items-center gap-3 bg-gradient-to-r to-transparent px-5 py-4">
-            <div className="bg-primary/10 ring-primary/15 flex size-10 shrink-0 items-center justify-center rounded-xl ring-1">
-              <ListChecks className="text-primary size-5" aria-hidden />
-            </div>
-            <div className="min-w-0">
-              <h2 className="flex items-center gap-2 text-sm font-bold tracking-tight">
-                {t("panelManual")}
-                <Octagram className="text-gold/60 size-2 shrink-0" />
-              </h2>
-              <p className="text-muted-foreground mt-0.5 text-xs">{t("panelManualHint")}</p>
-            </div>
-          </div>
-          <span
-            className="via-gold/45 absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent to-transparent"
-            aria-hidden
-          />
-        </div>
-        <div className="p-4">
-          <DataTable<InvoiceRow>
-            fetcher={fetcher}
-            columns={columns}
-            getRowId={(row) => row.id}
-            searchable
-            filters={[STATUS_FILTER_OPTIONS(t, centre), dueFilter]}
-            defaultSort="-created_at"
-            onRowClick={(row) => setSelectedId(row.id)}
-            rowClassName={(row) =>
-              row.needs_follow_up ? "bg-red-50/60 dark:bg-red-950/20" : undefined
-            }
-            rowActions={(row) => (
-              <InvoiceRowActions row={row} onView={() => setSelectedId(row.id)} onChanged={refreshAll} />
+      <DataTable<InvoiceRow>
+        fetcher={fetcher}
+        columns={manual ? manualColumns : autoColumns}
+        getRowId={(row) => row.id}
+        searchable
+        searchPlaceholder={t("searchPlaceholder")}
+        viewKey={`${view}:${month}`}
+        defaultSort={oldestFirst ? sort : `-${sort}`}
+        railFilters={
+          <>
+            <RailSelect
+              label={t("colStatus")}
+              value={view}
+              onChange={(v) => setView(v as BillView)}
+              options={VIEWS.map((v) => ({ value: v, label: t(`views.${v}`) }))}
+              active={view !== "all"}
+              testId="bills-view"
+            />
+            {!manual && (
+              <RailSelect
+                label={t("filterMonth")}
+                value={month}
+                onChange={onMonth}
+                options={[
+                  { value: "", label: t("allMonths") },
+                  ...months.map((m) => ({ value: m, label: monthLabel(Number(m.slice(0, 4)), Number(m.slice(5)), locale) })),
+                ]}
+                active={month !== ""}
+                testId="bills-month"
+              />
             )}
-            emptyMessage={t("manualEmpty")}
-            testId="manual-invoices-table"
-            exportConfig={{
-              fileName: "invoices-manual",
-              sheetName: t("tabs.manual"),
-              columns: exportColumns,
-            }}
-            refreshToken={refreshToken}
-          />
-        </div>
-      </section>
-
-      <QuickBillModal
-        open={createOpen}
-        onClose={closeCreate}
-        onCreated={refreshAll}
-        onView={(id) => {
-          setCreateOpen(false);
-          setSelectedId(id);
+          </>
+        }
+        filters={manual ? [dueFilter] : []}
+        onRowClick={(row) => onOpen(row.id)}
+        rowClassName={(row) => (manual && view !== "late" && row.needs_follow_up ? "bg-red-50/60 dark:bg-red-950/20" : undefined)}
+        rowActions={(row) => <InvoiceRowActions row={row} onView={() => onOpen(row.id)} onChanged={onChanged} />}
+        emptyMessage={view === "all" ? t(manual ? "manualEmpty" : "empty") : t(`emptyViews.${view}`)}
+        emptyAction={
+          view === "all" ? undefined : (
+            <Button type="button" size="sm" variant="outline" onClick={() => setView("all")}>
+              {t("showAll")}
+            </Button>
+          )
+        }
+        testId={manual ? "manual-invoices-table" : "invoices-table"}
+        exportConfig={{
+          fileName: manual ? "invoices-manual" : "invoices-automatic",
+          sheetName: t(`tabs.${tab}`),
+          columns: exportColumns,
         }}
-      />
-
-      <InvoiceDetailModal
-        invoiceId={selectedId}
-        onClose={() => {
-          setSelectedId(null);
-          refreshAll();
-        }}
+        refreshToken={refreshToken}
       />
     </div>
   );
 }
 
 // ── Screen ─────────────────────────────────────────────────────────────────────
-
-type Tab = "auto" | "manual";
 
 // Hand-made bills lead (Ahmed 2026-11-17): they are where the daily work is now.
 const TABS: ReadonlyArray<{ key: Tab; icon: typeof Sparkles }> = [
@@ -1029,105 +449,142 @@ const TABS: ReadonlyArray<{ key: Tab; icon: typeof Sparkles }> = [
 ];
 
 /**
- * Invoices screen (Sprint 7 + Sprint 9). Permission-gated by invoice.read. Two tabs: manual
- * bills (operator-created; first and open by default since 2026-11-17) and automatic monthly
- * invoices (generated from billable sessions).
+ * Invoices screen (Sprint 7 + Sprint 9, rebuilt 2026-12-26). Permission-gated by invoice.read. Two
+ * tabs, the bills typed at the desk (first and open by default) and the lesson bills; each is a line
+ * of cards with its table right under them. `/invoices?id=…` opens that bill, whichever list it is on.
  */
 export function InvoicesScreen() {
   const t = useTranslations("invoices");
   const { can } = useAuth();
+  // A centre's bills never close: there is no month to shut.
+  const centre = useCapability("centre");
+  const router = useRouter();
+  const pathname = usePathname();
+  const linkedId = useSearchParams()?.get("id") || null;
+
   const [tab, setTab] = useState<Tab>("manual");
+  const [month, setMonth] = useState("");
+  const [pickedId, setPickedId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [followUpCount, setFollowUpCount] = useState(0);
-  const [followUpToken, setFollowUpToken] = useState(0);
-  const refreshFollowUp = useCallback(() => setFollowUpToken((n) => n + 1), []);
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [flash, setFlash] = useState<string | null>(null);
+  const [lateCounts, setLateCounts] = useState<Record<Tab, number>>({ manual: 0, auto: 0 });
+  const [refreshToken, setRefreshToken] = useState(0);
   const canRead = can("invoice.read");
+
+  const refresh = useCallback(() => setRefreshToken((n) => n + 1), []);
+  // Stable: these windows hold text inputs, and a fresh onClose each render steals their focus.
+  const closeCreate = useCallback(() => setCreateOpen(false), []);
+  const closeDetail = useCallback(() => {
+    setPickedId(null);
+    // Opened from a link: the address would open it again on the next refresh.
+    if (linkedId !== null) router.replace(pathname, { scroll: false });
+    refresh();
+  }, [linkedId, pathname, refresh, router]);
 
   useEffect(() => {
     if (!canRead) return;
-    let cancelled = false;
-    getInvoiceFollowUp()
-      .then((r) => !cancelled && setFollowUpCount(r.count))
+    let live = true;
+    getLateBillCounts()
+      .then((late) => live && setLateCounts({ manual: late.hand, auto: late.lessons }))
       .catch(() => {});
     return () => {
-      cancelled = true;
+      live = false;
     };
-  }, [canRead, followUpToken, tab]);
+  }, [canRead, refreshToken]);
 
   if (!canRead) {
     return <p className="text-muted-foreground text-sm">{t("noPermission")}</p>;
   }
 
   return (
-    <div className="space-y-5">
-      <PageHero
-        latticeId="invoices-hero-lattice"
-        icon={Receipt}
-        title={t("title")}
-        subtitle={t("subtitle")}
-      />
+    <div className="space-y-4">
+      <h1 className="sr-only">{t("title")}</h1>
 
-      {/* Segmented tabs, and at the row's end the open tab's own action. */}
+      {/* The two lists, and at the row's end the open one's own action. */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-      <div
-        role="tablist"
-        aria-label={t("title")}
-        className="bg-card flex min-w-full flex-1 gap-1 rounded-2xl border p-1.5 shadow-sm sm:max-w-md sm:min-w-0"
-      >
-        {TABS.map(({ key, icon: Icon }) => {
-          const selected = tab === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => setTab(key)}
-              data-testid={`invoices-tab-${key}`}
-              className={cn(
-                "relative flex flex-1 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition-all",
-                selected
-                  ? "bg-primary/10 text-primary ring-primary/20 ring-1"
-                  : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-              )}
-            >
-              {/* The gold thread marks the open tab — the frame's own way of saying "here". */}
-              {selected && (
-                <span
-                  className="via-gold absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent to-transparent"
-                  aria-hidden
-                />
-              )}
-              <Icon className="size-4" aria-hidden />
-              <span>{t(`tabs.${key}`)}</span>
-              {key === "manual" && followUpCount > 0 && (
-                <span
-                  className="bg-destructive inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold text-white tabular-nums"
-                  aria-label={t("followUpTitle", { count: followUpCount })}
-                  data-testid="manual-tab-follow-up"
-                >
-                  {followUpCount > 99 ? "99+" : followUpCount}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+        <div role="tablist" aria-label={t("title")} className="bg-card flex min-w-full flex-1 gap-1 rounded-xl border p-1 shadow-sm sm:max-w-sm sm:min-w-0">
+          {TABS.map(({ key, icon: Icon }) => {
+            const selected = tab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                title={t(key === "auto" ? "panelAutoHint" : "panelManualHint")}
+                onClick={() => setTab(key)}
+                data-testid={`invoices-tab-${key}`}
+                className={cn(
+                  "flex flex-1 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+                  selected ? "bg-primary/10 text-primary ring-primary/20 ring-1" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                )}
+              >
+                <Icon className="size-4 shrink-0" aria-hidden />
+                <span>{t(`tabs.${key}`)}</span>
+                {/* The same number as the tab's own "late" card. */}
+                {lateCounts[key] > 0 && (
+                  <span
+                    className="bg-destructive inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold text-white tabular-nums"
+                    aria-label={t("lateTitle", { count: lateCounts[key] })}
+                    title={t("lateTitle", { count: lateCounts[key] })}
+                    data-testid={`invoices-tab-late-${key}`}
+                  >
+                    {lateCounts[key] > 99 ? "99+" : lateCounts[key]}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
         {tab === "manual" && can("invoice.create") && (
           <Button type="button" size="lg" onClick={() => setCreateOpen(true)} data-testid="manual-new-bill">
             <Plus className="size-4" aria-hidden />
             {t("manualNew")}
           </Button>
         )}
-      </div>
-
-      <div role="tabpanel" aria-label={t(`tabs.${tab}`)}>
-        {tab === "auto" ? (
-          <AutomaticTab />
-        ) : (
-          <ManualTab followUpCount={followUpCount} onChanged={refreshFollowUp} createOpen={createOpen} setCreateOpen={setCreateOpen} />
+        {tab === "auto" && can("invoice.close") && !centre && (
+          <Button type="button" size="lg" variant="outline" className="bg-card" onClick={() => setCloseOpen(true)} data-testid="invoices-close-period">
+            <Lock className="size-3.5" aria-hidden />
+            {t("closePeriod")}
+          </Button>
         )}
       </div>
+
+      {flash && <AlertBanner variant="success" message={flash} onDismiss={() => setFlash(null)} />}
+
+      <div role="tabpanel" aria-label={t(`tabs.${tab}`)}>
+        {/* Its own list per tab: what one is narrowed to means nothing on the other. */}
+        <BillList key={tab} tab={tab} month={tab === "auto" ? month : ""} onMonth={setMonth} refreshToken={refreshToken} onOpen={setPickedId} onChanged={refresh} />
+      </div>
+
+      <QuickBillModal
+        open={createOpen}
+        onClose={closeCreate}
+        onCreated={refresh}
+        onView={(id) => {
+          setCreateOpen(false);
+          setPickedId(id);
+        }}
+      />
+
+      <InvoiceDetailModal invoiceId={pickedId ?? linkedId} onClose={closeDetail} />
+
+      {/* Mounted as it opens, so it starts on the month the list is showing. */}
+      {closeOpen && (
+        <ClosePeriodModal
+          open
+          defaultYear={month !== "" ? Number(month.slice(0, 4)) : undefined}
+          defaultMonth={month !== "" ? Number(month.slice(5)) : undefined}
+          onClose={() => setCloseOpen(false)}
+          onSuccess={(closed, period) => {
+            setCloseOpen(false);
+            setFlash(t("closePeriodSuccess", { count: closed, period }));
+            refresh();
+          }}
+        />
+      )}
     </div>
   );
 }

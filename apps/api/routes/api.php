@@ -131,6 +131,7 @@ use App\Http\Controllers\Lms\SectionController;
 use App\Http\Controllers\Lms\SiteProfileController as LmsSiteProfileController;
 use App\Http\Controllers\Lms\WatchSettingsController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\PackagePaymentController;
 use App\Http\Controllers\PaymentSettingsController;
 use App\Http\Controllers\PayoutController;
 use App\Http\Controllers\PaypalOrderController;
@@ -1771,6 +1772,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::delete('/invoices/{id}', [InvoiceController::class, 'destroy']);
         Route::patch('/invoices/{id}/due-on', [InvoiceController::class, 'setDueOn'])->whereUuid('id');
         Route::post('/invoices/{id}/mark-paid', [InvoiceController::class, 'markPaid']);
+        Route::post('/invoices/{id}/undo-payment', [InvoiceController::class, 'undoPayment'])->whereUuid('id');
         Route::get('/invoices/{id}/payment-proof', [InvoiceController::class, 'paymentProof']);
         Route::post('/invoices/{id}/send-link', [InvoiceController::class, 'sendLink']);
 
@@ -1863,6 +1865,9 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
             Route::get('/packages/students', [LessonPackageController::class, 'students']);
             // Bills paid before a student was on file, for "the first package is already paid".
             Route::get('/packages/paid-bills', [LessonPackageController::class, 'paidBills']);
+            // One transfer for a family's packages, and the bill that may already hold the same money.
+            Route::post('/packages/pay-together', [PackagePaymentController::class, 'payTogether']);
+            Route::get('/packages/bill-twins', [PackagePaymentController::class, 'twins']);
             // The family's one payment link (`/f/{token}`), made the first time it is sent.
             Route::post('/packages/family/{guardianId}/pay-link', [FamilyPayController::class, 'issue']);
             Route::post('/packages/prepay', [LessonPackageController::class, 'prepay']);
@@ -1884,6 +1889,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
             Route::get('/packages/{id}/settlement', [SettlementController::class, 'show'])->whereUuid('id');
             Route::post('/packages/{id}/settle', [SettlementController::class, 'settle'])->whereUuid('id');
             Route::post('/packages/{id}/bill-overdraft', [LessonPackageController::class, 'billOverdraft']);
+            Route::post('/packages/{id}/link-bill', [PackagePaymentController::class, 'linkBill'])->whereUuid('id');
             Route::post('/packages/{id}/bill-now', [LessonPackageController::class, 'billNow'])->whereUuid('id');
             Route::post('/packages/{id}/set-aside', [LessonPackageController::class, 'setAside'])->whereUuid('id');
             Route::post('/packages/{id}/remind', [LessonPackageController::class, 'remind']);

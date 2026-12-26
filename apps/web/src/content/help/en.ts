@@ -650,7 +650,8 @@ const en: HelpContent = {
         title: "Where do the bills come from?",
         steps: [
           "The [[Automatic]] tab: one bill per family per month, its lines being the lessons recorded as attended.",
-          "Choose the year and month to see another month.",
+          "The tab opens on what is unpaid from every month, oldest first. For one month, pick it from [[All months]].",
+          "Press one of the four cards to list only its bills: [[Not paid]], [[Late]], [[Collected]] or [[All bills]].",
           "Press any row to open the bill and see its lessons.",
           "The [[Manual bills]] tab: bills you created yourself.",
         ],
@@ -659,12 +660,20 @@ const en: HelpContent = {
       pay: {
         title: "How do I record that a bill was paid?",
         steps: [
-          "Open the bill and press [[Mark paid]].",
-          "Choose the [[Payment method]].",
-          "Leave [[Amount received]] empty for the full amount, or type what was paid if it is part.",
-          "Press [[Confirm]].",
+          "Press [[Mark paid]] on the bill's row. The full amount is already set.",
+          "Choose the [[Payment method]], and add the transfer picture if there is one.",
+          "If only part arrived, press [[Only part was paid]] and type it. The next part adds to it, and the row shows what is left.",
+          "Confirm with the record button, which shows the amount.",
         ],
         note: "If your academy works with receipts, the button opens the collect window and issues a numbered receipt.",
+      },
+      undo: {
+        title: "I recorded a payment by mistake. What do I do?",
+        steps: [
+          "Open the bill and press [[Undo payment]].",
+          "Type the [[Reason]] and confirm. The bill is [[Not paid]] again, for its whole total.",
+        ],
+        note: "Only for a payment recorded by hand; a card payment is not undone from here.",
       },
       send: {
         title: "How do I send a bill to the parent?",
@@ -717,6 +726,7 @@ const en: HelpContent = {
           "Choose the [[Student]].",
           "Type the [[Lessons]], the [[Lesson length]] and the [[Total price]].",
           "Choose when it is billed: [[Paid up front]] or [[Paid at the end]].",
+          "If the student has a recent hand-made bill you are asked whether it is for this package. If it is, choose it, so the money is not counted twice.",
           "Press [[Open a package]].",
         ],
         note: "A student cannot have two open packages at once.",
@@ -725,10 +735,18 @@ const en: HelpContent = {
         title: "How do I record a package payment?",
         steps: [
           "On [[Due packages]], press [[Mark as paid]] next to the package.",
-          "Choose the payment method, and type the amount if it is part.",
-          "Confirm.",
+          "Choose the payment method and confirm. The full amount is already set; for part of it press [[Only part was paid]].",
+          "Recorded by mistake? Open the Paid tab and press [[Undo payment]].",
         ],
         note: "To remind the parent to pay, send a reminder from the card.",
+      },
+      family: {
+        title: "A family paid for all the children in one transfer. How do I record it?",
+        steps: [
+          "On [[Due packages]], press the green button at the foot of the family's card, \"Mark all packages paid\".",
+          "Untick any child who was not paid for.",
+          "Add the transfer picture once and confirm. It is recorded on each package's own bill.",
+        ],
       },
       renew: {
         title: "What happens when a package runs out?",

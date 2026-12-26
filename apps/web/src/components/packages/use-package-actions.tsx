@@ -5,6 +5,9 @@ import { useLocale, useTranslations } from "next-intl";
 import { useState, type ReactNode } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { MarkPaidModal } from "@/components/invoices/mark-paid-modal";
+import { UndoPaymentModal } from "@/components/invoices/undo-payment-modal";
+import type { DueFamily } from "@/components/packages/family-card";
+import { FamilyPaidModal } from "@/components/packages/family-paid-modal";
 import { PrepayModal } from "@/components/packages/prepay-modal";
 import { ClosePackageModal } from "@/components/packages/close-package-modal";
 import { EditPackageForm } from "@/components/packages/edit-package-form";
@@ -35,6 +38,8 @@ type PackageModal =
   | { kind: "close"; row: LessonPackageRow }
   | { kind: "toMonthly"; row: LessonPackageRow }
   | { kind: "markPaid"; row: LessonPackageRow }
+  | { kind: "undoPaid"; row: LessonPackageRow }
+  | { kind: "familyPaid"; family: DueFamily }
   | { kind: "payEarly"; row: LessonPackageRow }
   | { kind: "prepay"; rows: LessonPackageRow[] }
   | { kind: "cancelPrepay"; row: LessonPackageRow };
@@ -65,6 +70,10 @@ export function usePackageActions({
   /** Pay ahead for these running packages (a family's children, or one). */
   openPrepay: (rows: LessonPackageRow[]) => void;
   openDetail: (row: LessonPackageRow) => void;
+  /** One transfer paid for all of this family's packages. */
+  openFamilyPaid: (family: DueFamily) => void;
+  /** Take back a payment recorded on this package by mistake. */
+  openUndoPaid: (row: LessonPackageRow) => void;
   modals: ReactNode;
 } {
   const t = useTranslations("packages");
@@ -407,9 +416,25 @@ export function usePackageActions({
           open
           invoiceId={modal.row.invoice_id}
           totalMinor={modal.row.invoice_total_minor}
+          paidMinor={modal.row.invoice_paid_minor}
+          payerName={modal.row.student_name}
           currency={modal.row.currency}
           onClose={close}
           onSuccess={() => saved(t("alerts.markedPaid"))}
+        />
+      )}
+
+      {modal.kind === "familyPaid" && <FamilyPaidModal family={modal.family} onClose={close} onDone={saved} />}
+
+      {modal.kind === "undoPaid" && modal.row.invoice_id !== null && (
+        <UndoPaymentModal
+          open
+          invoiceId={modal.row.invoice_id}
+          payerName={modal.row.student_name}
+          paidMinor={modal.row.invoice_paid_minor}
+          currency={modal.row.currency}
+          onClose={close}
+          onDone={() => saved(t("alerts.paymentUndone", { name: modal.row.student_name }))}
         />
       )}
     </>
@@ -420,6 +445,8 @@ export function usePackageActions({
     openNew: (studentId) => setModal({ kind: "open", studentId }),
     openPrepay: (rows) => setModal({ kind: "prepay", rows }),
     openDetail: (row) => setModal({ kind: "detail", row }),
+    openFamilyPaid: (family) => setModal({ kind: "familyPaid", family }),
+    openUndoPaid: (row) => setModal({ kind: "undoPaid", row }),
     modals,
   };
 }

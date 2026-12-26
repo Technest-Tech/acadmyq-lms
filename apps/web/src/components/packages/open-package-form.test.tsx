@@ -21,12 +21,14 @@ const openLessonPackage = vi.fn();
 const listLessonPackages = vi.fn();
 const topUpLessonPackage = vi.fn();
 const listTeachers = vi.fn();
+const listStudentHandBills = vi.fn();
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
   listPackageStudents: () => listPackageStudents(),
   openLessonPackage: (input: unknown) => openLessonPackage(input),
   listTeachers: (...a: unknown[]) => listTeachers(...a),
+  listStudentHandBills: (...a: unknown[]) => listStudentHandBills(...a),
   listLessonPackages: (...a: unknown[]) => listLessonPackages(...a),
   topUpLessonPackage: (...a: unknown[]) => topUpLessonPackage(...a),
 }));
@@ -71,6 +73,7 @@ async function pickStudent(name: string) {
 beforeEach(() => {
   listLessonPackages.mockResolvedValue({ packages: [] });
   topUpLessonPackage.mockReset();
+  listStudentHandBills.mockResolvedValue({ bills: [] });
   listPackageStudents.mockResolvedValue({ students: [SARA, OMAR] });
   openLessonPackage.mockResolvedValue({
     id: "p1",
@@ -490,5 +493,69 @@ describe("OpenPackageForm — a Quran academy counting packages in lessons", () 
   it("sends no lesson length without the switch: the block counts minutes as before", async () => {
     const sent = await openTenOf40(["invoicing", "packages"]);
     expect(sent.lesson_minutes).toBeUndefined();
+  });
+});
+
+describe("OpenPackageForm — the student already has a hand-made bill", () => {
+  const words = arMessages.packages.handBill;
+  const bill = {
+    id: "h1",
+    payer_name: "Sara",
+    from_family: true,
+    description: "اشتراك ديسمبر",
+    total_minor: 20000,
+    amount_paid_minor: 20000,
+    currency: "USD",
+    raised_on: "2026-12-20",
+  };
+  const openButton = () => screen.getByRole("button", { name: arMessages.packages.actions.open });
+
+  async function fill() {
+    const onSaved = vi.fn();
+    renderForm({ onSaved });
+    await waitFor(() => expect(listPackageStudents).toHaveBeenCalled());
+    await pickStudent("Sara");
+    await userEvent.type(screen.getByLabelText(arMessages.packages.form.lessons), "10");
+    return onSaved;
+  }
+
+  beforeEach(() => openLessonPackage.mockClear());
+
+  it("asks whether it is this package's money, and opens the package on it", async () => {
+    // One in another currency cannot be this package's bill.
+    listStudentHandBills.mockResolvedValue({ bills: [bill, { ...bill, id: "h2", currency: "EGP" }] });
+    const onSaved = await fill();
+    expect(await screen.findByTestId("hand-bill-h1")).toBeInTheDocument();
+    expect(screen.queryByTestId("hand-bill-h2")).toBeNull();
+    expect(openButton()).toBeDisabled();
+
+    await userEvent.click(screen.getByTestId("hand-bill-h1"));
+    expect(screen.getByTestId("hand-bill-outcome")).toHaveTextContent(words.outcomePaid);
+    await userEvent.click(openButton());
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(arMessages.packages.alerts.openedOnBill));
+    expect(openLessonPackage).toHaveBeenCalledWith(expect.objectContaining({ link_invoice_id: "h1" }));
+  });
+
+  it("raises the package's own bill when the hand-made one is for something else", async () => {
+    listStudentHandBills.mockResolvedValue({ bills: [bill] });
+    await fill();
+    await userEvent.click(await screen.findByTestId("hand-bill-other"));
+    await userEvent.click(openButton());
+    await waitFor(() => expect(openLessonPackage).toHaveBeenCalled());
+    expect(openLessonPackage.mock.lastCall?.[0]).not.toHaveProperty("link_invoice_id");
+  });
+
+  it("says so when the bill's amount is not the package's price", async () => {
+    listStudentHandBills.mockResolvedValue({ bills: [{ ...bill, total_minor: 15000 }] });
+    await fill();
+    await userEvent.click(await screen.findByTestId("hand-bill-h1"));
+    expect(screen.getByTestId("hand-bill-outcome")).toHaveTextContent("١٥٠");
+  });
+
+  it("opens as always when the bills cannot be read", async () => {
+    listStudentHandBills.mockRejectedValue(new Error("down"));
+    await fill();
+    expect(screen.queryByTestId("hand-bill-question")).toBeNull();
+    await waitFor(() => expect(openButton()).toBeEnabled());
   });
 });

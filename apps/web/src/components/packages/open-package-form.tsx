@@ -3,6 +3,7 @@
 import { Info, Plus, Repeat, TriangleAlert } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
+import { HandBillQuestion, useHandBillQuestion } from "@/components/packages/hand-bill-question";
 import {
   PackageTermsFields,
   usePackageTerms,
@@ -122,6 +123,9 @@ export function OpenPackageForm({
     resetKey: studentId,
   });
 
+  // A bill typed by hand may be this very package's money. A centre's bills are its own books.
+  const handBill = useHandBillQuestion({ studentId, currency: terms.currency, enabled: !centre });
+
   /** One line per student: which clock they are on today, and what it costs. */
   const studentOptions = useMemo(
     () =>
@@ -200,7 +204,7 @@ export function OpenPackageForm({
   const canCarryOver =
     student !== null && (studentsWithHistory?.has(student.id) ?? false);
 
-  const valid = studentId !== "" && terms.valid && !alreadyOpen && newSubjectReady;
+  const valid = studentId !== "" && terms.valid && !alreadyOpen && newSubjectReady && handBill.ready;
 
   async function save() {
     setBusy(true);
@@ -210,6 +214,7 @@ export function OpenPackageForm({
         student_id: studentId,
         ...terms.toPayload(),
         carry_over: canCarryOver && carryOver,
+        ...(handBill.linked !== null ? { link_invoice_id: handBill.linked.id } : {}),
         ...(tiedTeacher !== "" ? { teacher_id: tiedTeacher } : {}),
         ...(tiedCourse?.trim() ? { course: tiedCourse.trim() } : {}),
         // Picked as new with a teacher not already theirs: the link is made with the block.
@@ -224,7 +229,9 @@ export function OpenPackageForm({
             })
           : result.imported_lessons > 0
             ? t("alerts.openedWithLessons", { count: result.imported_lessons })
-            : result.invoice_id !== null
+            : handBill.linked !== null
+              ? t("alerts.openedOnBill")
+              : result.invoice_id !== null
               ? t("alerts.openedAndBilled")
               : t("alerts.opened");
 
@@ -396,6 +403,10 @@ export function OpenPackageForm({
           <TriangleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
           {t("form.lengthDiffers", { timetable: timetableMinutes, length: terms.unitMinutes })}
         </p>
+      )}
+
+      {student !== null && !alreadyOpen && (
+        <HandBillQuestion state={handBill} studentName={student.full_name} priceMinor={terms.priceMinor} disabled={busy} />
       )}
 
       {/* ── What they bought ────────────────────────────────────────── */}

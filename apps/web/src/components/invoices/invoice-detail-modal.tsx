@@ -9,15 +9,18 @@ import {
   Loader2,
   MessageSquare,
   Trash2,
+  Undo2,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { MethodBadge, dayLabel } from "@/components/accounting/accounting-ui";
 import { ReceiptDetailModal } from "@/components/accounting/receipt-detail-modal";
+import { BillStateBadge } from "@/components/invoices/bill-state";
 import { DeleteInvoiceModal } from "@/components/invoices/delete-invoice-modal";
 import { DueDateChip, DueDateField } from "@/components/invoices/due-date";
 import { MarkPaidModal } from "@/components/invoices/mark-paid-modal";
+import { UndoPaymentModal } from "@/components/invoices/undo-payment-modal";
 import { useInvoiceUrl } from "@/components/invoices/use-invoice-url";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -81,6 +84,8 @@ export interface InvoiceDetail {
   needs_follow_up?: boolean;
   /** A custom bill nothing is paid on and nothing stands behind — it can be deleted. */
   can_delete?: boolean;
+  /** The desk recorded its payment by hand and may take it back. */
+  can_undo_payment?: boolean;
   /** The ready WhatsApp message of a hand-made bill still owed; null on any other bill. */
   pay_message?: BillPayMessage | null;
 }
@@ -102,29 +107,6 @@ interface InvoiceReceipt {
   /** What of the receipt went to THIS invoice. */
   applied_minor: number;
   currency: string;
-}
-
-// ── Status badge ───────────────────────────────────────────────────────────────
-
-const STATUS_STYLES: Record<InvoiceDetail["status"], string> = {
-  OPEN: "bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300",
-  CLOSED:
-    "bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300",
-  PAID: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300",
-  PARTIALLY_PAID:
-    "bg-orange-100 text-orange-700 dark:bg-orange-950/40 dark:text-orange-300",
-  VOID: "bg-muted text-muted-foreground",
-};
-
-function StatusBadge({ status }: { status: InvoiceDetail["status"] }) {
-  const t = useTranslations("invoices");
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLES[status]}`}
-    >
-      {t(`status.${status}`)}
-    </span>
-  );
 }
 
 // ── Copy-to-clipboard button ────────────────────────────────────────────────────
@@ -377,6 +359,7 @@ export function InvoiceDetailModal({
   // Mark Paid nested modal
   const [markPaidOpen, setMarkPaidOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [undoOpen, setUndoOpen] = useState(false);
   const [receipts, setReceipts] = useState<InvoiceReceipt[] | null>(null);
   const [receiptId, setReceiptId] = useState<string | null>(null);
   // Changing the pay-by date in place: null = not editing, else the draft ("" clears it).
@@ -454,8 +437,9 @@ export function InvoiceDetailModal({
     invoice?.status === "CLOSED" ||
     invoice?.status === "PARTIALLY_PAID";
   const canDelete = invoice?.can_delete === true && can("invoice.create");
+  const canUndo = invoice?.can_undo_payment === true && can("invoice.mark_paid");
   const showActions =
-    (canAct && (can("invoice.send_link") || can("invoice.mark_paid"))) || canDelete;
+    (canAct && (can("invoice.send_link") || can("invoice.mark_paid"))) || canDelete || canUndo;
 
   const publicUrl = invoice ? invoiceUrl(invoice.public_token) : "";
   const payMessage = billPayMessage(invoice?.pay_message, locale);
@@ -495,6 +479,19 @@ export function InvoiceDetailModal({
                   {t("deleteInvoice")}
                 </Button>
               )}
+              {canUndo && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => setUndoOpen(true)}
+                  data-testid="invoice-detail-undo"
+                >
+                  <Undo2 className="size-3.5" aria-hidden />
+                  {t("undo.action")}
+                </Button>
+              )}
               {canAct && can("invoice.send_link") && (
                 <Button
                   type="button"
@@ -512,7 +509,7 @@ export function InvoiceDetailModal({
                 </Button>
               )}
               {/* On receipts a running invoice stays OPEN once paid — nothing left, nothing to collect. */}
-              {canAct && can("invoice.mark_paid") && !(receipts !== null && balanceDue === 0) && (
+              {canAct && can("invoice.mark_paid") && balanceDue > 0 && (
                 <Button
                   type="button"
                   size="sm"
@@ -631,7 +628,7 @@ export function InvoiceDetailModal({
                 )}
               </div>
               <div className="text-end">
-                <StatusBadge status={invoice.status} />
+                <BillStateBadge bill={invoice} />
                 <p className="mt-1 text-xl font-bold tabular-nums">
                   {formatMoney(
                     { amount: invoice.total_minor, currency: invoice.currency },
@@ -913,10 +910,27 @@ export function InvoiceDetailModal({
           open={markPaidOpen}
           invoiceId={invoiceId}
           totalMinor={invoice.total_minor}
+          paidMinor={invoice.amount_paid_minor}
+          payerName={invoice.guardian_name ?? invoice.payer_name}
           currency={invoice.currency}
           onClose={() => setMarkPaidOpen(false)}
           onSuccess={() => {
             setMarkPaidOpen(false);
+            void load(invoiceId);
+          }}
+        />
+      )}
+
+      {invoice && invoiceId && canUndo && (
+        <UndoPaymentModal
+          open={undoOpen}
+          invoiceId={invoiceId}
+          payerName={invoice.guardian_name ?? invoice.payer_name}
+          paidMinor={invoice.amount_paid_minor}
+          currency={invoice.currency}
+          onClose={() => setUndoOpen(false)}
+          onDone={() => {
+            setUndoOpen(false);
             void load(invoiceId);
           }}
         />

@@ -7,6 +7,7 @@ import {
   Eye,
   MoreHorizontal,
   Trash2,
+  Undo2,
   Wallet,
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
@@ -22,6 +23,7 @@ import type { InvoiceRow } from "@/app/(app)/invoices/screen";
 import { useAuth } from "@/components/auth-provider";
 import { DeleteInvoiceModal } from "@/components/invoices/delete-invoice-modal";
 import { MarkPaidModal } from "@/components/invoices/mark-paid-modal";
+import { UndoPaymentModal } from "@/components/invoices/undo-payment-modal";
 import { useInvoiceUrl } from "@/components/invoices/use-invoice-url";
 import { Button } from "@/components/ui/button";
 import { billPayMessage } from "@/lib/api";
@@ -89,8 +91,8 @@ export interface InvoiceRowActionsProps {
 
 /**
  * The per-bill action cluster shown at the end of every invoice row (Sprint 9 revamp):
- * a primary "View" affordance plus a kebab menu of contextual actions. Mark-paid runs
- * inline via the MarkPaidModal; the heavier send-WhatsApp flow stays in the detail modal.
+ * "Mark paid" and "copy" on a bill still owed ("View" on any other), plus a kebab menu of the rest. Mark-paid
+ * runs inline via the MarkPaidModal; the heavier send-WhatsApp flow stays in the detail modal.
  */
 export function InvoiceRowActions({
   row,
@@ -105,15 +107,16 @@ export function InvoiceRowActions({
   const [style, setStyle] = useState<CSSProperties>({});
   const [markPaidOpen, setMarkPaidOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [undoOpen, setUndoOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  const canAct =
-    row.status === "OPEN" ||
-    row.status === "CLOSED" ||
-    row.status === "PARTIALLY_PAID";
+  // Something left to pay on it: a centre's bill stays open even once it is paid in full.
+  const owes = row.status !== "VOID" && row.status !== "PAID" && row.total_minor > row.amount_paid_minor;
+  const canPay = owes && can("invoice.mark_paid");
+  const canUndo = row.can_undo_payment === true && can("invoice.mark_paid");
   // A custom bill raised by mistake, nothing paid on it (the API's own rule) — whoever raises bills.
   const canDelete = row.can_delete === true && can("invoice.create");
   const invoiceUrl = useInvoiceUrl();
@@ -183,16 +186,6 @@ export function InvoiceRowActions({
               onView();
             }}
           />
-          {canAct && can("invoice.mark_paid") && (
-            <MenuItem
-              icon={Wallet}
-              label={t("markPaid")}
-              onClick={() => {
-                setOpen(false);
-                setMarkPaidOpen(true);
-              }}
-            />
-          )}
           <div className="bg-border/60 my-1 h-px" aria-hidden />
           <MenuItem
             icon={copied ? Check : Copy}
@@ -205,6 +198,20 @@ export function InvoiceRowActions({
             href={publicUrl}
             onClick={() => setOpen(false)}
           />
+          {canUndo && (
+            <>
+              <div className="bg-border/60 my-1 h-px" aria-hidden />
+              <MenuItem
+                icon={Undo2}
+                label={t("undo.action")}
+                tone="danger"
+                onClick={() => {
+                  setOpen(false);
+                  setUndoOpen(true);
+                }}
+              />
+            </>
+          )}
           {canDelete && (
             <>
               <div className="bg-border/60 my-1 h-px" aria-hidden />
@@ -229,9 +236,30 @@ export function InvoiceRowActions({
       className="flex items-center justify-end gap-1"
       onClick={(e) => e.stopPropagation()}
     >
-      <Button type="button" size="xs" variant="outline" onClick={onView}>
-        {t("view")}
-      </Button>
+      {/* The one thing done most on an unpaid bill is a click away; a row click opens the bill. */}
+      {canPay ? (
+        <Button type="button" size="xs" onClick={() => setMarkPaidOpen(true)} data-testid={`invoice-pay-${row.id}`}>
+          <Wallet className="size-3" aria-hidden />
+          {t("markPaid")}
+        </Button>
+      ) : (
+        <Button type="button" size="xs" variant="outline" onClick={onView}>
+          {t("view")}
+        </Button>
+      )}
+      {owes && (
+        <Button
+          type="button"
+          size="icon-sm"
+          variant="ghost"
+          onClick={() => void copyLink()}
+          aria-label={copied ? t("copied") : payMessage ? t("copyMessage") : t("copyLink")}
+          title={payMessage ? t("copyMessage") : t("copyLink")}
+          data-testid={`invoice-copy-${row.id}`}
+        >
+          {copied ? <Check className="size-4 text-emerald-600" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+        </Button>
+      )}
       <Button
         ref={btnRef}
         type="button"
@@ -251,6 +279,8 @@ export function InvoiceRowActions({
         open={markPaidOpen}
         invoiceId={row.id}
         totalMinor={row.total_minor}
+        paidMinor={row.amount_paid_minor}
+        payerName={row.guardian_name ?? row.payer_name}
         currency={row.currency}
         onClose={() => setMarkPaidOpen(false)}
         onSuccess={() => {
@@ -258,6 +288,21 @@ export function InvoiceRowActions({
           onChanged();
         }}
       />
+
+      {canUndo && (
+        <UndoPaymentModal
+          open={undoOpen}
+          invoiceId={row.id}
+          payerName={row.guardian_name ?? row.payer_name}
+          paidMinor={row.amount_paid_minor}
+          currency={row.currency}
+          onClose={() => setUndoOpen(false)}
+          onDone={() => {
+            setUndoOpen(false);
+            onChanged();
+          }}
+        />
+      )}
 
       {canDelete && (
         <DeleteInvoiceModal

@@ -49,6 +49,9 @@ final class FamilyPayController extends Controller
             ->join('students as s', 's.id', '=', 'p.student_id')
             ->join('invoices as i', 'i.id', '=', 'p.invoice_id')
             ->where('s.guardian_id', $guardianId)
+            // Set aside on the Due page (the student stopped, chased later): the office is not asking
+            // for it now, so the family's link must not either.
+            ->whereNull('p.due_set_aside_at')
             // A block moved onto a centre's subscriptions is read from there, or it would list twice.
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('centre_subscriptions as moved')->whereColumn('moved.legacy_package_id', 'p.id'))
             ->whereIn('i.status', self::UNPAID)

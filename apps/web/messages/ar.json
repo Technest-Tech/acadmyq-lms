@@ -3448,16 +3448,7 @@
     "colStatus": "الحالة",
     "colTotal": "الإجمالي",
     "view": "عرض",
-    "filterStatus": "جميع الحالات",
-    "filterYear": "السنة",
     "filterMonth": "الشهر",
-    "status": {
-      "OPEN": "مفتوحة",
-      "CLOSED": "بانتظار الدفع",
-      "PAID": "مدفوعة",
-      "PARTIALLY_PAID": "مدفوعة جزئياً",
-      "VOID": "ملغاة"
-    },
     "detailTitle": "فاتورة",
     "total": "الإجمالي",
     "amountPaid": "المبلغ المدفوع",
@@ -3486,29 +3477,13 @@
     "methodCash": "نقداً",
     "methodBankTransfer": "تحويل بنكي",
     "methodOther": "أخرى",
-    "amountPaidLabel": "المبلغ المستلم",
-    "amountPaidHint": "اتركه فارغاً للمبلغ الكامل",
-    "partialWarning": "المبلغ أقل من الإجمالي — ستُصبح الفاتورة {status}.",
-    "paymentReason": "ملاحظات / مرجع",
-    "paymentReasonPlaceholder": "مرجع المعاملة أو ملاحظة اختيارية",
     "paymentReference": "مرجع المعاملة",
     "paymentReferencePlaceholder": "رقم مرجع البنك أو المحفظة أو التحويل",
     "paymentProof": "إثبات الدفع",
-    "paymentProofHint": "صورة JPG أو PNG أو WebP بحد أقصى ٥ ميجابايت.",
     "optional": "اختياري",
     "confirmMarkPaid": "تأكيد",
     "saving": "جارٍ الحفظ…",
     "cancel": "إلغاء",
-    "summaryTotal": "إجمالي الفواتير",
-    "summaryOutstanding": "مستحقّة",
-    "summaryCollected": "المُحصّل",
-    "summaryOpen": "مفتوحة",
-    "summaryPaid": "مدفوعة",
-    "summaryAwaiting": "بانتظار الدفع",
-    "summaryBilled": "إجمالي الفواتير",
-    "summaryCollectionRate": "نسبة التحصيل",
-    "paidInFull": "مدفوعة بالكامل",
-    "dueAmount": "{amount} مستحقة",
     "viewDetails": "عرض التفاصيل",
     "deleteInvoice": "حذف الفاتورة",
     "deleteTitle": "حذف هذه الفاتورة؟",
@@ -3571,9 +3546,7 @@
     "advanceSessionsCount": "{count} حصة هذا الشهر",
     "advanceNoSessions": "لا توجد حصص قابلة للفوترة متبقية في هذه الفترة للطالب.",
     "advanceNoSubscription": "لا يوجد اشتراك نشط لهذا الطالب لتسعير الحصص.",
-    "panelAuto": "الفواتير التلقائية",
     "panelAutoHint": "تُنشأ من الحصص المُقدَّمة — اضغط أي صف لفتحها",
-    "panelManual": "الفواتير اليدوية",
     "panelManualHint": "الفواتير التي تُنشئها بنفسك فقط — فواتير الباقات في مستحقات الباقات",
     "quick": {
       "title": "فاتورة جديدة",
@@ -3613,27 +3586,10 @@
     "colCreated": "تاريخ الإنشاء",
     "payerTyped": "اسم مكتوب",
     "createdOn": "أُنشئت {date}",
-    "followUpRow": "لم تُدفع · {ago}",
-    "followUpTitle": "{count, plural, one {فاتورة يدوية فات موعدها ولم تُدفع} two {فاتورتان يدويتان فات موعدهما ولم تُدفعا} few {# فواتير يدوية فات موعدها ولم تُدفع} many {# فاتورة يدوية فات موعدها ولم تُدفع} other {# فاتورة يدوية فات موعدها ولم تُدفع}}",
-    "followUpHint": "الموعد هو «يُدفع قبل» إن حُدد، وإلا يوم بعد إنشاء الفاتورة. تواصل مع ولي الأمر — يختفي التنبيه بمجرد الدفع.",
-    "followUpShowOnly": "اعرضها فقط",
-    "followUpShowAll": "عرض كل الفواتير",
+    "followUpRow": "متأخرة · {ago}",
     "followUpColumn": "تحتاج متابعة",
     "followUpYes": "نعم",
     "followUpDetail": "مرّ أكثر من يوم على إنشائها ولم تُدفع — تابعها مع ولي الأمر.",
-    "stats": {
-      "count": "عدد الفواتير",
-      "countSplit": "{paid} مدفوعة · {unpaid} لم تُدفع",
-      "billed": "إجمالي المبالغ",
-      "outstanding": "المتبقي",
-      "followUp": "فات موعدها ولم تُدفع",
-      "byCurrency": "المبالغ حسب العملة",
-      "settled": "تم تحصيله بالكامل"
-    },
-    "card": {
-      "raised": "أُنشئت"
-    },
-    "colBill": "الفاتورة",
     "moreLines": "{count, plural, one {+ بند آخر} two {+ بندان آخران} few {+ # بنود أخرى} many {+ # بندًا آخر} other {+ # بند آخر}}",
     "due": {
       "label": "يُدفع قبل",
@@ -3655,7 +3611,79 @@
       "filterOverdue": "فات موعدها",
       "filterUpcoming": "لم يحن موعدها",
       "filterNone": "بدون موعد"
-    }
+    },
+    "state": {
+      "unpaid": "لم تُدفع",
+      "part": "مدفوعة جزئيًا",
+      "paid": "مدفوعة",
+      "void": "ملغاة",
+      "none": "بدون رسوم"
+    },
+    "cards": {
+      "owing": "لم تُدفع",
+      "late": "متأخرة",
+      "paid": "المُحصّل",
+      "all": "كل الفواتير",
+      "nothing": "لا شيء",
+      "count": "{count, plural, one {فاتورة واحدة} two {فاتورتان} few {{n} فواتير} many {{n} فاتورة} other {{n} فاتورة}}",
+      "paidCount": "{count, plural, one {فاتورة مدفوعة} two {فاتورتان مدفوعتان} few {{n} مدفوعة} many {{n} مدفوعة} other {{n} مدفوعة}}"
+    },
+    "views": {
+      "owing": "لم تُدفع",
+      "late": "متأخرة",
+      "part": "مدفوعة جزئيًا",
+      "paid": "مدفوعة",
+      "void": "ملغاة",
+      "all": "كل الحالات"
+    },
+    "emptyViews": {
+      "owing": "لا توجد فواتير غير مدفوعة.",
+      "late": "لا توجد فواتير متأخرة.",
+      "part": "لا توجد فواتير مدفوعة جزئيًا.",
+      "paid": "لا توجد فواتير مدفوعة.",
+      "void": "لا توجد فواتير ملغاة."
+    },
+    "showAll": "عرض كل الفواتير",
+    "allMonths": "كل الشهور",
+    "late": "متأخرة",
+    "leftAmount": "المتبقي {amount}",
+    "searchPlaceholder": "ابحث باسم ولي الأمر أو الطالب…",
+    "amountFull": "المبلغ كامل",
+    "amountRest": "المتبقي من الفاتورة",
+    "amountReceivedNow": "المبلغ المستلم الآن",
+    "amountLeft": "المتبقي على الفاتورة {amount}",
+    "amountLeaves": "سيتبقى {amount}",
+    "amountCompletes": "بهذا تُدفع الفاتورة بالكامل",
+    "amountTooMuch": "المتبقي {amount} فقط، لا يمكن تسجيل أكثر منه.",
+    "amountBefore": "دُفع من قبل {paid} من {total}",
+    "payPart": "دفع جزء من المبلغ",
+    "payAll": "دفع المبلغ كامل",
+    "confirmAmount": "تسجيل {amount}",
+    "paymentProofPick": "اختر صورة التحويل",
+    "paymentProofRemove": "إزالة الصورة",
+    "paymentNote": "ملاحظة",
+    "paymentNoteAdd": "إضافة ملاحظة",
+    "twins": {
+      "handPaid": "لدى الأسرة فاتورة يدوية مدفوعة بمبلغ {amount} بتاريخ {date}.",
+      "handUnpaid": "لدى الأسرة فاتورة يدوية لم تُدفع بمبلغ {amount} بتاريخ {date}.",
+      "packagePaid": "باقة {name} رقم {no} مدفوعة بالفعل بمبلغ {amount}.",
+      "packageUnpaid": "باقة {name} رقم {no} عليها {amount} لم تُدفع.",
+      "linkHint": "إن كانت لنفس المبلغ فاربطها بالباقة، فتبقى فاتورة واحدة ولا يُحسب المبلغ مرتين.",
+      "onceHint": "إن كان نفس المبلغ فسجّله على فاتورة واحدة فقط.",
+      "deleteHint": "إن كانت هذه الفاتورة لنفس المبلغ فاحذفها بدل تسجيل الدفع مرتين.",
+      "link": "نفس المبلغ، اربطها بالباقة",
+      "different": "هذه دفعة أخرى غير المسجلة"
+    },
+    "undo": {
+      "action": "تراجع عن الدفع",
+      "title": "التراجع عن الدفع؟",
+      "body": "سيُلغى تسجيل {amount} وتعود الفاتورة «لم تُدفع» بكامل مبلغها.",
+      "reason": "السبب",
+      "reasonPlaceholder": "مثال: سُجّلت على الطالب الخطأ",
+      "confirm": "تراجع عن الدفع",
+      "cancel": "إلغاء"
+    },
+    "lateTitle": "{count, plural, one {فاتورة متأخرة لم تُدفع} two {فاتورتان متأخرتان لم تُدفعا} few {# فواتير متأخرة لم تُدفع} many {# فاتورة متأخرة لم تُدفع} other {# فاتورة متأخرة لم تُدفع}}"
   },
   "packages": {
     "title": "باقات الحصص",
@@ -3764,7 +3792,8 @@
       "history": "سجل الباقات",
       "copyMessage": "نسخ رسالة الدفع",
       "prepay": "دفع مقدم",
-      "cancelPrepay": "إلغاء الدفع المقدم"
+      "cancelPrepay": "إلغاء الدفع المقدم",
+      "undoPayment": "تراجع عن الدفع"
     },
     "form": {
       "title": "فتح باقة",
@@ -3965,7 +3994,9 @@
       "editedDue": "تم التعديل. المطلوب من الأسرة الآن {amount}.",
       "editedFinished": "تم التعديل وانتهت الباقة.",
       "editedRenewed": "تم التعديل: انتهت الباقة وفُتحت الباقة التالية.",
-      "secondSubjectHint": "حدّد من جدول المعلم أي حصص تتبع هذه المادة."
+      "secondSubjectHint": "حدّد من جدول المعلم أي حصص تتبع هذه المادة.",
+      "paymentUndone": "تم التراجع عن الدفع، وعادت باقة {name} إلى المستحقة.",
+      "openedOnBill": "تم فتح الباقة على الفاتورة اليدوية."
     },
     "panel": {
       "title": "باقة الحصص",
@@ -4114,6 +4145,7 @@
       "totalLabel": "المستحق",
       "notBilled": "بلا فاتورة بعد",
       "sendFamilyLink": "رابط دفع واحد للعائلة ({count})",
+      "linkShort": "رابط دفع العائلة",
       "lessonsTaken": "{count, plural, =0 {لم تُحضر حصص بعد} one {حصة واحدة حُضرت} two {حصتان حُضرتا} few {{n} حصص حُضرت} many {{n} حصة حُضرت} other {{n} حصة حُضرت}}",
       "linkFailed": "تعذّر تجهيز الرابط — حاول مرة أخرى.",
       "nothingDue": "مدفوعة بالكامل",
@@ -4128,7 +4160,9 @@
       "messageLessons": "{count, plural, one {حصة واحدة} two {حصتان} few {{n} حصص} many {{n} حصة} other {{n} حصة}}",
       "messagePay": "💳 رابط الدفع:",
       "messageProof": "📸 يرجى إرسال صورة التحويل بعد دفع الاشتراك لتأكيد السداد، جزاكم الله خيرًا",
-      "messageThanks": "شكرًا لثقتكم بنا 🤍"
+      "messageThanks": "شكرًا لثقتكم بنا 🤍",
+      "partPaid": "دُفع {amount}",
+      "partPaidOf": "من إجمالي {total}"
     },
     "purpose": {
       "NEW": "اشتراك جديد",
@@ -4310,6 +4344,24 @@
         "PACKAGE_CLOSED": "فيه باقة في السكة اتقفلت يدوي.",
         "PACKAGE_OVERDRAFT_SETTLED": "الدقائق الزيادة في باقة في السكة اتفوترت خلاص."
       }
+    },
+    "familyPaid": {
+      "title": "العائلة دفعت",
+      "button": "{count, plural, one {تسجيل باقة واحدة كمدفوعة} two {تسجيل الباقتين كمدفوعتين} few {تسجيل كل الباقات كمدفوعة ({n})} many {تسجيل كل الباقات كمدفوعة ({n})} other {تسجيل كل الباقات كمدفوعة ({n})}}",
+      "total": "الإجمالي",
+      "hint": "تُحفظ صورة التحويل على كل فاتورة، وتبقى لكل باقة فاتورتها.",
+      "done": "{count, plural, one {تم تسجيل باقة واحدة مدفوعة لعائلة {name}.} two {تم تسجيل باقتين مدفوعتين لعائلة {name}.} few {تم تسجيل {n} باقات مدفوعة لعائلة {name}.} many {تم تسجيل {n} باقة مدفوعة لعائلة {name}.} other {تم تسجيل {n} باقة مدفوعة لعائلة {name}.}}",
+      "linked": "تم ربط الفاتورة اليدوية بالباقة."
+    },
+    "handBill": {
+      "title": "{count, plural, one {على {name} فاتورة يدوية. هل هي ثمن هذه الباقة؟} other {على {name} فواتير يدوية. هل إحداها ثمن هذه الباقة؟}}",
+      "same": "نعم، فاتورة {date}",
+      "other": "لا، هذه لغرض آخر",
+      "paid": "مدفوعة",
+      "unpaid": "لم تُدفع",
+      "outcomePaid": "ستُفتح الباقة مدفوعة على هذه الفاتورة، ولن تظهر في المستحقة.",
+      "outcomeUnpaid": "ستُفتح الباقة على هذه الفاتورة، ولن تُنشأ فاتورة ثانية.",
+      "differs": "مبلغ الفاتورة {bill} وسعر الباقة {price}، وتبقى الفاتورة بمبلغها."
     }
   },
   "attendance": {

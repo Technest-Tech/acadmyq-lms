@@ -1798,7 +1798,14 @@ final class LessonPackages
             ? $this->adoptableFirstBill($academyId, (string) $data['paid_invoice_id'], $studentId, $currency)
             : null;
         $paidFirst = $paidBill !== null || (bool) ($data['paid_first'] ?? false);
-        if ($paidFirst) {
+
+        // The desk was asked and said a hand-made bill it already raised IS this package's money: the
+        // package opens on that bill as it stands. Paid, the block never shows as due; unpaid, it is
+        // owed once and not twice.
+        if ($paidBill === null && ($data['link_invoice_id'] ?? null) !== null && $data['link_invoice_id'] !== '') {
+            $paidBill = $this->adoptableFirstBill($academyId, (string) $data['link_invoice_id'], $studentId, $currency);
+        }
+        if ($paidFirst || $paidBill !== null) {
             $billTiming = 'ON_START';
         }
 
@@ -3397,9 +3404,13 @@ final class LessonPackages
      * ticking "first package already paid" says the money came in, so an unpaid one is marked paid
      * when the package opens on it ({@see settleFirstPackageBill()}).
      *
+     * With `$studentId` (a student on file) their own hand-made bills count too: those are the ones
+     * nobody used to be asked about, so the family's money sat on one bill and the package raised
+     * another ({@see PackageBillTwins}).
+     *
      * @return Builder rows of `invoices` aliased `inv`
      */
-    public function firstPackageBills(string $academyId, ?string $guardianId)
+    public function firstPackageBills(string $academyId, ?string $guardianId, ?string $studentId = null)
     {
         return DB::table('invoices as inv')
             ->where('inv.academy_id', $academyId)
@@ -3407,13 +3418,16 @@ final class LessonPackages
             ->where('inv.hand_made', true)
             ->where('inv.status', '!=', 'VOID')
             ->where('inv.total_minor', '>', 0)
-            ->whereNull('inv.student_id')
             ->where(fn ($q) => $q
-                ->where(fn ($typed) => $typed->whereNull('inv.guardian_id')->whereNotNull('inv.payer_name'))
-                ->when($guardianId !== null, fn ($own) => $own->orWhere('inv.guardian_id', $guardianId)))
+                ->where(fn ($free) => $free->whereNull('inv.student_id')->where(fn ($who) => $who
+                    ->where(fn ($typed) => $typed->whereNull('inv.guardian_id')->whereNotNull('inv.payer_name'))
+                    ->when($guardianId !== null, fn ($own) => $own->orWhere('inv.guardian_id', $guardianId))))
+                ->when($studentId !== null, fn ($own) => $own->orWhere('inv.student_id', $studentId)))
             ->whereNotExists(fn ($e) => $e->selectRaw('1')->from('invoice_line_items as dl')
                 ->whereColumn('dl.invoice_id', 'inv.id')
-                ->where(fn ($l) => $l->whereNotNull('dl.session_id')->orWhereNotNull('dl.student_id')
+                ->where(fn ($l) => $l->whereNotNull('dl.session_id')
+                    ->orWhere(fn ($other) => $other->whereNotNull('dl.student_id')
+                        ->when($studentId !== null, fn ($mine) => $mine->where('dl.student_id', '!=', $studentId)))
                     ->orWhereNotNull('dl.class_group_id')->orWhereNotNull('dl.class_group_lesson_id')
                     ->orWhereNotNull('dl.group_cycle')->orWhereNotNull('dl.cancelled_at')))
             ->whereNotExists(fn ($e) => $e->selectRaw('1')->from('lesson_packages as lp')
@@ -3428,26 +3442,31 @@ final class LessonPackages
      * hand-made bills. `match` says which; name matches first, then the newest.
      *
      * @param  list<string>  $names  the student's name, the parent's
+     * @param  ?string  $studentId  a student on file: their own hand-made bills as well
+     * @param  ?string  $since  only bills raised from this moment on
      * @return Collection<int, object>
      */
-    public function firstPackageMatches(string $academyId, ?string $guardianId, array $names, ?string $currency)
+    public function firstPackageMatches(string $academyId, ?string $guardianId, array $names, ?string $currency, ?string $studentId = null, ?string $since = null)
     {
         $names = array_values(array_filter(array_map(static fn ($n) => trim((string) $n), $names), static fn ($n) => $n !== ''));
         $nameKey = self::nameKeySql('inv.payer_name');
         $nameIn = $names === [] ? 'false' : "{$nameKey} in (".implode(', ', array_fill(0, count($names), self::nameKeySql('?'))).')';
 
-        return $this->firstPackageBills($academyId, $guardianId)
+        return $this->firstPackageBills($academyId, $guardianId, $studentId)
             ->where(fn ($q) => $q
                 ->where(fn ($typed) => $typed->whereNull('inv.guardian_id')->whereRaw($nameIn, $names))
-                ->when($guardianId !== null, fn ($own) => $own->orWhere('inv.guardian_id', $guardianId)))
+                ->when($guardianId !== null, fn ($own) => $own->orWhere('inv.guardian_id', $guardianId))
+                ->when($studentId !== null, fn ($own) => $own->orWhere('inv.student_id', $studentId)))
+            ->when($since !== null, fn ($q) => $q->where('inv.created_at', '>=', $since))
             ->when($currency !== null && $currency !== '', fn ($q) => $q->where('inv.currency', strtoupper((string) $currency)))
             ->leftJoin('guardians as g', 'g.id', '=', 'inv.guardian_id')
+            ->leftJoin('students as bs', 'bs.id', '=', 'inv.student_id')
             ->orderByRaw('(inv.guardian_id is null) desc')
             ->orderByDesc('inv.created_at')
             ->limit(20)
             ->get([
                 'inv.id', 'inv.total_minor', 'inv.amount_paid_minor', 'inv.currency', 'inv.created_at', 'inv.guardian_id',
-                DB::raw('coalesce(inv.payer_name, g.full_name) as payer_name'),
+                DB::raw('coalesce(inv.payer_name, g.full_name, bs.full_name) as payer_name'),
                 DB::raw('(select li.description from invoice_line_items li where li.invoice_id = inv.id order by li.created_at, li.id limit 1) as description'),
             ]);
     }
@@ -3456,7 +3475,7 @@ final class LessonPackages
      * A person's name as one comparable key, in SQL: trimmed, lower-cased, tashkeel and tatweel
      * dropped, runs of spaces made one, and أ/إ/آ/ٱ → ا, ة → ه, ى → ي. `$expr` is a column or `?`.
      */
-    private static function nameKeySql(string $expr): string
+    public static function nameKeySql(string $expr): string
     {
         return "translate(regexp_replace(regexp_replace(lower(btrim({$expr})), '[\u064B-\u0652\u0640]', '', 'g'), '\s+', ' ', 'g'), 'أإآٱةى', 'ااااهي')";
     }
@@ -3465,7 +3484,7 @@ final class LessonPackages
     private function adoptableFirstBill(string $academyId, string $invoiceId, string $studentId, string $currency): object
     {
         $guardianId = DB::table('students')->where('id', $studentId)->value('guardian_id');
-        $bill = $this->firstPackageBills($academyId, $guardianId !== null ? (string) $guardianId : null)
+        $bill = $this->firstPackageBills($academyId, $guardianId !== null ? (string) $guardianId : null, $studentId)
             ->where('inv.id', $invoiceId)
             ->first(['inv.id', 'inv.guardian_id', 'inv.payer_name', 'inv.currency', 'inv.total_minor']);
 
@@ -3571,6 +3590,55 @@ final class LessonPackages
             after: ['student_id' => $studentId, 'package_id' => $packageId]);
 
         return $invoiceId;
+    }
+
+    /**
+     * A package raised its own bill while the family's money is on a hand-made one: make the
+     * hand-made bill the package's, and void the package's own, so the same money is counted once.
+     * Only while nothing is paid on the package's own bill, and only when no other block leans on it
+     * (an earlier block's extra minutes are billed there too).
+     */
+    public function linkHandMadeBill(string $packageId, string $handBillId, ?string $actorUserId, ?string $actorRole): void
+    {
+        DB::transaction(function () use ($packageId, $handBillId, $actorUserId, $actorRole): void {
+            $package = DB::table('lesson_packages')->where('id', $packageId)->lockForUpdate()->first();
+            if ($package === null) {
+                abort(404, 'Package not found.');
+            }
+
+            $own = $package->invoice_id !== null ? DB::table('invoices')->where('id', $package->invoice_id)->lockForUpdate()->first() : null;
+            if ($own === null || $package->status === 'CANCELLED' || ! in_array((string) $own->status, ['OPEN', 'CLOSED', 'PARTIALLY_PAID'], true) || (int) $own->amount_paid_minor > 0) {
+                throw ValidationException::withMessages(['package' => [
+                    'The package bill already has a payment on it, so another bill cannot take its place. / فاتورة الباقة عليها دفعة مسجلة، فلا يمكن أن تحل محلها فاتورة أخرى.',
+                ]]);
+            }
+            if (self::billCarriesOthers((string) $own->id, $packageId)) {
+                throw ValidationException::withMessages(['package' => [
+                    'This package bill also carries another package’s charge, so it cannot be replaced. / فاتورة هذه الباقة عليها مبلغ يخص باقة أخرى، فلا يمكن استبدالها.',
+                ]]);
+            }
+
+            DB::table('invoices')->where('id', $handBillId)->lockForUpdate()->first();
+            $academy = DB::table('academies')->where('id', $package->academy_id)->first();
+            $bill = $this->adoptableFirstBill((string) $package->academy_id, $handBillId, (string) $package->student_id, strtoupper(trim((string) $own->currency)));
+
+            $this->adoptPaidBill($bill, $academy, (string) $package->student_id, $packageId, $actorUserId, $actorRole);
+            DB::table('lesson_packages')->where('id', $packageId)->update(['invoice_id' => $handBillId, 'updated_at' => now()]);
+            DB::table('invoices')->where('id', $own->id)->update(['status' => 'VOID', 'updated_at' => now()]);
+
+            Audit::log('lesson_package.bill_linked', 'lesson_package', $packageId, (string) $package->academy_id, $actorUserId, $actorRole,
+                after: ['invoice_id' => $handBillId, 'total_minor' => (int) $bill->total_minor, 'voided_invoice_id' => (string) $own->id],
+                before: ['invoice_id' => (string) $own->id, 'total_minor' => (int) $own->total_minor]);
+        });
+    }
+
+    /** Is any other block's money on this package's bill: a shared bill, or an earlier block's extra minutes? */
+    public static function billCarriesOthers(string $invoiceId, string $packageId): bool
+    {
+        return DB::table('lesson_packages')
+            ->where(fn ($q) => $q->where('overdraft_invoice_id', $invoiceId)
+                ->orWhere(fn ($shared) => $shared->where('invoice_id', $invoiceId)->where('id', '!=', $packageId)))
+            ->exists();
     }
 
     /**

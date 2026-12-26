@@ -10,6 +10,7 @@ import {
   Hourglass,
   Receipt,
   RefreshCw,
+  Undo2,
   UserPlus,
   type LucideIcon,
 } from "lucide-react";
@@ -371,10 +372,13 @@ export function PaidTable({
   rows,
   timezone,
   onOpenDetail,
+  onUndo,
 }: {
   rows: LessonPackageRow[];
   timezone: string;
   onOpenDetail: (row: LessonPackageRow) => void;
+  /** Take back a payment recorded by mistake; the row says which ones can be. */
+  onUndo?: (row: LessonPackageRow) => void;
 }) {
   const t = useTranslations("packages");
   const locale = useLocale();
@@ -464,6 +468,18 @@ export function PaidTable({
                       >
                         <BookOpenCheck className="size-3.5" aria-hidden />
                       </button>
+                      {onUndo && row.can_undo_payment && (
+                        <button
+                          type="button"
+                          onClick={() => onUndo(row)}
+                          className={cn(ICON_BUTTON, "text-muted-foreground hover:border-rose-500/40 hover:bg-rose-500/10 hover:text-rose-700 dark:hover:text-rose-300")}
+                          aria-label={t("actions.undoPayment")}
+                          title={t("actions.undoPayment")}
+                          data-testid="paid-undo"
+                        >
+                          <Undo2 className="size-3.5" aria-hidden />
+                        </button>
+                      )}
                     </div>
                   </td>
                 </tr>

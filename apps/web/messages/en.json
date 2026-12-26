@@ -3448,16 +3448,7 @@
     "colStatus": "Status",
     "colTotal": "Total",
     "view": "View",
-    "filterStatus": "All statuses",
-    "filterYear": "Year",
     "filterMonth": "Month",
-    "status": {
-      "OPEN": "Open",
-      "CLOSED": "Awaiting payment",
-      "PAID": "Paid",
-      "PARTIALLY_PAID": "Partial",
-      "VOID": "Void"
-    },
     "detailTitle": "Invoice",
     "total": "Total",
     "amountPaid": "Amount paid",
@@ -3486,29 +3477,13 @@
     "methodCash": "Cash",
     "methodBankTransfer": "Bank transfer",
     "methodOther": "Other",
-    "amountPaidLabel": "Amount received",
-    "amountPaidHint": "leave blank for full amount",
-    "partialWarning": "Amount is less than the total — invoice will be marked {status}.",
-    "paymentReason": "Notes / reference",
-    "paymentReasonPlaceholder": "Optional transaction reference or note",
     "paymentReference": "Transaction reference",
     "paymentReferencePlaceholder": "Bank, wallet, or transfer reference",
     "paymentProof": "Payment proof",
-    "paymentProofHint": "JPG, PNG, or WebP up to 5 MB.",
     "optional": "optional",
     "confirmMarkPaid": "Confirm",
     "saving": "Saving…",
     "cancel": "Cancel",
-    "summaryTotal": "Total invoices",
-    "summaryOutstanding": "Outstanding",
-    "summaryCollected": "Collected",
-    "summaryOpen": "Open",
-    "summaryPaid": "Paid",
-    "summaryAwaiting": "Awaiting payment",
-    "summaryBilled": "Billed",
-    "summaryCollectionRate": "Collection rate",
-    "paidInFull": "Paid in full",
-    "dueAmount": "{amount} due",
     "viewDetails": "View details",
     "deleteInvoice": "Delete bill",
     "deleteTitle": "Delete this bill?",
@@ -3571,9 +3546,7 @@
     "advanceSessionsCount": "{count} session(s) this month",
     "advanceNoSessions": "No remaining billable sessions in this period for the student.",
     "advanceNoSubscription": "This student has no active subscription to price the sessions.",
-    "panelAuto": "Automatic invoices",
     "panelAutoHint": "Generated from delivered lessons — click a row to open it",
-    "panelManual": "Manual invoices",
     "panelManualHint": "Only the bills you make yourself — package bills are on Due packages",
     "quick": {
       "title": "New bill",
@@ -3613,27 +3586,10 @@
     "colCreated": "Created",
     "payerTyped": "Typed name",
     "createdOn": "Created {date}",
-    "followUpRow": "Unpaid · {ago}",
-    "followUpTitle": "{count, plural, one {# custom bill is} other {# custom bills are}} past due and still unpaid",
-    "followUpHint": "Due means the pay-by date when one is set, otherwise a day after the bill was raised. Contact the family — the alert clears the moment the bill is paid.",
-    "followUpShowOnly": "Show only these",
-    "followUpShowAll": "Show all bills",
+    "followUpRow": "Late · {ago}",
     "followUpColumn": "Needs follow-up",
     "followUpYes": "Yes",
     "followUpDetail": "Unpaid more than a day after it was raised — follow it up with the family.",
-    "stats": {
-      "count": "Bills",
-      "countSplit": "{paid} paid · {unpaid} unpaid",
-      "billed": "Billed",
-      "outstanding": "Still owed",
-      "followUp": "Past their date, unpaid",
-      "byCurrency": "Amounts by currency",
-      "settled": "All collected"
-    },
-    "card": {
-      "raised": "Raised"
-    },
-    "colBill": "Bill",
     "moreLines": "{count, plural, one {+# more line} other {+# more lines}}",
     "due": {
       "label": "Pay by",
@@ -3655,7 +3611,79 @@
       "filterOverdue": "Past due",
       "filterUpcoming": "Not due yet",
       "filterNone": "No date"
-    }
+    },
+    "state": {
+      "unpaid": "Not paid",
+      "part": "Partly paid",
+      "paid": "Paid",
+      "void": "Void",
+      "none": "No charge"
+    },
+    "cards": {
+      "owing": "Not paid",
+      "late": "Late",
+      "paid": "Collected",
+      "all": "All bills",
+      "nothing": "Nothing",
+      "count": "{count, plural, one {{n} bill} other {{n} bills}}",
+      "paidCount": "{count, plural, one {{n} paid} other {{n} paid}}"
+    },
+    "views": {
+      "owing": "Not paid",
+      "late": "Late",
+      "part": "Partly paid",
+      "paid": "Paid",
+      "void": "Void",
+      "all": "All statuses"
+    },
+    "emptyViews": {
+      "owing": "No unpaid bills.",
+      "late": "No late bills.",
+      "part": "No partly paid bills.",
+      "paid": "No paid bills.",
+      "void": "No void bills."
+    },
+    "showAll": "Show all bills",
+    "allMonths": "All months",
+    "late": "Late",
+    "leftAmount": "{amount} left",
+    "searchPlaceholder": "Search a parent or student…",
+    "amountFull": "Full amount",
+    "amountRest": "What is left on the bill",
+    "amountReceivedNow": "Amount received now",
+    "amountLeft": "{amount} left on the bill",
+    "amountLeaves": "{amount} will be left",
+    "amountCompletes": "This pays the bill in full",
+    "amountTooMuch": "Only {amount} is left, so no more than that can be recorded.",
+    "amountBefore": "{paid} of {total} was paid before",
+    "payPart": "Only part was paid",
+    "payAll": "The full amount was paid",
+    "confirmAmount": "Record {amount}",
+    "paymentProofPick": "Choose the transfer picture",
+    "paymentProofRemove": "Remove the picture",
+    "paymentNote": "Note",
+    "paymentNoteAdd": "Add a note",
+    "twins": {
+      "handPaid": "The family has a paid hand-made bill of {amount} from {date}.",
+      "handUnpaid": "The family has an unpaid hand-made bill of {amount} from {date}.",
+      "packagePaid": "{name}'s package #{no} is already paid: {amount}.",
+      "packageUnpaid": "{name}'s package #{no} has {amount} unpaid.",
+      "linkHint": "If it is the same money, link it to the package: one bill is left and the money is counted once.",
+      "onceHint": "If it is the same money, record it on one bill only.",
+      "deleteHint": "If this bill is for the same money, delete it instead of recording the payment twice.",
+      "link": "Same money, link it to the package",
+      "different": "This is another payment, not the one recorded"
+    },
+    "undo": {
+      "action": "Undo payment",
+      "title": "Undo the payment?",
+      "body": "The {amount} recorded will be taken off and the bill will owe its whole total again.",
+      "reason": "Reason",
+      "reasonPlaceholder": "e.g. recorded on the wrong student",
+      "confirm": "Undo payment",
+      "cancel": "Cancel"
+    },
+    "lateTitle": "{count, plural, one {# late unpaid bill} other {# late unpaid bills}}"
   },
   "packages": {
     "title": "Lesson Packages",
@@ -3764,7 +3792,8 @@
       "history": "Packages log",
       "copyMessage": "Copy payment message",
       "prepay": "Pay ahead",
-      "cancelPrepay": "Take back prepaid packages"
+      "cancelPrepay": "Take back prepaid packages",
+      "undoPayment": "Undo payment"
     },
     "form": {
       "title": "Open a package",
@@ -3965,7 +3994,9 @@
       "editedDue": "Saved. The family now owes {amount}.",
       "editedFinished": "Saved — the package has finished.",
       "editedRenewed": "Saved — the package finished and the next one is open.",
-      "secondSubjectHint": "Set on the teacher's timetable which lessons belong to this subject."
+      "secondSubjectHint": "Set on the teacher's timetable which lessons belong to this subject.",
+      "paymentUndone": "Payment undone: {name}'s package is due again.",
+      "openedOnBill": "Package opened on the hand-made bill."
     },
     "panel": {
       "title": "Lesson package",
@@ -4114,6 +4145,7 @@
       "totalLabel": "Due",
       "notBilled": "Not billed yet",
       "sendFamilyLink": "One payment link for the family ({count})",
+      "linkShort": "Family link",
       "lessonsTaken": "{count, plural, =0 {no lessons yet} one {{n} lesson taken} other {{n} lessons taken}}",
       "linkFailed": "Could not prepare the link — try again.",
       "nothingDue": "All paid",
@@ -4128,7 +4160,9 @@
       "messageLessons": "{count, plural, one {{n} lesson} other {{n} lessons}}",
       "messagePay": "💳 Payment link:",
       "messageProof": "📸 Once you have paid, please send us a picture of the transfer so we can confirm it. Jazakum Allahu khairan.",
-      "messageThanks": "Thank you for your trust 🤍"
+      "messageThanks": "Thank you for your trust 🤍",
+      "partPaid": "{amount} paid",
+      "partPaidOf": "of {total} in all"
     },
     "purpose": {
       "NEW": "New subscription",
@@ -4310,6 +4344,24 @@
         "PACKAGE_CLOSED": "A package on the way was closed by hand.",
         "PACKAGE_OVERDRAFT_SETTLED": "The extra minutes of a package on the way were already billed."
       }
+    },
+    "familyPaid": {
+      "title": "The family paid",
+      "button": "{count, plural, one {Mark the package paid} other {Mark all {n} packages paid}}",
+      "total": "Total",
+      "hint": "The transfer picture is kept on every bill, and each package keeps its own bill.",
+      "done": "{count, plural, one {{n} package of the {name} family marked paid.} other {{n} packages of the {name} family marked paid.}}",
+      "linked": "The hand-made bill is now the package's bill."
+    },
+    "handBill": {
+      "title": "{count, plural, one {{name} has a hand-made bill. Is it for this package?} other {{name} has hand-made bills. Is one of them for this package?}}",
+      "same": "Yes, the bill of {date}",
+      "other": "No, that is for something else",
+      "paid": "Paid",
+      "unpaid": "Not paid",
+      "outcomePaid": "The package opens paid on this bill, and will not show as due.",
+      "outcomeUnpaid": "The package opens on this bill, and no second bill is raised.",
+      "differs": "The bill is {bill} and the package is {price}; the bill keeps its amount."
     }
   },
   "attendance": {

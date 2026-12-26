@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Services\BillPayments;
 use App\Services\Invoicing;
 use App\Services\Ledger;
 use App\Services\Whatsapp\HandMadeBillMessage;
@@ -20,10 +21,10 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Throwable;
 
 /**
  * Sprint 7 invoice surface. Covers listing, detail, period-close, mark-paid, send-link, and
@@ -56,6 +57,15 @@ final class InvoiceController extends Controller
          and not exists (select 1 from lesson_packages lp where lp.overdraft_invoice_id = inv.id)
          and not exists (select 1 from centre_subscriptions cs where cs.invoice_id = inv.id))
         SQL;
+
+    /**
+     * The late bills of either list: a hand-made one past its date ({@see FOLLOW_UP_SQL}), or a
+     * lesson bill still owed after its month ended. The automatic list used to open on the current
+     * month, so last month's unpaid bills were not on the screen at all. Its bindings are
+     * {@see lateBindings()}.
+     */
+    private const LATE_SQL = '(inv.status <> \'VOID\' and inv.total_minor > inv.amount_paid_minor and ('.self::FOLLOW_UP_SQL
+        .' or (not inv.hand_made and inv.period_year * 12 + inv.period_month < ?)))';
 
     /**
      * Which list a bill belongs on (`source`, list + summary). `hand` = Custom bills: only what the
@@ -150,10 +160,26 @@ final class InvoiceController extends Controller
      */
     private static function followUpBindings(): array
     {
-        $academyId = app(AuthContext::class)->academyId;
-        $tz = $academyId !== null ? (string) (DB::table('academies')->where('id', $academyId)->value('timezone') ?: 'UTC') : 'UTC';
+        return [now(self::timezone())->toDateString(), self::followUpCutoff()];
+    }
 
-        return [now($tz)->toDateString(), self::followUpCutoff()];
+    /**
+     * {@see LATE_SQL}'s bindings: the follow-up ones, then the academy's current month as one number.
+     *
+     * @return array{0:string,1:string,2:int}
+     */
+    private static function lateBindings(): array
+    {
+        $today = now(self::timezone());
+
+        return [...self::followUpBindings(), (int) $today->year * 12 + (int) $today->month];
+    }
+
+    private static function timezone(): string
+    {
+        $academyId = app(AuthContext::class)->academyId;
+
+        return $academyId !== null ? (string) (DB::table('academies')->where('id', $academyId)->value('timezone') ?: 'UTC') : 'UTC';
     }
 
     // -------------------------------------------------------------------------
@@ -196,6 +222,7 @@ final class InvoiceController extends Controller
                 DB::raw('coalesce(g.full_name, sg.full_name) as guardian_name'),
                 DB::raw(self::CHILDREN_SQL.' as children'),
                 DB::raw(self::DELETABLE_SQL.' as can_delete'),
+                DB::raw($this->undoableSql().' as can_undo_payment'),
                 // What a hand-made bill is for — its first line — and how many lines it has.
                 DB::raw('(select li.description from invoice_line_items li where li.invoice_id = inv.id order by li.created_at, li.id limit 1) as description'),
                 DB::raw('(select count(*) from invoice_line_items li where li.invoice_id = inv.id) as line_count'),
@@ -257,6 +284,11 @@ final class InvoiceController extends Controller
                         $q->whereRaw(self::FOLLOW_UP_SQL, self::followUpBindings());
                     }
                 },
+                'late' => function ($q, $v): void {
+                    if ((string) $v === '1') {
+                        $q->whereRaw(self::LATE_SQL, self::lateBindings());
+                    }
+                },
                 // A hand-made bill by its pay-by date: still owing past it, owing with it ahead, or none set.
                 'due' => function ($q, $v): void {
                     $today = self::followUpBindings()[0];
@@ -304,6 +336,7 @@ final class InvoiceController extends Controller
                 $r->children = json_decode((string) $r->children, true) ?: [];
                 $r->needs_follow_up = (bool) $r->needs_follow_up;
                 $r->can_delete = (bool) $r->can_delete;
+                $r->can_undo_payment = (bool) $r->can_undo_payment;
                 $r->line_count = (int) $r->line_count;
 
                 return $r;
@@ -321,16 +354,20 @@ final class InvoiceController extends Controller
     /**
      * How many hand-made bills are still unpaid a day after they were raised — the sidebar's red
      * badge and the custom-bills tab's alert. Derived live, like the due-packages badge: it clears
-     * when the money arrives, not when someone looks.
+     * when the money arrives, not when someone looks. The invoices page also asks for the late bills
+     * of each of its lists (`late=1`): the number on a tab, the same as on its "late" card.
      */
-    public function followUp(): JsonResponse
+    public function followUp(Request $request): JsonResponse
     {
         Gate::authorize('invoice.read');
 
         return response()->json([
             'count' => DB::table('invoices as inv')->whereRaw(self::FOLLOW_UP_SQL, self::followUpBindings())->count(),
             'grace_hours' => self::FOLLOW_UP_HOURS,
-        ]);
+        ] + ($request->boolean('late') ? ['late' => array_map(
+            static fn (string $source): int => DB::table('invoices as inv')->whereRaw($source)->whereRaw(self::LATE_SQL, self::lateBindings())->count(),
+            self::SOURCE_SQL,
+        )] : []));
     }
 
     // -------------------------------------------------------------------------
@@ -611,6 +648,13 @@ final class InvoiceController extends Controller
     /** A centre's bills all stay OPEN, so for them the status filter reads what is paid on the bill. */
     private function whereStatus($query, string $status): void
     {
+        // Still owes money, whatever its status (the same bills `counts.owing` counts).
+        if ($status === 'OWING') {
+            $query->where('inv.status', '<>', 'VOID')->whereColumn('inv.total_minor', '>', 'inv.amount_paid_minor');
+
+            return;
+        }
+
         if (! CentreBooks::enabledFor((string) app(AuthContext::class)->academyId)) {
             $query->where('inv.status', $status);
 
@@ -690,6 +734,7 @@ final class InvoiceController extends Controller
         // Of those, the ones under a typed name with nobody on file behind them.
         $counts['owing_unregistered'] = (int) (clone $base)->where('status', '<>', 'VOID')
             ->whereColumn('total_minor', '>', 'amount_paid_minor')->whereRaw(self::UNREGISTERED_SQL)->count();
+        $counts['late'] = (int) (clone $base)->whereRaw(self::LATE_SQL, self::lateBindings())->count();
 
         $moneyRows = (clone $base)
             ->select([
@@ -705,6 +750,7 @@ final class InvoiceController extends Controller
                 // The part of due_minor no student owes ({@see UNREGISTERED_SQL}).
                 DB::raw("coalesce(sum(case when status <> 'VOID' and ".self::UNREGISTERED_SQL.' then total_minor - amount_paid_minor else 0 end), 0) as due_unregistered_minor'),
             ])
+            ->selectRaw('coalesce(sum(case when '.self::LATE_SQL.' then total_minor - amount_paid_minor else 0 end), 0) as late_minor', self::lateBindings())
             ->groupBy('currency')
             ->orderByDesc('billed_minor')
             ->get()
@@ -715,6 +761,7 @@ final class InvoiceController extends Controller
                 'outstanding_minor' => (int) $r->outstanding_minor,
                 'due_minor' => (int) $r->due_minor,
                 'due_unregistered_minor' => (int) $r->due_unregistered_minor,
+                'late_minor' => (int) $r->late_minor,
             ]);
 
         return response()->json([
@@ -767,6 +814,7 @@ final class InvoiceController extends Controller
                 DB::raw('coalesce(g.full_name, sg.full_name) as guardian_name'),
                 DB::raw(self::CHILDREN_SQL.' as children'),
                 DB::raw(self::DELETABLE_SQL.' as can_delete'),
+                DB::raw($this->undoableSql().' as can_undo_payment'),
             ])
             ->selectRaw(self::FOLLOW_UP_SQL.' as needs_follow_up', self::followUpBindings())
             ->first();
@@ -778,6 +826,7 @@ final class InvoiceController extends Controller
         $invoice->children = json_decode((string) $invoice->children, true) ?: [];
         $invoice->needs_follow_up = (bool) $invoice->needs_follow_up;
         $invoice->can_delete = (bool) $invoice->can_delete;
+        $invoice->can_undo_payment = (bool) $invoice->can_undo_payment;
         $invoice->pay_message = HandMadeBillMessage::forBills((string) $invoice->academy_id, [$id])[$id] ?? null;
 
         $lineItems = DB::table('invoice_line_items as li')
@@ -1060,18 +1109,22 @@ final class InvoiceController extends Controller
     // -------------------------------------------------------------------------
 
     /**
-     * Transition a CLOSED or PARTIALLY_PAID invoice to PAID (or PARTIALLY_PAID when
-     * amount_paid_minor < total_minor). Accepts optional partial payment amount.
+     * Record money received on a bill. `received_minor` is what came in now and ADDS to what the bill
+     * already holds; left out, the bill is paid in full. `seen_paid_minor` is what the screen showed as
+     * already paid: if someone recorded a payment meanwhile the request is refused rather than counted
+     * twice. `amount_paid_minor` is the older form — the bill's paid total after this payment.
      */
-    public function markPaid(Request $request, string $id): JsonResponse
+    public function markPaid(Request $request, string $id, BillPayments $payments): JsonResponse
     {
         Gate::authorize('invoice.mark_paid');
 
         $validated = $request->validate([
-            'payment_method' => ['required', 'string', 'in:CASH,BANK_TRANSFER,OTHER'],
+            'payment_method' => ['required', 'string', Rule::in(BillPayments::METHODS)],
             'payment_reason' => ['nullable', 'string', 'max:1000'],
             'payment_reference' => ['nullable', 'string', 'max:255'],
             'payment_proof' => ['nullable', 'file', 'image', 'mimes:jpg,jpeg,png,webp', 'max:20480'],
+            'received_minor' => ['nullable', 'integer', 'min:1'],
+            'seen_paid_minor' => ['nullable', 'integer', 'min:0'],
             'amount_paid_minor' => ['nullable', 'integer', 'min:0'],
         ]);
 
@@ -1087,42 +1140,19 @@ final class InvoiceController extends Controller
 
         $ctx = app(AuthContext::class);
         $academyId = (string) $invoice->academy_id;
-        $userId = $ctx->userId;
-        $role = $ctx->role;
-
-        $amountProvided = isset($validated['amount_paid_minor']);
-        $amountPaid = $amountProvided ? (int) $validated['amount_paid_minor'] : null;
-        $totalMinor = (int) $invoice->total_minor;
-        $oldProofPath = $invoice->payment_proof_path ?? null;
-        $proofPath = $oldProofPath;
-
-        if ($request->hasFile('payment_proof')) {
-            $proof = $request->file('payment_proof');
-            $extension = strtolower((string) ($proof?->extension() ?: 'jpg'));
-            $proofPath = $proof?->storeAs(
-                "invoice-payment-proofs/{$academyId}/{$id}",
-                Str::uuid().'.'.$extension,
-                'local',
-            );
-
-            if (! is_string($proofPath) || $proofPath === '') {
-                abort(500, 'Payment proof could not be stored.');
-            }
-        }
-
-        $evidence = [
-            'payment_reference' => isset($validated['payment_reference']) && trim((string) $validated['payment_reference']) !== ''
-                ? trim((string) $validated['payment_reference'])
-                : null,
-            'payment_proof_path' => $proofPath,
-        ];
+        $received = isset($validated['received_minor']) ? (int) $validated['received_minor'] : null;
+        $paidTotal = isset($validated['amount_paid_minor']) ? (int) $validated['amount_paid_minor'] : null;
+        $clean = static fn (?string $value): ?string => $value !== null && trim($value) !== '' ? trim($value) : null;
+        $reference = $clean($validated['payment_reference'] ?? null);
+        $newProof = $request->hasFile('payment_proof')
+            ? $payments->storeProof($request->file('payment_proof'), $academyId, $id)
+            : null;
 
         // An academy kept by receipts (docs/groups/01-ACCOUNTING.md): "mark paid" records a receipt
-        // for this invoice instead of overwriting its paid amount. `amount_paid_minor` keeps its
-        // classic meaning — the invoice's paid total after this payment — so the receipt is the rise.
+        // for this invoice instead of overwriting its paid amount.
         if (Ledger::enabledFor($academyId)) {
             $already = (int) $invoice->amount_paid_minor;
-            $receiptAmount = $amountProvided ? (int) $amountPaid - $already : $totalMinor - $already;
+            $receiptAmount = $received ?? ($paidTotal ?? (int) $invoice->total_minor) - $already;
             if ($receiptAmount <= 0) {
                 throw ValidationException::withMessages(['amount_paid_minor' => [
                     'Nothing more to record on this invoice. / لا يوجد مبلغ إضافي لتسجيله على هذه الفاتورة.',
@@ -1132,11 +1162,11 @@ final class InvoiceController extends Controller
             $receipt = app(Ledger::class)->record($academyId, [], $receiptAmount, (string) $invoice->currency, [
                 'invoice_id' => $id,
                 'method' => (string) $validated['payment_method'],
-                'reference' => $evidence['payment_reference'],
-                'proof_path' => $proofPath,
+                'reference' => $reference,
+                'proof_path' => $newProof ?? $invoice->payment_proof_path,
                 'note' => $validated['payment_reason'] ?? null,
-                'received_by' => $userId,
-                'actor_role' => $role,
+                'received_by' => $ctx->userId,
+                'actor_role' => $ctx->role,
             ]);
             $after = DB::table('invoices')->where('id', $id)->first();
 
@@ -1144,64 +1174,78 @@ final class InvoiceController extends Controller
                 'ok' => true,
                 'status' => (string) $after->status,
                 'amount_paid_minor' => (int) $after->amount_paid_minor,
-                'payment_reference' => $evidence['payment_reference'],
+                'payment_reference' => $reference,
                 'payment_proof_url' => null,
                 'receipt' => ['id' => (string) $receipt->id, 'number' => (string) $receipt->number],
             ]);
         }
 
-        if ($amountProvided && $amountPaid !== null && $amountPaid < $totalMinor) {
-            // Partial payment
-            $newStatus = 'PARTIALLY_PAID';
-            $updates = $evidence + [
-                'status' => $newStatus,
-                'amount_paid_minor' => $amountPaid,
-                'payment_method' => $validated['payment_method'],
-                'payment_reason' => $validated['payment_reason'] ?? null,
-                'updated_at' => now(),
-            ];
-        } else {
-            // Full payment
-            $newStatus = 'PAID';
-            $updates = $evidence + [
-                'status' => $newStatus,
-                'paid_at' => now(),
-                'amount_paid_minor' => $totalMinor,
-                'payment_method' => $validated['payment_method'],
-                'payment_reason' => $validated['payment_reason'] ?? null,
-                'updated_at' => now(),
-            ];
+        $payment = [
+            'method' => (string) $validated['payment_method'],
+            'reference' => $reference,
+            'reason' => $clean($validated['payment_reason'] ?? null),
+            'proof_path' => $newProof,
+        ];
+
+        try {
+            // Its own savepoint, on the locked bill: two people recording at once are two payments, not one.
+            $result = DB::transaction(function () use ($payments, $payment, $id, $received, $paidTotal, $validated, $ctx): array {
+                $bill = DB::table('invoices')->where('id', $id)->lockForUpdate()->first();
+                if (! in_array($bill->status, ['OPEN', 'CLOSED', 'PARTIALLY_PAID'], true)
+                    || (isset($validated['seen_paid_minor']) && (int) $validated['seen_paid_minor'] !== (int) $bill->amount_paid_minor)) {
+                    throw ValidationException::withMessages(['invoice' => [
+                        'A payment was just recorded on this bill. Open it again to see what is left. / تم تسجيل دفعة على هذه الفاتورة للتو. افتحها مرة أخرى لترى المتبقي.',
+                    ]]);
+                }
+
+                return $received !== null
+                    ? $payments->receive($bill, $received, $payment, $ctx->userId, $ctx->role)
+                    : $payments->write($bill, $paidTotal ?? (int) $bill->total_minor, $payment, $ctx->userId, $ctx->role);
+            });
+        } catch (Throwable $e) {
+            $payments->dropProofs(array_filter([$newProof]));
+            throw $e;
         }
 
-        DB::table('invoices')->where('id', $id)->update($updates);
-
-        if (is_string($oldProofPath) && $oldProofPath !== '' && $oldProofPath !== $proofPath) {
-            Storage::disk('local')->delete($oldProofPath);
+        // A picture left on a bill nothing was paid on is replaced; an earlier part payment's stays on
+        // disk, where the audit log still points to it.
+        if ($newProof !== null && $invoice->payment_proof_path !== null && (int) $invoice->amount_paid_minor === 0) {
+            $payments->dropProofs([(string) $invoice->payment_proof_path]);
         }
 
-        Audit::log(
-            'invoice.marked_paid',
-            'invoice',
-            $id,
-            $academyId,
-            $userId,
-            $role,
-            after: [
-                'status' => $newStatus,
-                'payment_method' => $validated['payment_method'],
-                'amount_paid_minor' => $updates['amount_paid_minor'],
-                'payment_reference' => $evidence['payment_reference'],
-                'has_payment_proof' => $proofPath !== null,
-            ],
-        );
+        $after = DB::table('invoices')->where('id', $id)->first(['payment_reference', 'payment_proof_path']);
 
         return response()->json([
             'ok' => true,
-            'status' => $newStatus,
-            'amount_paid_minor' => $updates['amount_paid_minor'],
-            'payment_reference' => $evidence['payment_reference'],
-            'payment_proof_url' => $proofPath !== null ? "/api/invoices/{$id}/payment-proof" : null,
+            'status' => $result['status'],
+            'amount_paid_minor' => $result['amount_paid_minor'],
+            'payment_reference' => $after->payment_reference,
+            'payment_proof_url' => $after->payment_proof_path !== null ? "/api/invoices/{$id}/payment-proof" : null,
         ]);
+    }
+
+    // -------------------------------------------------------------------------
+    // POST /api/invoices/{id}/undo-payment
+    // -------------------------------------------------------------------------
+
+    /**
+     * Take back a payment recorded by mistake ({@see BillPayments::undo()}): the bill owes its whole
+     * total again. Whoever may record a payment may take one back, and says why.
+     */
+    public function undoPayment(Request $request, string $id, BillPayments $payments): JsonResponse
+    {
+        Gate::authorize('invoice.mark_paid');
+
+        $reason = trim((string) $request->validate(['reason' => ['required', 'string', 'min:2', 'max:500']])['reason']);
+        $ctx = app(AuthContext::class);
+
+        return response()->json(['ok' => true] + $payments->undo($id, $reason, $ctx->userId, $ctx->role));
+    }
+
+    /** {@see BillPayments::undoableSql()}, or never where money is kept by receipts. */
+    private function undoableSql(): string
+    {
+        return Ledger::enabledFor((string) app(AuthContext::class)->academyId) ? 'false' : BillPayments::undoableSql('inv');
     }
 
     /** Stream privately stored offline-payment evidence to an authorized invoice reader. */

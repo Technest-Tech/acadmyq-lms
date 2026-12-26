@@ -25,6 +25,9 @@ const remindLessonPackage = vi.fn();
 const createFamilyPayLink = vi.fn();
 const billLessonPackageNow = vi.fn();
 const setLessonPackageAside = vi.fn();
+const payPackagesTogether = vi.fn();
+const undoBillPayment = vi.fn();
+const listBillTwins = vi.fn<(...ids: unknown[]) => Promise<unknown>>(() => Promise.resolve({ twins: [] }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/api")>()),
@@ -45,6 +48,9 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   createFamilyPayLink: (id: string) => createFamilyPayLink(id),
   billLessonPackageNow: (id: string) => billLessonPackageNow(id),
   setLessonPackageAside: (id: string, aside: boolean) => setLessonPackageAside(id, aside),
+  payPackagesTogether: (...a: unknown[]) => payPackagesTogether(...a),
+  undoBillPayment: (...a: unknown[]) => undoBillPayment(...a),
+  listBillTwins: (...a: unknown[]) => listBillTwins(...a),
 }));
 
 function pkg(overrides: Partial<LessonPackageRow> = {}): LessonPackageRow {
@@ -1228,5 +1234,92 @@ describe("Due packages — row buttons", () => {
     // The log lists the student's packages, folded.
     await userEvent.click(within(row).getByTestId("due-package-history"));
     expect(await screen.findByTestId("package-history-3")).toBeInTheDocument();
+  });
+});
+
+describe("Due packages — the whole family paid", () => {
+  /** As the matcher reads it: every space a plain one. */
+  const egp = (amount: number) => formatMoney({ amount, currency: "EGP" }, "ar").replace(/\s/g, " ");
+  const family = { guardian_id: "g-h", guardian_name: "Hassan", due: true, invoice_status: "OPEN" as const, invoice_total_minor: 50000 };
+  const rows = [
+    pkg({ ...family, id: "p-y", student_id: "s-y", student_name: "Yusuf", invoice_id: "i-y", outstanding_minor: 50000, invoice_paid_minor: 0 }),
+    pkg({ ...family, id: "p-m", student_id: "s-m", student_name: "Maryam", invoice_id: "i-m", outstanding_minor: 30000, invoice_paid_minor: 20000 }),
+  ];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getLessonPackageSummary.mockResolvedValue(summary);
+    listLessonPackages.mockResolvedValue({ packages: rows });
+    listBillTwins.mockResolvedValue({ twins: [] });
+    payPackagesTogether.mockResolvedValue({ ok: true, count: 2, amounts: [] });
+    undoBillPayment.mockResolvedValue({ ok: true });
+  });
+
+  it("records one transfer on every child's own bill, and shows what a part-paid one has in", async () => {
+    renderManager(["invoice.mark_paid"], "due");
+    const tile = await screen.findByTestId("due-family-g-h");
+    expect(within(tile).getByTestId("due-package-part-paid")).toHaveTextContent(egp(20000));
+
+    await userEvent.click(within(tile).getByTestId("due-family-paid"));
+    expect(await screen.findByTestId("family-paid-total")).toHaveTextContent(egp(80000));
+    await userEvent.click(screen.getByTestId("family-paid-confirm"));
+
+    await waitFor(() => expect(payPackagesTogether).toHaveBeenCalled());
+    expect(payPackagesTogether.mock.calls[0]?.[0]).toEqual([
+      { invoice_id: "i-y", due_minor: 50000 },
+      { invoice_id: "i-m", due_minor: 30000 },
+    ]);
+    await waitFor(() => expect(screen.queryByTestId("family-paid")).toBeNull());
+  });
+
+  it("leaves a child out when only some were paid for", async () => {
+    renderManager(["invoice.mark_paid"], "due");
+    await userEvent.click(await screen.findByTestId("due-family-paid"));
+    await userEvent.click(await screen.findByTestId("family-paid-row-p-m"));
+    expect(screen.getByTestId("family-paid-total")).toHaveTextContent(egp(50000));
+    await userEvent.click(screen.getByTestId("family-paid-confirm"));
+    await waitFor(() => expect(payPackagesTogether.mock.calls[0]?.[0]).toEqual([{ invoice_id: "i-y", due_minor: 50000 }]));
+  });
+
+  it("is not offered to someone who cannot record payments, on receipts, or for one bill", async () => {
+    const { unmount } = renderManager([], "due");
+    await screen.findByTestId("due-family-g-h");
+    expect(screen.queryByTestId("due-family-paid")).toBeNull();
+    unmount();
+
+    const receipts = render(
+      withAuth(
+        makeSession("ACADEMY_OWNER", { permissions: ["package.read", "package.manage", "invoice.mark_paid"], capabilities: ["invoicing", "packages", "accounting"] }),
+        <PackagesManager view="due" />,
+      ),
+    );
+    await screen.findByTestId("due-family-g-h");
+    expect(screen.queryByTestId("due-family-paid")).toBeNull();
+    receipts.unmount();
+
+    listLessonPackages.mockResolvedValue({ packages: rows.slice(0, 1) });
+    renderManager(["invoice.mark_paid"], "due");
+    await screen.findByTestId("due-package-row");
+    expect(screen.queryByTestId("due-family-paid")).toBeNull();
+  });
+
+  it("takes back a payment recorded by mistake from the Paid tab", async () => {
+    listLessonPackages.mockResolvedValue({
+      packages: [
+        pkg({ id: "p-ok", student_name: "Omar", invoice_id: "i-ok", invoice_status: "PAID", paid_at: "2026-10-01T10:00:00Z", can_undo_payment: true }),
+        pkg({ id: "p-card", student_name: "Sara", invoice_id: "i-card", invoice_status: "PAID", paid_at: "2026-10-02T10:00:00Z", can_undo_payment: false }),
+      ],
+    });
+    renderManager(["invoice.mark_paid"], "due");
+    await userEvent.click(await screen.findByTestId("finished-tab-paid"));
+    const cards = await screen.findAllByTestId("paid-package");
+    const omar = cards.find((c) => within(c).queryByText("Omar"))!;
+    const sara = cards.find((c) => within(c).queryByText("Sara"))!;
+    expect(within(sara).queryByTestId("paid-undo")).toBeNull();
+
+    await userEvent.click(within(omar).getByTestId("paid-undo"));
+    await userEvent.type(await screen.findByLabelText(arMessages.invoices.undo.reason), "خطأ");
+    await userEvent.click(screen.getByTestId("undo-payment-confirm"));
+    await waitFor(() => expect(undoBillPayment).toHaveBeenCalledWith("i-ok", "خطأ"));
   });
 });
