@@ -191,6 +191,7 @@ use App\Http\Controllers\Video\VideoRecordingController;
 use App\Http\Controllers\Video\VideoRoomController;
 use App\Http\Controllers\WhatsAppAssistantController;
 use App\Http\Controllers\WhatsAppDeskController;
+use App\Http\Controllers\WhatsAppHubController;
 use App\Http\Controllers\WhatsAppWebhookController;
 use App\Http\Controllers\XpayCheckoutController;
 use App\Http\Controllers\XpayWebhookController;
@@ -1141,6 +1142,15 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::middleware('entitled:whatsapp.desks')->group(function () {
         Route::get('/whatsapp-desks', [WhatsAppDeskController::class, 'index']);
         Route::get('/whatsapp-desks/groups', [WhatsAppDeskController::class, 'groups']);
+        // The page around them: every desk's jobs, what went out, the daily report.
+        Route::get('/whatsapp-desks/hub', [WhatsAppHubController::class, 'show']);
+        Route::get('/whatsapp-desks/load', [WhatsAppHubController::class, 'load']);
+        Route::put('/whatsapp-desks/daily', [WhatsAppHubController::class, 'updateDaily']);
+        Route::put('/whatsapp-desks/{desk}/jobs/{job}', [WhatsAppHubController::class, 'updateJob'])->whereIn('desk', ['SALES', 'SUPERVISION', 'PAYMENTS'])->whereAlpha('job');
+        Route::get('/whatsapp-desks/chats/{id}', [WhatsAppHubController::class, 'chat'])->whereUuid('id');
+        Route::post('/whatsapp-desks/chats/{id}/settle', [WhatsAppHubController::class, 'settleChat'])->whereUuid('id');
+        Route::post('/whatsapp-desks/chats/{id}/reopen', [WhatsAppHubController::class, 'reopenChat'])->whereUuid('id');
+        Route::post('/whatsapp-desks/claims/{id}/reopen', [WhatsAppHubController::class, 'reopenClaim'])->whereUuid('id');
         Route::post('/whatsapp-desks/numbers', [WhatsAppDeskController::class, 'storeNumber']);
         Route::patch('/whatsapp-desks/numbers/{kind}/{id}', [WhatsAppDeskController::class, 'updateNumber'])->whereUuid('id');
         Route::delete('/whatsapp-desks/numbers/{kind}/{id}', [WhatsAppDeskController::class, 'destroyNumber'])->whereUuid('id');

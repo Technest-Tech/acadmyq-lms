@@ -191,7 +191,7 @@ export function TrialRemindersBlock({ desk, home, onChanged }: { desk: DeskState
 }
 
 /** Which WhatsApp group a trial's reminders are posted in: one the sales desk's number is in. */
-function TrialGroupDialog({
+export function TrialGroupDialog({
   trial,
   sender,
   onClose,

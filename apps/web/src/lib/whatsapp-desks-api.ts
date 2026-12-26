@@ -23,6 +23,8 @@ export interface SendNumber {
   phone: string | null;
   status: NumberStatus;
   connected_at: string | null;
+  /** When it dropped; null while it is linked or was never linked. */
+  down_since?: string | null;
   /** The desks that send from it. */
   desks: Desk[];
 }
@@ -35,6 +37,7 @@ export interface ReadNumber {
   phone: string | null;
   status: NumberStatus;
   connected_at: string | null;
+  down_since?: string | null;
   desk: Desk;
   user_id: string | null;
   user_name: string | null;
@@ -471,6 +474,121 @@ export function decideFinding(id: string, status: FindingStatus): Promise<{ ok: 
 /** Review a desk's conversations now: the next minute's sweep does it. */
 export function runWatchNow(desk: Desk): Promise<{ ok: boolean }> {
   return apiFetch<{ ok: boolean }>(`${BASE}/${desk}/watch/run`, json("POST", {}));
+}
+
+// ── The new WhatsApp page (desks academies): each desk's jobs as switches, what it sent, one daily report ──
+
+/** A desk's job the page switches on and off. The assistant, the review and the reminders are saved with the desk. */
+export type DeskJob = "late" | "followups" | "trials" | "marks" | "money" | "claims" | "bills";
+
+export interface JobState {
+  on: boolean;
+  /** Who hears it now. */
+  hears: string[];
+  reply_minutes?: number;
+  escalate_minutes?: number;
+  /** A staff-alert job: the alerts switched on, of the ones it offers. */
+  events?: string[];
+  choices?: string[];
+  not_marked_after_minutes?: number;
+  report_overdue_hours?: number;
+  payment_reminder_days?: number;
+  times?: string[];
+  mode?: "AUTO" | "ASK";
+}
+
+export type JobInput = { on: boolean } & Partial<
+  Pick<JobState, "reply_minutes" | "escalate_minutes" | "events" | "not_marked_after_minutes" | "report_overdue_hours" | "payment_reminder_days" | "times" | "mode">
+>;
+
+export type DeskJobs = Record<Desk, Partial<Record<DeskJob, JobState>>>;
+
+export type SentStatus = "READ" | "DELIVERED" | "SENT" | "FAILED" | "WAITING";
+
+/** One message a desk sent: what it was, to whom, and whether it arrived. */
+export interface SentRow {
+  id: string;
+  at: string | null;
+  kind: string;
+  to: string;
+  about: string | null;
+  starts_at: string | null;
+  status: SentStatus;
+}
+
+export type DailyPart = "lessons" | "money" | "replies" | "notes";
+export const DAILY_PARTS: DailyPart[] = ["lessons", "money", "replies", "notes"];
+
+/** The one daily report: one message at the end of the day, to one place. */
+export interface DailyReport {
+  enabled: boolean;
+  time: string;
+  /** One of the desks' destinations; null with `phone` = a number typed by hand. */
+  target_id: string | null;
+  phone: string | null;
+  parts: DailyPart[];
+}
+
+export interface HubHome {
+  jobs: DeskJobs;
+  log: Record<Desk, SentRow[]>;
+  daily: DailyReport;
+  timezone: string;
+  claude: { ready: boolean; state: "ok" | "saving" | "capped" | string; spent_cents: number; cap_cents: number };
+}
+
+export interface SentToday {
+  sent_today: number | null;
+  daily_cap: number | null;
+}
+
+/** Asked of the gateway: the academy's own number, and what each sending number sent today. */
+export interface HubLoad {
+  own: { state: string; phone: string | null; last_connected_at: string | null; load: SentToday | null };
+  lines: Record<string, SentToday | null>;
+}
+
+export interface ChatLine {
+  id: string;
+  from_me: boolean;
+  kind: string;
+  body: string | null;
+  sent_at: string;
+}
+
+export function getHub(): Promise<HubHome> {
+  return apiFetch<HubHome>(`${BASE}/hub`);
+}
+
+export function getHubLoad(): Promise<HubLoad> {
+  return apiFetch<HubLoad>(`${BASE}/load`);
+}
+
+export function updateDeskJob(desk: Desk, job: DeskJob, input: JobInput): Promise<{ jobs: DeskJobs }> {
+  return apiFetch<{ jobs: DeskJobs }>(`${BASE}/${desk}/jobs/${job}`, json("PUT", input));
+}
+
+export function saveDailyReport(daily: DailyReport): Promise<{ daily: DailyReport }> {
+  return apiFetch<{ daily: DailyReport }>(`${BASE}/daily`, json("PUT", daily));
+}
+
+/** The last words of a conversation that waits for an answer. */
+export function getChatLines(chatId: string): Promise<{ messages: ChatLine[] }> {
+  return apiFetch<{ messages: ChatLine[] }>(`${BASE}/chats/${chatId}`);
+}
+
+/** It was answered, or needs no answer. `before` is what "undo" hands back. */
+export function settleChat(chatId: string): Promise<{ before: string | null }> {
+  return apiFetch<{ before: string | null }>(`${BASE}/chats/${chatId}/settle`, json("POST", {}));
+}
+
+export function reopenChat(chatId: string, before: string | null): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/chats/${chatId}/reopen`, json("POST", { before }));
+}
+
+/** A payment put aside by mistake waits again. */
+export function reopenClaim(id: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/claims/${id}/reopen`, json("POST", {}));
 }
 
 /**

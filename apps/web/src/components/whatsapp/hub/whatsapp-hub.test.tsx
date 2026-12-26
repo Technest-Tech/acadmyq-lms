@@ -1,0 +1,447 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { NextIntlClientProvider } from "next-intl";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import enMessages from "../../../../messages/en.json";
+import { ApiError } from "@/lib/api";
+import { claim, desk, finding, home, hub, load, minutesAgo, readNumber, reminders, sendNumber, watch } from "./hub-fixtures";
+import { WhatsAppHub } from "./whatsapp-hub";
+
+// The WhatsApp page of an academy with the desks: what waits for the owner in one list, each
+// desk's jobs as switches, and the numbers with the settings that hold for all of them.
+
+const auth = vi.hoisted(() => ({ capabilities: [] as string[] }));
+
+vi.mock("@/components/auth-provider", () => ({
+  useAuth: () => ({ can: () => true, session: { role: "ACADEMY_OWNER", academyId: "a1", capabilities: auth.capabilities } }),
+}));
+vi.mock("@/lib/whatsapp-desks-api", async (original) => ({
+  ...(await original<typeof import("@/lib/whatsapp-desks-api")>()),
+  getDesks: vi.fn(),
+  getHub: vi.fn(),
+  getHubLoad: vi.fn(),
+  getWatch: vi.fn(),
+  getChatLines: vi.fn(),
+  settleChat: vi.fn(),
+  reopenChat: vi.fn(),
+  decideFinding: vi.fn(),
+  dismissClaim: vi.fn(),
+  reopenClaim: vi.fn(),
+  recordClaim: vi.fn(),
+  decideAgentProposal: vi.fn(),
+  updateDesk: vi.fn(),
+  updateDeskJob: vi.fn(),
+  saveDailyReport: vi.fn(),
+  saveReadingSettings: vi.fn(),
+  createDeskNumber: vi.fn(),
+  updateDeskNumber: vi.fn(),
+  deleteDeskNumber: vi.fn(),
+  connectDeskNumber: vi.fn(),
+  getDeskNumberStatus: vi.fn(),
+  getSenderGroups: vi.fn(),
+  getComingTrials: vi.fn(),
+  testDeskTarget: vi.fn(),
+}));
+vi.mock("@/lib/lesson-reminders-api", async (original) => ({
+  ...(await original<typeof import("@/lib/lesson-reminders-api")>()),
+  getLessonReminders: vi.fn(),
+  launchLessonReminders: vi.fn(),
+  stopLessonReminders: vi.fn(),
+  updateLessonReminderSettings: vi.fn(),
+}));
+
+import * as reminderApi from "@/lib/lesson-reminders-api";
+import * as api from "@/lib/whatsapp-desks-api";
+
+const h = enMessages.whatsappHub;
+const d = enMessages.whatsappDesks;
+const ok = { ok: true };
+
+async function open(tab?: string) {
+  render(
+    <NextIntlClientProvider locale="en" messages={enMessages}>
+      <WhatsAppHub />
+    </NextIntlClientProvider>,
+  );
+  await screen.findByTestId("hub-tab-today");
+  if (tab) await userEvent.click(screen.getByTestId(`hub-tab-${tab}`));
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  auth.capabilities = ["whatsapp.automation", "whatsapp.desks", "whatsapp.group_reminders"];
+  vi.mocked(api.getDesks).mockResolvedValue(home());
+  vi.mocked(api.getHub).mockResolvedValue(hub());
+  vi.mocked(api.getHubLoad).mockResolvedValue(load());
+  vi.mocked(api.getWatch).mockResolvedValue(watch());
+  vi.mocked(api.getComingTrials).mockResolvedValue({ trials: [] });
+  vi.mocked(reminderApi.getLessonReminders).mockResolvedValue(reminders());
+});
+
+describe("Today", () => {
+  it("puts everything that waits for the owner in one list, what is serious first", async () => {
+    await open();
+
+    expect(screen.getByTestId("hub-count")).toHaveTextContent("4");
+    expect(screen.getByTestId("hub-stat-all")).toHaveTextContent("4");
+    const rows = within(screen.getByTestId("hub-queue")).getAllByRole("heading", { level: 3 });
+    expect(rows.map((r) => r.textContent)).toEqual([
+      "A parent complained and nobody answered",
+      expect.stringContaining("from Yusuf's father"),
+      "The sales assistant suggests closing a lead: Hamza's father",
+      "Zeinab's father is waiting for an answer",
+    ]);
+
+    // One kind only, and back by pressing it again.
+    await userEvent.click(screen.getByTestId("hub-stat-reply"));
+    expect(within(screen.getByTestId("hub-queue")).getAllByRole("heading", { level: 3 })).toHaveLength(1);
+    await userEvent.click(screen.getByTestId("hub-stat-reply"));
+    expect(within(screen.getByTestId("hub-queue")).getAllByRole("heading", { level: 3 })).toHaveLength(4);
+  });
+
+  it("puts a wait that passed the second alert among the serious ones", async () => {
+    vi.mocked(api.getWatch).mockResolvedValue(watch({ open: [finding({ severity: "LOW" })] }));
+    vi.mocked(api.getDesks).mockResolvedValue(
+      home({ desks: [desk("SALES", { waiting: [{ id: "chat9", name: "Salma's mother", phone: null, known_as: null, line_name: "Hoda's phone", waiting_since: minutesAgo(48) }] }), desk("SUPERVISION"), desk("PAYMENTS")] }),
+    );
+    await open();
+    expect(within(screen.getByTestId("hub-queue")).getAllByRole("heading", { level: 3 })[0]).toHaveTextContent("Salma's mother is waiting for an answer");
+  });
+
+  it("shows the conversation, ends the wait, and takes that back", async () => {
+    vi.mocked(api.getChatLines).mockResolvedValue({ messages: [{ id: "x1", from_me: false, kind: "text", body: "Can I have the lesson link?", sent_at: minutesAgo(22) }] });
+    vi.mocked(api.settleChat).mockResolvedValue({ before: "2026-12-20T10:00:00Z" });
+    vi.mocked(api.reopenChat).mockResolvedValue(ok);
+    await open();
+
+    await userEvent.click(screen.getByTestId("hub-open-reply-chat1"));
+    expect(await screen.findByTestId("hub-chat")).toHaveTextContent("Can I have the lesson link?");
+    await userEvent.click(screen.getByTestId("hub-answered-chat1"));
+    expect(await screen.findByTestId("hub-toast")).toHaveTextContent(h.queue.removed);
+    expect(api.settleChat).toHaveBeenCalledWith("chat1");
+
+    await userEvent.click(screen.getByTestId("hub-undo"));
+    await waitFor(() => expect(screen.getByTestId("hub-toast")).toHaveTextContent(h.undone));
+    expect(api.reopenChat).toHaveBeenCalledWith("chat1", "2026-12-20T10:00:00Z");
+  });
+
+  it("puts a transfer on the bill chosen, never for more than the bill owes", async () => {
+    vi.mocked(api.recordClaim).mockResolvedValue(ok);
+    await open();
+    await userEvent.click(screen.getByTestId("hub-open-pay-c1"));
+
+    const amount = screen.getByTestId("hub-amount-c1");
+    expect(amount).toHaveValue(400);
+    // The other bill owes less than what was paid.
+    await userEvent.click(screen.getByRole("radio", { name: /Mariam/ }));
+    expect(amount).toHaveValue(300);
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "350");
+    expect(screen.getByTestId("hub-record-c1")).toBeDisabled();
+    await userEvent.clear(amount);
+    await userEvent.type(amount, "300");
+    await userEvent.click(screen.getByTestId("hub-record-c1"));
+
+    await waitFor(() => expect(api.recordClaim).toHaveBeenCalledWith("c1", "b2", 30000));
+    // Money that is recorded is not taken back from a toast.
+    expect(await screen.findByTestId("hub-toast")).toHaveTextContent(d.payments.recorded);
+    expect(screen.queryByTestId("hub-undo")).not.toBeInTheDocument();
+  });
+
+  it("sets a transfer aside with an undo, and closes a note both ways", async () => {
+    vi.mocked(api.dismissClaim).mockResolvedValue(ok);
+    vi.mocked(api.reopenClaim).mockResolvedValue(ok);
+    vi.mocked(api.decideFinding).mockResolvedValue(ok);
+    await open();
+
+    await userEvent.click(screen.getByTestId("hub-not-payment-c1"));
+    await userEvent.click(await screen.findByTestId("hub-undo"));
+    expect(api.dismissClaim).toHaveBeenCalledWith("c1", false);
+    await waitFor(() => expect(api.reopenClaim).toHaveBeenCalledWith("c1"));
+
+    await userEvent.click(screen.getByTestId("hub-wrong-f1"));
+    await waitFor(() => expect(api.decideFinding).toHaveBeenCalledWith("f1", "WRONG"));
+    await waitFor(() => expect(screen.getByTestId("hub-toast")).toHaveTextContent(d.eye.markedWrong));
+    await userEvent.click(screen.getByTestId("hub-undo"));
+    await waitFor(() => expect(api.decideFinding).toHaveBeenLastCalledWith("f1", "OPEN"));
+  });
+
+  it("answers the assistant, but books no trial from here", async () => {
+    vi.mocked(api.decideAgentProposal).mockResolvedValue(ok);
+    await open();
+    await userEvent.click(screen.getByTestId("hub-approve-a1"));
+    await waitFor(() => expect(api.decideAgentProposal).toHaveBeenCalledWith("a1", true));
+  });
+
+  it("says what a refusal means, and keeps the row", async () => {
+    vi.mocked(api.recordClaim).mockRejectedValue(new ApiError(422, "BILL_NOT_OPEN", { code: "BILL_NOT_OPEN" }));
+    await open();
+    await userEvent.click(screen.getByTestId("hub-open-pay-c1"));
+    await userEvent.click(screen.getByTestId("hub-record-c1"));
+    expect(await screen.findByTestId("hub-toast")).toHaveTextContent(d.errors.BILL_NOT_OPEN);
+    expect(screen.getByTestId("hub-item-pay-c1")).toBeInTheDocument();
+  });
+
+  it("warns of a number that dropped, and shows reply speed and what each number sent", async () => {
+    vi.mocked(api.getDesks).mockResolvedValue(home({ numbers: [sendNumber(), readNumber({ status: "LOGGED_OUT", down_since: minutesAgo(40) })] }));
+    await open();
+
+    expect(screen.getByTestId("hub-down-r1")).toHaveTextContent("Noor's phone dropped 40 min ago.");
+    expect(screen.getByText("27 min")).toBeInTheDocument();
+    expect(await screen.findByText("46 messages")).toBeInTheDocument();
+    expect(screen.getByText("Daily limit 150")).toBeInTheDocument();
+  });
+
+  it("opens on the four set-up steps while nothing is linked", async () => {
+    vi.mocked(api.getDesks).mockResolvedValue(home({ own: { linked: true, state: "LOGGED_OUT" }, numbers: [], claims: [], desks: [desk("SALES", { targets: [] }), desk("SUPERVISION", { targets: [] }), desk("PAYMENTS", { targets: [] })] }));
+    vi.mocked(api.getWatch).mockResolvedValue(watch({ numbers: [], open: [], open_total: 0 }));
+    await open();
+
+    expect(screen.getByTestId("hub-own-down")).toHaveTextContent(h.alarm.ownTitle);
+    expect(within(screen.getByTestId("hub-setup")).getAllByRole("listitem")).toHaveLength(4);
+    expect(screen.queryByTestId("hub-stat-all")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("hub-step-read"));
+    expect(screen.getByTestId("hub-number-kind")).toHaveValue("READ");
+  });
+});
+
+describe("A desk", () => {
+  it("shows its path, its jobs in three lists, and what it sent", async () => {
+    await open("SUPERVISION");
+    const page = screen.getByTestId("hub-desk-SUPERVISION");
+
+    expect(within(page).getByRole("region", { name: h.route.label })).toHaveTextContent("Noor's phone");
+    const group = (name: string) => within(within(page).getByRole("region", { name })).getAllByRole("heading", { level: 3 }).map((x) => x.textContent);
+    expect(group(h.group.ai.title)).toEqual([d.watch.title]);
+    expect(group(h.group.team.title)).toEqual([h.job.marks.name, h.job.late.name]);
+    expect(group(h.group.out.title)).toEqual([h.job.lessons.name]);
+    expect(screen.getByTestId("hub-summary-marks")).toHaveTextContent("A lesson with no attendance after 30 minutes, and a report not written after 6 hours");
+    expect(screen.getByTestId("hub-summary-lessons")).toHaveTextContent(h.job.off);
+
+    const log = within(screen.getByTestId("hub-log")).getAllByRole("listitem");
+    expect(log[0]).toHaveTextContent(`${h.log.kind.LESSON_REMINDER}`);
+    expect(log[0]).toHaveTextContent(h.log.status.READ);
+    expect(log[1]).toHaveTextContent(`${d.events.SESSION_NOT_MARKED.label} · Yusuf`);
+    expect(log[1]).toHaveTextContent(h.log.status.FAILED);
+  });
+
+  it("switches a job, and says why when the desk has no group", async () => {
+    vi.mocked(api.updateDeskJob).mockResolvedValueOnce({ jobs: hub().jobs });
+    await open("PAYMENTS");
+    await userEvent.click(screen.getByTestId("hub-switch-bills"));
+    expect(api.updateDeskJob).toHaveBeenCalledWith("PAYMENTS", "bills", { on: true });
+    expect(await screen.findByTestId("hub-toast")).toHaveTextContent(`Now on: ${h.job.bills.name}`);
+
+    vi.mocked(api.updateDeskJob).mockRejectedValueOnce(new ApiError(422, "NO_GROUP", { message: "NO_GROUP" }));
+    await userEvent.click(screen.getByTestId("hub-switch-money"));
+    await waitFor(() => expect(screen.getByTestId("hub-toast")).toHaveTextContent(d.errors.NO_GROUP));
+  });
+
+  it("saves the money alerts chosen, with how often a late bill is told", async () => {
+    vi.mocked(api.updateDeskJob).mockResolvedValue({ jobs: hub().jobs });
+    await open("PAYMENTS");
+    await userEvent.click(screen.getByTestId("hub-edit-money"));
+    const form = within(screen.getByTestId("hub-form-money"));
+    expect(form.queryByTestId("hub-timing-payment_reminder_days")).not.toBeInTheDocument();
+
+    await userEvent.click(form.getByRole("checkbox", { name: d.events.PAYMENT_OVERDUE.label }));
+    await userEvent.selectOptions(form.getByTestId("hub-timing-payment_reminder_days"), "7");
+    await userEvent.click(form.getByTestId("hub-form-money-save"));
+
+    await waitFor(() =>
+      expect(api.updateDeskJob).toHaveBeenCalledWith("PAYMENTS", "money", {
+        on: true, events: ["PAYMENT_RECEIVED", "PAYMENT_OVERDUE"], not_marked_after_minutes: 30, report_overdue_hours: 6, payment_reminder_days: 7,
+      }),
+    );
+  });
+
+  it("keeps a second alert after the first, and leaves an off job off when its times change", async () => {
+    const base = hub();
+    vi.mocked(api.getHub).mockResolvedValue({ ...base, jobs: { ...base.jobs, SALES: { ...base.jobs.SALES, late: { ...base.jobs.SALES.late!, on: false } } } });
+    vi.mocked(api.updateDeskJob).mockResolvedValue({ jobs: base.jobs });
+    await open("SALES");
+    await userEvent.click(screen.getByTestId("hub-edit-late"));
+    const form = within(screen.getByTestId("hub-form-late"));
+
+    await userEvent.selectOptions(form.getByLabelText(h.form.firstAlert), "30");
+    await userEvent.selectOptions(form.getByLabelText(h.form.secondAlert), "30");
+    expect(form.getByRole("alert")).toHaveTextContent(d.reading.escalateAfter);
+    expect(form.getByTestId("hub-form-late-save")).toBeDisabled();
+    await userEvent.selectOptions(form.getByLabelText(h.form.secondAlert), "120");
+    await userEvent.click(form.getByTestId("hub-form-late-save"));
+    await waitFor(() => expect(api.updateDeskJob).toHaveBeenCalledWith("SALES", "late", { on: false, reply_minutes: 30, escalate_minutes: 120 }));
+  });
+
+  it("switches the assistant and the review without touching their other choices", async () => {
+    vi.mocked(api.updateDesk).mockResolvedValue(ok);
+    await open("SALES");
+    await userEvent.click(screen.getByTestId("hub-switch-agent"));
+    // No instructions travel: they are as they were.
+    expect(api.updateDesk).toHaveBeenLastCalledWith("SALES", {
+      send_line_id: null,
+      agent: { enabled: false, mode: "DRY", acts: true, every_minutes: 60, group_id: "t-SALES", per_day: 25, per_person_daily: 6 },
+    });
+    await waitFor(() => expect(screen.getByTestId("hub-switch-watch")).toBeEnabled());
+    await userEvent.click(screen.getByTestId("hub-switch-watch"));
+    expect(api.updateDesk).toHaveBeenLastCalledWith("SALES", { send_line_id: null, watch: { enabled: false, every_minutes: 60 } });
+    await waitFor(() => expect(screen.getByTestId("hub-switch-trial")).toBeEnabled());
+    await userEvent.click(screen.getByTestId("hub-switch-trial"));
+    expect(api.updateDesk).toHaveBeenLastCalledWith("SALES", { send_line_id: null, trial: { enabled: false, lead_minutes: 30, at_start: true, parent: true, teacher: true } });
+  });
+
+  it("keeps Claude's jobs shut while there is no key, and off can still be switched off", async () => {
+    vi.mocked(api.getHub).mockResolvedValue(hub({ claude: { ready: false, state: "ok", spent_cents: 0, cap_cents: 2000 } }));
+    vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES"), desk("SUPERVISION", { watch: { ...desk("SUPERVISION").watch, enabled: false } }), desk("PAYMENTS")] }));
+    await open("SUPERVISION");
+    expect(screen.getByTestId("hub-switch-watch")).toBeDisabled();
+    expect(screen.getByTestId("hub-summary-watch")).toHaveTextContent(h.job.noClaude);
+    await userEvent.click(screen.getByTestId("hub-tab-SALES"));
+    expect(screen.getByTestId("hub-switch-watch")).toBeEnabled();
+  });
+
+  it("launches the lesson reminders, and explains why it cannot", async () => {
+    vi.mocked(reminderApi.launchLessonReminders).mockRejectedValue(new ApiError(409, "x", { error: "not_connected" }));
+    await open("SUPERVISION");
+    await userEvent.click(screen.getByTestId("hub-switch-lessons"));
+    expect(await screen.findByTestId("hub-toast")).toHaveTextContent(enMessages.settings.lessonReminders.errors.not_connected);
+  });
+
+  it("changes the number the desk sends from", async () => {
+    vi.mocked(api.updateDesk).mockResolvedValue(ok);
+    await open("PAYMENTS");
+    await userEvent.selectOptions(screen.getByTestId("hub-sender"), "s1");
+    expect(api.updateDesk).toHaveBeenCalledWith("PAYMENTS", { send_line_id: "s1" });
+  });
+
+  it("lists the destinations without the old day's report, and sends a test", async () => {
+    vi.mocked(api.testDeskTarget).mockResolvedValue(ok);
+    await open("SUPERVISION");
+    await userEvent.click(screen.getByTestId("hub-edit-destinations"));
+    const dialog = within(screen.getByTestId("hub-dest-dialog"));
+    expect(dialog.getByText(`${d.events.SESSION_NOT_MARKED.label}، ${d.notices.WAITING.label}`)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole("button", { name: d.targets.test }));
+    expect(api.testDeskTarget).toHaveBeenCalledWith("t-SUPERVISION");
+
+    await userEvent.click(dialog.getByRole("button", { name: d.edit }));
+    expect(screen.getByTestId("desk-target-notice-WAITING")).toBeChecked();
+    expect(screen.queryByTestId("desk-target-notice-DAILY_REPORT")).not.toBeInTheDocument();
+  });
+
+  it("has no lesson reminders to show where the academy does not have them", async () => {
+    auth.capabilities = ["whatsapp.automation", "whatsapp.desks"];
+    await open("SUPERVISION");
+    expect(reminderApi.getLessonReminders).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("hub-job-lessons")).not.toBeInTheDocument();
+  });
+});
+
+describe("Numbers and settings", () => {
+  it("adds a read-only number and goes straight to its code", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    try {
+      vi.mocked(api.createDeskNumber).mockResolvedValue({ id: "r2", kind: "READ" });
+      vi.mocked(api.connectDeskNumber).mockResolvedValue({ state: "qr", qr: "data:image/png;base64,QR", phone: null, load: null });
+      vi.mocked(api.getDeskNumberStatus).mockResolvedValue({ state: "connected", qr: null, phone: "+201", load: null });
+      await open("SALES");
+      await user.click(screen.getByTestId("hub-add-reader"));
+      expect(screen.getByTestId("hub-number-desk")).toHaveValue("SALES");
+      await user.type(screen.getByTestId("hub-number-name"), "Hoda's phone");
+      await user.click(screen.getByTestId("hub-number-save"));
+
+      expect(api.createDeskNumber).toHaveBeenCalledWith("READ", { name: "Hoda's phone", desk: "SALES", user_id: null });
+      expect(await screen.findByAltText(d.numbers.qrAlt)).toHaveAttribute("src", "data:image/png;base64,QR");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3100);
+      });
+      await waitFor(() => expect(screen.queryByTestId("hub-link-dialog")).not.toBeInTheDocument());
+      expect(screen.getByTestId("hub-toast")).toHaveTextContent(d.numbers.paired);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("removes a number only after a second press", async () => {
+    vi.mocked(api.deleteDeskNumber).mockResolvedValue(ok);
+    await open("settings");
+    await userEvent.click(screen.getByTestId("hub-edit-number-r1"));
+    await userEvent.click(screen.getByTestId("hub-number-remove"));
+    expect(api.deleteDeskNumber).not.toHaveBeenCalled();
+    expect(screen.getByText(d.numbers.removeHint.READ)).toBeInTheDocument();
+    vi.mocked(api.getDesks).mockResolvedValue(home({ numbers: [sendNumber()] }));
+    await userEvent.click(screen.getByTestId("hub-number-remove-confirm"));
+    await waitFor(() => expect(api.deleteDeskNumber).toHaveBeenCalledWith("READ", "r1"));
+    expect(await screen.findByTestId("hub-toast")).toHaveTextContent(d.numbers.removed);
+    expect(screen.queryByTestId("hub-number-r1")).not.toBeInTheDocument();
+  });
+
+  it("switches the one daily report on for a destination, and for a number typed by hand", async () => {
+    vi.mocked(api.saveDailyReport).mockImplementation(async (daily) => ({ daily }));
+    await open("settings");
+    expect(screen.getByTestId("hub-daily-switch")).toBeDisabled();
+    await userEvent.selectOptions(screen.getByTestId("hub-daily-to"), "t-SUPERVISION");
+    await userEvent.click(screen.getByTestId("hub-daily-switch"));
+    expect(api.saveDailyReport).toHaveBeenLastCalledWith({ enabled: true, time: "21:00", target_id: "t-SUPERVISION", phone: null, parts: ["lessons", "money", "replies", "notes"] });
+
+    await waitFor(() => expect(screen.getByTestId("hub-daily-to")).toBeEnabled());
+    await userEvent.selectOptions(screen.getByTestId("hub-daily-to"), "other");
+    await userEvent.type(screen.getByTestId("hub-daily-phone"), "0020 100 123 4567");
+    await userEvent.click(screen.getByTestId("hub-daily-save"));
+    await waitFor(() => expect(api.saveDailyReport).toHaveBeenLastCalledWith(expect.objectContaining({ target_id: null, phone: "+201001234567" })));
+  });
+
+  it("saves the working hours with the rest of the reading settings as they were", async () => {
+    vi.mocked(api.saveReadingSettings).mockImplementation(async (reading) => ({ reading }));
+    await open("settings");
+    const from = screen.getByTestId("hub-hours-from");
+    await userEvent.clear(from);
+    await userEvent.type(from, "09:00");
+    await userEvent.click(screen.getByTestId("hub-hours-save"));
+    await waitFor(() => expect(api.saveReadingSettings).toHaveBeenCalledWith({ ...home().reading, from: "09:00" }));
+  });
+
+  it("says what Claude has used of the month", async () => {
+    await open("settings");
+    expect(screen.getByTestId("hub-claude-spent")).toHaveTextContent("$18 of $50");
+  });
+});
+
+describe("The page itself", () => {
+  it("moves between tabs with the arrows", async () => {
+    await open();
+    screen.getByTestId("hub-tab-today").focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(screen.getByTestId("hub-tab-SALES")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("hub-tab-SALES")).toHaveFocus();
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(screen.getByTestId("hub-tab-settings")).toHaveFocus();
+  });
+
+  it("stands without the review, the reminders and the gateway, but not without its desks", async () => {
+    vi.mocked(api.getWatch).mockRejectedValue(new Error("down"));
+    vi.mocked(reminderApi.getLessonReminders).mockRejectedValue(new Error("down"));
+    vi.mocked(api.getHubLoad).mockRejectedValue(new Error("down"));
+    await open();
+    expect(screen.getByTestId("hub-count")).toHaveTextContent("3");
+  });
+
+  it("offers to try again when it cannot load", async () => {
+    vi.mocked(api.getDesks).mockRejectedValueOnce(new ApiError(500, "boom", {}));
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <WhatsAppHub />
+      </NextIntlClientProvider>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: h.retry }));
+    expect(await screen.findByTestId("hub-tab-today")).toBeInTheDocument();
+  });
+
+  it("shows what a claim with no bill can still do", async () => {
+    vi.mocked(api.getDesks).mockResolvedValue(home({ claims: [claim({ bills: [], reason: "NO_BILL" })] }));
+    vi.mocked(api.dismissClaim).mockResolvedValue(ok);
+    await open();
+    await userEvent.click(screen.getByTestId("hub-open-pay-c1"));
+    await userEvent.click(screen.getByRole("button", { name: d.payments.done }));
+    await waitFor(() => expect(api.dismissClaim).toHaveBeenCalledWith("c1", true));
+  });
+});

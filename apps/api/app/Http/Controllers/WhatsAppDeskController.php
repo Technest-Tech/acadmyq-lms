@@ -71,7 +71,7 @@ final class WhatsAppDeskController extends Controller
         $sendLines = DB::table('whatsapp_send_lines')->where('academy_id', $academy)->whereNull('deleted_at')->orderBy('created_at')->get();
         $readLines = DB::table('crm_inbox_lines as l')->leftJoin('users as u', 'u.id', '=', 'l.user_id')
             ->where('l.academy_id', $academy)->whereNull('l.deleted_at')->orderBy('l.created_at')
-            ->get(['l.id', 'l.name', 'l.desk', 'l.department', 'l.user_id', 'u.full_name as user_name', 'l.phone', 'l.status', 'l.connected_at', 'l.last_message_at']);
+            ->get(['l.id', 'l.name', 'l.desk', 'l.department', 'l.user_id', 'u.full_name as user_name', 'l.phone', 'l.status', 'l.connected_at', 'l.updated_at', 'l.last_message_at']);
         $desks = DB::table('whatsapp_desks')->where('academy_id', $academy)->get()->keyBy('desk');
         $targets = DB::table('whatsapp_groups')->where('academy_id', $academy)->whereNotNull('desk')->orderBy('created_at')->get();
         $waiting = InboxAlerts::waiting($academy)->limit(200)->get();
@@ -83,14 +83,14 @@ final class WhatsAppDeskController extends Controller
         foreach ($sendLines as $l) {
             $numbers[] = [
                 'id' => $l->id, 'kind' => 'SEND', 'name' => $l->name, 'phone' => $l->phone, 'status' => $l->status,
-                'connected_at' => self::iso($l->connected_at),
+                'connected_at' => self::iso($l->connected_at), 'down_since' => self::downSince($l),
                 'desks' => $desks->where('send_line_id', $l->id)->pluck('desk')->values()->all(),
             ];
         }
         foreach ($readLines as $l) {
             $numbers[] = [
                 'id' => $l->id, 'kind' => 'READ', 'name' => $l->name, 'phone' => $l->phone, 'status' => $l->status,
-                'connected_at' => self::iso($l->connected_at), 'desk' => $l->desk,
+                'connected_at' => self::iso($l->connected_at), 'down_since' => self::downSince($l), 'desk' => $l->desk,
                 'user_id' => $l->user_id, 'user_name' => $l->user_name, 'department' => $l->department,
                 'last_message_at' => self::iso($l->last_message_at),
                 'waiting' => $waiting->where('line_id', $l->id)->count(),
@@ -418,7 +418,7 @@ final class WhatsAppDeskController extends Controller
                 $all = GroupAlertCatalog::normaliseEvents([...$kept, ...$events]);
                 DB::table('whatsapp_groups')->where('id', $id)->update($fields + [
                     'name' => $name, 'kind' => 'STAFF', 'events' => json_encode($all),
-                    'event_since' => json_encode((object) $this->since($existing, $all, $now)),
+                    'event_since' => json_encode((object) Desks::eventSince($existing, $all, $now)),
                 ]);
             } else {
                 $id = (string) Str::uuid();
@@ -449,7 +449,7 @@ final class WhatsAppDeskController extends Controller
         $changes = [
             'label' => $this->clean($data['label'] ?? null),
             'events' => json_encode($all),
-            'event_since' => json_encode((object) $this->since($target, $all, $now)),
+            'event_since' => json_encode((object) Desks::eventSince($target, $all, $now)),
             'desk_events' => json_encode(Desks::notices($desk, $data['notices'] ?? [])),
             'settings' => json_encode(GroupAlertCatalog::settings(($data['settings'] ?? []) + GroupAlertCatalog::decodeSettings($target->settings))),
             'is_active' => $data['is_active'] ?? (bool) $target->is_active,
@@ -520,8 +520,7 @@ final class WhatsAppDeskController extends Controller
         ]);
         $data['alerts'] = (bool) $data['alerts'];
         $data['report'] = (bool) $data['report'];
-        $all = $data + Inbox::settings($academy);
-        DB::table('crm_settings')->upsert([['academy_id' => $academy, 'inbox' => json_encode($all)]], ['academy_id'], ['inbox']);
+        Inbox::saveSettings($academy, $data + Inbox::settings($academy));
         $this->audit('whatsapp_desks.reading_updated', null, after: $data);
 
         return response()->json(['reading' => $this->reading($academy)]);
@@ -775,24 +774,6 @@ final class WhatsAppDeskController extends Controller
                 "settings.{$key}" => ['sometimes', 'integer', "min:{$b[0]}", "max:{$b[1]}"],
             ])->all(),
         ];
-    }
-
-    /**
-     * When each alert was switched on: kept for one that stays, "now" for one just ticked, so a
-     * newly ticked alert tells of what happens from now and never replays the past.
-     *
-     * @param  list<string>  $events
-     * @return array<string, string>
-     */
-    private function since(object $row, array $events, CarbonImmutable $now): array
-    {
-        $before = is_string($row->event_since) ? (json_decode($row->event_since, true) ?: []) : [];
-        $out = [];
-        foreach ($events as $type) {
-            $out[$type] = is_string($before[$type] ?? null) ? $before[$type] : $now->toIso8601String();
-        }
-
-        return $out;
     }
 
     /**
@@ -1104,6 +1085,12 @@ final class WhatsAppDeskController extends Controller
         abort_unless(in_array($ctx->role, LeadWork::MANAGERS, true), 403);
 
         return $ctx->academyId;
+    }
+
+    /** Since when a linked number has been out: its row last changed when it dropped. */
+    private static function downSince(object $line): ?string
+    {
+        return in_array($line->status, ['DISCONNECTED', 'LOGGED_OUT'], true) ? self::iso($line->updated_at) : null;
     }
 
     private static function iso(mixed $at): ?string

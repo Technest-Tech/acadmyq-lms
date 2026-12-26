@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Whatsapp;
 
+use App\Services\Crm\Inbox;
 use App\Support\Entitlement;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -299,6 +301,67 @@ final class Desks
     public static function notices(string $desk, array $notices): array
     {
         return array_values(array_intersect(self::NOTICES[$desk] ?? [], array_map('strval', $notices)));
+    }
+
+    /**
+     * How long somebody may wait on each desk's numbers before its destinations are told: the
+     * desk's own choice from the WhatsApp page, else the one set every desk shares.
+     *
+     * @param  array<string, mixed>  $shared  {@see Inbox::settings()}
+     * @return array<string, array{alerts: bool, reply_minutes: int, escalate_minutes: int}>
+     */
+    public static function replyRules(string $academyId, array $shared): array
+    {
+        $all = ['alerts' => (bool) $shared['alerts'], 'reply_minutes' => (int) $shared['reply_minutes'], 'escalate_minutes' => (int) $shared['escalate_minutes']];
+        $rules = array_fill_keys(self::DESKS, $all);
+        if (! self::ready()) {
+            return $rules;
+        }
+        $own = DB::table('whatsapp_desks')->where('academy_id', $academyId)->whereRaw("jsonb_exists(options, 'reply')")->pluck('options', 'desk');
+        if ($own->isEmpty() || ! Entitlement::hasCapability($academyId, self::CAPABILITY)) {
+            return $rules;
+        }
+        foreach ($own as $desk => $options) {
+            $raw = (array) (json_decode((string) $options, true)['reply'] ?? []);
+            $reply = max(1, min(720, (int) ($raw['reply_minutes'] ?? $all['reply_minutes'])));
+            $rules[(string) $desk] = [
+                'alerts' => (bool) ($raw['enabled'] ?? $all['alerts']),
+                'reply_minutes' => $reply,
+                'escalate_minutes' => max($reply + 1, min(1440, (int) ($raw['escalate_minutes'] ?? $all['escalate_minutes']))),
+            ];
+        }
+
+        return $rules;
+    }
+
+    /** Change one of a desk's choices and keep the rest, its sending number included. */
+    public static function saveOption(string $academyId, string $desk, string $key, mixed $value): void
+    {
+        $row = DB::table('whatsapp_desks')->where('academy_id', $academyId)->where('desk', $desk)->lockForUpdate()->first();
+        $options = is_string($row->options ?? null) ? (json_decode($row->options, true) ?: []) : [];
+        $options[$key] = $value;
+        DB::table('whatsapp_desks')->upsert(
+            [['academy_id' => $academyId, 'desk' => $desk, 'send_line_id' => $row->send_line_id ?? null, 'options' => json_encode($options), 'updated_at' => now()]],
+            ['academy_id', 'desk'], ['options', 'updated_at'],
+        );
+    }
+
+    /**
+     * When each alert was switched on: kept for one that stays, "now" for one just ticked, so a
+     * newly ticked alert tells of what happens from now and never replays the past.
+     *
+     * @param  list<string>  $events
+     * @return array<string, string>
+     */
+    public static function eventSince(object $row, array $events, CarbonImmutable $now): array
+    {
+        $before = is_string($row->event_since) ? (json_decode($row->event_since, true) ?: []) : [];
+        $out = [];
+        foreach ($events as $type) {
+            $out[$type] = is_string($before[$type] ?? null) ? $before[$type] : $now->toIso8601String();
+        }
+
+        return $out;
     }
 
     /** "+201001234567" → the private chat's id. */

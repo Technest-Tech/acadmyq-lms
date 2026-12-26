@@ -605,7 +605,7 @@ function Summary({ overview }: { overview: LessonRemindersOverview }) {
   );
 }
 
-function AssignCard({
+export function AssignCard({
   connected,
   canEditStudents,
   canEditTeachers,

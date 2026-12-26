@@ -530,7 +530,7 @@ it('tells the destinations that hear the review of an important note at once, an
     watchSweep('2026-11-03 20:01:00');
     expect($this->sent)->toHaveCount(2)
         ->and($this->sent[1]['text'])->toContain('مراجعة الإشراف — 2026-11-03')->toContain('2 ملاحظة، منها 1 مهمة')
-        ->toContain('• [مهمة] أم يوسف زعلانة من التأخير — Hana')->toContain('• طلب ميعاد من غير رد — Hana')->toContain('عين المدير');
+        ->toContain('• [مهمة] أم يوسف زعلانة من التأخير — Hana')->toContain('• طلب ميعاد من غير رد — Hana')->toContain('واتساب ← اليوم');
 });
 
 it('sends no day summary when there is nothing to say, and leaves out what the owner called wrong', function () {

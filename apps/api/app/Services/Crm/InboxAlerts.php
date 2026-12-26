@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Crm;
 
+use App\Services\Whatsapp\DeskDaily;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\DeskWatch;
 use App\Services\Whatsapp\PaymentClaims;
@@ -62,6 +63,7 @@ final class InboxAlerts
         private readonly PaymentClaims $payments,
         private readonly SalesAgent $agent,
         private readonly DeskWatch $watch,
+        private readonly DeskDaily $daily,
     ) {}
 
     /**
@@ -116,7 +118,10 @@ final class InboxAlerts
                         }
                     }
 
-                    return ['alerts' => $this->alert($academyId, $settings, $now), 'report' => $this->report($academyId, $settings, $now)];
+                    return [
+                        'alerts' => $this->alert($academyId, $settings, $now),
+                        'report' => $this->report($academyId, $settings, $now) + $this->daily->run($academyId, $now),
+                    ];
                 });
                 if ($read + $out['alerts'] + $out['report'] + $paid > 0) {
                     $done[$academyId] = ['read' => $read, 'payments' => $paid] + $out;
@@ -199,7 +204,7 @@ final class InboxAlerts
             return [];
         }
         // Read before the group would be told, so a closing "thanks" is never announced as a wait.
-        $quiet = min(self::QUIET_MINUTES, $settings['reply_minutes']);
+        $quiet = min(self::QUIET_MINUTES, Desks::replyRules($academyId, $settings)[Desks::SALES]['reply_minutes']);
 
         return DB::table('crm_chats as c')->join('crm_inbox_lines as l', 'l.id', '=', 'c.line_id')
             ->where('c.academy_id', $academyId)->whereNull('l.deleted_at')->where('l.desk', Desks::SALES)
@@ -220,21 +225,27 @@ final class InboxAlerts
     private function alert(string $academyId, array $settings, CarbonImmutable $now): int
     {
         $tz = Inbox::timezone($academyId);
-        if (! $settings['alerts'] || ! self::open($now->setTimezone($tz), $settings)) {
+        $rules = Desks::replyRules($academyId, $settings);
+        $watched = array_filter($rules, fn (array $rule): bool => $rule['alerts']);
+        if ($watched === [] || ! self::open($now->setTimezone($tz), $settings)) {
             return 0;
         }
         $waiting = self::waiting($academyId)
             ->where('c.alerts', '<', 2)
-            ->where('c.waiting_since', '<=', Inbox::ts($now->subMinutes($settings['reply_minutes'])))
+            ->where('c.waiting_since', '<=', Inbox::ts($now->subMinutes(min(array_column($watched, 'reply_minutes')))))
             ->limit(200)->get();
 
         $byTarget = [];
         foreach ($waiting as $chat) {
+            $rule = $rules[Inbox::deskOf($chat)];
+            if (! $rule['alerts']) {
+                continue;
+            }
             $since = self::counted(CarbonImmutable::parse((string) $chat->waiting_since)->setTimezone($tz), $settings);
             $minutes = $since->greaterThan($now) ? 0 : (int) $since->diffInMinutes($now, true);
             $level = match (true) {
-                $minutes >= $settings['escalate_minutes'] => 2,
-                $minutes >= $settings['reply_minutes'] && (int) $chat->alerts === 0 => 1,
+                $minutes >= $rule['escalate_minutes'] => 2,
+                $minutes >= $rule['reply_minutes'] && (int) $chat->alerts === 0 => 1,
                 default => 0,
             };
             if ($level === 0) {
@@ -313,7 +324,8 @@ final class InboxAlerts
         $tz = Inbox::timezone($academyId);
         $local = $now->setTimezone($tz);
         $slot = $local->setTimeFromTimeString($settings['report_time'].':00');
-        if (! $settings['report'] || $local->lessThan($slot) || $local->greaterThanOrEqualTo($slot->addMinutes(self::WINDOW_MINUTES))) {
+        // An academy that has the WhatsApp page's one daily report is told the day there, once.
+        if (! $settings['report'] || DeskDaily::replaces($academyId) || $local->lessThan($slot) || $local->greaterThanOrEqualTo($slot->addMinutes(self::WINDOW_MINUTES))) {
             return 0;
         }
         $all = DB::table('crm_inbox_lines')->where('academy_id', $academyId)->whereNull('deleted_at')->get(['id', 'name', 'department', 'desk', 'user_id']);
@@ -438,7 +450,10 @@ final class InboxAlerts
     public function lineDown(string $academyId, object $line, ?CarbonImmutable $now = null): void
     {
         $desk = Inbox::deskOf($line);
-        $where = $desk === Desks::SALES ? 'المدير يفتح المبيعات ← الإعدادات ← خطوط الواتساب ويربطه من جديد.' : 'المدير يفتح صفحة الواتساب ← الأقسام والأرقام ويربطه من جديد.';
+        // An academy with the desks links every number on the WhatsApp page; the rest on the sales page.
+        $where = $desk === Desks::SALES && ! Desks::on($academyId)
+            ? 'المدير يفتح المبيعات ← الإعدادات ← خطوط الواتساب ويربطه من جديد.'
+            : 'المدير يفتح صفحة واتساب ← الأرقام والإعدادات ويربطه من جديد.';
         $targets = [];
         if ($desk === Desks::SALES && ($group = $this->groupFor($academyId, $line->department)) !== null) {
             $targets[$group['jid']] = $group;
@@ -465,7 +480,7 @@ final class InboxAlerts
         }
         $names = implode(' و', array_map(fn ($d): string => Desks::label((string) $d), $desks));
         $this->down($academyId, null, 'sender-down:'.$line->id, array_values($targets),
-            "*واتساب الأكاديمية*\nرقم التذكيرات «{$line->name}»".($names !== '' ? ' ('.$names.')' : '')." اتفصل عن السيستم.\nالتذكيرات هتخرج من الرقم الرئيسي لحد ما يتربط من جديد من صفحة الواتساب ← الأقسام والأرقام.", $now);
+            "*واتساب الأكاديمية*\nرقم التذكيرات «{$line->name}»".($names !== '' ? ' ('.$names.')' : '')." اتفصل عن السيستم.\nالتذكيرات هتخرج من الرقم الرئيسي لحد ما يتربط من جديد من صفحة واتساب ← الأرقام والإعدادات.", $now);
     }
 
     /**

@@ -98,7 +98,7 @@ final class InboxController extends Controller
         foreach (['alerts', 'auto_lead', 'ai', 'report'] as $flag) {
             $data[$flag] = (bool) $data[$flag];
         }
-        DB::table('crm_settings')->upsert([['academy_id' => $academy, 'inbox' => json_encode($data)]], ['academy_id'], ['inbox']);
+        Inbox::saveSettings($academy, $data);
         Audit::log('crm.inbox_settings', 'academy', $academy, $academy, $this->ctx()->userId, $this->ctx()->role, after: $data);
 
         return response()->json(['settings' => Inbox::settings($academy)]);
@@ -236,15 +236,7 @@ final class InboxController extends Controller
         Gate::authorize('crm.manage');
         $academy = $this->currentAcademyId();
         $chat = $this->chat($id);
-        if ($chat->waiting_since !== null) {
-            Inbox::settle((string) $chat->id);
-            $lead = $chat->lead_id === null ? null
-                : DB::table('crm_leads')->where('id', $chat->lead_id)->whereNull('deleted_at')->lockForUpdate()->first();
-            if ($lead !== null && $lead->next_action === 'REPLY' && $lead->payment_state === null && $lead->converted_student_id === null) {
-                $at = Inbox::clock($academy, CarbonImmutable::now())->addMinutes(LeadWork::delays($academy)['retry']);
-                Inbox::write((string) $chat->id, $lead, LeadWork::schedule('CONTACT', $at), (string) $this->ctx()->userId, ['event' => 'INBOX_SETTLED', 'via' => 'whatsapp_settled']);
-            }
-        }
+        Inbox::noAnswerNeeded($academy, $chat, (string) $this->ctx()->userId);
 
         return response()->json(['ok' => true]);
     }

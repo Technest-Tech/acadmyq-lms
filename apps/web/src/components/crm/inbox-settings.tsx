@@ -2,7 +2,9 @@
 
 import { BellRing, Check, Link2, Plus, QrCode, Smartphone, Sparkles, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useContext, useEffect, useRef, useState } from "react";
+import { AuthContext } from "@/components/auth-provider";
 import { ApiError, type SalesWorkspace } from "@/lib/api";
 import {
   connectInboxLine,
@@ -17,6 +19,7 @@ import {
   type InboxLineInput,
   type InboxSettings as Settings,
 } from "@/lib/inbox-api";
+import { DESKS_CAPABILITY } from "@/lib/whatsapp-desks-api";
 import css from "./inbox.module.css";
 import styles from "./forms.module.css";
 
@@ -35,9 +38,16 @@ const POLL_MS = 3000;
  *
  * A line is only ever read. Alerts go to the section's own staff group (the team tab), from the
  * academy's number.
+ *
+ * The owner of an academy with the desks (`whatsapp.desks`) links numbers and sets the alerts,
+ * hours and report on the WhatsApp page, so here they only say whose each sales number is and
+ * which section it sells for, and what the conversations do to the leads.
  */
 export function InboxSettings({ workspace, onSaved }: { workspace: SalesWorkspace; onSaved: (message: string) => void }) {
   const t = useTranslations("crm.inbox");
+  const session = useContext(AuthContext)?.session ?? null;
+  const onWhatsApp =
+    (session?.capabilities?.includes(DESKS_CAPABILITY) ?? false) && (session?.role === "ACADEMY_OWNER" || session?.role === "SUPER_ADMIN");
   const [home, setHome] = useState<InboxHome | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
@@ -202,7 +212,15 @@ export function InboxSettings({ workspace, onSaved }: { workspace: SalesWorkspac
         <Smartphone size={18} />
         {t("linesTitle")}
       </h3>
-      <p>{t("linesHint")}</p>
+      <p>{onWhatsApp ? t("sectionHint") : t("linesHint")}</p>
+      {onWhatsApp && (
+        <p className={styles.notice} data-testid="crm-inbox-on-whatsapp">
+          {t("onWhatsapp")}{" "}
+          <Link href="/whatsapp" className="font-semibold underline underline-offset-2">
+            {t("openWhatsapp")}
+          </Link>
+        </p>
+      )}
 
       {home.lines.map((line) => {
         const draft = draftOf(line);
@@ -240,13 +258,13 @@ export function InboxSettings({ workspace, onSaved }: { workspace: SalesWorkspac
                   {t("saveLine")}
                 </button>
               )}
-              {!up && pairing?.lineId !== line.id && (
+              {!onWhatsApp && !up && pairing?.lineId !== line.id && (
                 <button type="button" className={styles.primary} disabled={busy} onClick={() => void connect(line)}>
                   <QrCode size={17} />
                   {t(line.status === "NEW" ? "connect" : "reconnect")}
                 </button>
               )}
-              {removing === line.id ? (
+              {onWhatsApp ? null : removing === line.id ? (
                 <button type="button" className={styles.dropSection} disabled={busy} onClick={() => void remove(line)}>
                   <Trash2 size={15} />
                   {t("removeConfirm")}
@@ -263,7 +281,7 @@ export function InboxSettings({ workspace, onSaved }: { workspace: SalesWorkspac
         );
       })}
 
-      {adding ? (
+      {onWhatsApp ? null : adding ? (
         <fieldset className={styles.section} aria-label={t("addLine")}>
           {fields(adding, (patch) => setAdding({ ...adding, ...patch }))}
           <small>{t("addHint")}</small>
@@ -290,59 +308,63 @@ export function InboxSettings({ workspace, onSaved }: { workspace: SalesWorkspac
         )
       )}
 
-      <h3 className={styles.setupTitle}>
-        <BellRing size={18} />
-        {t("alertsTitle")}
-      </h3>
-      <p>{t("alertsHint")}</p>
-      <label className={styles.check}>
-        <input type="checkbox" checked={settings.alerts} onChange={(e) => set({ alerts: e.target.checked })} />
-        {t("alertsOn")}
-      </label>
-      <div className={css.pair}>
-        <label>
-          {t("replyMinutes")}
-          <input
-            type="number"
-            inputMode="numeric"
-            dir="ltr"
-            min={1}
-            max={720}
-            value={settings.reply_minutes}
-            onChange={(e) => set({ reply_minutes: Number(e.target.value) })}
-          />
-        </label>
-        <label>
-          {t("escalateMinutes")}
-          <input
-            type="number"
-            inputMode="numeric"
-            dir="ltr"
-            min={2}
-            max={1440}
-            value={settings.escalate_minutes}
-            onChange={(e) => set({ escalate_minutes: Number(e.target.value) })}
-          />
-        </label>
-        <label>
-          {t("hoursFrom")}
-          <input type="time" dir="ltr" value={settings.from} onChange={(e) => set({ from: e.target.value })} />
-        </label>
-        <label>
-          {t("hoursTo")}
-          <input type="time" dir="ltr" value={settings.to} onChange={(e) => set({ to: e.target.value })} />
-        </label>
-      </div>
-      <small>{t("hoursHint")}</small>
-      <label className={styles.check}>
-        <input type="checkbox" checked={settings.report} onChange={(e) => set({ report: e.target.checked })} />
-        {t("reportOn")}
-      </label>
-      {settings.report && (
-        <label>
-          {t("reportTime")}
-          <input type="time" dir="ltr" value={settings.report_time} onChange={(e) => set({ report_time: e.target.value })} />
-        </label>
+      {!onWhatsApp && (
+        <>
+          <h3 className={styles.setupTitle}>
+            <BellRing size={18} />
+            {t("alertsTitle")}
+          </h3>
+          <p>{t("alertsHint")}</p>
+          <label className={styles.check}>
+            <input type="checkbox" checked={settings.alerts} onChange={(e) => set({ alerts: e.target.checked })} />
+            {t("alertsOn")}
+          </label>
+          <div className={css.pair}>
+            <label>
+              {t("replyMinutes")}
+              <input
+                type="number"
+                inputMode="numeric"
+                dir="ltr"
+                min={1}
+                max={720}
+                value={settings.reply_minutes}
+                onChange={(e) => set({ reply_minutes: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              {t("escalateMinutes")}
+              <input
+                type="number"
+                inputMode="numeric"
+                dir="ltr"
+                min={2}
+                max={1440}
+                value={settings.escalate_minutes}
+                onChange={(e) => set({ escalate_minutes: Number(e.target.value) })}
+              />
+            </label>
+            <label>
+              {t("hoursFrom")}
+              <input type="time" dir="ltr" value={settings.from} onChange={(e) => set({ from: e.target.value })} />
+            </label>
+            <label>
+              {t("hoursTo")}
+              <input type="time" dir="ltr" value={settings.to} onChange={(e) => set({ to: e.target.value })} />
+            </label>
+          </div>
+          <small>{t("hoursHint")}</small>
+          <label className={styles.check}>
+            <input type="checkbox" checked={settings.report} onChange={(e) => set({ report: e.target.checked })} />
+            {t("reportOn")}
+          </label>
+          {settings.report && (
+            <label>
+              {t("reportTime")}
+              <input type="time" dir="ltr" value={settings.report_time} onChange={(e) => set({ report_time: e.target.value })} />
+            </label>
+          )}
+        </>
       )}
 
       <h3 className={styles.setupTitle}>

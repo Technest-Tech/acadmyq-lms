@@ -953,6 +953,55 @@ const en: HelpContent = {
     },
   },
 
+  "whatsapp-desks": {
+    title: "WhatsApp",
+    summary: "What waits for your decision on WhatsApp today, what runs in sales, supervision and payments, and the numbers.",
+    tasks: {
+      today: {
+        title: "How do I clear what is waiting for me today?",
+        steps: [
+          "Open the [[Today]] tab. The most important comes first.",
+          "Press [[Details]] to see the conversation or why it is waiting.",
+          "Press [[Answered]], [[Record the payment]] or [[Yes]], depending on what is waiting.",
+        ],
+        note: "Pressed it by mistake? Press [[Undo]] on the bar at the bottom of the page.",
+      },
+      number: {
+        title: "How do I add a number and link it?",
+        steps: [
+          "On the numbers tab, press [[Add a number]].",
+          "Choose whether it is only read or it sends, name it, then press [[Save and link the number]].",
+          "On that phone open WhatsApp, then Linked devices, then Link a device, and scan the code.",
+        ],
+        note: "The system never sends a message from a read-only number.",
+      },
+      groups: {
+        title: "How do I choose where the alerts go?",
+        steps: [
+          "Open the desk's tab and press [[Edit destinations]].",
+          "Add the desk's group, or a person who gets a private message.",
+          "Choose what they hear, then save.",
+        ],
+        note: "The number the desk sends from must be a member of the group.",
+      },
+      jobs: {
+        title: "How do I switch a reminder on or off?",
+        steps: [
+          "Open the desk's tab.",
+          "Use the switch beside its name.",
+          "To change its times or who gets it, press [[Edit]], then [[Save]].",
+        ],
+      },
+      report: {
+        title: "How do I get one report at the end of the day?",
+        steps: [
+          "On the numbers tab, at [[The daily report]], choose the hour and who gets it.",
+          "Choose what is in it, then switch it on.",
+        ],
+      },
+    },
+  },
+
   whatsapp: {
     title: "WhatsApp",
     summary: "Connect the academy's WhatsApp number so the system can send links and reminders from it.",

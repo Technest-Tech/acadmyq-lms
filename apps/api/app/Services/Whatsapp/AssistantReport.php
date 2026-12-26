@@ -193,6 +193,25 @@ final class AssistantReport
         );
     }
 
+    /**
+     * The day in numbers, for a report that says more than lessons ({@see DeskDaily}): how many
+     * lessons and trials ended each way, and the ones that are over with no outcome yet.
+     *
+     * @return array{lessons: array<string, int>, trials: array<string, int>, unmarked: list<string>}
+     */
+    public function counts(string $academyId, CarbonImmutable $now): array
+    {
+        $tz = $this->timezone($academyId);
+        $lessons = $this->lessons($academyId, $now, $tz);
+
+        return [
+            'lessons' => $lessons->countBy('status')->all(),
+            'trials' => $this->trials($academyId, $now, $tz)->countBy('status')->all(),
+            'unmarked' => $lessons->filter(fn (object $r): bool => $r->status === 'SCHEDULED' && $this->endOf($r)->lessThanOrEqualTo($now))
+                ->map(fn (object $r): string => $this->time($r, $tz).' · '.$this->name($r->student).' مع '.$this->name($r->teacher))->values()->all(),
+        ];
+    }
+
     /** @return Collection<int, object> */
     private function lessons(string $academyId, CarbonImmutable $now, string $tz): Collection
     {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Crm;
 
+use App\Services\Whatsapp\DeskDaily;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\PaymentClaims;
 use App\Support\Audit;
@@ -84,6 +85,18 @@ final class Inbox
             'report_time' => $time('report_time'),
             'keep_days' => $int('keep_days', 3, 180),
         ];
+    }
+
+    /**
+     * Change some of the choices and keep the rest as they are, the ones another page owns included
+     * (the WhatsApp page keeps its daily report in the same place, {@see DeskDaily}).
+     *
+     * @param  array<string, mixed>  $changes
+     */
+    public static function saveSettings(string $academyId, array $changes): void
+    {
+        $raw = (array) json_decode((string) (DB::table('crm_settings')->where('academy_id', $academyId)->lockForUpdate()->value('inbox') ?? '{}'), true);
+        DB::table('crm_settings')->upsert([['academy_id' => $academyId, 'inbox' => json_encode($changes + $raw)]], ['academy_id'], ['inbox']);
     }
 
     /**
@@ -268,6 +281,41 @@ final class Inbox
         DB::table('crm_chats')->where('id', $chatId)->update(['settled_at' => DB::raw('last_at')]);
 
         return self::recount($chatId);
+    }
+
+    /**
+     * Somebody says a waiting conversation needs no answer (or has had one the system cannot see).
+     * The wait ends; a lead that was "answer now" because of it goes back to an ordinary follow-up.
+     */
+    public static function noAnswerNeeded(string $academyId, object $chat, string $userId): void
+    {
+        if ($chat->waiting_since === null) {
+            return;
+        }
+        self::settle((string) $chat->id);
+        $lead = $chat->lead_id === null ? null
+            : DB::table('crm_leads')->where('id', $chat->lead_id)->whereNull('deleted_at')->lockForUpdate()->first();
+        if ($lead !== null && $lead->next_action === 'REPLY' && $lead->payment_state === null && $lead->converted_student_id === null) {
+            $at = self::clock($academyId, CarbonImmutable::now())->addMinutes(LeadWork::delays($academyId)['retry']);
+            self::write((string) $chat->id, $lead, LeadWork::schedule('CONTACT', $at), $userId, ['event' => 'INBOX_SETTLED', 'via' => 'whatsapp_settled']);
+        }
+    }
+
+    /**
+     * Take that back: the conversation waits again since the moment it was waiting from, and a lead
+     * nobody has touched meanwhile is "answer now" again.
+     *
+     * @param  ?string  $settledAt  what `settled_at` was before
+     */
+    public static function waitAgain(string $academyId, string $chatId, ?string $settledAt, string $userId): void
+    {
+        DB::table('crm_chats')->where('id', $chatId)->update(['settled_at' => $settledAt]);
+        $chat = self::recount($chatId);
+        $lead = $chat->lead_id === null || $chat->waiting_since === null ? null
+            : DB::table('crm_leads')->where('id', $chat->lead_id)->whereNull('deleted_at')->lockForUpdate()->first();
+        if ($lead !== null && $lead->next_action === 'CONTACT' && $lead->payment_state === null && $lead->converted_student_id === null && self::owns($chat, $lead)) {
+            self::write($chatId, $lead, LeadWork::schedule('REPLY', self::clock($academyId, CarbonImmutable::now())), $userId, ['event' => 'INBOX_IN', 'via' => 'whatsapp_reopened']);
+        }
     }
 
     /** Find the conversation, or start it. A person first seen without a number is found again by their other id. */

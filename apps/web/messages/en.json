@@ -8145,7 +8145,10 @@
       "keepDays": "Keep message text for (days)",
       "keepDaysHint": "After that the message text is deleted; the summary and the follow-up history stay.",
       "saveSettings": "Save settings",
-      "settingsSaved": "Line settings saved."
+      "settingsSaved": "Line settings saved.",
+      "onWhatsapp": "Linking numbers, the late-reply alert, working hours and the daily report are on the WhatsApp page.",
+      "openWhatsapp": "Open the WhatsApp page",
+      "sectionHint": "Here you set whose each sales number is and which section it sells for."
     },
     "work": {
       "commission": {
@@ -17907,7 +17910,11 @@
       "AGENT_NO_GROUP": "Choose the team group the assistant talks to first.",
       "AGENT_TRIAL_FROM_PAGE": "A trial is booked from the lead's page, or by answering the assistant on the group.",
       "GROUP_NOT_FOUND": "This group is no longer one of the sales desk's destinations. Refresh the page.",
-      "WATCH_OFF": "The review is not on for this desk."
+      "WATCH_OFF": "The review is not on for this desk.",
+      "NO_GROUP": "This desk has no group yet. Add one under \"Edit destinations\" first.",
+      "TARGET_NOT_FOUND": "This destination is no longer there. Refresh the page.",
+      "DAILY_NO_RECIPIENT": "Choose who the report goes to first.",
+      "DAILY_EMPTY": "Choose at least one thing to put in the report."
     },
     "status": {
       "NEW": "Not linked",
@@ -18402,6 +18409,336 @@
       "markedDone": "The note was closed.",
       "markedWrong": "Marked as not correct; the like will not be noted again.",
       "reopened": "The note was reopened."
+    }
+  },
+  "whatsappHub": {
+    "title": "WhatsApp",
+    "tabsLabel": "Sections of the WhatsApp page",
+    "retry": "Try again",
+    "undo": "Undo",
+    "undone": "Back as it was.",
+    "tab": {
+      "today": "Today",
+      "numbers": "Numbers",
+      "andSettings": "and settings"
+    },
+    "when": {
+      "today": "Today {time}",
+      "yesterday": "Yesterday {time}"
+    },
+    "span": {
+      "minutes": "{n, plural, one {# minute} other {# minutes}}",
+      "hours": "{n, plural, one {# hour} other {# hours}}",
+      "days": "{n, plural, one {# day} other {# days}}"
+    },
+    "alarm": {
+      "ownTitle": "The academy's number is not linked.",
+      "ownBody": "No message leaves from it until you link it.",
+      "down": "{name} dropped.",
+      "downSince": "{name} dropped {time} ago.",
+      "readBody": "What is written on it now is not read.",
+      "sendBody": "Its desk's messages leave from the academy's number until it is back.",
+      "cappedTitle": "Claude has reached the month's limit.",
+      "cappedBody": "The review, the assistant and reading transfers are paused. Reminders keep going."
+    },
+    "setup": {
+      "title": "Setting up the academy's WhatsApp",
+      "progress": "{n} of 4 steps",
+      "done": "Done",
+      "link": {
+        "title": "Link the academy's number",
+        "body": "You need the academy's phone with you to scan the code. Every desk without a number of its own sends from it.",
+        "action": "Link the number"
+      },
+      "read": {
+        "title": "Add the numbers to read",
+        "body": "The phone of everyone who talks to customers: sales, supervision and payments. They are only read; no message leaves from them.",
+        "action": "Add a number"
+      },
+      "to": {
+        "title": "Choose each desk's group",
+        "body": "Where the alerts of sales, supervision and payments go, and what reaches you privately.",
+        "action": "Choose the groups"
+      },
+      "go": {
+        "title": "Switch on the review and the reminders",
+        "body": "Start with the review: its notes are for you alone and it messages nobody. Then the reminders, desk by desk.",
+        "action": "Choose what runs"
+      }
+    },
+    "stats": {
+      "label": "Filter the list",
+      "all": "Needs your decision",
+      "allSub": "From the three desks, most important first",
+      "reply": "Waiting for an answer",
+      "replySub": "Longest: {time}",
+      "replyNone": "Nobody right now",
+      "pay": "Transfers to record",
+      "payAuto": "{n} more recorded today",
+      "payWaiting": "Waiting for somebody to record them",
+      "payAll": "All recorded",
+      "payNone": "No transfers waiting",
+      "note": "Review notes",
+      "noteSub": "{n, plural, =0 {Nothing urgent in them} one {# important} other {# important}}",
+      "noteNone": "No open notes",
+      "ok": "Waiting for your yes",
+      "okSub": "From the sales assistant",
+      "okNone": "Nothing pending"
+    },
+    "queue": {
+      "emptyTitle": "Nothing is waiting for you here",
+      "emptyBody": "New things show up as they happen.",
+      "details": "Details",
+      "hide": "Hide",
+      "removed": "Removed from the list.",
+      "waits": "{name} is waiting for an answer",
+      "answered": "Answered",
+      "transfer": "Transfer of {amount} from {name}",
+      "transferUnread": "Transfer from {name}; the amount was not read",
+      "proposes": "The sales assistant suggests {what}: {names}",
+      "proposal": {
+        "LOST": "closing a lead",
+        "REASSIGN": "handing a lead to a colleague",
+        "TRIAL": "booking a trial lesson"
+      },
+      "waitsYes": "Waiting for your yes",
+      "onGroup": "Group \"{name}\"",
+      "us": "Us",
+      "picture": "Picture",
+      "attachment": "Attachment",
+      "chatFailed": "The conversation could not be opened. Try again.",
+      "chatEmpty": "No messages are kept for this conversation."
+    },
+    "speed": {
+      "title": "Reply speed today",
+      "minutes": "{n} min",
+      "answered": "{answered} of {asks} answered",
+      "worst": "longest wait {n} min",
+      "hint": "Average minutes from the customer's question to the first reply.",
+      "noReaders": "Add a read-only number to see how fast it answers.",
+      "none": "Nobody has written today yet."
+    },
+    "sent": {
+      "title": "Sent today",
+      "total": "{n, plural, one {# message} other {# messages}}",
+      "cap": "Daily limit {n}",
+      "none": "No sending number is linked."
+    },
+    "route": {
+      "label": "The path of the desk's messages",
+      "reads": "Reads from",
+      "claude": "Claude follows",
+      "to": "And the result goes to",
+      "noReaders": "No read-only number yet",
+      "readOk": "Linked, only read",
+      "addReader": "Read-only number",
+      "nothingOn": "Nothing is on yet",
+      "noTargets": "No destination chosen yet",
+      "more": "and {n} more",
+      "edit": "Edit destinations"
+    },
+    "group": {
+      "ai": {
+        "title": "Claude in this desk",
+        "sub": "Reads and sorts, and never messages customers"
+      },
+      "team": {
+        "title": "To the team",
+        "sub": "Goes to the desk's group"
+      },
+      "out": {
+        "title": "To families and teachers",
+        "from": "Leaves from: {name}",
+        "fromLabel": "Leaves from:",
+        "needsNumber": "Needs a linked sending number"
+      }
+    },
+    "job": {
+      "off": "Off",
+      "close": "Close",
+      "saved": "Saved.",
+      "switchedOn": "Now on: {name}",
+      "switchedOff": "Switched off: {name}",
+      "nothingChosen": "Nothing chosen",
+      "nobody": "nobody",
+      "deskGroup": "the desk's group",
+      "noClaude": "Needs a Claude key, which is not added yet",
+      "agent": {
+        "dry": "Trial run: writes what it would have done to the log, and sends nothing",
+        "live": "Live: talks to the team on the group and keeps the follow-ups in order"
+      },
+      "claims": {
+        "name": "Reading transfers",
+        "auto": "Records a clear receipt on its bill, and asks the group about anything in doubt",
+        "ask": "Records nothing by itself: every transfer is shown to you"
+      },
+      "watch": {
+        "summary": "Reads the desk's conversations and groups every {n, plural, one {# hour} other {# hours}}; its notes are for you alone"
+      },
+      "marks": {
+        "name": "Lessons not marked and reports not written",
+        "summary": "A lesson with no attendance after {minutes, plural, one {# minute} other {# minutes}}, and a report not written after {hours, plural, one {# hour} other {# hours}}"
+      },
+      "money": {
+        "name": "Money alerts"
+      },
+      "late": {
+        "name": "Late-reply alert",
+        "summary": "After {reply, plural, one {# minute} other {# minutes}} to {who}, then a second alert after {escalate, plural, one {# minute} other {# minutes}}"
+      },
+      "followups": {
+        "name": "Late follow-ups",
+        "summary": "Whoever's follow-up is overdue, at {times}"
+      },
+      "trials": {
+        "name": "Trial lessons starting and their result"
+      },
+      "trial": {
+        "parent": "The family",
+        "teacher": "The teacher",
+        "summary": "{lead, plural, =0 {Only when it starts} other {# minutes before{start, select, yes { and when it starts} other {}}}}, to: {to}"
+      },
+      "lessons": {
+        "name": "Lesson reminders",
+        "summary": "{channel}, {lead, plural, =0 {only when the lesson starts} other {# minutes before the lesson{start, select, yes { and when it starts} other {}}}}, to: {to}"
+      },
+      "bills": {
+        "name": "The monthly bill message",
+        "summary": "On the 3rd of each month, to whoever has not paid last month's bill, with the payment link"
+      }
+    },
+    "form": {
+      "firstAlert": "First alert after",
+      "secondAlert": "Second alert after",
+      "lateHint": "No alert goes out outside working hours. Set them under \"Numbers and settings\".",
+      "time": "Time {n}",
+      "oneTime": "Choose at least one time.",
+      "followupsHint": "A list of the leads whose follow-up is overdue, each with the person responsible.",
+      "saveAndOn": "Save and switch on",
+      "oneAlert": "Choose at least one alert, or switch it off.",
+      "tells": {
+        "marks": "Goes to the supervision group",
+        "money": "Goes to the payments group",
+        "trials": "Goes to the sales group"
+      },
+      "notMarkedAfter": "Lesson not marked after",
+      "trialNotMarkedAfter": "Trial with no result after",
+      "reportAfter": "Report not written after",
+      "remindEvery": "Remind of a late bill every",
+      "agentLimits": "Messages a day go from 1 to 100, and per person from 1 to 30.",
+      "agentInstructions": "Instructions, in your own words",
+      "watchInstructions": "What should it note? In your own words, one per line",
+      "atStart": "A second message when it starts",
+      "yes": "Yes",
+      "no": "No",
+      "reaches": "Goes to",
+      "channel": "Sent through",
+      "trial": "Trial",
+      "when": "When",
+      "group": "Group"
+    },
+    "log": {
+      "title": "The desk's latest messages",
+      "emptyTitle": "No messages sent yet",
+      "emptyBody": "Every message shows here, with whether it arrived and was read.",
+      "to": "To {name}",
+      "status": {
+        "READ": "Read",
+        "DELIVERED": "Arrived",
+        "SENT": "Sent",
+        "FAILED": "Not delivered",
+        "WAITING": "Waiting"
+      },
+      "kind": {
+        "LESSON_REMINDER": "Lesson reminder",
+        "LESSON_STARTING": "Lesson starting",
+        "TRIAL_REMINDER": "Trial-lesson reminder",
+        "TRIAL_STARTING": "Trial lesson starting",
+        "TEST": "Test message",
+        "DAILY": "The daily report",
+        "DAILY_REPORT": "The day's report",
+        "LINE_DOWN": "Number dropped",
+        "FOLLOWUPS": "Late follow-ups",
+        "WAITING": "Waiting for an answer",
+        "WA_PAYMENTS": "Transfer from WhatsApp",
+        "WATCH": "Important note",
+        "ASSISTANT": "Sales assistant",
+        "BILL_MONTHLY": "The month's bill",
+        "SUBSTITUTE": "Substitute teacher message",
+        "ABSENCE": "Absence",
+        "INVOICE": "Bill",
+        "RECEIPT": "Payment receipt",
+        "BALANCE": "Reminder of what is left",
+        "MESSAGE": "Message"
+      }
+    },
+    "link": {
+      "title": "Link {name}",
+      "preparing": "Getting the code ready…",
+      "again": "New code",
+      "readOnly": "This number is only read. The system sends no message from it."
+    },
+    "number": {
+      "does": "What does it do?",
+      "kind": {
+        "READ": "Only read: the phone of somebody who talks to people",
+        "SEND": "Sends: reminders and alerts leave from it"
+      },
+      "editTitle": "Edit {name}",
+      "sendHint": "Once it is linked, choose it under \"Leaves from\" in the desk's tab."
+    },
+    "numbers": {
+      "title": "All numbers",
+      "number": "Number",
+      "does": "What it does",
+      "state": "State",
+      "sends": "Sends",
+      "readOnly": "Only read",
+      "allDesks": "All desks",
+      "fallbackOnly": "Standby, if a desk's number drops",
+      "noDesk": "Not chosen for a desk yet",
+      "notLinked": "Not linked",
+      "downSince": "Dropped {time} ago",
+      "unlink": "Unlink",
+      "unlinked": "The academy's number was unlinked.",
+      "unlinkTitle": "Unlink the academy's number?",
+      "unlinkBody": "Every message that leaves from it stops until you link it again.",
+      "unlinkWarn": "You will need the academy's phone with you to link it again."
+    },
+    "dest": {
+      "title": "Where the alerts of {desk} go",
+      "intro": "The desk's groups, whoever gets a private message, and what each of them hears.",
+      "close": "Done"
+    },
+    "daily": {
+      "title": "The daily report",
+      "sub": "One message at the end of the day",
+      "time": "Arrives at",
+      "to": "Goes to",
+      "choose": "Choose",
+      "otherNumber": "Another number, privately",
+      "has": "It has",
+      "part": {
+        "lessons": "The day's lessons and absences",
+        "money": "What was paid and what is late",
+        "replies": "Reply speed",
+        "notes": "Review notes"
+      },
+      "hint": "Once saved, it replaces the desks' separate reports.",
+      "saved": "The daily report was saved."
+    },
+    "hours": {
+      "title": "Working hours",
+      "sub": "No late-reply alert goes out outside them",
+      "from": "From",
+      "to": "To"
+    },
+    "claude": {
+      "title": "Claude's use this month",
+      "spent": "{spent} of {cap}",
+      "notStarted": "Not started yet; the limit is {cap}",
+      "notReady": "The Claude key is not added yet",
+      "hint": "At the limit, the review, the assistant and reading transfers stop. Reminders keep going: they do not use Claude."
     }
   }
 }

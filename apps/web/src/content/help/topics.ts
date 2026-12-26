@@ -373,6 +373,17 @@ export const HELP_TOPICS: readonly HelpTopicDef[] = [
 
   // ── Setup ────────────────────────────────────────────────────────────────
   {
+    // Before the plain WhatsApp topic: for the owner of an academy with the desks the page is another one.
+    id: "whatsapp-desks",
+    icon: MessageCircle,
+    group: "setup",
+    href: "/whatsapp",
+    routes: ["/whatsapp"],
+    allOf: ["settings.manage"],
+    capability: "whatsapp.desks",
+    tasks: [{ id: "today" }, { id: "number" }, { id: "groups" }, { id: "jobs" }, { id: "report" }],
+  },
+  {
     id: "whatsapp",
     icon: MessageCircle,
     group: "setup",
@@ -381,8 +392,8 @@ export const HELP_TOPICS: readonly HelpTopicDef[] = [
     anyOf: ["settings.manage", "student.update", "teacher.update", "group.manage"],
     capability: "whatsapp.automation",
     tasks: [
-      { id: "connect", anyOf: ["settings.manage"] },
-      { id: "reminders", anyOf: ["settings.manage"], capability: "whatsapp.group_reminders" },
+      { id: "connect", anyOf: ["settings.manage"], withoutCapability: "whatsapp.desks" },
+      { id: "reminders", anyOf: ["settings.manage"], capability: "whatsapp.group_reminders", withoutCapability: "whatsapp.desks" },
       {
         id: "assign",
         anyOf: ["student.update", "teacher.update", "group.manage"],

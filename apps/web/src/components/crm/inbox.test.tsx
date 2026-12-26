@@ -13,6 +13,7 @@ import {
   getLeadChats,
   saveInboxSettings,
   settleInboxChat,
+  updateInboxLine,
   type InboxChat,
   type InboxHome,
 } from "@/lib/inbox-api";
@@ -305,5 +306,37 @@ describe("Setting up the sales lines", () => {
     await user.click(line.getByRole("button", { name: "تأكيد الحذف" }));
 
     expect(deleteInboxLine).toHaveBeenCalledWith("line-1");
+  });
+
+  it("leaves the numbers and the alerts to the WhatsApp page where the academy has the desks", async () => {
+    vi.mocked(updateInboxLine).mockResolvedValue({ ok: true });
+    vi.mocked(saveInboxSettings).mockImplementation(async (settings) => ({ settings }));
+    const saved = vi.fn();
+    const boss = makeSession("ACADEMY_OWNER", { permissions: ["crm.read", "crm.manage"], capabilities: ["crm", "crm_inbox", "whatsapp.desks"] });
+    render(withAuth(boss, <InboxSettings workspace={workspace} onSaved={saved} />));
+    const user = userEvent.setup();
+
+    expect(within(await screen.findByTestId("crm-inbox-on-whatsapp")).getByRole("link")).toHaveAttribute("href", "/whatsapp");
+    expect(screen.queryByRole("button", { name: "إضافة خط" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "حذف الخط" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("أول تنبيه بعد (دقيقة)")).not.toBeInTheDocument();
+
+    // Whose number it is, and which section it sells for, are still said here.
+    const line = within(screen.getByRole("group", { name: "خط أسماء" }));
+    await user.selectOptions(line.getByLabelText("الموظف صاحب الرقم"), "u2");
+    await user.click(line.getByRole("button", { name: "حفظ الخط" }));
+    expect(updateInboxLine).toHaveBeenCalledWith("line-1", { name: "خط أسماء", department: "en", user_id: "u2" });
+
+    // What the page no longer shows goes back as it was.
+    await user.click(screen.getByLabelText(/المساعد الذكي يقرأ المحادثة/));
+    await user.click(screen.getByRole("button", { name: "حفظ الإعدادات" }));
+    await waitFor(() => expect(saveInboxSettings).toHaveBeenCalledWith({ ...home().settings, ai: false }));
+  });
+
+  it("keeps the numbers here for a manager, who has no WhatsApp page of the desks", async () => {
+    const manager = makeSession("MANAGER", { permissions: ["crm.read", "crm.manage"], capabilities: ["crm", "crm_inbox", "whatsapp.desks"] });
+    render(withAuth(manager, <InboxSettings workspace={workspace} onSaved={() => {}} />));
+    expect(await screen.findByRole("button", { name: "إضافة خط" })).toBeInTheDocument();
+    expect(screen.queryByTestId("crm-inbox-on-whatsapp")).not.toBeInTheDocument();
   });
 });

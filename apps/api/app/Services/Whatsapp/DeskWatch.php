@@ -139,13 +139,14 @@ final class DeskWatch
             return null;
         }
         $settings = Inbox::settings($academyId);
+        $reply = Desks::replyRules($academyId, $settings)[$desk];
 
         return [
             ...$options,
             'instructions' => $options['instructions'] ?? self::defaultInstructions($desk),
             'hours' => ['from' => $settings['from'], 'to' => $settings['to']],
-            'reply_minutes' => (int) $settings['reply_minutes'],
-            'escalate_minutes' => (int) $settings['escalate_minutes'],
+            'reply_minutes' => $reply['reply_minutes'],
+            'escalate_minutes' => $reply['escalate_minutes'],
         ];
     }
 
@@ -586,7 +587,9 @@ final class DeskWatch
         $local = $now->setTimezone(Inbox::timezone($academyId));
         $day = $local->toDateString();
         $slot = $local->setTimeFromTimeString($settings['report_time'].':00');
-        $reportNow = $local->greaterThanOrEqualTo($slot) && $local->lessThan($slot->addMinutes(self::REPORT_WINDOW_MINUTES));
+        // The day's notes travel in the one daily report where the owner set that up.
+        $reportNow = $local->greaterThanOrEqualTo($slot) && $local->lessThan($slot->addMinutes(self::REPORT_WINDOW_MINUTES))
+            && ! DeskDaily::replaces($academyId);
         $sent = 0;
 
         foreach (Desks::DESKS as $desk) {
@@ -659,7 +662,7 @@ final class DeskWatch
             $rows->count().' ملاحظة'.($high > 0 ? "، منها {$high} مهمة" : '').($open < $rows->count() ? '، ولسه مفتوح '.$open : ''),
             ...$lines,
             $rows->count() > 8 ? '… و'.($rows->count() - 8).' كمان' : null,
-            'التفاصيل والدليل: لوحة التحكم ← الواتساب ← عين المدير',
+            'التفاصيل والدليل: لوحة التحكم ← واتساب ← اليوم',
         ]));
     }
 
