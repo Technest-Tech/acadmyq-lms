@@ -17924,9 +17924,9 @@
       "LOGGED_OUT": "خرج، يحتاج ربطًا من جديد"
     },
     "since": {
-      "minutes": "{n} دقيقة",
-      "hours": "{n} ساعة",
-      "days": "{n} يوم"
+      "minutes": "{n, plural, one {دقيقة} two {دقيقتين} few {# دقائق} other {# دقيقة}}",
+      "hours": "{n, plural, one {ساعة} two {ساعتين} few {# ساعات} other {# ساعة}}",
+      "days": "{n, plural, one {يوم} two {يومين} few {# أيام} other {# يومًا}}"
     },
     "numbers": {
       "title": "الأرقام",
