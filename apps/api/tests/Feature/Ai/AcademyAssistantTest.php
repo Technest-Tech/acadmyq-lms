@@ -185,7 +185,7 @@ it('runs every look-up the owner is offered against the real pages', function ()
     $this->claude->says('warm-up');
     $this->postJson('/api/assistant/ask', ['question' => 'hello'])->assertOk();
     $offered = $this->claude->offered();
-    expect($offered)->toBe(['lessons', 'unmarked_lessons', 'bills', 'bills_summary', 'students', 'student_file', 'teachers', 'teacher_performance', 'trials', 'packages_summary', 'salaries']);
+    expect($offered)->toBe(['lessons', 'unmarked_lessons', 'bills', 'bills_summary', 'students', 'student_file', 'teachers', 'teacher_performance', 'trials', 'leads', 'packages_summary', 'packages', 'salaries']);
 
     foreach ($offered as $i => $tool) {
         $this->claude->calls = [];

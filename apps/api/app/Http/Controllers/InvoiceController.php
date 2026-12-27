@@ -196,6 +196,15 @@ final class InvoiceController extends Controller
         return $academyId !== null ? (string) (DB::table('academies')->where('id', $academyId)->value('timezone') ?: 'UTC') : 'UTC';
     }
 
+    /** The moment a day (YYYY-MM-DD) begins on the academy's clock, `$plus` days on, with its offset. */
+    private static function dayStart(string $day, int $plus = 0): string
+    {
+        [$y, $m, $d] = array_pad(array_map('intval', explode('-', $day)), 3, 0);
+        abort_unless(preg_match('/^\d{4}-\d{2}-\d{2}$/', $day) === 1 && checkdate($m, $d, $y), 422, 'Give the day as YYYY-MM-DD.');
+
+        return Carbon::parse($day, self::timezone())->addDays($plus)->startOfDay()->utc()->format('Y-m-d H:i:sP');
+    }
+
     // -------------------------------------------------------------------------
     // GET /api/invoices
     // -------------------------------------------------------------------------
@@ -218,6 +227,7 @@ final class InvoiceController extends Controller
             ->select([
                 'inv.id',
                 'inv.kind',
+                'inv.hand_made',
                 'inv.period_year',
                 'inv.period_month',
                 'inv.status',
@@ -316,6 +326,11 @@ final class InvoiceController extends Controller
                 },
                 'period_year' => fn ($q, $v) => $q->where('inv.period_year', (int) $v),
                 'period_month' => fn ($q, $v) => $q->where('inv.period_month', (int) $v),
+                // The days a bill was made on, or paid in full on: the academy's days, both ends included.
+                'made_from' => fn ($q, $v) => $q->where('inv.created_at', '>=', self::dayStart((string) $v)),
+                'made_to' => fn ($q, $v) => $q->where('inv.created_at', '<', self::dayStart((string) $v, 1)),
+                'paid_from' => fn ($q, $v) => $q->where('inv.paid_at', '>=', self::dayStart((string) $v)),
+                'paid_to' => fn ($q, $v) => $q->where('inv.paid_at', '<', self::dayStart((string) $v, 1)),
                 'payer_type' => function ($q, $v): void {
                     if ($v === 'guardian') {
                         $q->whereNotNull('inv.guardian_id');

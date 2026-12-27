@@ -6,8 +6,10 @@ namespace App\Services\Ai;
 
 use App\Services\Whatsapp\ChatLookups;
 use App\Services\Whatsapp\Desks;
+use App\Services\Whatsapp\PaymentAsks;
 use App\Support\AuthContext;
 use App\Support\Entitlement;
+use App\Support\LeadWork;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -34,6 +36,17 @@ final class AssistantTools
     private const MONTH = '/^\d{4}-(0[1-9]|1[0-2])$/';
 
     private const MAX_DAYS = 31;
+
+    /** Bills read for one question: this many pages of a hundred. */
+    private const BILL_PAGES = 5;
+
+    private const BILL_ROWS = 100;
+
+    /** The CRM's stages in words, so an answer never shows a code. */
+    private const STAGES = [
+        'NEW' => 'new', 'NO_REPLY' => 'does not reply', 'CONTACTED' => 'talking to them', 'TRIAL' => 'trial booked',
+        'TRIAL_DONE' => 'trial done', 'PAYMENT' => 'waiting for payment', 'SUBSCRIBED' => 'subscribed', 'LOST' => 'lost',
+    ];
 
     public function __construct(private readonly InternalApi $api) {}
 
@@ -130,11 +143,14 @@ final class AssistantTools
             ],
             [
                 'name' => 'bills', 'method' => 'bills', 'needs' => 'invoice.read', 'feature' => 'invoicing',
-                'description' => 'The academy\'s bills, one row per bill: who pays, the children it is for, its month, total, paid and what remains. Use status "unpaid" for who still owes money. `search` matches a parent\'s or a child\'s name.',
+                'description' => 'The academy\'s bills, one row per bill: who pays, the children, what it is for, who made it ("staff" typed it by hand: a new subscription, a payment in advance, a renewal agreed on WhatsApp; "system" raised it from lessons or a package), the day it was made, the day it was paid, total, paid and what remains; and the totals per currency of everything that matches. THE record of who was sent a bill and who paid: use it for "who was sent an advance bill and has not paid" (made_by staff, status unpaid), "who paid in the last four weeks" (status paid, paid_from). A bill does not say which sales line or department sent it; its currency and its words are the only sign. `may_have_paid_on_another_bill` on an unpaid bill means somebody with the same or a similar name paid another bill since: it may be a leftover copy, so say it apart from the ones who really owe.',
                 'inputSchema' => $object([
                     'status' => ['type' => 'string', 'enum' => ['unpaid', 'paid', 'all'], 'description' => 'Default: unpaid'],
+                    'made_by' => ['type' => 'string', 'enum' => ['staff', 'system'], 'description' => 'Only bills typed by hand, or only those the system raised. Leave out for both.'],
                     'search' => ['type' => 'string', 'description' => 'Part of a parent\'s or a child\'s name'],
-                    'month' => $month,
+                    'month' => ['type' => 'string', 'description' => 'Only bills OF this month (YYYY-MM): the month the lessons were in, not when it was paid. Leave out for every month.'],
+                    'made_from' => $date('Made on or after this day'), 'made_to' => $date('Made on or before this day'),
+                    'paid_from' => $date('Paid in full on or after this day'), 'paid_to' => $date('Paid in full on or before this day'),
                 ]),
             ],
             [
@@ -172,9 +188,28 @@ final class AssistantTools
                 'inputSchema' => $object(['date' => $date('The day; leave out for today')]),
             ],
             [
+                'name' => 'leads', 'method' => 'leads', 'needs' => 'crm.read', 'feature' => 'crm',
+                'description' => 'New customers in the CRM: how many are at each stage, and each one\'s name, stage, sales section, what they want, the last note, the price quoted, their trial lesson and the next follow-up. Use it for "who is waiting", "who asked for a trial", "what happened with so-and-so", and beside `bills` for who was asked to pay. `search` matches a name, a phone number or what they want.',
+                'inputSchema' => $object([
+                    'stage' => ['type' => 'string', 'enum' => array_values(self::STAGES), 'description' => 'Leave out for every stage'],
+                    'section' => ['type' => 'string', 'description' => 'A sales section, by the name or code this look-up lists under `sections`'],
+                    'follow_up' => ['type' => 'string', 'enum' => ['late', 'today', 'coming', 'no_date'], 'description' => 'Only open customers whose next follow-up is late, today, later, or was never set'],
+                    'search' => ['type' => 'string'],
+                    'came_from' => $date('Wrote to us on or after this day'), 'came_to' => $date('Wrote to us on or before this day'),
+                ]),
+            ],
+            [
                 'name' => 'packages_summary', 'method' => 'packagesSummary', 'needs' => 'package.read', 'feature' => 'packages',
                 'description' => 'Lesson packages at a glance: how many are running, finished, nearly used up or out of hours, and how many are waiting for payment with the amounts.',
                 'inputSchema' => $object(),
+            ],
+            [
+                'name' => 'packages', 'method' => 'packages', 'needs' => 'package.read', 'feature' => 'packages',
+                'description' => 'Lesson packages by name: the student, the parent, hours bought and left, what is owed on it and why. `show`: "waiting_for_payment" (who has to pay for a package), "running", "nearly_used_up" (an hour or less left: who to renew next), "finished". `search` matches a student\'s or a parent\'s name.',
+                'inputSchema' => $object([
+                    'show' => ['type' => 'string', 'enum' => ['waiting_for_payment', 'running', 'nearly_used_up', 'finished'], 'description' => 'Default: waiting_for_payment'],
+                    'search' => ['type' => 'string'],
+                ]),
             ],
             [
                 'name' => 'salaries', 'method' => 'salaries', 'needs' => 'payout.read', 'feature' => 'payroll',
@@ -203,6 +238,11 @@ final class AssistantTools
                     'from' => $date('First day; leave out for the latest messages'),
                     'to' => $date('Last day; leave out for one day'),
                 ], ['conversation_id']),
+            ],
+            [
+                'name' => 'whatsapp_payment_requests', 'method' => 'whatsappPaymentRequests', 'needs' => 'settings.manage', 'feature' => Desks::CAPABILITY,
+                'description' => 'Everybody the team asked for money in a private WhatsApp chat: who was sent a bill\'s link or payment details (a bank account, PayPal, InstaPay…), when, how many times, and whether they paid. A link is matched to its bill, so its payment is certain. Also their trial lesson and whether they were asked after it, their stage in the CRM, and whether they wrote that they paid or sent a picture since. Use it for "who did we send a bill to on WhatsApp and is still to pay". Without days it covers every message that is kept.',
+                'inputSchema' => $object(['from' => $date('Asked on or after this day'), 'to' => $date('Asked on or before this day'), 'desk' => $desk]),
             ],
             [
                 'name' => 'whatsapp_notes', 'method' => 'whatsappNotes', 'needs' => 'settings.manage', 'feature' => Desks::CAPABILITY,
@@ -301,10 +341,6 @@ final class AssistantTools
     private function bills(array $in, string $academyId): array
     {
         $status = (string) ($in['status'] ?? 'unpaid');
-        $query = ['pageSize' => 100];
-        if (trim((string) ($in['search'] ?? '')) !== '') {
-            $query['search'] = Str::limit(trim((string) $in['search']), 80, '');
-        }
         $filter = [];
         if (isset($in['month'])) {
             if (preg_match(self::MONTH, (string) $in['month']) !== 1) {
@@ -313,50 +349,161 @@ final class AssistantTools
             [$y, $m] = explode('-', (string) $in['month']);
             $filter += ['period_year' => (int) $y, 'period_month' => (int) $m];
         }
-
-        $statuses = match ($status) {
-            'unpaid' => ['OPEN', 'CLOSED', 'PARTIALLY_PAID'],
-            'paid' => ['PAID'],
-            default => [null],
+        foreach (['made_from', 'made_to', 'paid_from', 'paid_to'] as $key) {
+            if (isset($in[$key])) {
+                if (preg_match(self::DATE, (string) $in[$key]) !== 1) {
+                    return self::bad("Give `{$key}` as YYYY-MM-DD.");
+                }
+                $filter[$key] = (string) $in[$key];
+            }
+        }
+        if ($status === 'unpaid' && (isset($in['paid_from']) || isset($in['paid_to']))) {
+            return self::bad('An unpaid bill has no day it was paid on. Use status "paid" with paid_from, or made_from for the days bills were made.');
+        }
+        // The list has no filter for "raised by the system": those are what is left of the others.
+        $madeBy = $in['made_by'] ?? null;
+        if ($madeBy === 'staff') {
+            $filter['source'] = 'hand';
+        }
+        // Still owing, whatever its status: a month's bill with nothing on it yet owes nothing.
+        $filter += match ($status) {
+            'unpaid' => ['status' => 'OWING'],
+            'paid' => ['status' => 'PAID'],
+            default => [],
         };
 
-        $rows = [];
-        $matching = 0;
-        $partial = false;
-        foreach ($statuses as $one) {
-            $res = $this->api->get('/invoices', $query + ['filter' => $filter + ($one !== null ? ['status' => $one] : [])]);
-            if ($res['status'] !== 200) {
-                return self::refused($res);
-            }
-            $page = (array) ($res['data']['rows'] ?? []);
-            $partial = $partial || (int) ($res['data']['total'] ?? 0) > count($page);
-            foreach ($page as $b) {
-                $remaining = (int) ($b['total_minor'] ?? 0) - (int) ($b['amount_paid_minor'] ?? 0);
-                if ($status === 'unpaid' && $remaining <= 0) {
-                    continue; // a month's bill with nothing on it yet owes nothing
-                }
-                $matching++;
-                $rows[] = [
-                    'payer' => $b['guardian_name'] ?? $b['payer_name'] ?? null,
-                    'children' => $b['children'] ?? [],
-                    'month' => sprintf('%04d-%02d', (int) ($b['period_year'] ?? 0), (int) ($b['period_month'] ?? 0)),
-                    'status' => $b['status'] ?? null,
-                    'total' => self::money($b['total_minor'] ?? 0),
-                    'paid' => self::money($b['amount_paid_minor'] ?? 0),
-                    'remaining' => self::money($remaining),
-                    'currency' => $b['currency'] ?? null,
-                    'pay_by' => $b['due_on'] ?? null,
-                    'overdue_needs_follow_up' => (bool) ($b['needs_follow_up'] ?? false),
-                ];
-            }
+        $query = ['filter' => $filter, 'sort' => '-created_at'];
+        if (trim((string) ($in['search'] ?? '')) !== '') {
+            $query['search'] = Str::limit(trim((string) $in['search']), 80, '');
         }
-        if ($status !== 'all') {
-            usort($rows, fn (array $a, array $b): int => (float) $b['remaining'] <=> (float) $a['remaining']);
+        $read = $this->billPages($query);
+        if (isset($read['refused'])) {
+            return self::refused($read['refused']);
+        }
+        $bills = array_values(array_filter($read['bills'], fn (array $b): bool => $madeBy !== 'system' || ! ($b['hand_made'] ?? false)));
+        $tz = $this->timezone($academyId);
+
+        $sums = [];
+        foreach ($bills as $b) {
+            if (($b['status'] ?? null) === 'VOID') {
+                continue; // cancelled: it still prints its old amount and is nobody's money
+            }
+            $c = (string) ($b['currency'] ?? '');
+            $sums[$c] ??= ['bills' => 0, 'total' => 0, 'paid' => 0, 'remaining' => 0];
+            $sums[$c]['bills']++;
+            $sums[$c]['total'] += (int) ($b['total_minor'] ?? 0);
+            $sums[$c]['paid'] += (int) ($b['amount_paid_minor'] ?? 0);
+            $sums[$c]['remaining'] += (int) ($b['total_minor'] ?? 0) - (int) ($b['amount_paid_minor'] ?? 0);
         }
 
-        $out = ['status' => $status, 'total' => $matching] + self::capped($rows);
-        if ($partial) {
-            $out['note'] = ($out['note'] ?? '').' The list was longer than one page: the totals in bills_summary are the reliable ones.';
+        if ($status === 'paid') {
+            usort($bills, fn (array $a, array $b): int => (string) ($b['paid_at'] ?? '') <=> (string) ($a['paid_at'] ?? ''));
+        }
+        $listed = array_slice($bills, 0, self::BILL_ROWS);
+        $since = $this->paidSince($listed, $tz);
+
+        $rows = array_map(fn (array $b): array => array_filter([
+            'payer' => $b['guardian_name'] ?? $b['payer_name'] ?? null,
+            'children' => $b['children'] ?? [],
+            'for' => self::text($b['description'] ?? null, 90),
+            'made_by' => ($b['hand_made'] ?? false) ? 'staff' : 'system',
+            'made_on' => self::when($b['created_at'] ?? null, $tz)['date'],
+            'month' => sprintf('%04d-%02d', (int) ($b['period_year'] ?? 0), (int) ($b['period_month'] ?? 0)),
+            'status' => $b['status'] ?? null,
+            'paid_on' => self::when($b['paid_at'] ?? null, $tz)['date'],
+            'total' => self::money($b['total_minor'] ?? 0),
+            'paid' => self::money($b['amount_paid_minor'] ?? 0),
+            'remaining' => self::money((int) ($b['total_minor'] ?? 0) - (int) ($b['amount_paid_minor'] ?? 0)),
+            'currency' => $b['currency'] ?? null,
+            'pay_by' => $b['due_on'] ?? null,
+            'overdue_needs_follow_up' => ($b['needs_follow_up'] ?? false) ? true : null,
+            'may_have_paid_on_another_bill' => $since[(string) ($b['id'] ?? '')] ?? null,
+        ], fn (mixed $v): bool => $v !== null && $v !== []), $listed);
+
+        $out = [
+            'status' => $status,
+            'total' => count($bills),
+            'totals_per_currency' => collect($sums)->map(fn (array $t, string $c): array => [
+                'currency' => $c, 'bills' => $t['bills'], 'total' => self::money($t['total']),
+                'paid' => self::money($t['paid']), 'remaining' => self::money($t['remaining']),
+            ])->values()->all(),
+            'order' => $status === 'paid' ? 'last paid first' : 'last made first',
+        ] + self::capped($rows, self::BILL_ROWS);
+        if (count($bills) > count($rows)) {
+            $out['note'] = 'Only the first '.count($rows).' of '.count($bills).' bills are listed; the totals count them all. Say so, and offer a narrower question.';
+        }
+        if ($read['partial']) {
+            $out['note'] = trim(($out['note'] ?? '').' There are more bills than could be read, so the count and the totals here are NOT complete: use bills_summary for totals, or narrow by days, month or name.');
+        }
+
+        return $out;
+    }
+
+    /**
+     * Every bill a query matches, up to {@see BILL_PAGES} pages.
+     *
+     * @param  array<string, mixed>  $query
+     * @return array{bills: list<array<string, mixed>>, partial: bool, refused?: array{status: int, data: mixed}}
+     */
+    private function billPages(array $query): array
+    {
+        $bills = [];
+        for ($page = 1; $page <= self::BILL_PAGES; $page++) {
+            $res = $this->api->get('/invoices', $query + ['page' => $page, 'pageSize' => 100]);
+            if ($res['status'] !== 200) {
+                return ['bills' => [], 'partial' => true, 'refused' => $res];
+            }
+            $rows = (array) ($res['data']['rows'] ?? []);
+            $bills = [...$bills, ...$rows];
+            if ($rows === [] || count($bills) >= (int) ($res['data']['total'] ?? 0)) {
+                return ['bills' => $bills, 'partial' => false];
+            }
+        }
+
+        return ['bills' => $bills, 'partial' => true];
+    }
+
+    /**
+     * For each unpaid bill a person typed: the last bill somebody of the same or a similar name paid
+     * since the day it was made. Sales sometimes sends a second bill and the first stays unpaid.
+     *
+     * @param  list<array<string, mixed>>  $bills
+     * @return array<string, array<string, ?string>> by bill id
+     */
+    private function paidSince(array $bills, string $tz): array
+    {
+        $open = array_filter($bills, fn (array $b): bool => ($b['hand_made'] ?? false) && ($b['status'] ?? '') !== 'VOID'
+            && (int) ($b['total_minor'] ?? 0) > (int) ($b['amount_paid_minor'] ?? 0) && ($b['created_at'] ?? null) !== null);
+        if ($open === []) {
+            return [];
+        }
+        $day = fn (array $b, string $key): string => (string) self::when($b[$key] ?? null, $tz)['date'];
+        $first = min(array_map(fn (array $b): string => $day($b, 'created_at'), $open));
+        $paid = $this->billPages(['filter' => ['status' => 'PAID', 'paid_from' => $first], 'sort' => '-created_at'])['bills'];
+        usort($paid, fn (array $a, array $b): int => (string) ($b['paid_at'] ?? '') <=> (string) ($a['paid_at'] ?? ''));
+
+        $names = fn (array $b): array => array_filter([$b['guardian_name'] ?? $b['payer_name'] ?? null, ...(array) ($b['children'] ?? [])], fn (mixed $n): bool => is_string($n) && trim($n) !== '');
+        $out = [];
+        foreach ($open as $b) {
+            foreach ($paid as $p) {
+                if ($day($p, 'paid_at') < $day($b, 'created_at')) {
+                    break; // newest first: the rest were paid before this one was made
+                }
+                $sameCurrency = ($p['currency'] ?? null) === ($b['currency'] ?? null);
+                $samePrice = $sameCurrency && (int) ($p['total_minor'] ?? 0) === (int) ($b['total_minor'] ?? 0);
+                foreach ($names($b) as $mine) {
+                    foreach ($names($p) as $theirs) {
+                        if (PayerNames::mayBeSame($mine, $theirs, $samePrice, $sameCurrency)) {
+                            $out[(string) $b['id']] = [
+                                'payer' => $p['guardian_name'] ?? $p['payer_name'] ?? null, 'paid_on' => $day($p, 'paid_at'),
+                                'total' => self::money($p['total_minor'] ?? 0).' '.($p['currency'] ?? ''), 'for' => self::text($p['description'] ?? null, 90),
+                            ];
+
+                            continue 4;
+                        }
+                    }
+                }
+            }
         }
 
         return $out;
@@ -587,6 +734,148 @@ final class AssistantTools
     }
 
     /** @param array<string, mixed> $in */
+    private function leads(array $in, string $academyId): array
+    {
+        $max = (int) config('ai.assistant.max_rows', 60);
+        $filter = [];
+        if (isset($in['stage'])) {
+            $code = array_search($in['stage'], self::STAGES, true);
+            if ($code === false) {
+                return self::bad('`stage` must be one of: '.implode(', ', self::STAGES).'.');
+            }
+            $filter['stage'] = $code;
+        }
+        foreach (['came_from' => 'from', 'came_to' => 'to'] as $key => $param) {
+            if (isset($in[$key])) {
+                if (preg_match(self::DATE, (string) $in[$key]) !== 1) {
+                    return self::bad("Give `{$key}` as YYYY-MM-DD.");
+                }
+                $filter[$param] = (string) $in[$key];
+            }
+        }
+        if (isset($in['follow_up'])) {
+            $due = ['late' => 'overdue', 'today' => 'today', 'coming' => 'upcoming', 'no_date' => 'unscheduled'][$in['follow_up']] ?? null;
+            if ($due === null) {
+                return self::bad('`follow_up` must be late, today, coming or no_date.');
+            }
+            $filter['due'] = $due;
+        }
+        $sections = array_column(LeadWork::departments($academyId), 'name', 'code');
+        if (trim((string) ($in['section'] ?? '')) !== '') {
+            $asked = mb_strtolower(trim((string) $in['section']));
+            $code = collect($sections)->search(fn (string $name, string $code): bool => mb_strtolower($name) === $asked || mb_strtolower($code) === $asked);
+            if ($code === false) {
+                return self::bad('There is no such section. The sections are: '.(implode(', ', $sections) ?: 'none').'.');
+            }
+            $filter['department'] = (string) $code;
+        }
+
+        $query = ['pageSize' => $max, 'filter' => $filter];
+        if (trim((string) ($in['search'] ?? '')) !== '') {
+            $query['search'] = Str::limit(trim((string) $in['search']), 80, '');
+        }
+        $res = $this->api->get('/crm/leads', $query);
+        if ($res['status'] !== 200) {
+            return self::refused($res);
+        }
+        $tz = $this->timezone($academyId);
+        $d = (array) $res['data'];
+
+        $rows = array_map(function (array $l) use ($tz, $sections): array {
+            $trial = self::when($l['trial_scheduled_at_utc'] ?? null, $tz);
+
+            return array_filter([
+                'name' => self::text($l['full_name'] ?? null, 80),
+                'phone_ends' => ($l['whatsapp_phone'] ?? null) !== null ? substr((string) $l['whatsapp_phone'], -4) : null,
+                'stage' => self::STAGES[$l['stage'] ?? ''] ?? null,
+                'section' => $sections[$l['department'] ?? ''] ?? null,
+                'came_on' => self::when($l['created_at'] ?? null, $tz)['date'],
+                'wants' => self::text($l['interested_in'] ?? null, 90),
+                'for_whom' => self::text($l['prospect_name'] ?? null, 60),
+                'last_note' => self::text($l['last_note'] ?? null, 200),
+                'last_contact_on' => self::when($l['last_contact_at'] ?? null, $tz)['date'],
+                'last_worked_on_by' => $l['last_author'] ?? null,
+                'next_follow_up' => trim(($l['follow_up_at'] ?? '').' '.($l['follow_up_time'] ?? '')) ?: null,
+                'price_quoted' => ($l['quote_minor'] ?? null) !== null ? self::money($l['quote_minor']).' '.($l['quote_currency'] ?? '') : null,
+                'trial' => $trial['date'] !== null ? array_filter(['date' => $trial['date'], 'time' => $trial['time'], 'teacher' => $l['trial_teacher_name'] ?? null, 'status' => $l['trial_status'] ?? null]) : null,
+                'lost_because' => self::text($l['lost_reason'] ?? null, 90),
+                'became_student' => $l['student_name'] ?? null,
+            ], fn (mixed $v): bool => $v !== null && $v !== '');
+        }, (array) ($d['rows'] ?? []));
+        $total = (int) ($d['total'] ?? count($rows));
+
+        return array_filter([
+            'total' => $total,
+            'count_by_stage' => collect(self::STAGES)->mapWithKeys(fn (string $words, string $code): array => [$words => (int) ($d['stages'][$code] ?? 0)])->all(),
+            'sections' => array_values($sections),
+            'rows' => $rows,
+            'note' => $total > count($rows) ? 'Only the newest '.count($rows)." of {$total} are listed. Say so, and offer a narrower question." : null,
+        ], fn (mixed $v): bool => $v !== null);
+    }
+
+    /** @param array<string, mixed> $in */
+    private function packages(array $in, string $academyId): array
+    {
+        $show = (string) ($in['show'] ?? 'waiting_for_payment');
+        $scope = ['waiting_for_payment' => 'due', 'running' => 'open', 'nearly_used_up' => 'open', 'finished' => 'finished'][$show] ?? null;
+        if ($scope === null) {
+            return self::bad('`show` must be waiting_for_payment, running, nearly_used_up or finished.');
+        }
+        $res = $this->api->get('/packages', ['scope' => $scope] + (trim((string) ($in['search'] ?? '')) !== '' ? ['q' => Str::limit(trim((string) $in['search']), 80, '')] : []));
+        if ($res['status'] !== 200) {
+            return self::refused($res);
+        }
+        $tz = $this->timezone($academyId);
+        $hours = fn (mixed $minutes): float => round(((int) $minutes) / 60, 2);
+        $packages = (array) ($res['data']['packages'] ?? []);
+        $partial = count($packages) >= 500; // as many as the page itself reads
+        if ($show === 'nearly_used_up') {
+            // The same line the packages page draws: an hour or less left.
+            $packages = array_values(array_filter($packages, fn (array $p): bool => (int) ($p['minutes_remaining'] ?? 0) <= 60));
+            usort($packages, fn (array $a, array $b): int => (int) $a['minutes_remaining'] <=> (int) $b['minutes_remaining']);
+        }
+
+        $owed = [];
+        $rows = [];
+        foreach ($packages as $p) {
+            $aside = $show === 'waiting_for_payment' && ($p['set_aside_at'] ?? null) !== null;
+            if (! $aside && (int) ($p['outstanding_minor'] ?? 0) > 0) {
+                $c = (string) ($p['currency'] ?? '');
+                $owed[$c] = ($owed[$c] ?? 0) + (int) $p['outstanding_minor'];
+            }
+            $rows[] = array_filter([
+                'student' => $p['student_name'] ?? null,
+                'parent' => $p['guardian_name'] ?? null,
+                'package' => trim(($p['label'] ?? '').' #'.($p['sequence_no'] ?? '')),
+                'status' => ['ACTIVE' => 'running', 'COMPLETED' => 'finished', 'CANCELLED' => 'cancelled'][$p['status'] ?? ''] ?? null,
+                'hours_bought' => $hours($p['minutes_sold'] ?? 0),
+                'hours_left' => $hours($p['minutes_remaining'] ?? 0),
+                'hours_over' => (int) ($p['minutes_overdrawn'] ?? 0) > 0 ? $hours($p['minutes_overdrawn']) : null,
+                'started' => $p['starts_on'] ?? null,
+                'next_lesson_on' => self::when($p['next_lesson_at'] ?? null, $tz)['date'],
+                'price' => self::money($p['price_minor'] ?? 0).' '.($p['currency'] ?? ''),
+                'still_owed' => (int) ($p['outstanding_minor'] ?? 0) > 0 ? self::money($p['outstanding_minor']).' '.($p['currency'] ?? '') : null,
+                'owed_for' => ! ($p['due'] ?? false) ? null : match ($p['purpose'] ?? null) {
+                    'NEW' => 'a new subscription', 'RENEWAL', 'AUTO_RENEWAL' => 'a renewal', 'USAGE' => 'hours already taught',
+                    'OVERDRAFT' => 'lesson time past the package\'s hours, not billed yet', 'UNBILLED' => 'finished, and no bill was made for it', default => null,
+                },
+                'paid_on' => self::when($p['paid_at'] ?? null, $tz)['date'],
+                'set_aside' => $aside ? 'the office took it off its list: the student stopped' : null,
+            ], fn (mixed $v): bool => $v !== null && $v !== '');
+        }
+
+        $out = [
+            'show' => $show, 'total' => count($rows),
+            'still_owed_per_currency' => array_map(fn (string $c, int $minor): array => ['currency' => $c, 'amount' => self::money($minor)], array_keys($owed), $owed),
+        ] + self::capped($rows);
+        if ($partial) {
+            $out['note'] = trim(($out['note'] ?? '').' There are more packages than could be read: the count is not complete.');
+        }
+
+        return $out;
+    }
+
+    /** @param array<string, mixed> $in */
     private function packagesSummary(array $in, string $academyId): array
     {
         $res = $this->api->get('/packages/summary');
@@ -702,6 +991,26 @@ final class AssistantTools
     }
 
     /** @param array<string, mixed> $in */
+    private function whatsappPaymentRequests(array $in, string $academyId): array
+    {
+        [, $desk, $wrong] = $this->dayAndDesk($in, $academyId);
+        if ($wrong !== null) {
+            return $wrong;
+        }
+        $days = [];
+        foreach (['from', 'to'] as $key) {
+            if (isset($in[$key]) && preg_match(self::DATE, (string) $in[$key]) !== 1) {
+                return self::bad("Give `{$key}` as YYYY-MM-DD.");
+            }
+            $days[$key] = isset($in[$key]) ? CarbonImmutable::parse((string) $in[$key], $this->timezone($academyId))->startOfDay() : null;
+        }
+        $found = PaymentAsks::find($academyId, $days['from'], $days['to']?->addDay(), $desk);
+        $found['people'] = array_map(fn (array $p): array => isset($p['crm_stage']) ? ['crm_stage' => self::STAGES[$p['crm_stage']] ?? $p['crm_stage']] + $p : $p, $found['people']);
+
+        return $found;
+    }
+
+    /** @param array<string, mixed> $in */
     private function whatsappNotes(array $in, string $academyId): array
     {
         [$day, $desk, $wrong] = $this->dayAndDesk($in, $academyId);
@@ -743,6 +1052,14 @@ final class AssistantTools
         $at = CarbonImmutable::parse($utc)->setTimezone($tz);
 
         return ['date' => $at->format('Y-m-d'), 'time' => $at->format('H:i')];
+    }
+
+    /** Words somebody typed, short, and with no link or phone number in them. */
+    private static function text(?string $words, int $max): ?string
+    {
+        $words = trim((string) preg_replace('/\s+/u', ' ', (string) $words));
+
+        return $words === '' ? null : Str::limit(ChatLookups::scrub($words), $max, '…');
     }
 
     /** A student's price with what it is the price OF: a package student's figure is an hour's rate. */

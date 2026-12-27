@@ -270,3 +270,64 @@ it('changes nothing for an academy without the desks: the same look-ups, the sam
     expect($this->claude->offered())->not->toContain(...ChatLookups::NAMES);
     expect($this->claude->calls[0]['system'])->toBe(AcademyAssistant::instructions());
 });
+
+it('tells who was asked for money in a chat and whether it came, from the bill behind the link', function () {
+    $sales = askedLine($this->academy, 'SALES', 'السيلز', (string) $this->hana->id);
+    $this->asAcademy($this->academy);
+    $lead = fn (string $name, array $over = []): string => tap((string) Str::uuid(), fn (string $id) => DB::table('crm_leads')->insert($over + [
+        'id' => $id, 'academy_id' => $this->academy, 'full_name' => $name, 'whatsapp_phone' => '+4479'.random_int(10000000, 99999999), 'source' => 'WHATSAPP', 'status' => 'CONTACTED', 'created_by' => $this->owner->id, 'next_action' => 'CONTACT',
+    ]));
+    $emily = $lead('Emily', ['status' => 'TRIAL', 'payment_state' => 'PENDING']);
+    $sara = $lead('Sara');
+    $nora = $lead('Nora');
+    DB::table('trials')->insert(['id' => (string) Str::uuid(), 'academy_id' => $this->academy, 'teacher_id' => $this->teacher, 'lead_id' => $emily, 'lead_name' => 'Emily', 'lead_whatsapp' => '+447911111234',
+        'timezone' => 'Europe/London', 'scheduled_at_utc' => '2026-11-01 15:00:00+00', 'status' => 'COMPLETED']);
+    $bill = fn (string $payer, string $code, bool $paid) => DB::table('invoices')->insert(['id' => (string) Str::uuid(), 'academy_id' => $this->academy, 'payer_name' => $payer, 'kind' => 'MANUAL', 'hand_made' => true,
+        'period_year' => 2026, 'period_month' => 11, 'currency' => 'GBP', 'public_token' => $code, 'status' => $paid ? 'PAID' : 'CLOSED', 'subtotal_minor' => 8000, 'total_minor' => 8000,
+        'amount_paid_minor' => $paid ? 8000 : 0, 'paid_at' => $paid ? '2026-11-02 20:00:00+00' : null]);
+    $bill('Emily S', 'abcdefghjk23', false);
+    $bill('Sara K', 'mnpqrstuvw45', true);
+    $this->clearTenantContext();
+
+    askedChat($this->academy, $sales, '+447911111234', null, [['2026-11-01 09:00:00', false, 'Hello'], ['2026-11-02 10:00:00', true, 'Here is your bill https://noor.example.com/i/abcdefghjk23'], ['2026-11-02 11:00:00', false, 'I have sent it']], ['lead_id' => $emily]);
+    askedChat($this->academy, $sales, '+447911115555', null, [['2026-11-02 10:00:00', true, 'https://noor.example.com/i/mnpqrstuvw45']], ['lead_id' => $sara]);
+    askedChat($this->academy, $sales, '+33611116666', null, [['2026-11-03 08:00:00', true, 'IBAN FR76 3000 6000 0112 3456 7890 189, virement svp']], ['lead_id' => $nora]);
+    // A price alone, a customer's own link, and a teacher: nobody was asked for money there.
+    askedChat($this->academy, $sales, '+447911117777', null, [['2026-11-02 10:00:00', true, 'The price is 80 pounds'], ['2026-11-02 10:05:00', false, 'https://noor.example.com/i/abcdefghjk23']]);
+    askedChat($this->academy, $this->line, '+201000000077', 'TEACHER', [['2026-11-02 10:00:00', true, 'ابعت رقم الحساب']]);
+
+    $seen = askedLookup('whatsapp_payment_requests');
+    expect($seen['error'])->toBeFalse();
+    $d = $seen['data'];
+    expect(array_column($d['people'], 'who'))->toBe(['Emily', 'Nora', 'Sara'])
+        ->and($d['count_by_payment'])->toBe(['not paid' => 1, 'not known from the chat' => 1, 'paid' => 1])
+        ->and($d['people'][0])->toMatchArray([
+            'payment' => 'not paid', 'sent' => 'a bill link', 'first_sent_at' => '2026-11-02 12:00', 'customer_says_paid_at' => '2026-11-02 13:00', 'crm_stage' => 'waiting for payment',
+            'bills' => [['payer' => 'Emily S', 'total' => '80.00 GBP', 'remaining' => '80.00 GBP']], 'trial' => ['on' => '2026-11-01 17:00', 'status' => 'COMPLETED', 'asked_to_pay_after_it' => true],
+        ])
+        ->and($d['people'][1]['sent'])->toBe('payment details')
+        ->and($d['people'][2]['bills'][0]['paid_on'])->toBe('2026-11-02')
+        ->and($d['seen']['numbers'])->not->toBeEmpty()
+        ->and($seen['raw'])->not->toContain('abcdefghjk23')->not->toContain('mnpqrstuvw45')->not->toContain('7911111234')->not->toContain('3456 7890');
+
+    expect(askedLookup('whatsapp_payment_requests', ['from' => '2026-11-03'])['data']['total'])->toBe(1)
+        ->and(askedLookup('whatsapp_payment_requests', ['to' => '2026-11-01'])['data']['total'])->toBe(0)
+        ->and(askedLookup('whatsapp_payment_requests', ['desk' => 'SUPERVISION'])['data']['total'])->toBe(0)
+        ->and(askedLookup('whatsapp_payment_requests', ['from' => 'monday'])['data']['error'])->toBe('bad_input');
+});
+
+it('knows a family by its one payment page, and calls it paid when nothing is left on it', function () {
+    $this->asAcademy($this->academy);
+    DB::table('guardians')->where('id', $this->parent)->update(['pay_token' => 'familycde234']);
+    $this->clearTenantContext();
+    [$bill] = $this->createInvoice($this->academy, $this->parent, ['status' => 'CLOSED', 'total_minor' => 50000, 'subtotal_minor' => 50000, 'period_month' => 10]);
+    askedChat($this->academy, $this->line, '+201001112223', 'GUARDIAN', [['2026-11-02 10:00:00', true, 'https://noor.example.com/f/familycde234']]);
+
+    $row = askedLookup('whatsapp_payment_requests')['data']['people'][0];
+    expect($row)->toMatchArray(['who' => 'أم يوسف', 'payment' => 'not paid'])->and($row['bills'][0]['remaining'])->toBe('500.00 EGP');
+
+    $this->asAcademy($this->academy);
+    DB::table('invoices')->where('id', $bill)->update(['status' => 'PAID', 'amount_paid_minor' => 50000, 'paid_at' => '2026-11-03 09:00:00+00']);
+    $this->clearTenantContext();
+    expect(askedLookup('whatsapp_payment_requests')['data']['people'][0]['payment'])->toBe('paid');
+});
