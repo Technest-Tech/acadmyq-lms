@@ -8537,7 +8537,20 @@
       "noDate": "Follow-up date removed",
       "date": "Next follow-up: {when}",
       "wrote": "Sent a WhatsApp message",
-      "settled": "Their last message needs no reply"
+      "settled": "Their last message needs no reply",
+      "agent": "Assistant",
+      "undone": "Undone",
+      "undo": "Undo",
+      "changedSince": "Somebody changed this lead after the assistant did, so it was left as it is.",
+      "undoFailed": "Could not undo it. Please try again.",
+      "agentUndone": "A change by the assistant was undone",
+      "why": "Why: {reason}",
+      "approvedBy": "Approved by {name}",
+      "evidence": {
+        "CUSTOMER": "From the customer: \"{text}\"",
+        "US": "From our message to the customer: \"{text}\"",
+        "TEAM": "From {by} on the group: \"{text}\""
+      }
     },
     "wa": {
       "first": "Hello {name}, this is {academy}. Thank you for getting in touch. May we know the student's age and level, so we can suggest the right program?",
@@ -17916,7 +17929,10 @@
       "NO_GROUP": "This desk has no group yet. Add one under \"Edit destinations\" first.",
       "TARGET_NOT_FOUND": "This destination is no longer there. Refresh the page.",
       "DAILY_NO_RECIPIENT": "Choose who the report goes to first.",
-      "DAILY_EMPTY": "Choose at least one thing to put in the report."
+      "DAILY_EMPTY": "Choose at least one thing to put in the report.",
+      "AGENT_UNDO_CHANGED": "Somebody changed this lead after the assistant did, so it was left as it is. Change it from the lead's page.",
+      "AGENT_TRIAL_PAST": "The time of this trial has passed. Book it from the lead's page at a new time.",
+      "AGENT_TEACHER_BUSY": "The teacher is not free at that time now. Book it from the lead's page with another time or teacher."
     },
     "status": {
       "NEW": "Not linked",
@@ -18253,7 +18269,7 @@
     },
     "agent": {
       "title": "Sales assistant",
-      "hint": "Follows the sales team up through the day from instructions you write in your own words: it talks to them on their group and keeps the leads' follow-ups in order. It never messages a customer.",
+      "hint": "Follows the sales team up through the day from instructions you write in your own words: it talks to them on their group and keeps the leads' records up to date from the conversations. It never messages a customer.",
       "switchedOn": "The sales assistant is on.",
       "switchedOff": "The sales assistant is off.",
       "saved": "The assistant's settings were saved.",
@@ -18271,11 +18287,11 @@
       "perDay": "Most messages a day",
       "perPerson": "Most nudges per person a day",
       "acts": "It changes lead records",
-      "actsHint": "It writes a note on the lead, sets the follow-up date and records the result of a contact. Without it, it only talks on the group.",
+      "actsHint": "It changes, by itself, from what the customer or the team said: where a lead stands, the follow-up date, the section, missing details, and it closes a lead who refused in plain words. It books a trial when the day, the hour, the customer's time zone and the teacher are all clear and the teacher is free. Every change shows its reason and an \"Undo\" button. Without this it only talks on the group.",
       "instructions": "Instructions",
       "instructionsHint": "Write them in your own words, one rule per line: what to follow up, when, and with whom. It reads them at every look.",
       "restoreDefault": "Back to the default instructions",
-      "never": "What it never does: delete a lead, confirm a payment, or message a customer. Closing a lead, handing it over or booking a trial only happens with a yes from someone on the team.",
+      "never": "What it never does: delete a lead, confirm a payment, or message a customer. It closes a lead who has not refused, or hands a lead to someone else, only with a yes from the group.",
       "runNow": "Look now",
       "runAsked": "It will look within a minute.",
       "runWaiting": "It will look within a minute…",
@@ -18306,7 +18322,10 @@
         "NOTE": "Note on the lead",
         "PLAN": "Follow-up date",
         "RESULT": "Contact result",
-        "PROPOSE": "Proposal"
+        "PROPOSE": "Proposal",
+        "DETAILS": "The lead's details",
+        "CLOSE": "Closed the lead",
+        "TRIAL": "Booked a trial lesson"
       },
       "result": {
         "CONTACTED": "Contacted",
@@ -18321,7 +18340,8 @@
         "DECLINED": "Declined",
         "EXPIRED": "Nobody answered",
         "FAILED": "Not sent",
-        "REFUSED": "Refused"
+        "REFUSED": "Refused",
+        "UNDONE": "Undone"
       },
       "due": "Follow-up",
       "why": "Why: {reason}",
@@ -18359,7 +18379,16 @@
         "PAYER": "what {name} owes",
         "noName": "no name"
       },
-      "logTitleDry": "What the assistant would have said"
+      "logTitleDry": "What the assistant would have said",
+      "evidence": {
+        "CUSTOMER": "From the customer: \"{text}\"",
+        "US": "From our message to the customer: \"{text}\"",
+        "TEAM": "From {by} on the group: \"{text}\""
+      },
+      "approvedBy": "Approved by {name}",
+      "undoneBy": "Undone by {name}",
+      "undo": "Undo",
+      "undone": "The change was undone."
     },
     "watch": {
       "title": "Conversation review",

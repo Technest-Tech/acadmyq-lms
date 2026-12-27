@@ -31,6 +31,7 @@ import { TodayTab, useQueue } from "./today";
 
 const TABS: HubTab[] = ["today", ...DESKS, "settings"];
 const TOAST_MS = 6000;
+const REFRESH_MS = 60_000;
 
 type Loaded = { home: DesksHome; hub: HubHome; watch: WatchPage | null; reminders: LessonRemindersOverview | null };
 type Said = { id: number; text: string; undo?: () => Promise<void> };
@@ -51,15 +52,26 @@ export function WhatsAppHub() {
   const [load, setLoad] = useState<HubLoad | null>(null);
   const [error, setError] = useState("");
 
+  const asked = useRef(0);
   const refresh = useCallback(async () => {
+    asked.current += 1;
+    const mine = asked.current;
     const [home, hub, watch, reminders] = await Promise.all([
       getDesks(),
       getHub(),
-      // The review and the reminders are parts of the page, not what it stands on.
-      getWatch().catch(() => null),
-      hasReminders ? getLessonReminders().catch(() => null) : null,
+      // The review and the reminders are parts of the page, not what it stands on: one that does
+      // not answer stays as it was.
+      getWatch().catch(() => undefined),
+      hasReminders ? getLessonReminders().catch(() => undefined) : null,
     ]);
-    setLoaded({ home, hub, watch, reminders });
+    // A slower, older answer never covers a newer one.
+    if (mine !== asked.current) return;
+    setLoaded((was) => ({
+      home,
+      hub,
+      watch: watch === undefined ? (was?.watch ?? null) : watch,
+      reminders: reminders === undefined ? (was?.reminders ?? null) : reminders,
+    }));
   }, [hasReminders]);
 
   /** What the gateway says: asked after the page is up, and again when a number links. */
@@ -81,6 +93,22 @@ export function WhatsAppHub() {
   useEffect(() => {
     start();
   }, [start]);
+
+  // The page keeps itself up to date: every minute while it is being looked at, and at once when
+  // its tab is opened again. What is being typed in a form stays.
+  const up = loaded !== null;
+  useEffect(() => {
+    if (!up) return;
+    const again = () => {
+      if (document.visibilityState === "visible") void refresh().catch(() => {});
+    };
+    const timer = setInterval(again, REFRESH_MS);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [up, refresh]);
 
   if (loaded === null) {
     return (

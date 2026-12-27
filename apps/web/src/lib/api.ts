@@ -7594,6 +7594,10 @@ export function assignLead(id:string, version:number, assignee_id:string|null): 
 export function saveFollowUp(id:string, input:FollowUpInput):Promise<{ok:boolean; stage:LeadStage}> {
   return apiFetch(`/api/crm/leads/${id}/follow-up`, {method:"POST",body:JSON.stringify(input)});
 }
+/** Take back a change the WhatsApp assistant made to this lead. 409 = somebody has changed it since. */
+export function undoAgentChange(leadId: string, action: string): Promise<{ok: boolean}> {
+  return apiFetch(`/api/crm/leads/${leadId}/agent/${action}/undo`, {method:"POST"});
+}
 /** WhatsApp or the dialler was opened. `keepalive`: the phone is already switching to the other app. */
 export function logLeadContact(id:string, via:"whatsapp"|"call"):Promise<{ok:boolean}> {
   return apiFetch(`/api/crm/leads/${id}/contact`, {method:"POST",body:JSON.stringify({via}),keepalive:true});

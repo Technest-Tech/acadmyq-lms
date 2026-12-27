@@ -2,6 +2,7 @@
 
 import {
   ArrowLeftRight,
+  Bot,
   CalendarDays,
   CircleCheck,
   Copy,
@@ -10,6 +11,7 @@ import {
   Phone,
   StickyNote,
   Trash2,
+  Undo2,
   UserRound,
   UserRoundPlus,
   X,
@@ -26,6 +28,7 @@ import {
   getLead,
   LEAD_STAGES,
   logLeadContact,
+  undoAgentChange,
   type ContactResult,
   type LeadActivity,
   type LeadRow,
@@ -232,7 +235,15 @@ export function LeadDrawer({
               <h3>{t("drawer.log")}</h3>
               <ul className={css.log} data-testid="crm-log">
                 {detail.activities.map((entry) => (
-                  <LogEntry key={entry.id} entry={entry} />
+                  <LogEntry
+                    key={entry.id}
+                    entry={entry}
+                    leadId={mayWork ? lead.id : null}
+                    onUndone={() => {
+                      reload();
+                      onChanged();
+                    }}
+                  />
                 ))}
               </ul>
             </section>
@@ -475,12 +486,24 @@ type Meta = {
   rescheduled?: boolean;
   moved?: boolean;
   status?: string | null;
+  /** "AGENT" = the WhatsApp assistant did it, or it was done through it on somebody's word. */
+  by?: string;
+  agent_action?: string;
+  why?: string | null;
+  evidence?: { who: "CUSTOMER" | "US" | "TEAM"; by?: string | null; text: string } | null;
+  approved_by?: string | null;
+  undone?: boolean;
 };
 
-/** One line of the history. Null = the system tidying up after something the history already says. */
-function LogEntry({ entry }: { entry: LeadActivity }) {
+/**
+ * One line of the history. Null = the system tidying up after something the history already says.
+ * What the WhatsApp assistant changed says why and from which message, and is taken back from here.
+ */
+function LogEntry({ entry, leadId, onUndone }: { entry: LeadActivity; leadId: string | null; onUndone: () => void }) {
   const t = useTranslations("crm");
   const locale = useLocale();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const meta = (entry.meta ?? {}) as Meta;
   const date = meta.follow_up_at
     ? t("log.date", { when: whenText(`${meta.follow_up_at}T${meta.follow_up_time?.slice(0, 5) ?? "23:59"}`, locale) })
@@ -511,6 +534,9 @@ function LogEntry({ entry }: { entry: LeadActivity }) {
   } else if (meta.event === "INBOX_IN" || meta.event === "INBOX_SETTLED") {
     icon = <WhatsappIcon />;
     lines = [t(meta.event === "INBOX_IN" ? "log.wrote" : "log.settled")];
+  } else if (meta.event === "AGENT_UNDONE") {
+    icon = <Undo2 aria-hidden />;
+    lines = [t("log.agentUndone"), entry.body];
   } else if (meta.event === "TRIAL_TASK" || (entry.type === "STATUS_CHANGE" && meta.to === "TRIAL")) {
     return null;
   } else {
@@ -552,17 +578,53 @@ function LogEntry({ entry }: { entry: LeadActivity }) {
         lines = [date, entry.body];
     }
   }
+  const byAgent = meta.by === "AGENT";
+  if (byAgent && entry.type === "NOTE") icon = <Bot aria-hidden />;
+  const action = byAgent && !meta.undone ? meta.agent_action : undefined;
+
+  async function undo(id: string, act: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await undoAgentChange(id, act);
+      onUndone();
+    } catch (e) {
+      const changed = e instanceof ApiError && (e.status === 409 || e.status === 404);
+      setError(t(changed ? "log.changedSince" : "log.undoFailed"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <li>
       <span className={css.logIcon}>{icon}</span>
       <div>
         {lines.filter(Boolean).map((line, i) => (
-          <p key={i}>{line}</p>
+          <p key={i} className={cn(meta.undone && css.undone)}>
+            {line}
+          </p>
         ))}
+        {byAgent && meta.why && <p className={cn(css.dim, css.small)}>{t("log.why", { reason: meta.why })}</p>}
+        {byAgent && meta.evidence && (
+          <p className={cn(css.dim, css.small)}>{t(`log.evidence.${meta.evidence.who}`, { by: meta.evidence.by ?? "", text: meta.evidence.text })}</p>
+        )}
+        {byAgent && meta.approved_by && <p className={cn(css.dim, css.small)}>{t("log.approvedBy", { name: meta.approved_by })}</p>}
         <span className={cn(css.dim, css.small)}>
+          {byAgent && `${t("log.agent")} · `}
           {entry.author_name && `${entry.author_name} · `}
           {momentText(entry.created_at, locale)}
+          {meta.undone && ` · ${t("log.undone")}`}
         </span>
+        {leadId && action && (
+          <div className={css.undo}>
+            <button type="button" className={cn(css.btn, css.ghost)} disabled={busy} onClick={() => void undo(leadId, action)} data-testid={`crm-undo-${action}`}>
+              <Undo2 size={16} aria-hidden />
+              {t("log.undo")}
+            </button>
+          </div>
+        )}
+        {error && <p className={css.error}>{error}</p>}
       </div>
     </li>
   );

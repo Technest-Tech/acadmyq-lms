@@ -1,10 +1,10 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import enMessages from "../../../../messages/en.json";
 import { ApiError } from "@/lib/api";
-import { claim, desk, finding, home, hub, load, minutesAgo, readNumber, reminders, sendNumber, watch } from "./hub-fixtures";
+import { claim, desk, finding, home, hub, load, minutesAgo, proposal, readNumber, reminders, sendNumber, watch } from "./hub-fixtures";
 import { WhatsAppHub } from "./whatsapp-hub";
 
 // The WhatsApp page of an academy with the desks: what waits for the owner in one list, each
@@ -29,6 +29,7 @@ vi.mock("@/lib/whatsapp-desks-api", async (original) => ({
   reopenClaim: vi.fn(),
   recordClaim: vi.fn(),
   decideAgentProposal: vi.fn(),
+  undoAgentAction: vi.fn(),
   runAgentNow: vi.fn(),
   updateDesk: vi.fn(),
   updateDeskJob: vi.fn(),
@@ -77,6 +78,70 @@ beforeEach(() => {
   vi.mocked(api.getWatch).mockResolvedValue(watch());
   vi.mocked(api.getComingTrials).mockResolvedValue({ trials: [] });
   vi.mocked(reminderApi.getLessonReminders).mockResolvedValue(reminders());
+});
+
+describe("Staying up to date", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+  });
+  const look = (state: "visible" | "hidden") => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+    fireEvent(document, new Event("visibilitychange"));
+  };
+
+  it("reads itself again every minute and when its tab is opened again, not while it is hidden", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    await open();
+    expect(screen.getByTestId("hub-count")).toHaveTextContent("4");
+    vi.mocked(api.getDesks).mockResolvedValue(home({ claims: [] }));
+    act(() => void vi.advanceTimersByTime(60_000));
+    await waitFor(() => expect(screen.getByTestId("hub-count")).toHaveTextContent("3"));
+
+    const reads = () => vi.mocked(api.getDesks).mock.calls.length;
+    let before = reads();
+    look("hidden");
+    act(() => void vi.advanceTimersByTime(180_000));
+    expect(reads()).toBe(before);
+    look("visible");
+    await waitFor(() => expect(reads()).toBe(before + 1));
+
+    // A minute it cannot read changes nothing on screen.
+    before = reads();
+    vi.mocked(api.getDesks).mockRejectedValueOnce(new ApiError(500, "boom"));
+    act(() => void vi.advanceTimersByTime(60_000));
+    await waitFor(() => expect(reads()).toBe(before + 1));
+    expect(screen.getByTestId("hub-count")).toHaveTextContent("3");
+  });
+
+  it("keeps what is being typed, and what did not answer this time", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    await open("SALES");
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    const box = screen.getByTestId("hub-agent-instructions");
+    await userEvent.clear(box);
+    await userEvent.type(box, "Tell Mai first");
+    vi.mocked(api.getWatch).mockRejectedValueOnce(new ApiError(500, "boom"));
+    const before = vi.mocked(api.getDesks).mock.calls.length;
+    act(() => void vi.advanceTimersByTime(60_000));
+    await waitFor(() => expect(vi.mocked(api.getDesks).mock.calls.length).toBe(before + 1));
+    expect(screen.getByTestId("hub-agent-instructions")).toHaveValue("Tell Mai first");
+    await userEvent.click(screen.getByTestId("hub-tab-today"));
+    expect(screen.getByText("A parent complained and nobody answered")).toBeInTheDocument();
+  });
+
+  it("never lets an older answer cover a newer one", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    await open();
+    let late: (value: api.DesksHome) => void = () => {};
+    vi.mocked(api.getDesks).mockImplementationOnce(() => new Promise((resolve) => (late = resolve)));
+    act(() => void vi.advanceTimersByTime(60_000));
+    vi.mocked(api.getDesks).mockResolvedValue(home({ claims: [] }));
+    act(() => void vi.advanceTimersByTime(60_000));
+    await waitFor(() => expect(screen.getByTestId("hub-count")).toHaveTextContent("3"));
+    await act(async () => late(home()));
+    expect(screen.getByTestId("hub-count")).toHaveTextContent("3");
+  });
 });
 
 describe("Today", () => {
@@ -167,11 +232,19 @@ describe("Today", () => {
     await waitFor(() => expect(api.decideFinding).toHaveBeenLastCalledWith("f1", "OPEN"));
   });
 
-  it("answers the assistant, but books no trial from here", async () => {
-    vi.mocked(api.decideAgentProposal).mockResolvedValue(ok);
+  it("answers the assistant, and books a trial from here only when its teacher and hour came with it", async () => {
+    vi.mocked(api.decideAgentProposal).mockResolvedValueOnce(ok).mockRejectedValueOnce(new ApiError(422, "AGENT_TEACHER_BUSY", { message: "AGENT_TEACHER_BUSY" }));
+    const trial = (id: string, ready: boolean): api.AgentAction => ({ ...proposal, id, proposal: "TRIAL", ready });
+    const proposals = [{ ...proposal, ready: true }, trial("a2", true), trial("a3", false)];
+    vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES", { agent: { ...desk("SALES").agent!, proposals } }), desk("SUPERVISION"), desk("PAYMENTS")] }));
     await open();
     await userEvent.click(screen.getByTestId("hub-approve-a1"));
     await waitFor(() => expect(api.decideAgentProposal).toHaveBeenCalledWith("a1", true));
+    await userEvent.click(screen.getByTestId("hub-approve-a2"));
+    await waitFor(() => expect(screen.getByTestId("hub-toast")).toHaveTextContent(d.errors.AGENT_TEACHER_BUSY));
+    expect(screen.queryByTestId("hub-approve-a3")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("hub-open-ok-a3"));
+    expect(screen.getByTestId("hub-item-ok-a3")).toHaveTextContent(d.agent.trialFromPage);
   });
 
   it("says what a refusal means, and keeps the row", async () => {
@@ -369,6 +442,40 @@ describe("A desk", () => {
     expect(log.queryByTestId("hub-agent-row-7")).not.toBeInTheDocument();
     await userEvent.click(log.getByTestId("hub-agent-log-all"));
     expect(log.getByTestId("hub-agent-row-7")).toBeInTheDocument();
+  });
+
+  it("shows what the assistant changed on a lead, on what words, and takes it back", async () => {
+    vi.mocked(api.undoAgentAction).mockResolvedValueOnce(ok).mockRejectedValueOnce(new ApiError(409, "AGENT_UNDO_CHANGED", { message: "AGENT_UNDO_CHANGED" }));
+    const did = (id: string, over: Partial<api.AgentAction>): api.AgentAction => ({
+      id, kind: "DETAILS", status: "DONE", text: `line ${id}`, reason: null, at: minutesAgo(5), proposal: null, result: null, due: null, leads: [{ id: "l1", name: "Amal" }], people: [], undoable: true, ...over,
+    });
+    const log = [
+      did("1", { reason: "She said so.", evidence: { who: "CUSTOMER", by: null, text: "my son Youssef is 8" } }),
+      did("2", { kind: "PROPOSE", proposal: "TRIAL", status: "APPROVED", approved_by: "Mai", evidence: { who: "TEAM", by: "Mai", text: "yes, book it" } }),
+      did("3", { kind: "CLOSE", status: "UNDONE", undoable: false, undone_by: "Ahmed" }),
+      did("4", { kind: "SAY", undoable: false }),
+    ];
+    vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES", { agent: { ...desk("SALES").agent!, enabled: true, mode: "LIVE", log } }), desk("SUPERVISION"), desk("PAYMENTS")] }));
+    await open("SALES");
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(screen.getByText(d.agent.actsHint)).toBeInTheDocument();
+    const row = (id: string) => screen.getByTestId(`hub-agent-row-${id}`);
+    expect(row("1")).toHaveTextContent(d.agent.kind.DETAILS);
+    expect(row("1")).toHaveTextContent('From the customer: "my son Youssef is 8"');
+    expect(row("2")).toHaveTextContent('From Mai on the group: "yes, book it"');
+    expect(row("2")).toHaveTextContent("Approved by Mai");
+    expect(row("3")).toHaveTextContent("Undone by Ahmed");
+    expect(screen.queryByTestId("hub-agent-undo-3")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("hub-agent-undo-4")).not.toBeInTheDocument();
+
+    const before = vi.mocked(api.getDesks).mock.calls.length;
+    await userEvent.click(screen.getByTestId("hub-agent-undo-1"));
+    expect(api.undoAgentAction).toHaveBeenCalledWith("1");
+    await waitFor(() => expect(screen.getByTestId("hub-toast")).toHaveTextContent(d.agent.undone));
+    await waitFor(() => expect(vi.mocked(api.getDesks).mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getByTestId("hub-agent-undo-2")).toBeEnabled());
+    await userEvent.click(screen.getByTestId("hub-agent-undo-2"));
+    await waitFor(() => expect(screen.getByTestId("hub-toast")).toHaveTextContent(d.errors.AGENT_UNDO_CHANGED));
   });
 
   it("keeps Claude's jobs shut while there is no key, and off can still be switched off", async () => {

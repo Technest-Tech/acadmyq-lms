@@ -325,9 +325,9 @@ export function SalesAgentBlock({ desk, onChanged }: { desk: DeskState; onChange
             {saved.proposals.map((p) => (
               <li key={p.id} className="space-y-2 rounded-xl border p-3" data-testid={`desk-agent-proposal-${p.id}`}>
                 {body(p)}
-                {p.proposal === "TRIAL" && <p className="text-xs text-amber-700 dark:text-amber-400">{t("agent.trialFromPage")}</p>}
+                {!(p.ready ?? p.proposal !== "TRIAL") && <p className="text-xs text-amber-700 dark:text-amber-400">{t("agent.trialFromPage")}</p>}
                 <div className="flex flex-wrap items-center gap-2">
-                  {p.proposal !== "TRIAL" && (
+                  {(p.ready ?? p.proposal !== "TRIAL") && (
                     <Button size="sm" disabled={busy !== ""} onClick={() => void decide(p, true)} data-testid={`desk-agent-approve-${p.id}`}>
                       {busy === p.id ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Check className="size-3.5" aria-hidden />}
                       {t("agent.approve")}

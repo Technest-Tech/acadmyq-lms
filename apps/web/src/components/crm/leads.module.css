@@ -730,6 +730,13 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+.undone {
+  color: var(--l-dim);
+  text-decoration: line-through;
+}
+.undo {
+  margin-top: 6px;
+}
 .logIcon {
   display: grid;
   flex: none;

@@ -420,7 +420,7 @@ function QueueItem({ item, open, onToggle, data }: { item: Item; open: boolean; 
         >
           {d("agent.decline")}
         </button>
-        {a.proposal !== "TRIAL" && (
+        {(a.ready ?? a.proposal !== "TRIAL") && (
           <button
             type="button"
             className={cn(css.btn, css.main)}
@@ -474,7 +474,7 @@ function QueueItem({ item, open, onToggle, data }: { item: Item; open: boolean; 
             <>
               {item.action.text && <p>{item.action.text}</p>}
               {item.action.reason && <p>{d("agent.why", { reason: item.action.reason })}</p>}
-              {item.action.proposal === "TRIAL" && <p className={css.hint}>{d("agent.trialFromPage")}</p>}
+              {!(item.action.ready ?? item.action.proposal !== "TRIAL") && <p className={css.hint}>{d("agent.trialFromPage")}</p>}
             </>
           )}
         </div>

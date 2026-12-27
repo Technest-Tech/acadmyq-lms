@@ -407,6 +407,10 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.struck {
+  text-decoration: line-through;
+  color: var(--mute);
+}
 .logTop {
   display: flex;
   flex-wrap: wrap;

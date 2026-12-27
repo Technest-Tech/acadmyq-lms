@@ -9,7 +9,9 @@ import {
   getSalesWorkspace,
   listLeads,
   logLeadContact,
+  undoAgentChange,
   saveFollowUp,
+  type LeadActivity,
   type LeadRow,
   type LeadStage,
 } from "@/lib/api";
@@ -25,6 +27,7 @@ vi.mock("@/lib/api", async (original) => ({
   getLead: vi.fn(),
   saveFollowUp: vi.fn(),
   logLeadContact: vi.fn(),
+  undoAgentChange: vi.fn(),
   configureSales: vi.fn(),
 }));
 vi.mock("./convert-lead-flow", () => ({
@@ -249,5 +252,43 @@ describe("When to call again", () => {
     await user.click(screen.getByRole("button", { name: "حفظ التعديلات" }));
     await waitFor(() => expect(saved).toHaveBeenCalled());
     expect(configureSales).toHaveBeenCalledWith({ before: 60, after: 30, payment: 1440, retry: 2880 });
+  });
+});
+
+describe("What the WhatsApp assistant changed", () => {
+  const entry = (id: string, over: Partial<LeadActivity>): LeadActivity => ({ id, type: "NOTE", body: null, meta: {}, author_name: null, created_at: "2026-12-20T09:30:00Z", ...over });
+
+  it("says why and from which message, and is taken back from the lead's history", async () => {
+    const user = openPage();
+    vi.mocked(getLead).mockResolvedValue({
+      lead: row,
+      today: "2026-12-20",
+      activities: [
+        entry("e4", { meta: { event: "AGENT_UNDONE", agent_action: "x3" }, author_name: "منى", body: "السن: 9" }),
+        entry("e3", { body: "السن: 9", meta: { event: "AGENT_DETAILS", by: "AGENT", agent_action: "x3", undone: true } }),
+        entry("e2", {
+          type: "TRIAL_BOOKED", author_name: null,
+          meta: { by: "AGENT", agent_action: "x2", approved_by: "«السيلز» (…0777)", teacher_name: "نور", scheduled_at_utc: "2026-12-21T17:00:00Z", evidence: { who: "TEAM", by: "«السيلز» (…0777)", text: "احجزي" } },
+        }),
+        entry("e1", { body: "اسم الطالب: يوسف", meta: { event: "AGENT_DETAILS", by: "AGENT", agent_action: "x1", why: "قالت اسم ابنها", evidence: { who: "CUSTOMER", by: null, text: "ابني يوسف" } } }),
+        entry("e0", { body: "كلمتها", author_name: "منى" }),
+      ],
+    });
+    vi.mocked(undoAgentChange).mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new ApiError(409, "CRM_CHANGED_SINCE"));
+    await user.click(await screen.findByRole("button", { name: /أم ياسين/ }));
+    const log = within(await screen.findByTestId("crm-log"));
+    expect(log.getByText("السبب: قالت اسم ابنها")).toBeInTheDocument();
+    expect(log.getByText("من كلام العميل: «ابني يوسف»")).toBeInTheDocument();
+    expect(log.getByText("وافق: «السيلز» (…0777)")).toBeInTheDocument();
+    expect(log.getByText("تم التراجع عن تعديل من المساعد")).toBeInTheDocument();
+    expect(log.getAllByRole("button", { name: "تراجع" })).toHaveLength(2);
+    expect(screen.queryByTestId("crm-undo-x3")).not.toBeInTheDocument();
+
+    const reads = vi.mocked(getLead).mock.calls.length;
+    await user.click(screen.getByTestId("crm-undo-x1"));
+    expect(undoAgentChange).toHaveBeenCalledWith(row.id, "x1");
+    await waitFor(() => expect(vi.mocked(getLead).mock.calls.length).toBeGreaterThan(reads));
+    await user.click(screen.getByTestId("crm-undo-x2"));
+    expect(await screen.findByText("غيّر أحد بيانات العميل بعد المساعد، فبقيت كما هي.")).toBeInTheDocument();
   });
 });

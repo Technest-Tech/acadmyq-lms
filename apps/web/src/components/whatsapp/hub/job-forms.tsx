@@ -374,6 +374,7 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
               <input type="checkbox" className={css.box} checked={draft.acts} onChange={(e) => set("acts", e.target.checked)} />
               {d("agent.acts")}
             </label>
+            <p className={css.hint}>{d("agent.actsHint")}</p>
           </div>
         )}
         <p className={css.hint}>{draft.mode === "DRY" ? d("agent.mode.dryHint") : words.liveHint}</p>
@@ -390,7 +391,7 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
           </button>
         )}
       </div>
-      {(saved.enabled || saved.log.length > 0) && <AgentLog agent={saved} />}
+      {(saved.enabled || saved.log.length > 0) && <AgentLog agent={saved} data={data} />}
     </JobForm>
   );
 }

@@ -161,14 +161,14 @@ export type AgentSubject = "CHAT" | "GROUP" | "LESSONS" | "REQUEST" | "ABSENCE" 
 
 /**
  * One thing a desk's assistant did, wanted to do, or asked the team about: a message on the group
- * (`SAY`), and on the sales desk also a note on a lead, a follow-up date (`PLAN`), a call result,
- * or a question that waits for a person's yes (`PROPOSE`). `DRY` = a trial run: logged, nothing
- * sent or changed.
+ * (`SAY`), and on the sales desk also a change to a lead (a note, a follow-up date, where it stands,
+ * its missing details, closing it, a trial booked), or a question that waits for a person's yes
+ * (`PROPOSE`). `DRY` = a trial run: logged, nothing sent or changed.
  */
 export interface AgentAction {
   id: string;
-  kind: "SAY" | "NOTE" | "PLAN" | "RESULT" | "PROPOSE";
-  status: "DONE" | "DRY" | "REFUSED" | "FAILED" | "PENDING" | "APPROVED" | "DECLINED" | "EXPIRED";
+  kind: "SAY" | "NOTE" | "PLAN" | "RESULT" | "DETAILS" | "CLOSE" | "TRIAL" | "PROPOSE";
+  status: "DONE" | "DRY" | "REFUSED" | "FAILED" | "PENDING" | "APPROVED" | "DECLINED" | "EXPIRED" | "UNDONE";
   text: string | null;
   /** Why it did it, in its own words. */
   reason: string | null;
@@ -184,6 +184,22 @@ export interface AgentAction {
   about?: { kind: AgentSubject | null; name: string | null }[];
   /** The team's message it answered. */
   answers?: string | null;
+  /** False = a trial suggested without its teacher and hour: the page cannot book it. */
+  ready?: boolean;
+  /** The message a change to a lead rests on: the customer's, ours, or the team's on the group. */
+  evidence?: AgentEvidence | null;
+  /** Who said yes on the group. */
+  approved_by?: string | null;
+  /** This change to a lead can still be taken back. */
+  undoable?: boolean;
+  undone_by?: string | null;
+}
+
+export interface AgentEvidence {
+  who: "CUSTOMER" | "US" | "TEAM" | null;
+  /** On the group: whose message. */
+  by: string | null;
+  text: string;
 }
 
 /** What the owner chooses for the assistant. */
@@ -468,6 +484,11 @@ export function runAgentNow(desk: Desk): Promise<{ ok: boolean }> {
 /** The owner's own yes or no to something the assistant asked the team. */
 export function decideAgentProposal(id: string, approve: boolean): Promise<{ ok: boolean }> {
   return apiFetch<{ ok: boolean }>(`${BASE}/agent/proposals/${id}/decide`, json("POST", { approve }));
+}
+
+/** Take back one change the assistant made to a lead. 409 `AGENT_UNDO_CHANGED` = somebody has changed it since. */
+export function undoAgentAction(id: string): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/agent/actions/${id}/undo`, json("POST", {}));
 }
 
 /** What the review found, and one day's numbers on every read-only number. */

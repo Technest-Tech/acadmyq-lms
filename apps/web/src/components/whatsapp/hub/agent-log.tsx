@@ -2,10 +2,11 @@
 
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import type { AgentAction, DeskAgentState } from "@/lib/whatsapp-desks-api";
+import { useDeskError } from "@/components/whatsapp/desks/shared";
+import { undoAgentAction, type AgentAction, type DeskAgentState } from "@/lib/whatsapp-desks-api";
 import { cn } from "@/lib/utils";
 import css from "./hub.module.css";
-import { Tag, useWhen } from "./pieces";
+import { Tag, useWhen, type HubData } from "./pieces";
 
 const RECENT = 6;
 
@@ -13,12 +14,15 @@ const TONE: Partial<Record<AgentAction["status"], "ok" | "bad" | "gold">> = { AP
 
 /**
  * What a desk's assistant did, newest first, or would have done in a trial run: when, to whom, about
- * what, its words and its reason. It is what the owner reads before letting it send.
+ * what, its words and its reason. It is what the owner reads before letting it send. A change to a
+ * lead also shows the message it rests on, and can be taken back here.
  */
-export function AgentLog({ agent }: { agent: DeskAgentState }) {
+export function AgentLog({ agent, data }: { agent: DeskAgentState; data: Pick<HubData, "refresh" | "say"> }) {
   const d = useTranslations("whatsappDesks");
   const when = useWhen();
+  const errorText = useDeskError();
   const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState("");
   const dry = agent.mode === "DRY";
 
   const about = (a: AgentAction): string => {
@@ -29,6 +33,18 @@ export function AgentLog({ agent }: { agent: DeskAgentState }) {
     });
     return [...leads, ...things].join("، ");
   };
+
+  async function undo(a: AgentAction) {
+    setBusy(a.id);
+    try {
+      await undoAgentAction(a.id);
+      data.say(d("agent.undone"));
+    } catch (err) {
+      data.say(errorText(err));
+    }
+    await data.refresh().catch(() => {});
+    setBusy("");
+  }
 
   return (
     <div className={css.wide} data-testid="hub-agent-log">
@@ -69,8 +85,16 @@ export function AgentLog({ agent }: { agent: DeskAgentState }) {
                     )}
                   </p>
                 )}
-                {a.text && <p>{a.text}</p>}
+                {a.text && <p className={cn(a.status === "UNDONE" && css.struck)}>{a.text}</p>}
                 {a.reason && <p className={css.hint}>{d("agent.why", { reason: a.reason })}</p>}
+                {a.evidence?.who && <p className={css.hint}>{d(`agent.evidence.${a.evidence.who}`, { by: a.evidence.by ?? "", text: a.evidence.text })}</p>}
+                {a.approved_by && <p className={css.hint}>{d("agent.approvedBy", { name: a.approved_by })}</p>}
+                {a.undone_by && <p className={css.hint}>{d("agent.undoneBy", { name: a.undone_by })}</p>}
+                {a.undoable && (
+                  <button type="button" className={css.btn} disabled={busy !== ""} onClick={() => void undo(a)} data-testid={`hub-agent-undo-${a.id}`}>
+                    {d("agent.undo")}
+                  </button>
+                )}
               </li>
             );
           })}

@@ -1002,6 +1002,14 @@ const en: HelpContent = {
         ],
         note: "Live, it writes on the team's group only and never messages a customer. The supervision and payments assistants need a sending number of the desk's own.",
       },
+      undo: {
+        title: "How do I undo a change the sales assistant made?",
+        steps: [
+          "Open the lead from [[CRM]] and go down to [[History]].",
+          "Under each change by the assistant are its reason and the message it rests on. Press [[Undo]].",
+        ],
+        note: "The same button is in the assistant's log on the sales tab. If somebody changed the lead after the assistant did, it stays as they put it.",
+      },
       report: {
         title: "How do I get one report at the end of the day?",
         steps: [
