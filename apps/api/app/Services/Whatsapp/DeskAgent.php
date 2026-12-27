@@ -15,6 +15,7 @@ use App\Services\Crm\SalesAgent;
 use App\Services\Crm\SalesAgentBrief;
 use App\Services\Crm\SalesAgentTools;
 use App\Services\Crm\SalesSections;
+use App\Services\Crm\UrgentMatters;
 use App\Support\LeadWork;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
@@ -535,10 +536,16 @@ final class DeskAgent
         if ($wide === null || CarbonImmutable::parse((string) $wide)->lessThanOrEqualTo($now->subMinutes($state['every_minutes']))) {
             return 'PASS';
         }
+        // A customer who wants to pay, or cannot get into a lesson, does not wait for the rest between two looks.
+        if ($rested && $desk === Desks::SALES && UrgentMatters::unseen($academyId, $state)) {
+            return 'FLAG';
+        }
         $flagged = $desk === Desks::SALES
             && ($lastAt === null || $lastAt->lessThanOrEqualTo($now->subMinutes(in_array($last->status, ['UNAVAILABLE', 'FAILED'], true) ? 30 : self::FLAG_REST_MINUTES)))
             && SalesSections::within(DB::table('crm_chats as c')->join('crm_leads as l', 'l.id', '=', 'c.lead_id')->where('c.academy_id', $academyId)
-                ->where('c.flag_at', '>=', Inbox::ts($now->subHours(SalesAgentBrief::FLAG_HOURS))), $state)->exists();
+                ->where('c.flag_at', '>=', Inbox::ts($now->subHours(SalesAgentBrief::FLAG_HOURS)))
+                // Read while the customer still waits, it is looked at once it is quiet: they may be putting it right.
+                ->when(UrgentMatters::on($academyId), fn ($q) => $q->where('c.last_at', '<=', Inbox::ts($now->subMinutes(InboxAlerts::QUIET_MINUTES)))), $state)->exists();
 
         return $flagged ? 'FLAG' : null;
     }
@@ -566,11 +573,12 @@ final class DeskAgent
                     continue;
                 }
                 $at = (string) ($last[$desk.':'.$scope] ?? '');
-                $every = self::state($academyId, $desk, $scope)['every_minutes'] ?? self::DEFAULTS['every_minutes'];
+                $state = self::state($academyId, $desk, $scope);
+                $every = $state['every_minutes'] ?? self::DEFAULTS['every_minutes'];
                 $overdue = $at === '' || CarbonImmutable::parse($at)->lessThanOrEqualTo($now->subMinutes($every + self::STARVED_MINUTES));
                 $due[] = ['desk' => $desk, 'scope' => $scope, 'trigger' => $trigger, 'rank' => [match (true) {
                     $trigger === 'MANUAL' => 0,
-                    in_array($trigger, ['REPLY', 'HANDOVER'], true) || $overdue => 1,
+                    in_array($trigger, ['REPLY', 'HANDOVER'], true) || $overdue || ($desk === Desks::SALES && $state !== null && UrgentMatters::unseen($academyId, $state)) => 1,
                     default => 2,
                 }, $at]];
             }
@@ -739,6 +747,10 @@ final class DeskAgent
                 }
                 $left = array_filter($flags, fn (array $f): bool => ! ($f['done'] ?? false)) !== [];
                 DB::table('crm_chats')->where('id', $chatId)->update(['flags' => json_encode((object) $flags), 'flag_at' => $left ? $row->flag_at : null]);
+            }
+            // Something urgent it read about and did not tell is not urgent. What it could not deliver is.
+            if ($status === 'OK' && $brief instanceof SalesAgentBrief && $tools instanceof SalesAgentTools && ! $tools->undelivered()) {
+                UrgentMatters::judged($academyId, array_keys(array_filter($brief->flagged, fn (array $f): bool => array_key_exists(UrgentMatters::FLAG, $f['kinds']))), $now);
             }
         });
 

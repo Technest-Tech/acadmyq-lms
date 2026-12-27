@@ -160,6 +160,7 @@ final class SalesAgentBrief
 
         // At night nothing is said about a late follow-up, so one growing later is not news.
         $night = $state['hours']['all_day'] && ! InboxAlerts::daytime($local, $state['hours']);
+        $told = UrgentMatters::toldOf($academyId);
         $lines = [];
         $handleOf = [];
         foreach ($listed as $i => $row) {
@@ -185,6 +186,9 @@ final class SalesAgentBrief
                     .($l->alerted_at !== null ? ' (the group was alerted '.self::ago(CarbonImmutable::parse((string) $l->alerted_at), $now).' ago)' : '');
             } elseif ($l->last_in_at !== null) {
                 $parts[] = 'customer last wrote '.self::ago(CarbonImmutable::parse((string) $l->last_in_at), $now).' ago';
+            }
+            if (isset($told[(string) $l->id])) {
+                $parts[] = 'URGENT, the group was told '.self::ago(CarbonImmutable::parse((string) $told[(string) $l->id]), $now).' ago and it is not dealt with yet';
             }
             if ($f['moved']) {
                 $parts[] = 'NEW MESSAGES SINCE YOUR LAST LOOK';

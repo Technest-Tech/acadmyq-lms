@@ -99,6 +99,7 @@ final class DeskLog
                     'kind' => match (true) {
                         str_starts_with($key, 'daily-report:') => 'DAILY',
                         str_starts_with($key, 'inbox-report:'), str_starts_with($key, 'watch-report:') => 'DAILY_REPORT',
+                        str_starts_with($key, 'urgent-owner:') => 'URGENT',
                         str_starts_with($key, 'inbox-down:'), str_starts_with($key, 'sender-down:') => 'LINE_DOWN',
                         // Late follow-ups carry the day and hour they stand for; "send now" and the
                         // waits carry nothing, and only the waits speak of WhatsApp.

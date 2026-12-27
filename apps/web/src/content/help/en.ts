@@ -1011,6 +1011,14 @@ const en: HelpContent = {
         ],
         note: "At night the assistant writes on the group only what cannot wait for the morning, and keeps the leads right as it does by day.",
       },
+      urgent: {
+        title: "How do I hear of an urgent customer nobody answered?",
+        steps: [
+          "On the sales tab press [[Edit destinations]] and add your number as a person who gets a private message.",
+          "Choose [[Review notes]] for it, then save.",
+        ],
+        note: "The assistant tells the group within minutes and reminds it once after 10 minutes. If half an hour goes by and nobody acts, you get a message, in the daytime only.",
+      },
       undo: {
         title: "How do I undo a change the sales assistant made?",
         steps: [

@@ -60,13 +60,14 @@ const d = enMessages.whatsappDesks;
 const ok = { ok: true };
 
 async function open(tab?: string) {
-  render(
+  const page = render(
     <NextIntlClientProvider locale="en" messages={enMessages}>
       <WhatsAppHub />
     </NextIntlClientProvider>,
   );
   await screen.findByTestId("hub-tab-today");
   if (tab) await userEvent.click(screen.getByTestId(`hub-tab-${tab}`));
+  return page;
 }
 
 beforeEach(() => {
@@ -442,6 +443,35 @@ describe("A desk", () => {
     expect(log.queryByTestId("hub-agent-row-7")).not.toBeInTheDocument();
     await userEvent.click(log.getByTestId("hub-agent-log-all"));
     expect(log.getByTestId("hub-agent-row-7")).toBeInTheDocument();
+  });
+
+  it("says who hears of something urgent nobody acted on, and marks it in the log", async () => {
+    const said = (id: string, over: Partial<api.AgentAction>): api.AgentAction => ({
+      id, kind: "SAY", status: "DONE", text: `line ${id}`, reason: null, at: minutesAgo(5), proposal: null, result: null, due: null, leads: [], people: [], ...over,
+    });
+    const agent = { ...desk("SALES").agent!, enabled: true, mode: "LIVE" as const, log: [said("1", { urgent: "REMINDER" }), said("2", { urgent: "FIRST" }), said("3", {})] };
+    // The team's group may hear the review's notes: it is not somebody to be told in private.
+    const team = { ...desk("SALES").targets[0]!, notices: ["WATCH" as const] };
+    const show = (targets: api.DeskTarget[]) =>
+      vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES", { agent, targets }), desk("SUPERVISION"), desk("PAYMENTS")] }));
+    show([team, { ...team, id: "p-off", type: "person", label: "Omar", is_active: false }]);
+    const page = await open("SALES");
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(screen.getByTestId("hub-agent-urgent")).toHaveTextContent(d.agent.urgentNobody);
+    expect(screen.getByTestId("hub-agent-row-1")).toHaveTextContent(d.agent.urgent.REMINDER);
+    expect(screen.getByTestId("hub-agent-row-2")).toHaveTextContent(d.agent.urgent.FIRST);
+    expect(screen.getByTestId("hub-agent-row-3")).not.toHaveTextContent(d.agent.urgent.FIRST);
+
+    page.unmount();
+    show([team, { ...team, id: "p-1", type: "person", label: "Ahmed" }]);
+    await open("SALES");
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(screen.getByTestId("hub-agent-urgent")).toHaveTextContent("Ahmed gets a private message");
+
+    // The other two desks follow nothing of the kind.
+    await userEvent.click(screen.getByTestId("hub-tab-SUPERVISION"));
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(screen.queryByTestId("hub-agent-urgent")).not.toBeInTheDocument();
   });
 
   it("shows what the assistant changed on a lead, on what words, and takes it back", async () => {

@@ -176,6 +176,8 @@ export interface AgentAction {
   at: string | null;
   proposal: AgentProposal | null;
   result: "CONTACTED" | "NO_REPLY" | "LATER" | "INTERESTED" | null;
+  /** Something that could not wait: the first word on it, or the one reminder. */
+  urgent?: "FIRST" | "REMINDER" | null;
   /** `2026-11-05T17:00`, the academy's clock. */
   due: string | null;
   leads: { id: string; name: string | null }[];

@@ -35,7 +35,8 @@ use Throwable;
  *     still waiting.
  *
  * It also has Claude read each conversation once it goes quiet ({@see InboxReader}), and throws
- * away messages older than the desk keeps.
+ * away messages older than the desk keeps. Where the sales desk has its assistant, a customer who is
+ * still waiting is read within minutes, and what cannot wait is followed up ({@see UrgentMatters}).
  *
  * Every message here goes to the academy's own staff: a section's group, or — for an academy whose
  * desks are set up ({@see Desks}) — whichever group or person the desk chose, from the number that
@@ -45,7 +46,7 @@ use Throwable;
 final class InboxAlerts
 {
     /** A conversation is read once nobody has written in it for this long. */
-    private const QUIET_MINUTES = 10;
+    public const QUIET_MINUTES = 10;
 
     /** Conversations read for one academy in one sweep: each is a few seconds of Claude. */
     private const READS_PER_SWEEP = 4;
@@ -71,6 +72,7 @@ final class InboxAlerts
         private readonly DeskWatch $watch,
         private readonly DeskDaily $daily,
         private readonly HeardTriage $triage,
+        private readonly UrgentMatters $urgent,
     ) {}
 
     /**
@@ -114,6 +116,7 @@ final class InboxAlerts
                     $read += $state === 'read' ? 1 : 0;
                 }
                 $paid = $this->payments($academyId, $in, $now);
+                $urgent = $this->followUrgent($academyId, $in, $now);
                 $out = $in(function () use ($academyId, $now): array {
                     $settings = Inbox::settings($academyId);
                     if ($now->minute === 17) {
@@ -130,8 +133,8 @@ final class InboxAlerts
                         'report' => $this->report($academyId, $settings, $now) + $this->daily->run($academyId, $now),
                     ];
                 });
-                if ($read + $out['alerts'] + $out['report'] + $paid > 0) {
-                    $done[$academyId] = ['read' => $read, 'payments' => $paid] + $out;
+                if ($read + $out['alerts'] + $out['report'] + $paid + $urgent > 0) {
+                    $done[$academyId] = ['read' => $read, 'payments' => $paid] + $out + ($urgent > 0 ? ['urgent' => $urgent] : []);
                 }
             } catch (Throwable $e) {
                 // One academy's trouble never stops the others'.
@@ -198,8 +201,28 @@ final class InboxAlerts
     }
 
     /**
+     * What cannot wait, one minute further ({@see UrgentMatters}). Its trouble is its own too.
+     *
+     * @param  callable(callable): mixed  $in
+     */
+    private function followUrgent(string $academyId, callable $in, CarbonImmutable $now): int
+    {
+        try {
+            return $in(fn (): int => $this->urgent->follow($academyId, $now));
+        } catch (Throwable $e) {
+            Log::error('crm urgent follow-up failed', ['academy' => $academyId, 'err' => $e->getMessage()]);
+
+            return 0;
+        }
+    }
+
+    /**
      * The conversations to read now: a customer has written, nobody has for a while, and the last
      * reading is older than the last message.
+     *
+     * Where the sales assistant is on, two more are read before they go quiet: one whose customer
+     * has waited a couple of minutes for an answer, and one so busy that what was said in it ten
+     * minutes ago has not been read yet.
      *
      * @return ?list<string> null when the academy does not have the feature
      */
@@ -219,10 +242,16 @@ final class InboxAlerts
         return DB::table('crm_chats as c')->join('crm_inbox_lines as l', 'l.id', '=', 'c.line_id')
             ->where('c.academy_id', $academyId)->whereNull('l.deleted_at')->where('l.desk', Desks::SALES)
             ->whereNotNull('c.last_in_at')
-            ->where('c.last_at', '<=', Inbox::ts($now->subMinutes($quiet)))
+            ->where(fn ($q) => $q->where('c.last_at', '<=', Inbox::ts($now->subMinutes($quiet)))
+                ->when(UrgentMatters::on($academyId), fn ($w) => $w
+                    ->orWhere(fn ($x) => $x->where('c.waiting_since', '<=', Inbox::ts($now->subMinutes(UrgentMatters::WAIT_MINUTES)))
+                        // They write in bursts: read once they have finished.
+                        ->where('c.last_at', '<=', Inbox::ts($now->subMinute())))
+                    ->orWhereRaw("exists (select 1 from crm_chat_messages m where m.chat_id = c.id and m.sent_at <= ? and m.sent_at > coalesce(c.read_upto, '-infinity'))", [Inbox::ts($now->subMinutes($quiet))])))
             ->where(fn ($q) => $q->whereNull('c.read_upto')->orWhereColumn('c.read_upto', '<', 'c.last_at'))
             ->where(fn ($q) => $q->whereNull('c.known_as')->orWhereNotIn('c.known_as', ['STAFF', 'TEACHER']))
-            ->orderBy('c.last_at')->limit(self::READS_PER_SWEEP)
+            // Whoever is still waiting for an answer comes first.
+            ->orderByRaw('c.waiting_since nulls last')->orderBy('c.last_at')->limit(self::READS_PER_SWEEP)
             ->pluck('c.id')->map(fn ($id): string => (string) $id)->all();
     }
 
@@ -245,8 +274,12 @@ final class InboxAlerts
             ->where('c.waiting_since', '<=', Inbox::ts($now->subMinutes(min(array_column($watched, 'reply_minutes')))))
             ->limit(200)->get();
 
+        $followed = UrgentMatters::followed($academyId, $now);
         $byTarget = [];
         foreach ($waiting as $chat) {
+            if (array_key_exists((string) $chat->id, $followed) && $followed[(string) $chat->id] === null) {
+                continue; // the assistant is about to look at it
+            }
             $rule = $rules[Inbox::deskOf($chat)];
             if (! $rule['alerts']) {
                 continue;
@@ -264,6 +297,9 @@ final class InboxAlerts
             $chat->level = $level;
             $chat->minutes = $minutes;
             foreach ($this->hearers($academyId, $chat) as $target) {
+                if (($followed[(string) $chat->id] ?? null) === $target['jid']) {
+                    continue; // it was told already, and is reminded
+                }
                 $key = $target['desk'].'|'.$target['jid'];
                 $byTarget[$key] ??= $target + ['chats' => []];
                 $byTarget[$key]['chats'][] = $chat;

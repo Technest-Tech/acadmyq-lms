@@ -74,6 +74,7 @@ export function AgentLog({ agent, data }: { agent: DeskAgentState; data: Pick<Hu
                   <b>{title(a)}</b>
                   <span>
                     {a.at && <small className={cn(css.hint, css.n)}>{when(a.at)}</small>}
+                    {a.urgent && <Tag tone="gold">{d(`agent.urgent.${a.urgent}`)}</Tag>}
                     {a.status !== "DONE" && <Tag tone={TONE[a.status]}>{status(a)}</Tag>}
                   </span>
                 </div>

@@ -279,6 +279,8 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
   const [asking, setAsking] = useState(false);
   const set = <K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) => setDraft((x) => ({ ...x, [key]: value }));
   const groups = desk.targets.filter((x) => x.type === "group");
+  // Who hears privately of something urgent nobody acted on: whoever is in person and hears the review's notes.
+  const owners = desk.targets.filter((x) => x.type === "person" && x.is_active && x.notices.includes("WATCH"));
   const dirty = JSON.stringify(draft) !== JSON.stringify(agentDraft(saved));
   const numbersOk =
     Number.isInteger(draft.per_day) && draft.per_day >= 1 && draft.per_day <= 100 && Number.isInteger(draft.per_person_daily) && draft.per_person_daily >= 1 && draft.per_person_daily <= 30;
@@ -419,6 +421,12 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
           </div>
         )}
         <p className={css.hint}>{draft.mode === "DRY" ? d("agent.mode.dryHint") : words.liveHint}</p>
+        {desk.desk === "SALES" && (
+          <p className={css.hint} data-testid="hub-agent-urgent">
+            {d("agent.urgentHint")}{" "}
+            {owners.length > 0 ? d("agent.urgentOwner", { names: owners.map((x) => x.label ?? x.name).join("، ") }) : d("agent.urgentNobody")}
+          </p>
+        )}
       </div>
       {groups.length === 0 && <p className={css.note}>{words.addGroupFirst}</p>}
       <Field label={t("form.agentInstructions")} wide>

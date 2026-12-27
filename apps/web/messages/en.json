@@ -18162,7 +18162,7 @@
       },
       "WATCH": {
         "label": "Review notes",
-        "desc": "An important note as soon as it is written, and the day's notes at the report's hour. For the manager, not for the team."
+        "desc": "An important note as soon as it is written, the day's notes at the report's hour, and on the sales desk an urgent customer nobody acted on for half an hour. For the manager, not for the team."
       }
     },
     "trial": {
@@ -18289,6 +18289,13 @@
       "sectionGroup": "Group of {section}",
       "sameGroup": "The same team group",
       "sectionsHint": "Does a sales section have a team of its own? Choose its group: the assistant follows up that section's leads there and never mentions them on another group. A section without a group, and leads in no section yet, are followed up on the team group.",
+      "urgentHint": "What is urgent does not wait its turn: a customer who wants to subscribe or pay, cannot get into their lesson, or has a trial close with no link. The group is told within minutes, and reminded once after 10 minutes.",
+      "urgentOwner": "If nobody acts within half an hour, {names} gets a private message, in the daytime only.",
+      "urgentNobody": "After half an hour nobody is told yet: add your number under \"Edit destinations\" and choose \"Review notes\" for it.",
+      "urgent": {
+        "FIRST": "Urgent",
+        "REMINDER": "Urgent, reminder"
+      },
       "addGroupFirst": "Add the sales team's group to this desk's destinations first, then choose it here.",
       "every": "It looks every",
       "perDay": "Most messages a day",
@@ -18741,6 +18748,7 @@
         "WAITING": "Waiting for an answer",
         "WA_PAYMENTS": "Transfer from WhatsApp",
         "WATCH": "Important note",
+        "URGENT": "Urgent, nobody acted",
         "ASSISTANT": "The desk's assistant",
         "BILL_MONTHLY": "The month's bill",
         "SUBSTITUTE": "Substitute teacher message",

@@ -65,6 +65,8 @@ final class SalesAgentTools
     /** Set when a message could not be sent: its line stays in the log, and the model is told. */
     private bool $unsent = false;
 
+    private bool $undelivered = false;
+
     /** The same lead is not brought up again this soon after the automatic alert named it. */
     private const ALERT_GAP_MINUTES = 45;
 
@@ -79,6 +81,9 @@ final class SalesAgentTools
 
     /** @var array<string, true> leads there is real news of in this look: they may be spoken of whatever was said before */
     private array $news = [];
+
+    /** @var array<string, true> leads with something urgent the group was not told of yet: no limit holds it back */
+    private array $urgent = [];
 
     /**
      * @param  array{desk: string, scope: string, sections: list<string>, except: list<string>, mode: string, acts: bool, per_day: int, per_person_daily: int,
@@ -96,7 +101,16 @@ final class SalesAgentTools
     ) {
         foreach ($brief->flagged as $flag) {
             $this->news[$flag['lead']] = true;
+            if (array_key_exists(UrgentMatters::FLAG, $flag['kinds'])) {
+                $this->urgent[$flag['lead']] = true;
+            }
         }
+    }
+
+    /** Could something it wrote not be delivered? What it was about has then not been told. */
+    public function undelivered(): bool
+    {
+        return $this->undelivered;
     }
 
     /** @return list<array<string, mixed>> */
@@ -179,6 +193,9 @@ final class SalesAgentTools
             $tool('decline', 'Somebody on the group said no to one of your proposals.', [
                 'proposal' => ['type' => 'string'], 'message' => ['type' => 'string'],
             ], ['proposal', 'message']),
+            $tool('urgent_handled', 'Somebody on the group said, in a new message, that something URGENT you told them about is dealt with where you cannot see it: they called the customer, or sent the link in the lesson\'s own group. The reminder is then not sent. Not for "ok" or "I will": that is not done yet.', [
+                'lead' => $lead, 'message' => ['type' => 'string', 'description' => 'The handle (M1…) of that team message.'],
+            ], ['lead', 'message']),
             $tool('teachers', 'The academy\'s teachers, for a trial. Give a time to see who is free then.', [
                 'when' => $when, 'clock' => $clock, 'minutes' => $minutes,
             ], []),
@@ -209,6 +226,7 @@ final class SalesAgentTools
                 'propose' => $this->inContext(fn (): string => $this->propose($input)),
                 'act_for' => $this->actFor($input), // opens its own transaction, as the person
                 'decline' => $this->inContext(fn (): string => $this->decline($input)),
+                'urgent_handled' => $this->inContext(fn (): string => $this->urgentHandled($input)),
                 'teachers' => $this->inContext(fn (): string => $this->listTeachers($input)),
                 'hand_over' => $this->inContext(fn (): string => $this->handOver($input)),
                 'finish' => $this->finish($input),
@@ -377,7 +395,8 @@ final class SalesAgentTools
     /**
      * The limits on what reaches the group: the day's total, each person's share, and the same
      * lead brought up again and again. An answer to somebody's own message is held only by the
-     * day's hard ceiling.
+     * day's hard ceiling. Something urgent is held by none of them: it is told once, and what
+     * follows is the clock's ({@see UrgentMatters}).
      *
      * @param  list<string>  $leads
      * @param  list<string>  $people
@@ -390,16 +409,20 @@ final class SalesAgentTools
                 throw new Refused(array_search((string) $id, $this->brief->leads, true).' belongs to another section, which has a group of its own. Leave it out of this message.');
             }
         }
+        if ($leads !== [] && array_diff_key(array_flip($leads), $this->urgent) === []) {
+            return;
+        }
         $local = $this->now->setTimezone(Inbox::timezone($this->academyId));
         $counts = $this->state['mode'] === 'DRY' ? ['DRY'] : ['DONE', 'PENDING', 'APPROVED', 'DECLINED', 'EXPIRED'];
         $lately = DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES, $this->state['scope'])->whereIn('kind', ['SAY', 'PROPOSE'])
             ->whereIn('status', $counts)->where('created_at', '>=', Inbox::ts(DeskAgent::since($local, $this->state['hours'])))->get(['lead_ids', 'user_ids', 'payload', 'created_at']);
         // The day's totals are the calendar day's; what was said about one lead is remembered past midnight.
-        $today = $lately->filter(fn (object $a): bool => CarbonImmutable::parse((string) $a->created_at)->greaterThanOrEqualTo($local->startOfDay()));
+        $today = $lately->filter(fn (object $a): bool => CarbonImmutable::parse((string) $a->created_at)->greaterThanOrEqualTo($local->startOfDay())
+            && ! isset((json_decode((string) $a->payload, true) ?: [])['urgent']));
         $replies = $today->filter(fn (object $a): bool => (json_decode((string) $a->payload, true)['reply_to'] ?? null) !== null)->count();
         $own = $today->count() - $replies;
         if ($isReply ? $today->count() >= $this->state['per_day'] * 2 : $own >= $this->state['per_day']) {
-            throw new Refused("The day's limit of messages on the group is reached ({$this->state['per_day']}). Say nothing more today; you can still write notes and dates.");
+            throw new Refused("The day's limit of messages on the group is reached ({$this->state['per_day']}). Say nothing more today; you can still write notes and dates.".($this->urgent !== [] ? ' What is marked URGENT may still be told, in a message of its own.' : ''));
         }
         if ($isReply) {
             return;
@@ -438,6 +461,8 @@ final class SalesAgentTools
      */
     private function post(string $kind, string $text, array $leads, array $people, array $payload, string $why, string $status): string
     {
+        $urgent = array_values(array_intersect($leads, array_keys($this->urgent)));
+        $payload += $urgent !== [] ? ['urgent' => 'FIRST'] : [];
         $row = [
             'id' => (string) Str::uuid7(), 'academy_id' => $this->academyId, 'scope' => $this->state['scope'], 'run_id' => $this->runId, 'kind' => $kind,
             'lead_ids' => json_encode($leads), 'user_ids' => json_encode($people), 'payload' => json_encode($payload),
@@ -445,6 +470,7 @@ final class SalesAgentTools
         ];
         if ($this->state['mode'] === 'DRY') {
             DB::table('crm_agent_actions')->insert($row + ['status' => 'DRY']);
+            $this->toldUrgent($urgent);
 
             return 'ok (dry run: logged, not sent)';
         }
@@ -452,15 +478,23 @@ final class SalesAgentTools
         if (! ($sent['ok'] ?? false)) {
             // Not thrown: the line must stay in the log, and a throw would take it back.
             DB::table('crm_agent_actions')->insert($row + ['status' => 'FAILED']);
-            $this->unsent = true;
+            $this->unsent = $this->undelivered = true;
 
             return '';
         }
         DB::table('crm_agent_actions')->insert($row + ['status' => $status, 'wa_id' => $sent['message_id'] ?? null]);
         // Said once: the same news is not a reason to say it again.
         $this->news = array_diff_key($this->news, array_flip($leads));
+        $this->toldUrgent($urgent);
 
         return 'sent';
+    }
+
+    /** @param list<string> $leads */
+    private function toldUrgent(array $leads): void
+    {
+        UrgentMatters::told($this->academyId, $leads, $this->state['mode'] === 'DRY' ? null : $this->state['group_jid'], $this->now);
+        $this->urgent = array_diff_key($this->urgent, array_flip($leads));
     }
 
     /** @param array<string, mixed> $in */
@@ -800,6 +834,18 @@ final class SalesAgentTools
         }
 
         return $this->done();
+    }
+
+    /** @param array<string, mixed> $in */
+    private function urgentHandled(array $in): string
+    {
+        $leadId = $this->lead($in['lead'] ?? null);
+        $this->message($in['message'] ?? null);
+        if (! UrgentMatters::handled($this->academyId, $leadId, $this->now)) {
+            throw new Refused('Nothing urgent is open on that lead.');
+        }
+
+        return 'ok: no reminder will be sent';
     }
 
     /** @param array<string, mixed> $in */

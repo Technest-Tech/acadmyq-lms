@@ -56,6 +56,14 @@ final class ScriptedClaude implements Claude
         if (($tools[0]['name'] ?? '') === 'for_assistant') {
             return $this->sort((string) $messages[0]['content']);
         }
+        if (($tools[0]['name'] ?? '') === 'record_reading') {
+            $this->read[] = (string) $messages[0]['content'];
+
+            return new ClaudeReply('tool_use', [], '', [['id' => 'read', 'name' => 'record_reading', 'input' => (array_shift($this->readings) ?? []) + [
+                'summary' => 'محادثة', 'stage' => 'INQUIRY', 'awaiting_reply' => true, 'next_step' => '', 'next_date' => '', 'check' => 'NONE', 'check_note' => '',
+                'urgent' => 'NONE', 'urgent_note' => '', 'urgent_time' => '', 'lessons_note' => '',
+            ]]], 1800, 120);
+        }
         $last = end($messages)['content'];
         $this->calls[] = [
             'brief' => (string) $messages[0]['content'],
@@ -90,6 +98,12 @@ final class ScriptedClaude implements Claude
 
         return new ClaudeReply('tool_use', [['type' => 'text', 'text' => '']], '', $calls, 4000, 200);
     }
+
+    /** @var list<string> what the reading of a conversation was shown, one entry per call */
+    public array $read = [];
+
+    /** @var list<array<string, mixed>> what the next readings say; an ordinary conversation when there is none */
+    public array $readings = [];
 
     /** @var list<string> what the quick sorting was shown, one entry per call */
     public array $sorted = [];
@@ -310,7 +324,7 @@ function agentSweep(string $at = '2026-11-03 13:01:00'): array
 function agentRows(string $table, array $where = []): Collection
 {
     test()->enterAcademyAsSuperAdmin(test()->academy);
-    $rows = DB::table($table)->where('academy_id', test()->academy)->where($where)->orderBy($table === 'crm_agent_runs' ? 'started_at' : 'created_at')->orderBy('id')->get();
+    $rows = DB::table($table)->where('academy_id', test()->academy)->where($where)->orderBy(['crm_agent_runs' => 'started_at', 'crm_urgent_matters' => 'raised_at'][$table] ?? 'created_at')->orderBy('id')->get();
     test()->clearTenantContext();
     Sanctum::actingAs(test()->owner);
 
@@ -360,7 +374,7 @@ it('shows Claude the desk and the owner\'s instructions, and in a dry run sends 
     expect($this->claude->calls[1]['results'][0]['content'])->toContain('Amal')->toContain('+201112223334')
         ->toContain('CUSTOMER: كام السعر؟')->toContain('US: أهلا بيكي')->toContain('age (empty)');
     // It has no tool for what it must never do.
-    expect($this->claude->calls[0]['tools'])->toBe(['lead_details', 'find_leads', 'say', 'note', 'plan', 'result', 'details', 'close', 'book_trial', 'propose', 'act_for', 'decline', 'teachers', 'hand_over', 'finish']);
+    expect($this->claude->calls[0]['tools'])->toBe(['lead_details', 'find_leads', 'say', 'note', 'plan', 'result', 'details', 'close', 'book_trial', 'propose', 'act_for', 'decline', 'urgent_handled', 'teachers', 'hand_over', 'finish']);
 
     expect($this->sent)->toBe([]);
     expect(agentLeadRow($this->amal))->status->toBe('NEW')->follow_up_at->toBeNull();
@@ -1322,9 +1336,9 @@ it('looks at a flagged conversation for the group whose lead it is', function ()
     agentChat($camille, [['in', 'Quel est le prix ?', '2026-11-03 13:03:00'], ['out', 'أهلا', '2026-11-03 13:04:00']], [
         'flags' => json_encode(['LANGUAGE' => ['at' => '2026-11-03T13:05:00+00:00', 'note' => 'بتكتب بالفرنساوي', 'done' => false]]), 'flag_at' => '2026-11-03 13:05:00+00',
     ]);
-    expect(agentSweep('2026-11-03 13:10:00'))->toMatchArray(['agent' => 'FLAG', 'agent_scope' => 'fr']);
+    expect(agentSweep('2026-11-03 13:14:00'))->toMatchArray(['agent' => 'FLAG', 'agent_scope' => 'fr']);
     expect(end($this->claude->calls)['brief'])->toContain('CHECK THIS NOW: LANGUAGE')->toContain('Camille');
-    expect(agentSweep('2026-11-03 13:16:00')['agent'] ?? null)->toBeNull();
+    expect(agentSweep('2026-11-03 13:20:00')['agent'] ?? null)->toBeNull();
 });
 
 it('leaves a lead alone on this group from the moment it goes to the other one', function () {
@@ -1546,6 +1560,391 @@ it('hands nothing over in a dry run, and nothing to a desk whose assistant is of
 });
 
 // ── the switch ───────────────────────────────────────────────────────────────
+
+// ── what cannot wait ─────────────────────────────────────────────────────────
+
+/** The desk reads its conversations and tells its group who is waiting; the owner is there in person. */
+function urgentDesk(array $agent = [], array $reading = [], bool $owner = true): void
+{
+    test()->enterAcademyAsSuperAdmin(test()->academy);
+    app(ModuleBilling::class)->setDisabledFeatures(test()->academy, 'MANAGEMENT', [], ['crm_inbox']);
+    agentDb(function (): void {
+        $inbox = json_encode(['ai' => true, 'alerts' => true, 'report' => false]);
+        DB::table('crm_settings')->where('academy_id', test()->academy)->update(['inbox' => $inbox]);
+        // Only what a test asks for is looked at: no late leads of the setup's.
+        DB::table('crm_leads')->where('academy_id', test()->academy)->update(['next_action' => 'CONTACT', 'follow_up_at' => '2026-11-20']);
+    });
+    test()->putJson('/api/whatsapp-desks/reading', $reading + [
+        'reply_minutes' => 15, 'escalate_minutes' => 60, 'from' => '10:00', 'to' => '22:00', 'all_day' => false,
+        'alerts' => true, 'report' => false, 'report_time' => '22:00',
+    ])->assertOk();
+    test()->patchJson('/api/whatsapp-desks/targets/'.test()->group, ['label' => null, 'events' => [], 'notices' => ['WAITING']])->assertOk();
+    if ($owner) {
+        urgentOwner();
+    }
+    agentSet($agent + ['every_minutes' => 120]);
+    agentSweep('2026-11-03 13:00:00'); // the wide look is behind us
+    test()->sent = [];
+    test()->claude->calls = [];
+}
+
+function urgentOwner(): void
+{
+    test()->postJson('/api/whatsapp-desks/SALES/targets', ['type' => 'person', 'phone' => '+201000000009', 'label' => 'Ahmed', 'events' => [], 'notices' => ['WATCH']])->assertCreated();
+}
+
+/** One more message in a conversation, at its own minute (UTC). */
+function urgentSay(string $chatId, string $who, string $text, string $at): void
+{
+    agentDb(function () use ($chatId, $who, $text, $at): void {
+        DB::table('crm_chat_messages')->insert(['academy_id' => test()->academy, 'chat_id' => $chatId, 'wa_id' => (string) Str::uuid7(), 'from_me' => $who === 'out', 'body' => $text, 'sent_at' => $at.'+00']);
+        DB::table('crm_chats')->where('id', $chatId)->update(['last_at' => $at.'+00']);
+        Inbox::recount($chatId);
+    });
+}
+
+/** @return list<array{0: string, 1: string}> to whom, and the first line of it */
+function urgentSent(): array
+{
+    return array_map(fn (array $m): array => [$m['to'], strtok($m['text'], "\n")], test()->sent);
+}
+
+const URGENT_SUBSCRIBE = ['urgent' => 'SUBSCRIBE', 'urgent_note' => 'عايزة تشترك وبتسأل تدفع إزاي'];
+
+it('follows up a customer who wants to subscribe: told in two minutes, one reminder, then the owner in private', function () {
+    urgentDesk();
+    // Three times today already: an ordinary message about her would be refused.
+    agentDb(function (): void {
+        foreach (['08:10', '09:20', '10:30'] as $at) {
+            DB::table('crm_agent_actions')->insert(['id' => (string) Str::uuid7(), 'academy_id' => $this->academy, 'kind' => 'SAY', 'status' => 'DONE', 'text' => 'x',
+                'lead_ids' => json_encode([$this->amal]), 'user_ids' => '[]', 'payload' => '{}', 'created_at' => "2026-11-03 {$at}:00+00"]);
+        }
+    });
+    $chat = agentChat($this->amal, [['in', 'عايزة أشترك، أدفع إزاي؟', '2026-11-03 13:05:00']]);
+    $this->claude->readings[] = URGENT_SUBSCRIBE;
+    agentWill(['say', ['text' => 'أمل عايزة تشترك دلوقتي', 'leads' => ['@Amal'], 'people' => [], 'why' => 'مستعجل']], ['finish', ['summary' => 'بلّغت']]);
+
+    expect(agentSweep('2026-11-03 13:06:00'))->toBe([]);
+    expect($this->claude->read)->toBe([]);
+    expect(agentSweep('2026-11-03 13:07:00'))->toMatchArray(['read' => 1, 'agent' => 'FLAG']);
+    expect($this->claude->calls[0]['brief'])->toContain('URGENT', 'عايزة تشترك وبتسأل تدفع إزاي');
+    expect(urgentSent())->toBe([['200-2@g.us', 'أمل عايزة تشترك دلوقتي']]);
+
+    // The wait's own alert has nothing to add for the same customer on the same group.
+    foreach (['13:12', '13:16'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    expect($this->sent)->toHaveCount(1);
+    expect(agentSweep('2026-11-03 13:17:00'))->toMatchArray(['urgent' => 1]);
+    expect($this->sent[1])->to->toBe('200-2@g.us')->text->toContain('تذكير', 'Amal', 'من 12 دقيقة', 'اللي ماسك الرقم');
+    foreach (['13:18', '13:30', '13:36'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    expect($this->sent)->toHaveCount(2);
+    expect(agentSweep('2026-11-03 13:37:00'))->toMatchArray(['urgent' => 1]);
+    expect($this->sent[2])->to->toBe('201000000009@s.whatsapp.net')->text->toContain('محدش اتصرف', 'Amal', '15:07');
+    foreach (['13:38', '14:10', '14:40'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    expect($this->sent)->toHaveCount(3);
+    // One look by the model, whatever the clock did after it.
+    expect($this->claude->calls)->toHaveCount(1);
+    expect(agentRows('crm_urgent_matters')->sole()->closed_at)->toBeNull();
+
+    urgentSay($chat, 'out', 'أهلا بحضرتك، دي طريقة الدفع', '2026-11-03 14:45:00');
+    agentSweep('2026-11-03 14:46:00');
+    expect(agentRows('crm_urgent_matters')->sole())->closed_why->toBe('DONE')->told_jid->toBe('200-2@g.us');
+
+    // The page tells them apart from what the assistant says by itself, and the owner's word is in the log.
+    $said = collect($this->getJson('/api/whatsapp-desks')->assertOk()->json('desks.0.agent.log'))->pluck('urgent')->filter()->values()->all();
+    expect($said)->toBe(['REMINDER', 'FIRST']);
+    expect(agentRows('crm_reminder_log')->filter(fn (object $r): bool => str_starts_with($r->dedupe_key, 'urgent-owner:'))->sole()->status)->toBe('SENT');
+});
+
+it('is held back by no limit of the day, and takes nothing off it', function () {
+    urgentDesk(['per_day' => 5]);
+    $said = fn (string $at, array $payload = []) => DB::table('crm_agent_actions')->insert(['id' => (string) Str::uuid7(), 'academy_id' => $this->academy, 'kind' => 'SAY', 'status' => 'DONE',
+        'text' => 'x', 'lead_ids' => '[]', 'user_ids' => '[]', 'payload' => json_encode((object) $payload), 'created_at' => "2026-11-03 {$at}:00+00"]);
+    agentDb(function () use ($said): void {
+        array_map($said, ['08:10', '08:20', '08:30', '08:40', '08:50']);
+    });
+    $basma = agentLead('Basma', '+201112223335');
+    agentChat($this->amal, [['in', 'عايزة أشترك', '2026-11-03 13:05:00']]);
+    $this->claude->readings[] = URGENT_SUBSCRIBE;
+    agentWill(['find_leads', ['query' => 'Basma']]);
+    agentWill(
+        ['say', ['text' => 'أمل عايزة تشترك وبسمة متأخرة', 'leads' => ['@Amal', '@Basma'], 'people' => [], 'why' => 'x']],
+        ['say', ['text' => 'أمل عايزة تشترك', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']],
+    );
+    agentSweep('2026-11-03 13:07:00');
+    expect(array_column(agentResults(), 'isError'))->toBe([true, false]);
+    expect(agentResults()[0]['content'])->toContain('URGENT may still be told');
+    expect(urgentSent())->toBe([['200-2@g.us', 'أمل عايزة تشترك']]);
+
+    // A day of urgent matters alone leaves the day's ordinary messages as they were.
+    agentDb(function () use ($said): void {
+        DB::table('crm_agent_actions')->where('academy_id', $this->academy)->delete();
+        array_map(fn (string $at) => $said($at, ['urgent' => 'FIRST']), ['08:10', '08:20', '08:30', '08:40', '08:50']);
+    });
+    agentWill(['find_leads', ['query' => 'Basma']]);
+    agentWill(['say', ['text' => 'بسمة متأخرة', 'leads' => ['@Basma'], 'people' => [], 'why' => 'x']]);
+    agentSweep('2026-11-03 15:01:00');
+    expect(array_column(agentResults(), 'isError'))->toBe([false]);
+});
+
+it('says nothing when somebody has answered, before or after it was read', function () {
+    urgentDesk();
+    $chat = agentChat($this->amal, [['in', 'عايزة أشترك', '2026-11-03 13:05:00'], ['out', 'أهلا بحضرتك', '2026-11-03 13:06:00']]);
+    agentSweep('2026-11-03 13:08:00');
+    expect($this->claude->read)->toBe([]);
+
+    // Read as urgent while Claude's bigger model is down; the rep answers before it is back.
+    urgentSay($chat, 'in', 'طيب أدفع إزاي؟', '2026-11-03 13:10:00');
+    $this->claude->readings[] = URGENT_SUBSCRIBE;
+    $this->claude->turns[] = new AiUnavailable('overloaded');
+    expect(agentSweep('2026-11-03 13:12:00'))->toMatchArray(['read' => 1]);
+    urgentSay($chat, 'out', 'بعتلك الرابط', '2026-11-03 13:13:00');
+    foreach (['13:14', '13:18', '13:40'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    expect($this->sent)->toBe([]);
+    expect(agentRows('crm_urgent_matters')->sole())->closed_why->toBe('DONE')->told_at->toBeNull();
+
+    // Nobody had to be told of the first one: the next is a matter of its own, an hour on or not.
+    urgentSay($chat, 'in', 'الرابط مش بيفتح ومش عارفة أدفع', '2026-11-03 13:45:00');
+    $this->claude->readings[] = URGENT_SUBSCRIBE;
+    agentWill(['say', ['text' => 'أمل مش عارفة تدفع', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'بلّغت']]);
+    agentSweep('2026-11-03 13:47:00');
+    expect(urgentSent())->toBe([['200-2@g.us', 'أمل مش عارفة تدفع']]);
+});
+
+it('tells the group itself when the assistant could not look, and reminds it once', function () {
+    urgentDesk();
+    agentChat($this->amal, [['in', 'الرابط مش شغال والحصة بدأت', '2026-11-03 13:05:00']]);
+    $this->claude->readings[] = ['urgent' => 'CLASS', 'urgent_note' => 'مش عارفة تدخل الحصة، كلموها على 01055550001'];
+    $this->claude->turns = [new AiUnavailable('overloaded'), new AiUnavailable('overloaded')];
+    foreach (['13:07', '13:08', '13:12'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    expect($this->sent)->toBe([]);
+    agentSweep('2026-11-03 13:13:00');
+    expect(urgentSent())->toBe([['200-2@g.us', '*محتاج حد دلوقتي*']]);
+    expect($this->sent[0]['text'])->toContain('Amal', 'مش عارفة تدخل الحصة')->not->toContain('01055550001');
+    foreach (['13:14', '13:20', '13:22', '13:23', '13:35'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    expect(urgentSent())->toBe([['200-2@g.us', '*محتاج حد دلوقتي*'], ['200-2@g.us', '*تذكير: لسه محتاج حد*']]);
+});
+
+it('leaves what the assistant does not find urgent to the ordinary alert, and does not ask it twice', function () {
+    urgentDesk();
+    $chat = agentChat($this->amal, [['in', 'بكام الاشتراك؟', '2026-11-03 13:05:00']]);
+    $this->claude->readings = [URGENT_SUBSCRIBE, URGENT_SUBSCRIBE];
+    agentSweep('2026-11-03 13:07:00');
+    expect($this->claude->calls)->toHaveCount(1);
+    expect(agentRows('crm_urgent_matters')->sole()->closed_why)->toBe('NOT_URGENT');
+    // She writes again in the same wait: read again, judged already.
+    urgentSay($chat, 'in', 'حد موجود؟', '2026-11-03 13:09:00');
+    agentSweep('2026-11-03 13:11:00');
+    expect($this->claude->read)->toHaveCount(2);
+    expect($this->claude->calls)->toHaveCount(1);
+    expect($this->sent)->toBe([]);
+    expect(agentSweep('2026-11-03 13:20:00'))->toMatchArray(['alerts' => 1]);
+    expect($this->sent)->toHaveCount(1)->and($this->sent[0]['text'])->toContain('Amal')->not->toContain('محتاج حد دلوقتي');
+});
+
+it('writes it all down and tells nobody in a trial run, whose group still hears the ordinary alert', function () {
+    urgentDesk(['mode' => 'DRY']);
+    agentChat($this->amal, [['in', 'عايزة أشترك', '2026-11-03 13:05:00']]);
+    $this->claude->readings[] = URGENT_SUBSCRIBE;
+    agentWill(['say', ['text' => 'أمل عايزة تشترك', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'x']]);
+    foreach (['13:07', '13:17'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    expect(agentRows('crm_agent_actions', ['kind' => 'SAY'])->map(fn (object $a): array => [$a->status, json_decode($a->payload, true)['urgent'] ?? null])->all())
+        ->toBe([['DRY', 'FIRST'], ['DRY', 'REMINDER']]);
+    agentSweep('2026-11-03 13:21:00');
+    agentSweep('2026-11-03 13:38:00');
+    expect($this->sent)->toHaveCount(1)->and($this->sent[0])->to->toBe('200-2@g.us')->text->toContain('Amal')->not->toContain('تذكير');
+
+    // Live from now on: what only the trial run said has been told to nobody yet.
+    agentSet(['every_minutes' => 120]);
+    $this->sent = [];
+    agentSweep('2026-11-03 13:40:00');
+    agentSweep('2026-11-03 13:41:00');
+    expect(urgentSent())->toBe([['200-2@g.us', '*محتاج حد دلوقتي*']]);
+});
+
+it('at night tells whoever is on shift, and the owner in the morning if nobody acted', function () {
+    urgentDesk([], ['all_day' => true]);
+    // 02:00 in Cairo.
+    agentSweep('2026-11-03 23:59:00');
+    $this->sent = [];
+    agentChat($this->amal, [['in', 'عايزة أشترك', '2026-11-04 00:00:00']]);
+    $this->claude->readings[] = URGENT_SUBSCRIBE;
+    agentWill(['say', ['text' => 'أمل عايزة تشترك', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'x']]);
+    foreach (['00:02', '00:12', '00:32', '02:00'] as $at) {
+        agentSweep("2026-11-04 {$at}:00");
+    }
+    expect(array_column($this->sent, 'to'))->toBe(['200-2@g.us', '200-2@g.us']);
+    // Ten in the morning.
+    agentSweep('2026-11-04 08:00:00');
+    expect(collect($this->sent)->where('to', '201000000009@s.whatsapp.net'))->toHaveCount(1);
+});
+
+it('tells nobody but the group until the owner adds himself, and never a group in his place', function () {
+    urgentDesk(owner: false);
+    $this->patchJson("/api/whatsapp-desks/targets/{$this->group}", ['label' => null, 'events' => [], 'notices' => ['WAITING', 'WATCH']])->assertOk();
+    agentChat($this->amal, [['in', 'عايزة أشترك', '2026-11-03 13:05:00']]);
+    $this->claude->readings[] = URGENT_SUBSCRIBE;
+    agentWill(['say', ['text' => 'أمل عايزة تشترك', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'x']]);
+    foreach (['13:07', '13:17', '13:40'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    expect(array_column($this->sent, 'to'))->toBe(['200-2@g.us', '200-2@g.us']);
+    urgentOwner();
+    agentSweep('2026-11-03 13:41:00');
+    expect(array_column($this->sent, 'to'))->toBe(['200-2@g.us', '200-2@g.us', '201000000009@s.whatsapp.net']);
+});
+
+it('raises a booked trial that is close with no link in its conversation, until the link is sent', function () {
+    urgentDesk();
+    $chat = agentChat($this->amal, [['in', 'تمام على الساعة ٤', '2026-11-03 12:00:00'], ['out', 'اتحجزت', '2026-11-03 12:01:00']], ['read_upto' => '2026-11-03 12:01:00+00']);
+    $other = agentLead('Basma', '+201112223335', ['next_action' => 'CONTACT', 'follow_up_at' => '2026-11-20']);
+    agentChat($other, [['out', 'رابط الحصة https://meet.google.com/abc-defg-hij', '2026-11-03 12:02:00']]);
+    agentDb(function () use ($other): void {
+        foreach ([$this->amal, $other] as $i => $lead) {
+            DB::table('trials')->insert(['id' => (string) Str::uuid(), 'academy_id' => $this->academy, 'teacher_id' => $this->teacher, 'lead_id' => $lead, 'lead_whatsapp' => '+20100000000'.$i,
+                'timezone' => 'Africa/Cairo', 'scheduled_at_utc' => '2026-11-03 14:00:00+00', 'duration_minutes' => 30, 'status' => 'SCHEDULED', 'created_at' => '2026-11-03 12:01:00+00']);
+        }
+    });
+    agentSweep('2026-11-03 13:15:00');
+    expect(agentRows('crm_urgent_matters'))->toHaveCount(0);
+    agentWill(['say', ['text' => 'تجربة أمل الساعة ٤ ومفيش رابط', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'x']]);
+    expect(agentSweep('2026-11-03 13:20:00'))->toMatchArray(['agent' => 'FLAG']);
+    expect($this->claude->calls[0]['brief'])->toContain('الحصة التجريبية الساعة 16:00');
+    expect(urgentSent())->toBe([['200-2@g.us', 'تجربة أمل الساعة ٤ ومفيش رابط']]);
+    expect(agentRows('crm_urgent_matters')->sole())->kind->toBe('TRIAL')->chat_id->toBe($chat);
+
+    // Our own site's link is not the lesson's.
+    urgentSay($chat, 'out', 'https://example.test/pricing', '2026-11-03 13:22:00');
+    agentSweep('2026-11-03 13:30:00');
+    expect($this->sent)->toHaveCount(2);
+    urgentSay($chat, 'out', 'https://us05web.zoom.us/j/123', '2026-11-03 13:35:00');
+    foreach (['13:36', '13:50', '13:51'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    expect($this->sent)->toHaveCount(2);
+    expect(agentRows('crm_urgent_matters')->sole()->closed_why)->toBe('DONE');
+});
+
+it('chases the link of a trial agreed in the chat until its hour, and then only somebody left outside', function () {
+    urgentDesk();
+    $trial = fn (string $time): array => ['stage' => 'TRIAL_AGREED', 'urgent' => 'TRIAL', 'urgent_note' => 'التجربة قربت ومفيش رابط', 'urgent_time' => $time];
+    // 15:05 in Cairo. An hour nobody named, one that is not close, and one already gone are no such matter.
+    $chat = agentChat($this->amal, [['out', 'التجربة النهارده إن شاء الله', '2026-11-03 13:04:00'], ['in', 'تمام مستنية', '2026-11-03 13:05:00']]);
+    foreach (['13:07' => '', '13:10' => '17:30', '13:13' => '14:30'] as $at => $time) {
+        $this->claude->readings[] = $trial($time);
+        agentSweep("2026-11-03 {$at}:00");
+        urgentSay($chat, 'in', 'تمام', "2026-11-03 {$at}:40");
+    }
+    expect($this->claude->read)->toHaveCount(3);
+    expect(agentRows('crm_urgent_matters'))->toHaveCount(0);
+
+    urgentSay($chat, 'in', 'هستنى الرابط', '2026-11-03 13:20:00');
+    $this->claude->readings[] = $trial('16:00');
+    agentWill(['say', ['text' => 'أمل تجربتها الساعة ٤ ومفيش رابط', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'x']]);
+    agentSweep('2026-11-03 13:22:00');
+    agentSweep('2026-11-03 13:32:00');
+    expect($this->sent)->toHaveCount(2);
+    expect(CarbonImmutable::parse(agentRows('crm_urgent_matters')->sole()->due_at)->utc()->format('H:i'))->toBe('14:00');
+
+    // It began and she cannot get in: said at once, though the link was still being chased.
+    urgentSay($chat, 'in', 'الرابط مش بيفتح', '2026-11-03 13:50:00');
+    $this->claude->readings[] = ['urgent' => 'CLASS', 'urgent_note' => 'مش عارفة تدخل'];
+    agentWill(['say', ['text' => 'أمل مش عارفة تدخل', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'x']]);
+    agentSweep('2026-11-03 13:52:00');
+    expect(end($this->sent)['text'])->toBe('أمل مش عارفة تدخل');
+    expect(agentRows('crm_urgent_matters')->map(fn (object $m): array => [$m->kind, $m->closed_why])->all())->toBe([['TRIAL', 'LET_GO'], ['CLASS', null]]);
+});
+
+it('stops at the trial\'s hour, and tells the owner nothing about a link nobody needs any more', function () {
+    urgentDesk();
+    agentChat($this->amal, [['in', 'هستنى الرابط', '2026-11-03 13:40:00']]);
+    $this->claude->readings[] = ['urgent' => 'TRIAL', 'urgent_note' => 'ومفيش رابط', 'urgent_time' => '16:00'];
+    agentWill(['say', ['text' => 'أمل تجربتها الساعة ٤', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'x']]);
+    foreach (['13:42', '13:52', '14:00', '14:12', '14:13'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    // The group twice, and then only the ordinary alert of somebody waiting.
+    expect(collect($this->sent)->where('to', '201000000009@s.whatsapp.net'))->toHaveCount(0);
+    expect(agentRows('crm_urgent_matters')->sole()->closed_why)->toBe('LET_GO');
+});
+
+it('is told on the group that it was dealt with out of sight, and reminds nobody after that', function () {
+    urgentDesk();
+    agentChat($this->amal, [['in', 'عايزة أشترك', '2026-11-03 13:05:00']]);
+    $this->claude->readings[] = URGENT_SUBSCRIBE;
+    agentWill(['say', ['text' => 'أمل عايزة تشترك', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'x']]);
+    agentSweep('2026-11-03 13:07:00');
+    agentTeamSays('كلمتها تليفون وخلصنا', 'T-1', quoted: 'wamid.'.count($this->sent), at: '2026-11-03T13:10:00Z');
+    $basma = agentLead('Basma', '+201112223335', ['follow_up_at' => '2026-11-02']);
+    agentWill(['find_leads', ['query' => 'Basma']]);
+    agentWill(['urgent_handled', ['lead' => '@Basma', 'message' => 'M1']], ['urgent_handled', ['lead' => '@Amal', 'message' => 'M9']], ['urgent_handled', ['lead' => '@Amal', 'message' => 'M1']]);
+    expect(agentSweep('2026-11-03 13:11:00'))->toMatchArray(['agent' => 'REPLY']);
+    expect(end($this->claude->calls)['brief'] ?? '')->toContain('Amal');
+    expect(collect($this->claude->calls)->pluck('brief')->implode(' '))->toContain('URGENT, the group was told');
+    expect(array_column(agentResults(), 'isError'))->toBe([true, true, false]);
+    foreach (['13:17', '13:37', '13:40'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    expect(collect($this->sent)->filter(fn (array $m): bool => str_contains($m['text'], 'تذكير: لسه') || str_contains($m['text'], 'محدش اتصرف')))->toHaveCount(0);
+    expect(agentRows('crm_urgent_matters')->sole()->closed_why)->toBe('DONE');
+});
+
+it('tells each section\'s own group, and the group of the number for somebody who is no lead', function () {
+    ['fr' => $camille] = agentTwoGroups();
+    urgentDesk(['sections' => [['code' => 'fr', 'group_id' => $this->frGroup]]]);
+    agentSweep('2026-11-03 13:01:00'); // the French group's wide look
+    $this->claude->calls = [];
+    agentChat($camille, [['in', 'Je veux payer', '2026-11-03 13:05:00']]);
+    $this->claude->readings[] = URGENT_SUBSCRIBE;
+    agentWill(['say', ['text' => 'كامي عايزة تدفع', 'leads' => ['@Camille'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'x']]);
+    expect(agentSweep('2026-11-03 13:07:00'))->toMatchArray(['agent' => 'FLAG', 'agent_scope' => 'fr']);
+    expect(urgentSent())->toBe([['210-2@g.us', 'كامي عايزة تدفع']]);
+
+    // A family already with us, on a number of no section: no lead, so no look, and it is told at once.
+    $this->sent = [];
+    agentDb(function (): void {
+        $chat = (string) Str::uuid7();
+        DB::table('crm_chats')->insert(['id' => $chat, 'academy_id' => $this->academy, 'line_id' => DB::table('crm_inbox_lines')->where('academy_id', $this->academy)->value('id'),
+            'contact_key' => '+201099999999', 'contact_name' => 'Om Ali', 'first_at' => '2026-11-03 13:08:00+00', 'last_at' => '2026-11-03 13:08:00+00']);
+        DB::table('crm_chat_messages')->insert(['academy_id' => $this->academy, 'chat_id' => $chat, 'wa_id' => 'OA', 'from_me' => false, 'body' => 'ابني واقف بره الحصة', 'sent_at' => '2026-11-03 13:08:00+00']);
+        Inbox::recount($chat);
+    });
+    $this->claude->readings[] = ['stage' => 'NOT_A_LEAD', 'urgent' => 'CLASS', 'urgent_note' => 'ابنها مش عارف يدخل الحصة'];
+    agentSweep('2026-11-03 13:10:00');
+    expect(urgentSent())->toBe([['200-2@g.us', '*محتاج حد دلوقتي*']]);
+    expect($this->sent[0]['text'])->toContain('Om Ali', 'ابنها مش عارف يدخل الحصة');
+});
+
+it('keeps the ordinary flags for when a conversation is quiet, and reads nobody early without the assistant', function () {
+    urgentDesk();
+    agentChat($this->amal, [['in', 'سلام، قیمت چند است؟', '2026-11-03 13:03:00'], ['out', 'أهلا بحضرتك', '2026-11-03 13:04:00'], ['in', '؟', '2026-11-03 13:05:00']]);
+    $this->claude->readings[] = ['check' => 'LANGUAGE', 'check_note' => 'بيكتب بالفارسي واتردله بالعربي'];
+    expect(agentSweep('2026-11-03 13:07:00'))->toMatchArray(['read' => 1])->not->toHaveKey('agent');
+    expect(agentSweep('2026-11-03 13:14:00'))->toBe([]);
+    expect(agentSweep('2026-11-03 13:15:00'))->toMatchArray(['agent' => 'FLAG']);
+
+    agentSet(['enabled' => false]);
+    $basma = agentLead('Basma', '+201112223335', ['next_action' => 'CONTACT', 'follow_up_at' => '2026-11-20']);
+    agentChat($basma, [['in', 'عايزة أشترك', '2026-11-03 13:20:00']]);
+    $this->claude->readings[] = URGENT_SUBSCRIBE;
+    agentSweep('2026-11-03 13:24:00');
+    expect($this->claude->read)->toHaveCount(1);
+    expect(agentSweep('2026-11-03 13:30:00'))->toMatchArray(['read' => 1]);
+    expect(agentRows('crm_urgent_matters'))->toHaveCount(0);
+});
 
 it('will not go live without a linked number and a group, and says which is missing', function () {
     agentSet(['group_id' => null]);

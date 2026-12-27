@@ -23,8 +23,8 @@ use Illuminate\Support\Facades\Log;
  * The reading is advice on the conversation's card. It moves a lead's follow-up day only while the
  * lead is as the inbox itself last left it: a day a rep chose by hand is never overwritten.
  * It never changes a lead's stage, never marks anybody lost and never sends anything. What it thinks
- * is wrong with our own answers it only flags, for the sales assistant to look at ({@see flag}). What
- * is about lessons a family already takes it passes to the supervision's assistant ({@see Handovers}).
+ * is wrong with our own answers it only flags, for the sales assistant to look at ({@see flag}); what
+ * cannot wait it raises, to be followed up until somebody acts ({@see UrgentMatters}). What is about lessons a family already takes it passes to the supervision's assistant ({@see Handovers}).
  *
  * What goes to the model is the conversation's text and nothing else: no phone number, no name
  * from our records. Voice notes and pictures go as "[voice note]", "[picture]": they are not
@@ -147,8 +147,11 @@ final class InboxReader
             $this->advise($academyId, $chat, $reading, $now);
         }
         $this->flag($academyId, $chat, $reading, $now);
-        if ($reading['lessons_note'] !== null) {
-            Handovers::fromReading($academyId, $chat, ChatLookups::name($academyId, $chat), $reading['lessons_note'], $now);
+        $handed = $reading['lessons_note'] !== null
+            && Handovers::fromReading($academyId, $chat, ChatLookups::name($academyId, $chat), $reading['lessons_note'], $now);
+        // What supervision's assistant was just handed is told on supervision's group.
+        if ($reading['urgent'] !== null && ! $handed) {
+            UrgentMatters::raise($academyId, $chat, $reading['urgent'], $reading['urgent_note'], $now, $reading['urgent_at']);
         }
 
         return 'read';
@@ -180,8 +183,8 @@ final class InboxReader
 
         $row = DB::table('crm_chats')->where('id', $chat->id)->first(['flags', 'flag_at']);
         $flags = json_decode((string) $row->flags, true) ?: [];
-        // What was waiting to be looked at and is no longer so needs no look.
-        $flags = array_filter($flags, fn (array $f, string $kind): bool => ($f['done'] ?? false) || array_key_exists($kind, $found), ARRAY_FILTER_USE_BOTH);
+        // What was waiting to be looked at and is no longer so needs no look. An urgent matter ends by itself.
+        $flags = array_filter($flags, fn (array $f, string $kind): bool => ($f['done'] ?? false) || $kind === UrgentMatters::FLAG || array_key_exists($kind, $found), ARRAY_FILTER_USE_BOTH);
         foreach ($found as $kind => $note) {
             $last = isset($flags[$kind]['at']) ? CarbonImmutable::parse((string) $flags[$kind]['at']) : null;
             if ($last === null || $last->lessThanOrEqualTo($now->subHours(self::FLAG_HOURS))) {
@@ -246,7 +249,8 @@ final class InboxReader
 
     /**
      * @param  array<string, mixed>  $in
-     * @return ?array{summary: string, stage: string, awaiting_reply: bool, next_step: ?string, next_on: ?string, check: ?string, check_note: ?string, lessons_note: ?string}
+     * @return ?array{summary: string, stage: string, awaiting_reply: bool, next_step: ?string, next_on: ?string, check: ?string, check_note: ?string,
+     *     urgent: ?string, urgent_note: ?string, urgent_at: ?CarbonImmutable, lessons_note: ?string}
      */
     private static function clean(array $in, CarbonImmutable $today): ?array
     {
@@ -269,9 +273,24 @@ final class InboxReader
             'next_on' => $valid ? $on : null,
             'check' => in_array($in['check'] ?? null, self::CHECKS, true) ? (string) $in['check'] : null,
             'check_note' => mb_substr(trim((string) ($in['check_note'] ?? '')), 0, 300) ?: null,
+            'urgent' => in_array($in['urgent'] ?? null, UrgentMatters::KINDS, true) ? (string) $in['urgent'] : null,
+            'urgent_note' => mb_substr(trim((string) ($in['urgent_note'] ?? '')), 0, 300) ?: null,
+            'urgent_at' => self::hour((string) ($in['urgent_time'] ?? ''), $today),
             // Only from somebody who is not a new customer: a lead's questions are the sales desk's.
             'lessons_note' => $stage === 'NOT_A_LEAD' ? (mb_substr(trim((string) ($in['lessons_note'] ?? '')), 0, 300) ?: null) : null,
         ];
+    }
+
+    /** HH:MM on the academy's clock, the next time it comes. */
+    private static function hour(string $raw, CarbonImmutable $local): ?CarbonImmutable
+    {
+        if (preg_match('/^\s*([01]?\d|2[0-3]):([0-5]\d)\s*$/', $raw, $m) !== 1) {
+            return null;
+        }
+        $at = $local->setTime((int) $m[1], (int) $m[2]);
+
+        // Just after midnight, said just before it.
+        return $at->lessThan($local->subHours(12)) ? $at->addDay() : $at;
     }
 
     /** @return array<string, mixed> */
@@ -290,9 +309,12 @@ final class InboxReader
                     'next_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD of the next step, only when a day was named or clearly implied in the conversation. Empty otherwise.'],
                     'check' => ['type' => 'string', 'enum' => ['NONE', ...self::CHECKS], 'description' => 'Something wrong with the ACADEMY side\'s latest answers. NONE when there is not.'],
                     'check_note' => ['type' => 'string', 'description' => 'When check is not NONE: what is wrong, in a few words of simple Egyptian Arabic. Empty otherwise.'],
+                    'urgent' => ['type' => 'string', 'enum' => ['NONE', ...UrgentMatters::KINDS], 'description' => 'Something somebody has to deal with in the next few minutes. NONE when there is not.'],
+                    'urgent_note' => ['type' => 'string', 'description' => 'When urgent is not NONE: what they need now, in one short line of simple Egyptian Arabic. Empty otherwise.'],
+                    'urgent_time' => ['type' => 'string', 'description' => 'When urgent is TRIAL: the hour of that trial as HH:MM (24 hours) on the academy\'s clock. Empty otherwise.'],
                     'lessons_note' => ['type' => 'string', 'description' => 'When an existing family needs something about the lessons they already take: what, in one line of simple Egyptian Arabic. Empty otherwise.'],
                 ],
-                'required' => ['summary', 'stage', 'awaiting_reply', 'next_step', 'next_date', 'check', 'check_note', 'lessons_note'],
+                'required' => ['summary', 'stage', 'awaiting_reply', 'next_step', 'next_date', 'check', 'check_note', 'urgent', 'urgent_note', 'urgent_time', 'lessons_note'],
             ],
         ];
     }
@@ -332,6 +354,14 @@ final class InboxReader
         - NONE: neither. This is the usual answer; when in doubt, it is NONE.
 
         check_note: when check is not NONE, what is wrong in a few words, as you would tell the rep: "بيكتب بالفارسي واتبعتله الرد بالعربي", "سأل عن السعر واتبعتله رسالة الترحيب". Empty otherwise.
+
+        urgent: is there something here that somebody has to deal with in the next few minutes? For SUBSCRIBE and CLASS look only at what the customer wrote last and the academy has not answered yet.
+        - SUBSCRIBE: the customer says they want to register, start or pay, or asks for the payment link or how to send the money. Asking about prices, times, teachers or how the lessons work is not this, and neither is wanting a trial lesson.
+        - CLASS: they cannot get into a lesson that is on now or about to start: the link does not work, they were sent no link and are waiting for it, nobody is there, the teacher has not come.
+        - TRIAL: a trial lesson was agreed for an hour that is less than one hour from now, and the conversation shows no link for it. Work the hour out from the time at the top, which is the academy's clock; the customer may have named it on their own. When you cannot tell which clock it is on, it is not this. Give the hour in urgent_time.
+        - NONE: none of these. This is the usual answer.
+
+        urgent_note: when urgent is not NONE, what they need now, in one short line of simple Egyptian Arabic, as you would call it out to a colleague: "عايزة تبدأ من بكرة وبتسأل تحوّل المبلغ إزاي", "مستني رابط الحصة ومحدش بعته". No phone numbers and no links. Empty otherwise.
 
         lessons_note: this number is for new customers, but a family whose child already takes lessons sometimes writes to it. When the stage is NOT_A_LEAD and their latest messages are about those lessons and still need somebody (a complaint, a teacher who did not come or came late, a lesson to move or cancel, a wish to change the teacher), say what they need in one line of simple Egyptian Arabic: "بتشتكي إن المعلمة اتأخرت حصتين ورا بعض وعايزة حد يكلمها". No amounts of money and no phone numbers. Empty for anything else: a new customer, a payment, a thank-you, or something already settled in the conversation.
         TXT;
