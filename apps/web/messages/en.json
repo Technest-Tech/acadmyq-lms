@@ -18674,6 +18674,7 @@
       "firstAlert": "First alert after",
       "secondAlert": "Second alert after",
       "lateHint": "No alert goes out outside working hours. Set them under \"Numbers and settings\".",
+      "lateHintAllDay": "The alert goes out at any hour, day and night. Working hours are set under \"Numbers and settings\".",
       "time": "Time {n}",
       "oneTime": "Choose at least one time.",
       "followupsHint": "A list of the leads whose follow-up is overdue, each with the person responsible.",
@@ -18792,9 +18793,13 @@
     },
     "hours": {
       "title": "Working hours",
-      "sub": "No late-reply alert goes out outside them",
+      "sub": "Outside them no late-reply alert goes out and the assistant rests",
+      "allDay": "All day, 24 hours",
+      "allDaySub": "Alerts, the assistant and the review work at any hour. Routine reminders and the summary go out only between these two times.",
       "from": "From",
-      "to": "To"
+      "to": "To",
+      "dayFrom": "Routine reminders from",
+      "dayTo": "Routine reminders to"
     },
     "claude": {
       "title": "Claude's use this month",

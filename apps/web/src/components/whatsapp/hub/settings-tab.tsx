@@ -141,7 +141,7 @@ export function SettingsTab({ data, onEditNumber }: { data: HubData; onEditNumbe
       </section>
 
       <DailyCard key={JSON.stringify(hub.daily)} data={data} />
-      <HoursCard key={`${home.reading.from}-${home.reading.to}`} data={data} />
+      <HoursCard key={`${home.reading.from}-${home.reading.to}-${home.reading.all_day}`} data={data} />
 
       <section className={css.card} aria-label={t("claude.title")}>
         <div className={css.head}>
@@ -283,7 +283,11 @@ function DailyCard({ data }: { data: HubData }) {
   );
 }
 
-/** Working hours: no "late reply" alert goes out outside them. One set for the three desks. */
+/**
+ * Working hours, one set for the three desks: outside them no "late reply" alert goes out and no
+ * assistant looks. Round the clock, both work at any hour and the two times are the daytime that
+ * routine reminders keep to.
+ */
 function HoursCard({ data }: { data: HubData }) {
   const t = useTranslations("whatsappHub");
   const d = useTranslations("whatsappDesks");
@@ -291,13 +295,14 @@ function HoursCard({ data }: { data: HubData }) {
   const saved = data.home.reading;
   const [from, setFrom] = useState(saved.from);
   const [to, setTo] = useState(saved.to);
+  const [allDay, setAllDay] = useState(saved.all_day ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
   const save = () => {
     setBusy(true);
     setError("");
-    void saveReadingSettings({ ...saved, from, to })
+    void saveReadingSettings({ ...saved, from, to, all_day: allDay })
       .then(async () => {
         await data.refresh();
         data.say(d("reading.saved"));
@@ -310,18 +315,24 @@ function HoursCard({ data }: { data: HubData }) {
     <section className={cn(css.card, css.jobs, css.gap)} aria-label={t("hours.title")} data-testid="hub-hours">
       <div className={css.head}>
         <h2>{t("hours.title")}</h2>
-        <p>{t("hours.sub")}</p>
+        <p>{t(allDay ? "hours.allDaySub" : "hours.sub")}</p>
       </div>
       <div className={css.form}>
-        <Field label={t("hours.from")}>{(id) => <input id={id} type="time" dir="ltr" className={css.inp} value={from} onChange={(e) => setFrom(e.target.value)} data-testid="hub-hours-from" />}</Field>
-        <Field label={t("hours.to")}>{(id) => <input id={id} type="time" dir="ltr" className={css.inp} value={to} onChange={(e) => setTo(e.target.value)} />}</Field>
+        <div className={cn(css.ticks, css.wide)}>
+          <label>
+            <input type="checkbox" className={css.box} checked={allDay} onChange={(e) => setAllDay(e.target.checked)} data-testid="hub-hours-all-day" />
+            {t("hours.allDay")}
+          </label>
+        </div>
+        <Field label={t(allDay ? "hours.dayFrom" : "hours.from")}>{(id) => <input id={id} type="time" dir="ltr" className={css.inp} value={from} onChange={(e) => setFrom(e.target.value)} data-testid="hub-hours-from" />}</Field>
+        <Field label={t(allDay ? "hours.dayTo" : "hours.to")}>{(id) => <input id={id} type="time" dir="ltr" className={css.inp} value={to} onChange={(e) => setTo(e.target.value)} />}</Field>
         {error && (
           <p className={css.err} role="alert">
             {error}
           </p>
         )}
         <div className={css.formEnd}>
-          <button type="button" className={cn(css.btn, css.main)} disabled={busy || (from === saved.from && to === saved.to) || from === "" || to === ""} onClick={save} data-testid="hub-hours-save">
+          <button type="button" className={cn(css.btn, css.main)} disabled={busy || (from === saved.from && to === saved.to && allDay === (saved.all_day ?? false)) || from === "" || to === ""} onClick={save} data-testid="hub-hours-save">
             {busy && <Loader2 className="size-4 animate-spin" aria-hidden />}
             {d("save")}
           </button>

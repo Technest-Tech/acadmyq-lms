@@ -121,7 +121,7 @@ export function DeskTab({ desk, data }: { desk: DeskState; data: HubData }) {
     "late",
     "team",
     (s) => t("job.late.summary", { reply: s.reply_minutes ?? 0, escalate: s.escalate_minutes ?? 0, who: hears(s) }),
-    (s) => <LateForm key={JSON.stringify(s)} state={s} save={saveJob("late")} />,
+    (s) => <LateForm key={JSON.stringify(s)} state={s} allDay={data.home.reading.all_day ?? false} save={saveJob("late")} />,
   );
   hubJob(
     "followups",

@@ -589,6 +589,19 @@ describe("Numbers and settings", () => {
     await waitFor(() => expect(api.saveReadingSettings).toHaveBeenCalledWith({ ...home().reading, from: "09:00" }));
   });
 
+  it("keeps the desks working all day, with the two times as the daytime of routine reminders", async () => {
+    vi.mocked(api.saveReadingSettings).mockImplementation(async (reading) => ({ reading }));
+    await open("settings");
+    const card = screen.getByTestId("hub-hours");
+    expect(within(card).getByLabelText("From")).toHaveValue("10:00");
+    expect(screen.getByTestId("hub-hours-save")).toBeDisabled();
+    await userEvent.click(within(card).getByRole("checkbox", { name: "All day, 24 hours" }));
+    expect(within(card).getByLabelText("Routine reminders from")).toHaveValue("10:00");
+    expect(card).toHaveTextContent("work at any hour");
+    await userEvent.click(screen.getByTestId("hub-hours-save"));
+    await waitFor(() => expect(api.saveReadingSettings).toHaveBeenCalledWith({ ...home().reading, all_day: true }));
+  });
+
   it("says what Claude has used of the month", async () => {
     await open("settings");
     expect(screen.getByTestId("hub-claude-spent")).toHaveTextContent("$18 of $50");

@@ -182,7 +182,7 @@ export const home = (over: Partial<DesksHome> = {}): DesksHome => ({
   ],
   claims: [claim()],
   staff: [{ id: "u1", name: "Noor", phone: "+201000000009" }],
-  reading: { reply_minutes: 15, escalate_minutes: 45, from: "10:00", to: "22:00", alerts: true, report: true, report_time: "22:00" },
+  reading: { reply_minutes: 15, escalate_minutes: 45, from: "10:00", to: "22:00", all_day: false, alerts: true, report: true, report_time: "22:00" },
   lead_choices: [0, 15, 30, 60],
   limits: { send: 4, read: 9 },
   timings: { not_marked_after_minutes: [1, 240], report_overdue_hours: [1, 72], payment_reminder_days: [1, 30] },

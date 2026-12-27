@@ -329,6 +329,8 @@ export interface ReadingSettings {
   escalate_minutes: number;
   from: string;
   to: string;
+  /** The desks never close; `from`–`to` is then the daytime that routine reminders keep to. */
+  all_day?: boolean;
   alerts: boolean;
   report: boolean;
   report_time: string;

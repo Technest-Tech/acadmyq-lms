@@ -381,7 +381,7 @@ export const HELP_TOPICS: readonly HelpTopicDef[] = [
     routes: ["/whatsapp"],
     allOf: ["settings.manage"],
     capability: "whatsapp.desks",
-    tasks: [{ id: "today" }, { id: "number" }, { id: "groups" }, { id: "jobs" }, { id: "assistant" }, { id: "undo" }, { id: "report" }],
+    tasks: [{ id: "today" }, { id: "number" }, { id: "groups" }, { id: "jobs" }, { id: "assistant" }, { id: "hours" }, { id: "undo" }, { id: "report" }],
   },
   {
     id: "whatsapp",

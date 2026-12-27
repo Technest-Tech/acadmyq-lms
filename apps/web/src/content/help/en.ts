@@ -1002,6 +1002,15 @@ const en: HelpContent = {
         ],
         note: "Live, it writes on the team's group only and never messages a customer. The supervision and payments assistants need a sending number of the desk's own.",
       },
+      hours: {
+        title: "How do I keep the assistant working round the clock?",
+        steps: [
+          "On the numbers tab, under [[Working hours]], tick [[All day, 24 hours]].",
+          "Set the daytime below it: routine reminders and the summary go out only then.",
+          "Press [[Save]].",
+        ],
+        note: "At night the assistant writes on the group only what cannot wait for the morning, and keeps the leads right as it does by day.",
+      },
       undo: {
         title: "How do I undo a change the sales assistant made?",
         steps: [

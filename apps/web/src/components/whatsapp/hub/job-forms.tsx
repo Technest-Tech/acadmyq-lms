@@ -99,7 +99,7 @@ function useSpan(): (minutes: number) => string {
   return (minutes) => (minutes >= 60 && minutes % 60 === 0 ? t("span.hours", { n: minutes / 60 }) : t("span.minutes", { n: minutes }));
 }
 
-export function LateForm({ state, save }: { state: JobState; save: Save }) {
+export function LateForm({ state, allDay, save }: { state: JobState; allDay: boolean; save: Save }) {
   const t = useTranslations("whatsappHub");
   const d = useTranslations("whatsappDesks");
   const span = useSpan();
@@ -134,7 +134,7 @@ export function LateForm({ state, save }: { state: JobState; save: Save }) {
           </select>
         )}
       </Field>
-      <p className={cn(css.hint, css.wide)}>{t("form.lateHint")}</p>
+      <p className={cn(css.hint, css.wide)}>{t(allDay ? "form.lateHintAllDay" : "form.lateHint")}</p>
     </JobForm>
   );
 }
