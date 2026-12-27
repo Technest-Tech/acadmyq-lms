@@ -351,9 +351,25 @@ final class Inbox
         if ($changes !== []) {
             DB::table('crm_chats')->where('id', $chat->id)->update($changes);
             $chat = DB::table('crm_chats')->where('id', $chat->id)->first();
+            if (isset($changes['contact_phone']) && $chat->lead_id !== null) {
+                self::givePhone($academyId, (string) $chat->lead_id, (string) $phone);
+            }
         }
 
         return $chat;
+    }
+
+    /**
+     * WhatsApp hides some people's numbers behind an id of its own, so a lead can be opened without
+     * one ({@see leadWithoutNumber}). The day the number shows, the lead gets it, unless another
+     * lead has it already.
+     */
+    private static function givePhone(string $academyId, string $leadId, string $phone): void
+    {
+        DB::select('select pg_advisory_xact_lock(hashtextextended(?, 0))', [$academyId.':crm:'.$phone]);
+        if (DB::table('crm_leads')->where('academy_id', $academyId)->whereNull('deleted_at')->where('whatsapp_phone', $phone)->doesntExist()) {
+            DB::table('crm_leads')->where('id', $leadId)->whereNull('deleted_at')->whereNull('whatsapp_phone')->update(['whatsapp_phone' => $phone, 'updated_at' => now()]);
+        }
     }
 
     /**
@@ -416,6 +432,30 @@ final class Inbox
         return null;
     }
 
+    /**
+     * Open a lead for a customer whose number WhatsApp hides. Nobody can be recognised without a
+     * number, so it is not done when they first write but once the conversation has been read and is
+     * a sale ({@see InboxReader}): a colleague or a parent never becomes a lead by this door.
+     */
+    public function leadWithoutNumber(string $academyId, object $chat, CarbonImmutable $now): ?string
+    {
+        if ($chat->lead_id !== null || $chat->known_as !== null || $chat->contact_phone !== null || $chat->last_in_at === null
+            || ! self::settings($academyId)['auto_lead']) {
+            return null;
+        }
+        $line = DB::table('crm_inbox_lines')->where('id', $chat->line_id)->whereNull('deleted_at')->first();
+        if ($line === null || self::deskOf($line) !== Desks::SALES) {
+            return null;
+        }
+        $leadId = $this->openLead($academyId, $line, $chat, $now);
+        if ($chat->last_out_at !== null) {
+            DB::table('crm_leads')->where('id', $leadId)->update(['status' => 'CONTACTED']);
+        }
+        DB::table('crm_chats')->where('id', $chat->id)->update(['lead_id' => $leadId, 'lead_version' => 0]);
+
+        return $leadId;
+    }
+
     private function openLead(string $academyId, object $line, object $chat, CarbonImmutable $now): string
     {
         $department = $line->department !== null && in_array($line->department, array_column(LeadWork::departments($academyId), 'code'), true)
@@ -426,7 +466,7 @@ final class Inbox
         DB::table('crm_leads')->insert([
             'id' => $leadId,
             'academy_id' => $academyId,
-            'full_name' => $chat->contact_name ?? $chat->contact_phone,
+            'full_name' => $chat->contact_name ?? $chat->contact_phone ?? 'عميل واتساب',
             'whatsapp_phone' => $chat->contact_phone,
             'source' => 'WHATSAPP',
             'department' => $department,

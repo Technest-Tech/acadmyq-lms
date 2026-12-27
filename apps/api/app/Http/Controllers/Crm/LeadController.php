@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Crm;
 
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Scheduling\Concerns\InteractsWithScheduling;
+use App\Services\Crm\AgentChange;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\LeadCommissions;
 use App\Support\Audit;
@@ -506,6 +507,28 @@ final class LeadController extends Controller
         Audit::log('crm_lead.update', 'crm_lead', $id, $academyId, $this->ctx()->userId, $this->ctx()->role, after: $after, before: $before);
 
         return response()->json(['ok' => true, 'changed' => array_keys($after)]);
+    }
+
+    /**
+     * POST /api/crm/leads/{id}/agent/{action}/undo — take back a change the WhatsApp assistant made
+     * to this lead, from the lead's own history.
+     */
+    public function undoAgent(string $id, string $action): JsonResponse
+    {
+        Gate::authorize('crm.manage');
+
+        $academyId = $this->currentAcademyId();
+        $lead = DB::table('crm_leads')->where('id', $id)->whereNull('deleted_at')->lockForUpdate()->first();
+        if ($lead === null || ! LeadWork::sees($this->sections(), $lead->department)) {
+            abort(404, 'Lead not found.');
+        }
+        $this->checkEditor($lead);
+        $row = DB::table('crm_agent_actions')->where('id', $action)->where('academy_id', $academyId)
+            ->whereRaw('lead_ids @> ?::jsonb', [json_encode([$id])])->lockForUpdate()->first();
+        abort_if($row === null || ! AgentChange::undoable($row), 404, 'CRM_NOTHING_TO_UNDO');
+        abort_unless(DB::transaction(fn (): bool => AgentChange::undo($academyId, $row, $this->ctx()->userId, $this->ctx()->role)), 409, 'CRM_CHANGED_SINCE');
+
+        return response()->json(['ok' => true]);
     }
 
     /** POST /api/crm/leads/{id}/notes — append a note to the timeline (allowed even after convert). */

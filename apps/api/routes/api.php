@@ -1160,6 +1160,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::post('/whatsapp-desks/agent/run', [WhatsAppDeskController::class, 'runAgent'])->middleware('throttle:6,1');
         Route::post('/whatsapp-desks/{desk}/agent/run', [WhatsAppDeskController::class, 'runAgent'])->whereIn('desk', ['SALES', 'SUPERVISION', 'PAYMENTS'])->middleware('throttle:6,1');
         Route::post('/whatsapp-desks/agent/proposals/{id}/decide', [WhatsAppDeskController::class, 'decideProposal'])->whereUuid('id');
+        Route::post('/whatsapp-desks/agent/actions/{id}/undo', [WhatsAppDeskController::class, 'undoAction'])->whereUuid('id');
         Route::get('/whatsapp-desks/watch', [WhatsAppDeskController::class, 'watch']);
         Route::post('/whatsapp-desks/findings/{id}/decide', [WhatsAppDeskController::class, 'decideFinding'])->whereUuid('id');
         Route::post('/whatsapp-desks/{desk}/watch/run', [WhatsAppDeskController::class, 'runWatch'])->whereIn('desk', ['SALES', 'SUPERVISION', 'PAYMENTS'])->middleware('throttle:6,1');
@@ -1496,6 +1497,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::patch('/crm/leads/{id}', [LeadController::class, 'update']);
         Route::post('/crm/leads/{id}/notes', [LeadController::class, 'addNote']);
         Route::post('/crm/leads/{id}/trial', [LeadController::class, 'bookTrial']);
+        Route::post('/crm/leads/{id}/agent/{action}/undo', [LeadController::class, 'undoAgent'])->whereUuid('id')->whereUuid('action');
         Route::post('/crm/leads/{id}/convert', [LeadController::class, 'convert']);
         Route::delete('/crm/leads/{id}', [LeadController::class, 'destroy']);
 

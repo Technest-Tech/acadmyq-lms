@@ -20,6 +20,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -266,6 +267,9 @@ final class InboxAlerts
             return 0;
         }
 
+        $said = self::lastWords(array_values(array_unique(array_merge(...array_map(
+            fn (array $t): array => array_map(fn (object $c): string => (string) $c->id, $t['chats']), array_values($byTarget),
+        )))));
         $sent = 0;
         $told = [];
         foreach ($byTarget as $target) {
@@ -285,6 +289,9 @@ final class InboxAlerts
                 $lines[] = '*'.$heading.' ('.$part->count().')*';
                 foreach ($part->take(self::LISTED) as $chat) {
                     $lines[] = '• '.self::who($chat).' · من '.LeadReminders::since(max(1, (int) $chat->minutes)).' · '.$chat->line_name;
+                    if (isset($said[(string) $chat->id])) {
+                        $lines[] = '   «'.$said[(string) $chat->id].'»';
+                    }
                 }
                 if ($part->count() > self::LISTED) {
                     $lines[] = '+ '.($part->count() - self::LISTED).' كمان';
@@ -601,6 +608,27 @@ final class InboxAlerts
         $general = LeadReminders::settings($academyId)['group_jid'];
 
         return $general !== null ? ['jid' => $general, 'label' => null] : null;
+    }
+
+    /**
+     * The last thing each of these customers wrote, on one line: whoever holds the phone knows what
+     * is asked without opening the chat.
+     *
+     * @param  list<string>  $chatIds
+     * @return array<string, string> chat id → their words
+     */
+    private static function lastWords(array $chatIds): array
+    {
+        $kinds = ['audio' => 'رسالة صوتية', 'image' => 'صورة', 'video' => 'فيديو', 'document' => 'ملف', 'sticker' => 'ملصق', 'location' => 'موقع', 'contact' => 'جهة اتصال'];
+
+        return DB::table('crm_chat_messages')->whereIn('chat_id', $chatIds)->where('from_me', false)
+            ->selectRaw('distinct on (chat_id) chat_id, kind, body')->orderBy('chat_id')->orderByDesc('sent_at')->orderByDesc('id')->get()
+            ->mapWithKeys(function (object $m) use ($kinds): array {
+                $body = trim((string) preg_replace('/\s+/u', ' ', (string) $m->body));
+                $words = $body !== '' ? Str::limit($body, 140, '…') : ($kinds[$m->kind] ?? null);
+
+                return $words !== null ? [(string) $m->chat_id => $words] : [];
+            })->all();
     }
 
     private static function who(object $chat): string

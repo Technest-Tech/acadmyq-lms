@@ -20,7 +20,8 @@ use Illuminate\Support\Facades\Log;
  *
  * The reading is advice on the conversation's card. It moves a lead's follow-up day only while the
  * lead is as the inbox itself last left it: a day a rep chose by hand is never overwritten.
- * It never changes a lead's stage, never marks anybody lost and never sends anything.
+ * It never changes a lead's stage, never marks anybody lost and never sends anything. What it thinks
+ * is wrong with our own answers it only flags, for the sales assistant to look at ({@see flag}).
  *
  * What goes to the model is the conversation's text and nothing else: no phone number, no name
  * from our records. Voice notes and pictures go as "[voice note]", "[picture]": they are not
@@ -38,7 +39,16 @@ final class InboxReader
 
     private const TOOL = 'record_reading';
 
-    public function __construct(private readonly Claude $claude, private readonly AiBudget $budget) {}
+    /** What may be wrong with OUR side of a conversation, worth telling the desk at once ({@see flag}). */
+    public const CHECKS = ['LANGUAGE', 'UNANSWERED'];
+
+    /** A trial agreed in the chat with none in the system. Read off the records, not asked of the model. */
+    public const NO_BOOKING = 'NO_BOOKING';
+
+    /** The same thing in the same conversation is not raised again sooner than this. */
+    private const FLAG_HOURS = 24;
+
+    public function __construct(private readonly Claude $claude, private readonly AiBudget $budget, private readonly Inbox $inbox) {}
 
     /**
      * Read the conversation as it stands. Runs inside the academy's context.
@@ -83,19 +93,25 @@ final class InboxReader
         $prompt = "[Today: {$local->format('l Y-m-d')}, {$local->format('H:i')} on the academy's clock]\n\nThe conversation, oldest first:\n".$lines;
 
         $model = AiBudget::cheapestModel();
-        try {
-            $reply = $this->claude->message($model, self::instructions(), [['role' => 'user', 'content' => $prompt]], [self::tool()], 1200, 'low');
-        } catch (AiUnavailable $e) {
-            Log::warning('crm inbox: Claude unavailable', ['academy' => $academyId, 'reason' => $e->reason]);
-
-            return 'unavailable';
-        }
-        $this->budget->record($academyId, null, self::FEATURE, $model, $reply);
-
         $reading = null;
-        foreach ($reply->toolCalls as $call) {
-            if ($call['name'] === self::TOOL) {
-                $reading = self::clean($call['input'], $local);
+        // An answer that is not a reading is asked for once more, with more thought: left at that,
+        // the conversation would stay unread until somebody writes in it again.
+        foreach (['low', 'medium'] as $effort) {
+            try {
+                $reply = $this->claude->message($model, self::instructions(), [['role' => 'user', 'content' => $prompt]], [self::tool()], 1500, $effort);
+            } catch (AiUnavailable $e) {
+                Log::warning('crm inbox: Claude unavailable', ['academy' => $academyId, 'reason' => $e->reason]);
+
+                return 'unavailable';
+            }
+            $this->budget->record($academyId, null, self::FEATURE, $model, $reply);
+            foreach ($reply->toolCalls as $call) {
+                if ($call['name'] === self::TOOL) {
+                    $reading = self::clean($call['input'], $local);
+                    break;
+                }
+            }
+            if ($reading !== null) {
                 break;
             }
         }
@@ -120,11 +136,56 @@ final class InboxReader
         if (! $reading['awaiting_reply'] && $chat->waiting_since !== null) {
             Inbox::settle($chatId);
         }
+        if ($chat->lead_id === null && $reading['stage'] !== 'NOT_A_LEAD') {
+            $chat->lead_id = $this->inbox->leadWithoutNumber($academyId, $chat, $now);
+            $chat->lead_version = $chat->lead_id !== null ? 0 : $chat->lead_version;
+        }
         if ($chat->lead_id !== null) {
             $this->advise($academyId, $chat, $reading, $now);
         }
+        $this->flag($academyId, $chat, $reading, $now);
 
         return 'read';
+    }
+
+    /**
+     * Note what the desk should hear of now rather than at the next look: an answer in a language
+     * the customer does not use, a question answered with something else, a trial agreed and never
+     * booked. It tells nobody by itself. The sales assistant looks at the conversation at once
+     * ({@see SalesAgent}), on the stronger model, and speaks only if it is so.
+     *
+     * @param  array{stage: string, check: ?string, check_note: ?string}  $reading
+     */
+    private function flag(string $academyId, object $chat, array $reading, CarbonImmutable $now): void
+    {
+        if (! SalesAgent::ready()) {
+            return;
+        }
+        $found = [];
+        // Where the customer wrote last, nobody has answered at all: the waiting alert says that.
+        $answered = $chat->lead_id !== null && $chat->last_out_at !== null;
+        if ($answered && $reading['check'] !== null && ! ($reading['check'] === 'UNANSWERED' && $chat->waiting_since !== null)) {
+            $found[$reading['check']] = $reading['check_note'];
+        }
+        if ($answered && $reading['stage'] === 'TRIAL_AGREED' && DB::table('trials')->where('lead_id', $chat->lead_id)->whereNull('deleted_at')
+            ->where('status', '!=', 'CANCELLED')->doesntExist()) {
+            $found[self::NO_BOOKING] = null;
+        }
+
+        $row = DB::table('crm_chats')->where('id', $chat->id)->first(['flags', 'flag_at']);
+        $flags = json_decode((string) $row->flags, true) ?: [];
+        // What was waiting to be looked at and is no longer so needs no look.
+        $flags = array_filter($flags, fn (array $f, string $kind): bool => ($f['done'] ?? false) || array_key_exists($kind, $found), ARRAY_FILTER_USE_BOTH);
+        foreach ($found as $kind => $note) {
+            $last = isset($flags[$kind]['at']) ? CarbonImmutable::parse((string) $flags[$kind]['at']) : null;
+            if ($last === null || $last->lessThanOrEqualTo($now->subHours(self::FLAG_HOURS))) {
+                $flags[$kind] = ['at' => $now->toIso8601String(), 'note' => $note, 'done' => false];
+            }
+        }
+        $waiting = array_filter($flags, fn (array $f): bool => ! ($f['done'] ?? false)) !== [];
+        DB::table('crm_chats')->where('id', $chat->id)->update([
+            'flags' => json_encode((object) $flags), 'flag_at' => $waiting ? ($row->flag_at ?? Inbox::ts($now)) : null,
+        ]);
     }
 
     /**
@@ -179,7 +240,7 @@ final class InboxReader
 
     /**
      * @param  array<string, mixed>  $in
-     * @return ?array{summary: string, stage: string, awaiting_reply: bool, next_step: ?string, next_on: ?string}
+     * @return ?array{summary: string, stage: string, awaiting_reply: bool, next_step: ?string, next_on: ?string, check: ?string, check_note: ?string}
      */
     private static function clean(array $in, CarbonImmutable $today): ?array
     {
@@ -200,6 +261,8 @@ final class InboxReader
             'awaiting_reply' => (bool) $in['awaiting_reply'],
             'next_step' => $step !== '' ? mb_substr($step, 0, 200) : null,
             'next_on' => $valid ? $on : null,
+            'check' => in_array($in['check'] ?? null, self::CHECKS, true) ? (string) $in['check'] : null,
+            'check_note' => mb_substr(trim((string) ($in['check_note'] ?? '')), 0, 300) ?: null,
         ];
     }
 
@@ -217,8 +280,10 @@ final class InboxReader
                     'awaiting_reply' => ['type' => 'boolean', 'description' => 'True when the customer is still owed an answer from the academy.'],
                     'next_step' => ['type' => 'string', 'description' => 'What the rep should do next, a few words in simple Egyptian Arabic. Empty when nothing is needed.'],
                     'next_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD of the next step, only when a day was named or clearly implied in the conversation. Empty otherwise.'],
+                    'check' => ['type' => 'string', 'enum' => ['NONE', ...self::CHECKS], 'description' => 'Something wrong with the ACADEMY side\'s latest answers. NONE when there is not.'],
+                    'check_note' => ['type' => 'string', 'description' => 'When check is not NONE: what is wrong, in a few words of simple Egyptian Arabic. Empty otherwise.'],
                 ],
-                'required' => ['summary', 'stage', 'awaiting_reply', 'next_step', 'next_date'],
+                'required' => ['summary', 'stage', 'awaiting_reply', 'next_step', 'next_date', 'check', 'check_note'],
             ],
         ];
     }
@@ -251,6 +316,13 @@ final class InboxReader
         next_step: what the rep should do next, in a few words of simple Egyptian Arabic ("تبعتله مواعيد المدرسات", "تسأله عن التجريبي", "تتابع الدفع"). Empty when nothing is needed.
 
         next_date: the day of that next step as YYYY-MM-DD, only when the conversation names or clearly implies one ("هرد عليكم بكرة", "كلموني يوم السبت", a trial booked for a date). Work it out from the date of the message that said it and from today's date, given at the top. When no day was named, leave it empty: the academy's own follow-up rules will set one.
+
+        check: is something wrong with the academy's own latest answers that somebody should put right now? Look only at the ACADEMY messages since the customer's last few messages.
+        - LANGUAGE: the academy answered in a language other than the one this customer writes in, and the customer has not shown that they understand it. A ready-made welcome or price list sent in the wrong language counts. Two languages in one message, one of them the customer's, do not.
+        - UNANSWERED: the customer asked a clear question or made a clear request, the academy wrote after it, and what it wrote does not answer it (a greeting, a ready-made message, or an answer to something else). It does not count when the academy said it will check and come back.
+        - NONE: neither. This is the usual answer; when in doubt, it is NONE.
+
+        check_note: when check is not NONE, what is wrong in a few words, as you would tell the rep: "بيكتب بالفارسي واتبعتله الرد بالعربي", "سأل عن السعر واتبعتله رسالة الترحيب". Empty otherwise.
         TXT;
     }
 }

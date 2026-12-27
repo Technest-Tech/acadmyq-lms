@@ -290,7 +290,7 @@ it('tells the section\'s group once when a customer has waited too long, once mo
     expect($this->sent)->toHaveCount(1);
     expect($this->sent[0]['to'])->toBe('111-1@g.us');
     expect($this->sent[0]['text'])->toContain('عملاء كتبوا ومستنيين رد (1)', 'أم يوسف', '15 دقيقة', 'خط منى', '/crm');
-    expect($this->sent[0]['text'])->not->toContain('201055550001');
+    expect($this->sent[0]['text'])->not->toContain('201055550001')->toContain('«السلام عليكم»');
     expect(inboxSweep('11:16'))->toBe([]);
     expect(inboxSweep('11:59'))->toBe([]);
 
@@ -306,6 +306,16 @@ it('tells the section\'s group once when a customer has waited too long, once mo
     expect(inboxSweep('13:50'))->toBe([]);
     expect(inboxSweep('14:00'))->toMatchArray(['alerts' => 1]);
     expect($this->sent)->toHaveCount(3);
+});
+
+it('quotes the last thing the customer wrote under their name, short, and says what it was when it was not words', function () {
+    inboxSettings([]);
+    inboxSay('+201055550001', 'in', '11:00', 'السلام عليكم');
+    inboxSay('+201055550001', 'in', '11:01', "ممكن أعرف\nالمواعيد؟ ".str_repeat('كلام ', 60));
+    inboxSay('+201055550002', 'in', '11:01', '', ['kind' => 'audio', 'name' => 'أبو علي']);
+    expect(inboxSweep('11:20'))->toMatchArray(['alerts' => 1]);
+    expect($this->sent[0]['text'])->toContain('«ممكن أعرف المواعيد؟ كلام', '…»', '«رسالة صوتية»')->not->toContain('السلام عليكم');
+    expect(max(array_map(mb_strlen(...), explode("\n", $this->sent[0]['text']))))->toBeLessThan(160);
 });
 
 it('counts a wait on working hours only, and leaves parents in but colleagues out', function () {
@@ -422,6 +432,88 @@ it('never lets a reading overwrite a day the rep chose, hold an alert back when 
     expect($this->claude->calls)->toHaveCount($calls);
     Sanctum::actingAs($this->owner);
     $this->getJson('/api/crm/inbox')->assertOk()->assertJsonPath('ai_paused', true);
+});
+
+it('asks once more when what came back is no reading, and lets it be after that', function () {
+    inboxSettings(['ai' => true, 'alerts' => false]);
+    inboxSay('+201055550001', 'in', '11:00', 'كام السعر؟');
+    $good = ['summary' => 'بتسأل عن السعر.', 'stage' => 'INQUIRY', 'awaiting_reply' => true, 'next_step' => 'يرد عليها', 'next_date' => '', 'check' => 'NONE', 'check_note' => ''];
+    $this->claude->readings = [['summary' => ''], $good];
+    expect(inboxSweep('11:10'))->toMatchArray(['read' => 1]);
+    expect(array_column($this->claude->calls, 'effort'))->toBe(['low', 'medium']);
+    expect(inboxRows('crm_chats')->sole()->summary)->toBe('بتسأل عن السعر.');
+
+    inboxSay('+201055550001', 'in', '11:20', 'حد موجود؟');
+    $this->claude->readings = [['summary' => ''], ['stage' => 'x']];
+    inboxSweep('11:30');
+    inboxSweep('11:40');
+    expect($this->claude->calls)->toHaveCount(4);
+});
+
+it('flags an answer in the wrong language, a question left hanging and a trial nobody booked, each once a day', function () {
+    inboxSettings(['ai' => true, 'alerts' => false]);
+    $reading = fn (array $over): array => $over + ['summary' => 'x', 'stage' => 'INQUIRY', 'awaiting_reply' => false, 'next_step' => '', 'next_date' => '', 'check' => 'NONE', 'check_note' => ''];
+    $flags = fn (): array => json_decode(inboxRows('crm_chats')->sole()->flags, true);
+
+    // Nobody has answered at all: that is the waiting alert's business.
+    inboxSay('+201055550001', 'in', '11:00', 'سلام، قیمت چند است؟');
+    $this->claude->readings[] = $reading(['awaiting_reply' => true, 'check' => 'UNANSWERED', 'check_note' => 'محدش رد']);
+    inboxSweep('11:10');
+    expect($flags())->toBe([]);
+
+    inboxSay('+201055550001', 'out', '11:12', 'أهلا بحضرتك في الأكاديمية');
+    $this->claude->readings[] = $reading(['awaiting_reply' => true, 'check' => 'LANGUAGE', 'check_note' => 'بيكتب بالفارسي واتردله بالعربي']);
+    inboxSweep('11:22');
+    expect($flags()['LANGUAGE'])->toMatchArray(['note' => 'بيكتب بالفارسي واتردله بالعربي', 'done' => false]);
+    expect(inboxRows('crm_chats')->sole()->flag_at)->not->toBeNull();
+
+    // Put right before anybody looked: nothing is left to look at.
+    inboxSay('+201055550001', 'out', '11:25', 'سلام، قیمت ۲۰ دلار است');
+    $this->claude->readings[] = $reading([]);
+    inboxSweep('11:35');
+    expect($flags())->toBe([]);
+    expect(inboxRows('crm_chats')->sole()->flag_at)->toBeNull();
+
+    // A trial agreed and not in the system. It is the records that say so, whatever the reading checked.
+    inboxSay('+201055550001', 'in', '11:40', 'فردا ساعت ۵ خوب است');
+    inboxSay('+201055550001', 'out', '11:41', 'باشه');
+    $this->claude->readings[] = $reading(['stage' => 'TRIAL_AGREED']);
+    inboxSweep('11:51');
+    expect(array_keys($flags()))->toBe(['NO_BOOKING']);
+
+    // Looked at already: the same thing is not raised again today, and is tomorrow.
+    $seen = json_encode(['NO_BOOKING' => ['done' => true] + $flags()['NO_BOOKING']]);
+    $this->asAcademy($this->academy);
+    DB::table('crm_chats')->where('academy_id', $this->academy)->update(['flags' => $seen, 'flag_at' => null]);
+    $this->clearTenantContext();
+    inboxSay('+201055550001', 'out', '12:00', 'منتظرينك');
+    $this->claude->readings[] = $reading(['stage' => 'TRIAL_AGREED']);
+    inboxSweep('12:10');
+    expect(inboxRows('crm_chats')->sole()->flag_at)->toBeNull();
+    inboxSay('+201055550001', 'out', '12:20', 'منتظرينك');
+    $this->claude->readings[] = $reading(['stage' => 'TRIAL_AGREED']);
+    inboxSweep('12:30', '2026-05-16');
+    expect(inboxRows('crm_chats')->sole()->flag_at)->not->toBeNull();
+});
+
+it('opens a lead for a customer whose number WhatsApp hides once the conversation reads as a sale, and adds the number when it shows', function () {
+    inboxSettings(['ai' => true, 'alerts' => false]);
+    $reading = ['summary' => 'بيسأل عن السعر.', 'stage' => 'INQUIRY', 'awaiting_reply' => true, 'next_step' => 'يرد عليه', 'next_date' => '', 'check' => 'NONE', 'check_note' => ''];
+    inboxSay('', 'in', '11:00', 'مساء الخير، الفاتورة اتدفعت', ['lid' => '11223344', 'name' => 'Supplier']);
+    $this->claude->readings[] = ['stage' => 'NOT_A_LEAD'] + $reading;
+    inboxSweep('11:10');
+    expect(inboxRows('crm_leads'))->toHaveCount(0);
+
+    inboxSay('', 'in', '11:20', 'السعر كام؟', ['lid' => '99887766', 'name' => 'Hidden']);
+    $this->claude->readings[] = $reading;
+    inboxSweep('11:30');
+    $lead = inboxRows('crm_leads')->sole();
+    expect($lead)->full_name->toBe('Hidden')->whatsapp_phone->toBeNull()->department->toBe('fr')->source->toBe('WHATSAPP');
+    expect(inboxRows('crm_chats')->firstWhere('contact_lid', '99887766')->lead_id)->toBe($lead->id);
+
+    // The number shows with a later message: the same lead gets it, no second one is opened.
+    inboxSay('+201055550002', 'in', '11:40', 'حد موجود؟', ['lid' => '99887766', 'name' => 'Hidden']);
+    expect(inboxRows('crm_leads')->sole())->id->toBe($lead->id)->whatsapp_phone->toBe('+201055550002');
 });
 
 // ── the lines themselves ─────────────────────────────────────────────────────

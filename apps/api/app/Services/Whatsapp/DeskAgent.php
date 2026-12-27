@@ -29,13 +29,15 @@ use Throwable;
  * which keep their exact times; it replaces none of them.
  *
  *   sales        {@see SalesAgentBrief} + {@see SalesAgentTools}: the leads. It also keeps their
- *                notes, dates and stages, and asks for a yes before what is a person's call.
+ *                records by itself, each change undoable, and asks for a yes before what is a
+ *                person's call.
  *   supervision  {@see DeskAgentBrief} + {@see DeskAgentTools}: families and teachers left waiting,
  *   payments     lessons nobody marked, transfers to check, money that is late. These two TALK
  *                ONLY: they change nothing in the academy's records.
  *
  *   • {@see next()} — on the minute sweep: which desk to look at, if any. Every N minutes in
- *     working hours, at once when the team typed on the group, or when the owner pressed "look now".
+ *     working hours, at once when the team typed on the group, when the owner pressed "look now",
+ *     or (sales) when a conversation's reading says something on our side needs putting right.
  *   • {@see run()} — one look. Nothing changed since the last one → no call to Claude at all.
  *   • {@see heard()} / {@see overheard()} — what the team types on the group, kept for the next look.
  *
@@ -65,7 +67,13 @@ final class DeskAgent
     public const INSTRUCTIONS_MAX = 6000;
 
     /** Turns of one look: each is a call to Claude. */
-    private const STEPS = 10;
+    private const STEPS = 14;
+
+    /** The most one turn may write, its thinking included. */
+    private const TOKENS = 6000;
+
+    /** Between two looks that a conversation's own trouble started. */
+    private const FLAG_REST_MINUTES = 5;
 
     /** With nothing changed, it still looks this often: time passing is itself news. */
     private const QUIET_MINUTES = 60;
@@ -337,12 +345,12 @@ final class DeskAgent
     /**
      * Why a desk's assistant should look now, or null. Runs inside the academy's context.
      *
-     * @return 'MANUAL'|'REPLY'|'PASS'|null
+     * @return 'MANUAL'|'REPLY'|'PASS'|'FLAG'|null
      */
     public static function due(string $academyId, string $desk, CarbonImmutable $now): ?string
     {
         $state = self::state($academyId, $desk);
-        if ($state === null || $state['blocked'] !== null) {
+        if ($state === null || $state['blocked'] !== null || ($desk === Desks::SALES && ! SalesAgent::ready())) {
             return null;
         }
         $last = self::rows('crm_agent_runs', $academyId, $desk)->orderByDesc('started_at')->first();
@@ -358,18 +366,31 @@ final class DeskAgent
         $open = $state['hours']['from'] <= $state['hours']['to']
             ? $local >= $state['hours']['from'] && $local < $state['hours']['to']
             : $local >= $state['hours']['from'] || $local < $state['hours']['to'];
-        if (! $open) {
-            return null;
-        }
         // A model that could not be reached is not asked again every minute.
         $rested = $lastAt === null || $lastAt->lessThanOrEqualTo($now->subMinutes(in_array($last->status, ['UNAVAILABLE', 'FAILED'], true) ? 5 : 1));
         // In a dry run nobody on the group is waiting for it: what they typed keeps until the next look.
-        if ($rested && $state['mode'] === 'LIVE' && self::rows('crm_agent_heard', $academyId, $desk)->whereNull('handled_at')
-            ->where('sent_at', '<=', Inbox::ts($now->subSeconds(20)))->exists()) {
-            return 'REPLY';
+        if ($rested && $state['mode'] === 'LIVE') {
+            $heard = self::rows('crm_agent_heard', $academyId, $desk)->whereNull('handled_at')->where('sent_at', '<=', Inbox::ts($now->subSeconds(20)));
+            // The sales reps' shifts start and end outside the desk's hours: whoever is writing now
+            // ("استلمت") is answered now. What nobody answered then waits for the desk to open.
+            if ($open ? $heard->exists() : $desk === Desks::SALES && $heard->where('sent_at', '>=', Inbox::ts($now->subMinutes(30)))->exists()) {
+                return 'REPLY';
+            }
         }
+        if (! $open) {
+            return null;
+        }
+        // A look at one conversation does not stand in for the look at the whole desk.
+        $wide = self::rows('crm_agent_runs', $academyId, $desk)->when($desk === Desks::SALES, fn ($q) => $q->where('trigger', '!=', 'FLAG'))->max('started_at');
+        if ($wide === null || CarbonImmutable::parse((string) $wide)->lessThanOrEqualTo($now->subMinutes($state['every_minutes']))) {
+            return 'PASS';
+        }
+        $flagged = $desk === Desks::SALES
+            && ($lastAt === null || $lastAt->lessThanOrEqualTo($now->subMinutes(in_array($last->status, ['UNAVAILABLE', 'FAILED'], true) ? 30 : self::FLAG_REST_MINUTES)))
+            && DB::table('crm_chats')->where('academy_id', $academyId)->whereNotNull('lead_id')
+                ->where('flag_at', '>=', Inbox::ts($now->subHours(SalesAgentBrief::FLAG_HOURS)))->exists();
 
-        return $lastAt === null || $lastAt->lessThanOrEqualTo($now->subMinutes($state['every_minutes'])) ? 'PASS' : null;
+        return $flagged ? 'FLAG' : null;
     }
 
     /**
@@ -421,17 +442,23 @@ final class DeskAgent
             self::rows('crm_agent_heard', $academyId, $desk)->whereNull('handled_at')
                 ->where('sent_at', '<', Inbox::ts($now->subHours(self::HEARD_HOURS)))->update(['handled_at' => Inbox::ts($now)]);
 
+            $standing = $this->budget->standing($academyId, $now);
+            $model = AiBudget::modelFor($standing, self::FEATURES[$desk]);
+            // Near the month's cap the cheapest model answers. It may still talk; the leads' records
+            // are changed by the stronger one or not at all.
+            if ($desk === Desks::SALES && ($model === null || $model === AiBudget::cheapestModel())) {
+                $state['acts'] = false;
+            }
             $brief = $desk === Desks::SALES
-                ? (new SalesAgentBrief)->build($academyId, $state, $now)
+                ? (new SalesAgentBrief)->build($academyId, $state, $now, $trigger)
                 : (new DeskAgentBrief)->build($academyId, $state, $now);
-            $last = self::rows('crm_agent_runs', $academyId, $desk)->where('status', 'OK')->orderByDesc('started_at')->first();
+            $last = self::rows('crm_agent_runs', $academyId, $desk)->where('status', 'OK')->where('trigger', '!=', 'FLAG')->orderByDesc('started_at')->first();
             $busy = $last === null ? null : self::rows('crm_agent_runs', $academyId, $desk)->where('status', 'OK')->where('steps', '>', 0)->max('started_at');
             // The same picture as last time, looked at recently: nothing to think about.
             $quiet = $trigger === 'PASS' && $last !== null && $last->fingerprint === $brief->fingerprint
                 && $busy !== null && CarbonImmutable::parse((string) $busy)->greaterThan($now->subMinutes(self::QUIET_MINUTES));
-            $standing = $quiet ? null : $this->budget->standing($academyId, $now);
-            $capped = $standing !== null && $standing['state'] === 'capped';
-            $model = $standing === null ? null : AiBudget::modelFor($standing, self::FEATURES[$desk]);
+            $capped = ! $quiet && $standing['state'] === 'capped';
+            $model = $quiet ? null : $model;
             $runId = (string) Str::uuid7();
             DB::table('crm_agent_runs')->insert([
                 'id' => $runId, 'academy_id' => $academyId, 'desk' => $desk, 'trigger' => $trigger, 'mode' => $state['mode'], 'fingerprint' => $brief->fingerprint,
@@ -479,7 +506,7 @@ final class DeskAgent
         try {
             $definitions = $tools->definitions();
             for ($step = 1; $step <= self::STEPS; $step++) {
-                $reply = $this->claude->message($model, $system, $messages, $definitions, 2500, 'medium');
+                $reply = $this->claude->message($model, $system, $messages, $definitions, self::TOKENS, 'medium', longRun: true);
                 $steps = $step;
                 $in(fn () => $this->budget->record($academyId, null, self::FEATURES[$desk], $model, $reply));
                 if ($reply->stopReason !== 'tool_use' || $reply->toolCalls === []) {
@@ -516,6 +543,18 @@ final class DeskAgent
                 DB::table('crm_agent_heard')->where('academy_id', $academyId)
                     ->whereIn('id', array_map(fn (object $m): string => (string) $m->id, array_values($brief->messages)))
                     ->update(['handled_at' => Inbox::ts($now)]);
+            }
+            // The same for what a conversation was flagged with: looked at once, spoken of or not.
+            foreach ($status !== 'UNAVAILABLE' && $brief instanceof SalesAgentBrief ? $brief->flagged : [] as $chatId => $flag) {
+                $row = DB::table('crm_chats')->where('id', $chatId)->lockForUpdate()->first(['flags', 'flag_at']);
+                $flags = json_decode((string) ($row->flags ?? '{}'), true) ?: [];
+                foreach (array_keys($flag['kinds']) as $kind) {
+                    if (isset($flags[$kind])) {
+                        $flags[$kind]['done'] = true;
+                    }
+                }
+                $left = array_filter($flags, fn (array $f): bool => ! ($f['done'] ?? false)) !== [];
+                DB::table('crm_chats')->where('id', $chatId)->update(['flags' => json_encode((object) $flags), 'flag_at' => $left ? $row->flag_at : null]);
             }
         });
 

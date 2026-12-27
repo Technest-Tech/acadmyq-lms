@@ -24,6 +24,9 @@ final class SalesAgentBrief
     /** Leads listed in one look, most urgent first. */
     public const LEADS = 40;
 
+    /** Something raised on a conversation and not looked at for this long is let go. */
+    public const FLAG_HOURS = 12;
+
     public string $text = '';
 
     public string $fingerprint = '';
@@ -40,14 +43,23 @@ final class SalesAgentBrief
     /** @var array<string, object> handle → crm_agent_heard row */
     public array $messages = [];
 
+    /** @var array<string, string> handle → who wrote it, as it is recorded when they approve something */
+    public array $speakers = [];
+
+    /** @var array<string, array{lead: string, kinds: array<string, ?string>}> conversation → what waits to be looked at in it */
+    public array $flagged = [];
+
     /** @var array<string, object> handle → crm_agent_actions row */
     public array $proposals = [];
 
     /**
-     * @param  array{mode: string, instructions: string, hours: array{from: string, to: string}}  $state
+     * A look started by a flag is shown the flagged conversations alone: it is quick, and cheap.
+     *
+     * @param  array{mode: string, acts: bool, instructions: string, hours: array{from: string, to: string}}  $state
      */
-    public function build(string $academyId, array $state, CarbonImmutable $now): self
+    public function build(string $academyId, array $state, CarbonImmutable $now, string $trigger = 'PASS'): self
     {
+        $narrow = $trigger === 'FLAG';
         $zone = Inbox::timezone($academyId);
         $local = $now->setTimezone($zone);
         $dayStart = Inbox::ts($local->startOfDay());
@@ -56,6 +68,9 @@ final class SalesAgentBrief
         // The team.
         $this->names = LeadWork::team($academyId);
         $sections = collect(LeadWork::departments($academyId));
+        // The reps answer customers from the desk's own number, and write on the group from it too.
+        $shared = DB::table('crm_inbox_lines')->where('academy_id', $academyId)->where('desk', Desks::SALES)->whereNull('deleted_at')
+            ->whereNotNull('phone')->pluck('name', 'phone');
         $team = [];
         foreach (array_keys($this->names) as $i => $userId) {
             $handle = 'U'.($i + 1);
@@ -65,19 +80,38 @@ final class SalesAgentBrief
         }
 
         // What it did today, the proposals that wait, and what the team typed.
-        $seen = $dry ? ['DONE', 'DRY', 'PENDING', 'APPROVED', 'DECLINED', 'EXPIRED'] : ['DONE', 'PENDING', 'APPROVED', 'DECLINED', 'EXPIRED'];
+        $seen = ['DONE', 'PENDING', 'APPROVED', 'DECLINED', 'EXPIRED', 'UNDONE', ...($dry ? ['DRY'] : [])];
         $today = DeskAgent::rows('crm_agent_actions', $academyId, Desks::SALES)->where('created_at', '>=', $dayStart)
             ->whereIn('status', $seen)->orderByDesc('created_at')->limit(40)->get();
         $pending = DeskAgent::rows('crm_agent_actions', $academyId, Desks::SALES)->where('kind', 'PROPOSE')->where('status', 'PENDING')
             ->orderBy('created_at')->limit(15)->get();
-        $heard = DeskAgent::rows('crm_agent_heard', $academyId, Desks::SALES)->whereNull('handled_at')
+        // A look at one conversation leaves the team's messages to the look they start themselves.
+        $heard = $narrow ? collect() : DeskAgent::rows('crm_agent_heard', $academyId, Desks::SALES)->whereNull('handled_at')
             ->where('sent_at', '<=', Inbox::ts($now))->orderBy('sent_at')->limit(20)->get();
         $quoted = $heard->pluck('quoted_wa_id')->filter()->unique()->values();
         $answered = $quoted->isEmpty() ? collect() : DeskAgent::rows('crm_agent_actions', $academyId, Desks::SALES)->whereIn('wa_id', $quoted->all())->get()->keyBy('wa_id');
 
+        $lastLook = DeskAgent::rows('crm_agent_runs', $academyId, Desks::SALES)->where('status', 'OK')->where('steps', '>', 0)
+            ->where('trigger', '!=', 'FLAG')->max('started_at');
+        $lastLook = $lastLook !== null ? CarbonImmutable::parse((string) $lastLook)->max($now->subDay()) : $now->subDay();
+
+        // Conversations the reading thinks need somebody at once.
+        $check = [];
+        $flagged = DB::table('crm_chats')->where('academy_id', $academyId)->whereNotNull('lead_id')
+            ->where('flag_at', '>=', Inbox::ts($now->subHours(self::FLAG_HOURS)))->orderBy('flag_at')->limit(10)->get(['id', 'lead_id', 'flags']);
+        foreach ($flagged as $c) {
+            $kinds = array_map(fn (array $f): ?string => $f['note'] ?? null,
+                array_filter(json_decode((string) $c->flags, true) ?: [], fn (array $f): bool => ! ($f['done'] ?? false)));
+            if ($kinds !== []) {
+                $this->flagged[(string) $c->id] = ['lead' => (string) $c->lead_id, 'kinds' => $kinds];
+                $check[(string) $c->lead_id] = ($check[(string) $c->lead_id] ?? []) + $kinds;
+            }
+        }
+
         // Leads that anything above talks about are shown whatever their state.
         $must = collect([$today, $pending, $answered->values()])->flatten(1)
-            ->flatMap(fn (object $a): array => json_decode((string) $a->lead_ids, true) ?: [])->unique()->values()->all();
+            ->flatMap(fn (object $a): array => json_decode((string) $a->lead_ids, true) ?: [])
+            ->merge(array_keys($check))->unique()->values()->all();
 
         $rows = $this->candidates($academyId, $must);
         $mentions = [];
@@ -97,14 +131,14 @@ final class SalesAgentBrief
         foreach ($rows as $l) {
             $isOpen = (bool) $l->is_open;
             $open += $isOpen ? 1 : 0;
-            $f = $this->flags($l, $now, $local);
-            if (! $isOpen && ! in_array($l->id, $must, true)) {
+            $f = $this->flags($l, $now, $local, $lastLook);
+            if ($narrow ? ! isset($check[$l->id]) : (! $isOpen && ! in_array($l->id, $must, true))) {
                 continue;
             }
             if ($f['score'] === 0 && ! in_array($l->id, $must, true)) {
                 continue;
             }
-            $listed[] = ['l' => $l, 'f' => $f, 'score' => $f['score'] + (in_array($l->id, $must, true) ? 5 : 0)];
+            $listed[] = ['l' => $l, 'f' => $f, 'score' => $f['score'] + (in_array($l->id, $must, true) ? 5 : 0) + (isset($check[$l->id]) ? 5000 : 0)];
         }
         usort($listed, fn (array $a, array $b): int => $b['score'] <=> $a['score']);
         $more = max(0, count($listed) - self::LEADS);
@@ -119,6 +153,9 @@ final class SalesAgentBrief
             $this->leads[$handle] = (string) $l->id;
             $handleOf[(string) $l->id] = $handle;
             $parts = [
+                ...(isset($check[$l->id]) ? ['CHECK THIS NOW: '.implode('; ', array_map(
+                    fn (string $kind, ?string $note): string => $kind.($note !== null ? " ({$note})" : ''), array_keys($check[$l->id]), $check[$l->id],
+                ))] : []),
                 "[{$handle}] ".trim((string) $l->full_name).($l->prospect_name ? ' ('.$l->prospect_name.')' : ''),
                 'stage '.$l->stage,
                 'owner '.($l->owner ?? 'NOBODY'),
@@ -126,11 +163,15 @@ final class SalesAgentBrief
             if ($l->department) {
                 $parts[] = 'section '.$l->department;
             }
-            $parts[] = 'created '.self::ago(CarbonImmutable::parse((string) $l->created_at), $now);
+            $parts[] = 'created '.self::ago(CarbonImmutable::parse((string) $l->created_at), $now).' ago';
             if ($f['waiting'] !== null) {
-                $parts[] = 'CUSTOMER WROTE '.self::span($f['waiting']).' ago and has no answer'.($l->line_name ? " (on {$l->line_name})" : '');
+                $parts[] = 'CUSTOMER WROTE '.self::span($f['waiting']).' ago and has no answer'
+                    .($l->alerted_at !== null ? ' (the group was alerted '.self::ago(CarbonImmutable::parse((string) $l->alerted_at), $now).' ago)' : '');
             } elseif ($l->last_in_at !== null) {
-                $parts[] = 'customer last wrote '.self::ago(CarbonImmutable::parse((string) $l->last_in_at), $now);
+                $parts[] = 'customer last wrote '.self::ago(CarbonImmutable::parse((string) $l->last_in_at), $now).' ago';
+            }
+            if ($f['moved']) {
+                $parts[] = 'NEW MESSAGES SINCE YOUR LAST LOOK';
             }
             if ($l->follow_up_at !== null) {
                 $due = $l->follow_up_at.($l->follow_up_time ? ' '.substr((string) $l->follow_up_time, 0, 5) : '');
@@ -142,6 +183,9 @@ final class SalesAgentBrief
                 $at = CarbonImmutable::parse((string) $l->trial_at)->setTimezone($zone);
                 $parts[] = 'trial '.$l->trial_status.' '.$at->format('Y-m-d H:i').($l->teacher_name ? ' with '.$l->teacher_name : '');
             }
+            if ($l->chat_stage === 'TRIAL_AGREED' && ($l->trial_at === null || $l->trial_status === 'CANCELLED')) {
+                $parts[] = 'A TRIAL SEEMS AGREED IN THE CHAT AND NONE IS BOOKED';
+            }
             if ($l->payment_state === 'PENDING') {
                 $parts[] = 'payment link sent, not paid yet';
             }
@@ -152,11 +196,11 @@ final class SalesAgentBrief
                 $parts[] = 'chat: '.mb_substr((string) $l->summary, 0, 220).($l->next_step ? ' → '.mb_substr((string) $l->next_step, 0, 100) : '').($l->next_on ? " on {$l->next_on}" : '');
             }
             if (isset($mentions[$l->id])) {
-                $parts[] = 'you mentioned it '.$mentions[$l->id]['n'].'× today, last '.self::ago(CarbonImmutable::parse((string) $mentions[$l->id]['at']), $now);
+                $parts[] = 'you mentioned it '.$mentions[$l->id]['n'].'× today, last '.self::ago(CarbonImmutable::parse((string) $mentions[$l->id]['at']), $now).' ago';
             }
             $lines[] = '- '.implode(' · ', $parts);
             $prints[] = [$l->id, $l->stage, $l->assignee_id, $l->follow_up_at, $l->follow_up_time, $l->last_in_at, $l->last_out_at, $l->trial_status, $l->trial_at,
-                $f['waiting'] !== null ? intdiv($f['waiting'], 30) : null, $f['overdue'] !== null ? intdiv($f['overdue'], 60) : null];
+                $f['waiting'] !== null ? intdiv($f['waiting'], 30) : null, $f['overdue'] !== null ? intdiv($f['overdue'], 60) : null, array_keys($check[$l->id] ?? [])];
         }
 
         $did = [];
@@ -181,9 +225,15 @@ final class SalesAgentBrief
         foreach ($heard->values() as $i => $m) {
             $handle = 'M'.($i + 1);
             $this->messages[$handle] = $m;
-            $who = $m->user_id !== null && isset($this->names[$m->user_id])
-                ? $this->names[$m->user_id].' ('.array_search($m->user_id, $this->people, true).')'
-                : trim(($m->from_name ?? 'unknown').' '.($m->from_phone ?? '')).' (NOT a team member on file)';
+            $known = $m->user_id !== null && isset($this->names[$m->user_id]);
+            $line = $m->from_phone !== null ? ($shared[$m->from_phone] ?? null) : null;
+            $tail = $m->from_phone !== null ? ' (…'.substr((string) $m->from_phone, -4).')' : '';
+            $this->speakers[$handle] = $known ? $this->names[$m->user_id] : ($line !== null ? "«{$line}»" : ($m->from_name ?? 'رقم في الجروب')).$tail;
+            $who = match (true) {
+                $known => $this->names[$m->user_id].' ('.array_search($m->user_id, $this->people, true).')',
+                $line !== null => "the shared sales number «{$line}», whoever is holding it now",
+                default => trim(($m->from_name ?? 'unknown').' '.($m->from_phone ?? '')).' (on the group, not on file)',
+            };
             $re = '';
             if ($m->quoted_wa_id !== null && isset($answered[$m->quoted_wa_id])) {
                 $a = $answered[$m->quoted_wa_id];
@@ -198,11 +248,16 @@ final class SalesAgentBrief
         $this->text = implode("\n", array_filter([
             'NOW: '.$local->format('Y-m-d l H:i')." ({$zone}). Working hours {$state['hours']['from']}–{$state['hours']['to']}.",
             $dry ? 'MODE: DRY RUN. Nothing you do is sent or saved; it is only shown to the owner. Act exactly as you would for real.' : 'MODE: LIVE.',
+            $state['acts'] ? null : 'TALK ONLY: you may not change any lead now.',
             '',
-            'TEAM (the people on the group):',
+            'TEAM (people on file who work the leads; which of them is on shift is not known):',
             $team !== [] ? implode("\n", $team) : '- nobody is on file',
+            $shared->isNotEmpty() ? 'The sales number customers write to, shared by whoever is on shift: '.$shared->map(fn (string $name): string => "«{$name}»")->implode(', ') : null,
+            $sections->isNotEmpty() ? 'SECTIONS: '.$sections->map(fn (array $d): string => "{$d['code']} = {$d['name']}")->implode(', ') : null,
             '',
-            "LEADS THAT MAY NEED SOMEBODY (most urgent first; {$open} leads are open in all".($more > 0 ? ", {$more} more with something due are not listed" : '').'):',
+            $narrow
+                ? 'THIS LOOK IS ONLY ABOUT THESE CONVERSATIONS. The rest of the desk is looked at on its own time; the owner\'s instructions about other leads do not apply now.'
+                : "LEADS THAT MAY NEED SOMEBODY (most urgent first; {$open} leads are open in all".($more > 0 ? ", {$more} more with something due are not listed" : '').'):',
             $lines !== [] ? implode("\n", $lines) : '- none',
             '',
             'WHAT YOU ALREADY DID TODAY (latest first):',
@@ -239,13 +294,13 @@ final class SalesAgentBrief
             select l.id, l.full_name, l.prospect_name, l.whatsapp_phone, l.status, l.payment_state, l.no_reply, l.next_action,
                    l.follow_up_at, l.follow_up_time, l.assignee_id, l.department, l.created_at, l.work_version,
                    {$stage} as stage, {$open} as is_open, u.full_name as owner,
-                   c.waiting_since, c.last_in_at, c.last_out_at, c.summary, c.next_step, c.next_on, c.line_name,
+                   c.waiting_since, c.last_in_at, c.last_out_at, c.last_at, c.alerted_at, c.stage as chat_stage, c.summary, c.next_step, c.next_on,
                    t.scheduled_at_utc as trial_at, t.status as trial_status, t.duration_minutes as trial_minutes, t.teacher_name
             from crm_leads l
             left join users u on u.id = l.assignee_id
             left join lateral (
-              select ch.waiting_since, ch.last_in_at, ch.last_out_at, ch.summary, ch.next_step, ch.next_on, ln.name as line_name
-              from crm_chats ch join crm_inbox_lines ln on ln.id = ch.line_id
+              select ch.waiting_since, ch.last_in_at, ch.last_out_at, ch.last_at, ch.alerted_at, ch.stage, ch.summary, ch.next_step, ch.next_on
+              from crm_chats ch
               where ch.lead_id = l.id order by ch.last_at desc nulls last limit 1) c on true
             left join lateral (
               select tr.scheduled_at_utc, tr.status, tr.duration_minutes, te.full_name as teacher_name
@@ -259,9 +314,9 @@ final class SalesAgentBrief
     /**
      * Why a lead may need somebody now, in minutes, and how much.
      *
-     * @return array{waiting: ?int, overdue: ?int, score: int}
+     * @return array{waiting: ?int, overdue: ?int, moved: bool, score: int}
      */
-    private function flags(object $l, CarbonImmutable $now, CarbonImmutable $local): array
+    private function flags(object $l, CarbonImmutable $now, CarbonImmutable $local, CarbonImmutable $lastLook): array
     {
         $waiting = $l->waiting_since !== null ? max(0, (int) CarbonImmutable::parse((string) $l->waiting_since)->diffInMinutes($now)) : null;
         $overdue = null;
@@ -280,14 +335,16 @@ final class SalesAgentBrief
             $trialOver = $end->lessThanOrEqualTo($now) && $end->greaterThan($now->subDays(3)) && in_array($l->stage, ['TRIAL', 'TRIAL_DONE'], true);
         }
         $fresh = CarbonImmutable::parse((string) $l->created_at)->greaterThan($now->subDay());
+        // The record may have fallen behind the conversation.
+        $moved = $l->last_at !== null && CarbonImmutable::parse((string) $l->last_at)->greaterThan($lastLook);
 
         return [
             'waiting' => $waiting,
             'overdue' => $overdue,
+            'moved' => $moved,
             'score' => ($waiting !== null ? 1000 + min($waiting, 600) : 0)
                 + ($overdue !== null ? 400 + min(intdiv($overdue, 10), 300) : 0)
-                + ($l->assignee_id === null ? 300 : 0)
-                + ($trialOver ? 350 : 0) + ($trialSoon ? 250 : 0) + ($fresh ? 100 : 0) + ($soon ? 50 : 0),
+                + ($trialOver ? 350 : 0) + ($trialSoon ? 250 : 0) + ($moved ? 200 : 0) + ($fresh ? 100 : 0) + ($soon ? 50 : 0),
         ];
     }
 

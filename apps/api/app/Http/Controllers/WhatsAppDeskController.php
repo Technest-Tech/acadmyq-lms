@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Services\Crm\AgentChange;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\LeadReminders;
 use App\Services\Crm\SalesAgentTools;
+use App\Services\Crm\TeacherTime;
 use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\DeskWatch;
@@ -554,14 +556,36 @@ final class WhatsAppDeskController extends Controller
         $payload = json_decode((string) $proposal->payload, true) ?: [];
         $leadId = (string) (json_decode((string) $proposal->lead_ids, true)[0] ?? '');
         if ($approve) {
-            // A trial needs a teacher and a time: that is the lead's own page.
-            abort_if(($payload['kind'] ?? null) === 'TRIAL', 422, 'AGENT_TRIAL_FROM_PAGE');
-            DB::transaction(fn () => SalesAgentTools::perform((string) $payload['kind'], $leadId, $payload));
+            if (($payload['kind'] ?? null) === 'TRIAL') {
+                // One asked before the assistant wrote the teacher and the hour down with it.
+                abort_unless(isset($payload['teacher'], $payload['at'], $payload['minutes']), 422, 'AGENT_TRIAL_FROM_PAGE');
+                $at = CarbonImmutable::parse((string) $payload['at']);
+                abort_if($at->isPast(), 422, 'AGENT_TRIAL_PAST');
+                abort_if((new TeacherTime)->clash((string) $payload['teacher'], $at, (int) $payload['minutes'], Inbox::timezone($academy)) !== null, 422, 'AGENT_TEACHER_BUSY');
+            }
+            $by = (string) (DB::table('users')->where('id', $this->ctx()->userId)->value('full_name') ?? '');
+            $payload['undo'] = DB::transaction(fn (): array => SalesAgentTools::carryOut((string) $payload['kind'], $leadId, $payload, [
+                'agent_action' => $id, 'why' => $proposal->reason, 'approved_by' => $by !== '' ? $by : null,
+            ]));
         }
         DB::table('crm_agent_actions')->where('id', $id)->update([
-            'status' => $approve ? 'APPROVED' : 'DECLINED', 'decided_by' => $this->realUser(), 'decided_at' => now(),
+            'status' => $approve ? 'APPROVED' : 'DECLINED', 'decided_by' => $this->realUser(), 'decided_at' => now(), 'payload' => json_encode($payload),
         ]);
         $this->audit('whatsapp_desks.agent_proposal_decided', $id, after: ['approve' => $approve, 'kind' => $payload['kind'] ?? null, 'lead_id' => $leadId]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * POST /api/whatsapp-desks/agent/actions/{id}/undo — take back one change the assistant made to
+     * a lead. What somebody has moved since stays as they put it.
+     */
+    public function undoAction(string $id): JsonResponse
+    {
+        $academy = $this->academy();
+        $action = DB::table('crm_agent_actions')->where('id', $id)->where('academy_id', $academy)->lockForUpdate()->first();
+        abort_if($action === null || ! AgentChange::undoable($action), 404);
+        abort_unless(DB::transaction(fn (): bool => AgentChange::undo($academy, $action, $this->realUser(), $this->ctx()->role)), 409, 'AGENT_UNDO_CHANGED');
 
         return response()->json(['ok' => true]);
     }
@@ -897,17 +921,26 @@ final class WhatsAppDeskController extends Controller
         $ids = fn (string $column): array => $all->flatMap(fn (object $a): array => json_decode((string) $a->{$column}, true) ?: [])->unique()->values()->all();
         $leads = DB::table('crm_leads')->where('academy_id', $academy)->whereIn('id', $ids('lead_ids'))->pluck('full_name', 'id');
         $people = DB::table('users')->whereIn('id', $ids('user_ids'))->pluck('full_name', 'id');
-        $shape = function (object $a) use ($leads, $people): array {
+        $deciders = DB::table('users')->whereIn('id', $all->where('status', 'UNDONE')->pluck('decided_by')->filter()->unique()->all())->pluck('full_name', 'id');
+        $shape = function (object $a) use ($leads, $people, $deciders): array {
             $payload = json_decode((string) $a->payload, true) ?: [];
+            $evidence = is_array($payload['evidence'] ?? null) ? $payload['evidence'] : null;
 
             return [
                 'id' => $a->id, 'kind' => $a->kind, 'status' => $a->status, 'text' => $a->text, 'reason' => $a->reason, 'at' => self::iso($a->created_at),
                 'proposal' => $a->kind === 'PROPOSE' ? ($payload['kind'] ?? null) : null,
+                // A trial proposed with its teacher and hour can be said yes to from the page.
+                'ready' => ($payload['kind'] ?? null) !== 'TRIAL' || isset($payload['teacher'], $payload['at'], $payload['minutes']),
                 'result' => $payload['result'] ?? null, 'due' => $payload['due'] ?? null,
                 'leads' => collect(json_decode((string) $a->lead_ids, true) ?: [])->map(fn (string $id): array => ['id' => $id, 'name' => $leads[$id] ?? null])->all(),
                 'people' => collect(json_decode((string) $a->user_ids, true) ?: [])->map(fn (string $id): ?string => $people[$id] ?? null)->filter()->values()->all(),
                 'about' => collect($payload['about'] ?? [])->map(fn (array $x): array => ['kind' => $x['kind'] ?? null, 'name' => $x['name'] ?? null])->values()->all(),
                 'answers' => $payload['answers'] ?? null,
+                // The message a change rests on, who said yes to it, and whether it can be taken back.
+                'evidence' => $evidence !== null ? ['who' => $evidence['who'] ?? null, 'by' => $evidence['by'] ?? null, 'text' => (string) ($evidence['text'] ?? '')] : null,
+                'approved_by' => $a->status === 'APPROVED' ? ($payload['by'] ?? null) : null,
+                'undoable' => AgentChange::undoable($a),
+                'undone_by' => $a->status === 'UNDONE' ? ($deciders[$a->decided_by] ?? null) : null,
             ];
         };
 
