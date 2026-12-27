@@ -8,6 +8,7 @@ use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\DeskDaily;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\DeskWatch;
+use App\Services\Whatsapp\HeardTriage;
 use App\Services\Whatsapp\PaymentClaims;
 use App\Services\Whatsapp\WasenderClient;
 use App\Services\Whatsapp\WhatsAppSender;
@@ -58,6 +59,9 @@ final class InboxAlerts
     /** @var array<string, list<array<string, mixed>>> a sweep's memo of each desk's destinations */
     private array $targets = [];
 
+    /** @var array<string, bool> a sweep's memo of which sales group hears about which section */
+    private array $reaches = [];
+
     public function __construct(
         private readonly WasenderClient $client,
         private readonly WhatsAppSender $sender,
@@ -66,6 +70,7 @@ final class InboxAlerts
         private readonly DeskAgent $agent,
         private readonly DeskWatch $watch,
         private readonly DeskDaily $daily,
+        private readonly HeardTriage $triage,
     ) {}
 
     /**
@@ -78,7 +83,7 @@ final class InboxAlerts
         $now ??= CarbonImmutable::now();
         $done = [];
         $desks = [];
-        $this->targets = [];
+        $this->targets = $this->reaches = [];
         foreach (DB::select('select app.crm_inbox_academies() as id') as $r) {
             $academyId = (string) $r->id;
             $in = fn (callable $do): mixed => Tenancy::withContext(
@@ -135,13 +140,14 @@ final class InboxAlerts
         }
 
         // A desk's assistant thinks for a while: only once every academy's timed alerts are out, and
-        // one desk a minute.
+        // one group a minute.
         foreach ($desks as $academyId => $in) {
             try {
+                $this->triage->run($academyId, $in, $now);
                 $next = $in(fn (): ?array => DeskAgent::next($academyId, $now));
-                if ($next !== null && $this->agent->run($academyId, $next['desk'], $next['trigger'], $in, $now) === 'ran') {
+                if ($next !== null && $this->agent->run($academyId, $next['desk'], $next['trigger'], $in, $now, $next['scope']) === 'ran') {
                     $done[$academyId] = ($done[$academyId] ?? ['read' => 0, 'payments' => 0, 'alerts' => 0, 'report' => 0])
-                        + ['agent' => $next['trigger'], 'agent_desk' => $next['desk']];
+                        + ['agent' => $next['trigger'], 'agent_desk' => $next['desk'], ...($next['scope'] !== '' ? ['agent_scope' => $next['scope']] : [])];
                 }
             } catch (Throwable $e) {
                 Log::error('desk agent sweep failed', ['academy' => $academyId, 'err' => $e->getMessage()]);
@@ -359,7 +365,11 @@ final class InboxAlerts
                 continue;
             }
             foreach (Desks::targets($academyId, $desk, Desks::DAILY_REPORT) as $t) {
-                $own = $t['person'] && $t['user_id'] !== null ? $lines->where('user_id', $t['user_id'])->values() : collect();
+                $own = match (true) {
+                    $t['person'] => $t['user_id'] !== null ? $lines->where('user_id', $t['user_id'])->values() : collect(),
+                    $desk === Desks::SALES => $lines->filter(fn (object $l): bool => $this->reaches($academyId, $t['jid'], $l->department))->values(),
+                    default => collect(),
+                };
                 $targets[$t['jid']] ??= ['jid' => $t['jid'], 'label' => null, 'desk' => $desk, 'lines' => ($own->isNotEmpty() ? $own : $lines)->all()];
             }
         }
@@ -468,7 +478,9 @@ final class InboxAlerts
         if ($desk === Desks::SALES && ($group = $this->groupFor($academyId, $line->department)) !== null) {
             $targets[$group['jid']] = $group;
         }
-        foreach (Desks::targets($academyId, $desk, Desks::LINE_DOWN) as $t) {
+        $told = Desks::targets($academyId, $desk, Desks::LINE_DOWN);
+        $near = array_filter($told, fn (array $t): bool => $desk !== Desks::SALES || $t['person'] || SalesSections::reaches($academyId, $t['jid'], $line->department));
+        foreach ($near !== [] || $targets !== [] ? $near : $told as $t) {
             $targets[$t['jid']] ??= ['jid' => $t['jid'], 'label' => null];
         }
         $this->down($academyId, $desk, 'inbox-down:'.$line->id, array_values($targets),
@@ -581,7 +593,7 @@ final class InboxAlerts
     private function hearers(string $academyId, object $chat): array
     {
         $desk = in_array($chat->desk ?? null, Desks::DESKS, true) ? (string) $chat->desk : Desks::SALES;
-        $out = [];
+        $out = $all = [];
         if ($desk === Desks::SALES && ($group = $this->groupFor($academyId, $chat->department)) !== null) {
             $out[$group['jid']] = $group + ['desk' => $desk];
         }
@@ -591,10 +603,21 @@ final class InboxAlerts
             if ($t['person'] && $t['user_id'] !== null && $owners !== [] && ! in_array($t['user_id'], $owners, true)) {
                 continue;
             }
-            $out[$t['jid']] ??= ['jid' => $t['jid'], 'label' => null, 'desk' => $desk];
+            $all[$t['jid']] ??= ['jid' => $t['jid'], 'label' => null, 'desk' => $desk];
+            // A sales group hears about its own section's numbers, not about another's.
+            if ($desk !== Desks::SALES || $t['person'] || $this->reaches($academyId, $t['jid'], $chat->department)) {
+                $out[$t['jid']] ??= $all[$t['jid']];
+            }
         }
 
-        return array_values($out);
+        // Better told on another section's group than on none.
+        return array_values($out !== [] ? $out : $all);
+    }
+
+    /** {@see SalesSections::reaches()}, asked once a sweep for each group and section. */
+    private function reaches(string $academyId, string $jid, ?string $section): bool
+    {
+        return $this->reaches[$academyId.'|'.$jid.'|'.$section] ??= SalesSections::reaches($academyId, $jid, $section);
     }
 
     /**

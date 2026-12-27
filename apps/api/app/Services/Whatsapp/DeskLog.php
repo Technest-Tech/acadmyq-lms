@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Whatsapp;
 
+use App\Services\Crm\SalesSections;
 use App\Support\LeadWork;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -152,7 +153,7 @@ final class DeskLog
     {
         return collect(Desks::DESKS)->flatMap(function (string $desk) use ($academyId, $since): Collection {
             $said = DeskAgent::rows('crm_agent_actions', $academyId, $desk)->where('kind', 'SAY')->whereIn('status', ['DONE', 'FAILED'])
-                ->where('created_at', '>=', $since)->orderByDesc('created_at')->limit(self::READ)->get(['id', 'text', 'status', 'created_at']);
+                ->where('created_at', '>=', $since)->orderByDesc('created_at')->limit(self::READ)->get(['id', 'text', 'status', 'created_at', ...(DeskAgent::scoped() ? ['scope'] : [])]);
             if ($said->isEmpty()) {
                 return $said;
             }
@@ -160,9 +161,11 @@ final class DeskLog
             $groupId = is_string($raw) ? (json_decode($raw, true)['agent']['group_id'] ?? null) : null;
             $group = $groupId !== null ? DB::table('whatsapp_groups')->where('academy_id', $academyId)->where('id', $groupId)->first(['name', 'label']) : null;
 
+            $sections = $desk === Desks::SALES ? SalesSections::own($academyId, SalesSections::main($academyId)) : [];
+
             return $said->map(fn (object $a): array => [
                 'desk' => $desk, 'id' => (string) $a->id, 'at' => self::iso($a->created_at), 'kind' => 'ASSISTANT',
-                'to' => (string) ($group->label ?? $group->name ?? Desks::label($desk)), 'about' => self::text($a->text !== null ? mb_substr((string) $a->text, 0, 80) : null),
+                'to' => (string) ($sections[$a->scope ?? '']['name'] ?? $group->label ?? $group->name ?? Desks::label($desk)), 'about' => self::text($a->text !== null ? mb_substr((string) $a->text, 0, 80) : null),
                 'starts_at' => null, 'status' => $a->status === 'DONE' ? 'SENT' : 'FAILED',
             ]);
         });

@@ -973,7 +973,7 @@ const en: HelpContent = {
           "Choose whether it is only read or it sends, name it, then press [[Save and link the number]].",
           "On that phone open WhatsApp, then Linked devices, then Link a device, and scan the code.",
         ],
-        note: "The system never sends a message from a read-only number.",
+        note: "The system never sends a message from a read-only number. For a sales number, choose its [[Sales section]] so its alerts go to that section's group.",
       },
       groups: {
         title: "How do I choose where the alerts go?",
@@ -1000,7 +1000,7 @@ const en: HelpContent = {
           "After a day or two, read [[What the assistant would have said]]: to whom, about what, and why.",
           "When you are happy with it, change [[How it works]] to [[Live]], then press [[Save]].",
         ],
-        note: "Live, it writes on the team's group only and never messages a customer. The supervision and payments assistants need a sending number of the desk's own.",
+        note: "Live, it writes on the team's group only and never messages a customer. It sends from the academy's main number, so add that number to each desk's group. If a sales section has a team of its own, choose its group under [[Edit]] and only its leads are followed up there.",
       },
       hours: {
         title: "How do I keep the assistant working round the clock?",

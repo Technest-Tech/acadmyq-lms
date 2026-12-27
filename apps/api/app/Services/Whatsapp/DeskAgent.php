@@ -14,8 +14,11 @@ use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\SalesAgent;
 use App\Services\Crm\SalesAgentBrief;
 use App\Services\Crm\SalesAgentTools;
+use App\Services\Crm\SalesSections;
+use App\Support\LeadWork;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -36,16 +39,22 @@ use Throwable;
  *   payments     lessons nobody marked, transfers to check, money that is late. These two TALK
  *                ONLY: they change nothing in the academy's records.
  *
- *   • {@see next()} — on the minute sweep: which desk to look at, if any. Every N minutes in
- *     working hours (at any hour when the desks never close), at once when the team typed on the group, when the owner pressed "look now",
- *     or (sales) when a conversation's reading says something on our side needs putting right.
+ * The sales desk may have more than one group: a section with a WhatsApp group of its own is a SCOPE
+ * of the desk ({@see SalesSections}), looked at by itself, with its own leads, limits and memory, and
+ * spoken to on its own group only. What is another desk's work is passed to it ({@see Handovers}).
+ *
+ *   • {@see next()} — on the minute sweep: which desk (and scope) to look at, if any. Every N minutes in
+ *     working hours (at any hour when the desks never close), at once when the team typed something
+ *     for it on the group ({@see HeardTriage}), when the owner pressed "look now", when another desk
+ *     passed it something, or (sales) when a conversation's reading says something on our side needs
+ *     putting right.
  *   • {@see run()} — one look. Nothing changed since the last one → no call to Claude at all.
  *   • {@see heard()} / {@see overheard()} — what the team types on the group, kept for the next look.
  *
  * A dry run (the default) sends nothing and changes nothing: the log shows what it would have
- * said, and to whom. Live needs a linked number and a group to talk on. The sales assistant talks
- * from the number chosen for its desk, or from the academy's own when none is; the supervision and
- * payments ones only from a number of their desk's own. None ever writes to a customer.
+ * said, and to whom. Live needs a linked number and a group to talk on. Each talks from the number
+ * chosen for its desk, or from the academy's own when none is (or the chosen one dropped). None
+ * ever writes to a customer.
  */
 final class DeskAgent
 {
@@ -91,7 +100,17 @@ final class DeskAgent
     /** A proposal nobody answered stops waiting. */
     private const PROPOSAL_HOURS = 24;
 
+    /** A group whose look is this late no longer waits behind the ones where people are writing. */
+    private const STARVED_MINUTES = 10;
+
+    /** The team's messages shown in one look, and what else they said to each other. */
+    private const TYPED = 20;
+
+    private const CHATTER = 15;
+
     private static bool $ready = false;
+
+    private static bool $scoped = false;
 
     public function __construct(
         private readonly Claude $claude,
@@ -111,16 +130,37 @@ final class DeskAgent
         return self::$ready = self::$ready || (Desks::ready() && Schema::hasColumn('crm_agent_runs', 'desk'));
     }
 
-    /** One desk's rows of `crm_agent_runs`, `crm_agent_actions` or `crm_agent_heard`. */
-    public static function rows(string $table, string $academyId, string $desk): Builder
+    /** And whose group of the desk's it is? Until then it listens, and looks at nothing. */
+    public static function scoped(): bool
+    {
+        return self::$scoped = self::$scoped || (self::ready() && Schema::hasColumn('crm_agent_runs', 'scope'));
+    }
+
+    /**
+     * One desk's rows of `crm_agent_runs`, `crm_agent_actions` or `crm_agent_heard`; with a scope,
+     * that part of the desk's alone (`crm_agent_heard` names its group instead).
+     */
+    public static function rows(string $table, string $academyId, string $desk, ?string $scope = null): Builder
     {
         $rows = DB::table($table)->where('academy_id', $academyId);
 
         return match (true) {
-            self::ready() => $rows->where('desk', $desk),
+            self::ready() => $rows->where('desk', $desk)->when($scope !== null && self::scoped(), fn ($q) => $q->where('scope', $scope)),
             $desk === Desks::SALES => $rows,
             default => $rows->whereRaw('false'),
         };
+    }
+
+    /**
+     * The parts of a desk its assistant looks at one by one: '' is the desk itself, with its main
+     * group; a sales section with a group of its own is named by its code.
+     *
+     * @return list<string>
+     */
+    public static function scopes(string $academyId, string $desk): array
+    {
+        return $desk !== Desks::SALES || ! self::scoped() ? ['']
+            : ['', ...array_map('strval', array_keys(SalesSections::own($academyId, SalesSections::main($academyId))))];
     }
 
     /** @return array{enabled: bool, mode: string, acts: bool, every_minutes: int, group_id: ?string, per_day: int, per_person_daily: int, instructions: ?string, run_requested_at: ?string} */
@@ -151,13 +191,16 @@ final class DeskAgent
 
     /**
      * Everything one look needs to know about the desk, or null when its assistant is off here.
-     * `blocked` says why it cannot run although it is on. Runs inside the academy's context.
+     * `blocked` says why it cannot run although it is on. For a part of the sales desk, `sections`
+     * are the ones it has; for the main one `except` are those that have a group of their own, and
+     * `label` names its sections when there is more than one group. Runs inside the academy's context.
      *
-     * @return ?array{desk: string, enabled: bool, mode: string, acts: bool, every_minutes: int, per_day: int, per_person_daily: int, instructions: string,
+     * @return ?array{desk: string, scope: string, sections: list<string>, except: list<string>, label: ?string,
+     *     enabled: bool, mode: string, acts: bool, every_minutes: int, per_day: int, per_person_daily: int, instructions: string,
      *     run_requested_at: ?string, token: ?string, line_id: ?string, group_jid: ?string, group_name: ?string,
      *     hours: array{from: string, to: string, all_day: bool}, blocked: ?string}
      */
-    public static function state(string $academyId, string $desk): ?array
+    public static function state(string $academyId, string $desk, string $scope = ''): ?array
     {
         if (! self::ready() || ! Desks::on($academyId)) {
             return null;
@@ -167,19 +210,37 @@ final class DeskAgent
         if (! $options['enabled']) {
             return null;
         }
-        // The number the owner chose for the desk. The sales assistant also talks from the academy's
-        // own when none is chosen (or the chosen one dropped); the two others never do.
+        // The number the owner chose for the desk; the academy's own when none is chosen, or while
+        // the chosen one is down.
         $sender = Desks::sender($academyId, $desk);
-        $token = $sender['token'] ?? ($desk === Desks::SALES ? Desks::ownToken($academyId) : null);
+        $token = $sender['token'] ?? Desks::ownToken($academyId);
         $group = $options['group_id'] !== null
             ? DB::table('whatsapp_groups')->where('id', $options['group_id'])->where('academy_id', $academyId)->where('desk', $desk)
                 ->where('kind', '!=', 'DIRECT')->where('is_active', true)->first(['jid', 'name', 'label'])
             : null;
+        $own = $desk === Desks::SALES && self::scoped() ? SalesSections::own($academyId, SalesSections::main($academyId)) : [];
+        if ($scope !== '') {
+            if (! isset($own[$scope])) {
+                return null; // the section shares the main group now, or is gone
+            }
+            // A group switched off on the page is not written to, whoever's it is.
+            $off = DB::table('whatsapp_groups')->where('academy_id', $academyId)->where('jid', $own[$scope]['jid'])->where('is_active', false)->exists();
+            $group = $off ? null : (object) ['jid' => $own[$scope]['jid'], 'name' => $own[$scope]['name'], 'label' => null];
+        }
+        $except = $scope !== '' ? [] : array_merge(...array_values(array_map(fn (array $s): array => $s['sections'], $own)));
         $settings = Inbox::settings($academyId);
 
         return [
             ...$options,
             'desk' => $desk,
+            'scope' => $scope,
+            'sections' => $scope !== '' ? $own[$scope]['sections'] : [],
+            'except' => $except,
+            'label' => match (true) {
+                $scope !== '' => $own[$scope]['label'],
+                $own === [] => null,
+                default => collect(LeadWork::departments($academyId))->reject(fn (array $d): bool => in_array($d['code'], $except, true))->pluck('name')->implode('، ') ?: null,
+            },
             'instructions' => $options['instructions'] ?? self::defaultInstructions($desk),
             'token' => $token,
             // Null beside a token = the academy's own number.
@@ -205,16 +266,16 @@ final class DeskAgent
     }
 
     /**
-     * Tell the gateway which groups the desk's number listens in: its live assistant's. The sales
-     * assistant may talk from the academy's own number, whose list it shares with the WhatsApp
-     * assistant. Called whenever the desk's choices are saved. Runs inside the academy's context.
+     * Tell the gateway which groups the desk's number listens in: its assistant's. An assistant may
+     * talk from the academy's own number, whose list it shares with the other desks' and with the
+     * WhatsApp assistant. Called whenever the desk's choices are saved. Runs inside the academy's context.
      */
     public function listen(string $academyId, string $desk): void
     {
         if (! self::ready()) {
             return;
         }
-        $own = $desk === Desks::SALES ? Desks::ownToken($academyId) : null;
+        $own = Desks::ownToken($academyId);
         if ($own !== null) {
             $this->client->watchGroups($own, Assistant::listens($academyId));
         }
@@ -225,62 +286,74 @@ final class DeskAgent
     }
 
     /**
-     * The group to listen in on the ACADEMY'S OWN number: the sales assistant's, while it is live
-     * there. Empty for every academy without the feature, and when that desk has a number of its own.
+     * The groups to listen in on the ACADEMY'S OWN number: those of the assistants that talk from
+     * it. Empty for every academy without the feature, and when each desk has a number of its own.
      *
      * @return list<string>
      */
     public static function ownGroups(string $academyId): array
     {
-        $state = self::state($academyId, Desks::SALES);
-
-        return $state !== null && $state['mode'] === 'LIVE' && $state['blocked'] === null && $state['line_id'] === null
-            ? [(string) $state['group_jid']]
-            : [];
+        return self::listening($academyId, null);
     }
 
     /**
-     * The groups one sending number listens in. Two desks may send from the same number, and the
-     * gateway keeps the last list it was told: so it is always told all of them.
+     * The groups one sending number (null = the academy's own) listens in. Several desks may send
+     * from the same number, and the gateway keeps the last list it was told: so it is always told
+     * all of them.
      *
      * @return list<string>
      */
-    private static function listening(string $academyId, string $lineId): array
+    private static function listening(string $academyId, ?string $lineId): array
     {
         $jids = [];
         foreach (Desks::DESKS as $desk) {
-            $state = self::state($academyId, $desk);
-            if ($state !== null && $state['mode'] === 'LIVE' && $state['blocked'] === null && $state['line_id'] === $lineId) {
-                $jids[] = (string) $state['group_jid'];
+            foreach (self::scopes($academyId, $desk) as $scope) {
+                $state = self::state($academyId, $desk, $scope);
+                if ($state !== null && self::listens($state) && $state['line_id'] === $lineId) {
+                    $jids[] = (string) $state['group_jid'];
+                }
             }
         }
 
         return array_values(array_unique($jids));
     }
 
+    /**
+     * Does this assistant hear what its team types? Live, always. In a dry run the supervision and
+     * payments ones do too, so the log shows what they would have answered; the sales one's reads
+     * no group.
+     *
+     * @param  array{desk: string, mode: string, blocked: ?string, token: ?string, group_jid: ?string}  $state
+     */
+    private static function listens(array $state): bool
+    {
+        return $state['blocked'] === null && $state['token'] !== null && $state['group_jid'] !== null
+            && ($state['mode'] === 'LIVE' || $state['desk'] !== Desks::SALES);
+    }
+
     // ── what the team types ──────────────────────────────────────────────────
 
     /**
-     * A text typed in a live assistant's group, on the number it talks from: the desk's (the
-     * gateway's `message.inbound` with that line's id) or, with no line, the academy's own. Runs
-     * inside the academy's context.
+     * A text typed in an assistant's group, on the number it talks from: the desk's (the gateway's
+     * `message.inbound` with that line's id) or, with no line, the academy's own. Runs inside the
+     * academy's context.
      *
      * @param  array<string, mixed>  $data
      */
     public static function heard(string $academyId, ?string $lineId, array $data, CarbonImmutable $now): void
     {
         $state = self::stateOfGroup($academyId, (string) ($data['group'] ?? ''));
-        if ($state === null || $state['mode'] !== 'LIVE' || $state['blocked'] !== null || $state['line_id'] !== $lineId) {
+        if ($state === null || ! self::listens($state) || $state['line_id'] !== $lineId) {
             return;
         }
         self::keep($academyId, $state, $data, (string) ($data['from'] ?? ''), null, $now);
     }
 
     /**
-     * The same, in a dry run: nothing of the desk's own is in the group yet, but a read-only number
-     * of one of its people may be, and what that number sees is enough to show what the assistant
-     * would have answered. Supervision and payments only; the sales assistant's dry run reads no
-     * group. Runs inside the academy's context.
+     * The same, in a dry run: the number it will talk from may not be in the group yet, but a
+     * read-only number of one of its people may be, and what that number sees is enough to show what
+     * the assistant would have answered. Supervision and payments only; the sales assistant's dry
+     * run reads no group. Runs inside the academy's context.
      *
      * @param  array<string, mixed>  $data  the gateway's `group.message`
      */
@@ -303,16 +376,22 @@ final class DeskAgent
         self::keep($academyId, $state, ['name' => $own->name ?? $data['name'] ?? null] + $data, (string) ($data['phone'] ?? ''), $own?->user_id, $now);
     }
 
-    /** The assistant whose group this is, or null. A group belongs to one desk only. */
-    private static function stateOfGroup(string $academyId, string $jid): ?array
+    /** The assistant whose group this is ({@see state()}), or null. A group belongs to one desk only. */
+    public static function stateOfGroup(string $academyId, string $jid): ?array
     {
-        if ($jid === '' || ! self::ready()) {
+        if ($jid === '' || ! self::ready() || ! Desks::on($academyId)) {
             return null;
         }
-        $desk = DB::table('whatsapp_groups')->where('academy_id', $academyId)->where('jid', $jid)->where('is_active', true)->value('desk');
-        $state = in_array($desk, Desks::DESKS, true) ? self::state($academyId, $desk) : null;
+        $desk = DB::table('whatsapp_groups')->where('academy_id', $academyId)->where('jid', $jid)->value('desk');
+        // A section's group may have been chosen on the sales page, without a row of its own here.
+        foreach ($desk === null || $desk === Desks::SALES ? self::scopes($academyId, Desks::SALES) : [''] as $scope) {
+            $state = in_array($desk ?? Desks::SALES, Desks::DESKS, true) ? self::state($academyId, $desk ?? Desks::SALES, $scope) : null;
+            if ($state !== null && (string) $state['group_jid'] === $jid) {
+                return $state;
+            }
+        }
 
-        return $state !== null && (string) $state['group_jid'] === $jid ? $state : null;
+        return null;
     }
 
     /**
@@ -345,6 +424,26 @@ final class DeskAgent
             'text' => mb_substr($text, 0, 2000), 'quoted_wa_id' => $quoted !== '' ? mb_substr($quoted, 0, 120) : null,
             'sent_at' => Inbox::ts($sentAt->greaterThan($now) ? $now : $sentAt),
         ]);
+    }
+
+    /**
+     * What the team typed on this group and no look dealt with yet, oldest first: everything meant
+     * for the assistant, and the last of what they said to each other (`triage` CHAT).
+     *
+     * @param  array{desk: string, group_jid: ?string}  $state
+     * @return Collection<int, object>
+     */
+    public static function typed(string $academyId, array $state, CarbonImmutable $now): Collection
+    {
+        $new = fn (): Builder => self::rows('crm_agent_heard', $academyId, $state['desk'])->where('group_jid', (string) $state['group_jid'])
+            ->whereNull('handled_at')->where('sent_at', '<=', Inbox::ts($now));
+        if (! self::scoped()) {
+            return $new()->orderBy('sent_at')->limit(self::TYPED)->get();
+        }
+
+        return $new()->whereRaw("triage is distinct from 'CHAT'")->orderBy('sent_at')->limit(self::TYPED)->get()
+            ->concat($new()->where('triage', 'CHAT')->orderByDesc('sent_at')->limit(self::CHATTER)->get())
+            ->sortBy(fn (object $m): string => CarbonImmutable::parse((string) $m->sent_at)->format('U.u'))->values();
     }
 
     // ── the clock ────────────────────────────────────────────────────────────
@@ -390,21 +489,23 @@ final class DeskAgent
     /**
      * Why a desk's assistant should look now, or null. Runs inside the academy's context.
      *
-     * @return 'MANUAL'|'REPLY'|'PASS'|'FLAG'|null
+     * @return 'MANUAL'|'REPLY'|'HANDOVER'|'PASS'|'FLAG'|null
      */
-    public static function due(string $academyId, string $desk, CarbonImmutable $now): ?string
+    public static function due(string $academyId, string $desk, CarbonImmutable $now, string $scope = ''): ?string
     {
-        $state = self::state($academyId, $desk);
-        if ($state === null || $state['blocked'] !== null || ($desk === Desks::SALES && ! SalesAgent::ready())) {
+        $state = self::state($academyId, $desk, $scope);
+        if ($state === null || $state['blocked'] !== null || ! self::scoped() || ($desk === Desks::SALES && ! SalesAgent::ready())) {
             return null;
         }
-        $last = self::rows('crm_agent_runs', $academyId, $desk)->orderByDesc('started_at')->first();
+        $last = self::rows('crm_agent_runs', $academyId, $desk, $scope)->orderByDesc('started_at')->first();
         $lastAt = $last !== null ? CarbonImmutable::parse((string) $last->started_at) : null;
         // One at a time; a look that died is forgotten after ten minutes.
         if ($last !== null && $last->status === 'RUNNING' && $lastAt->greaterThan($now->subMinutes(10))) {
             return null;
         }
-        if ($state['run_requested_at'] !== null) {
+        // Asked for once, for every group the desk has: each looks, then the asking is done with.
+        if ($state['run_requested_at'] !== null
+            && ($lastAt === null || $lastAt->lessThan(CarbonImmutable::parse($state['run_requested_at'])) || count(self::scopes($academyId, $desk)) === 1)) {
             return 'MANUAL';
         }
         $open = InboxAlerts::open($now->setTimezone(Inbox::timezone($academyId)), $state['hours']);
@@ -412,7 +513,11 @@ final class DeskAgent
         $rested = $lastAt === null || $lastAt->lessThanOrEqualTo($now->subMinutes(in_array($last->status, ['UNAVAILABLE', 'FAILED'], true) ? 5 : 1));
         // In a dry run nobody on the group is waiting for it: what they typed keeps until the next look.
         if ($rested && $state['mode'] === 'LIVE') {
-            $heard = self::rows('crm_agent_heard', $academyId, $desk)->whereNull('handled_at')->where('sent_at', '<=', Inbox::ts($now->subSeconds(20)));
+            // What is only colleagues talking waits for the next look; what nobody could sort does not.
+            $heard = self::rows('crm_agent_heard', $academyId, $desk)->where('group_jid', (string) $state['group_jid'])->whereNull('handled_at')
+                ->where('sent_at', '<=', Inbox::ts($now->subSeconds(20)))
+                ->where(fn ($q) => $q->where('triage', 'FOR')
+                    ->orWhere(fn ($w) => $w->whereNull('triage')->where('sent_at', '<=', Inbox::ts($now->subMinutes(HeardTriage::GIVE_UP_MINUTES)))));
             // The sales reps' shifts start and end outside the desk's hours: whoever is writing now
             // ("استلمت") is answered now. What nobody answered then waits for the desk to open.
             if ($open ? $heard->exists() : $desk === Desks::SALES && $heard->where('sent_at', '>=', Inbox::ts($now->subMinutes(30)))->exists()) {
@@ -422,60 +527,88 @@ final class DeskAgent
         if (! $open) {
             return null;
         }
+        if ($rested && $state['mode'] === 'LIVE' && Handovers::waiting($academyId, $desk, $scope)->isNotEmpty()) {
+            return 'HANDOVER';
+        }
         // A look at one conversation does not stand in for the look at the whole desk.
-        $wide = self::rows('crm_agent_runs', $academyId, $desk)->when($desk === Desks::SALES, fn ($q) => $q->where('trigger', '!=', 'FLAG'))->max('started_at');
+        $wide = self::rows('crm_agent_runs', $academyId, $desk, $scope)->when($desk === Desks::SALES, fn ($q) => $q->where('trigger', '!=', 'FLAG'))->max('started_at');
         if ($wide === null || CarbonImmutable::parse((string) $wide)->lessThanOrEqualTo($now->subMinutes($state['every_minutes']))) {
             return 'PASS';
         }
         $flagged = $desk === Desks::SALES
             && ($lastAt === null || $lastAt->lessThanOrEqualTo($now->subMinutes(in_array($last->status, ['UNAVAILABLE', 'FAILED'], true) ? 30 : self::FLAG_REST_MINUTES)))
-            && DB::table('crm_chats')->where('academy_id', $academyId)->whereNotNull('lead_id')
-                ->where('flag_at', '>=', Inbox::ts($now->subHours(SalesAgentBrief::FLAG_HOURS)))->exists();
+            && SalesSections::within(DB::table('crm_chats as c')->join('crm_leads as l', 'l.id', '=', 'c.lead_id')->where('c.academy_id', $academyId)
+                ->where('c.flag_at', '>=', Inbox::ts($now->subHours(SalesAgentBrief::FLAG_HOURS))), $state)->exists();
 
         return $flagged ? 'FLAG' : null;
     }
 
     /**
-     * The one desk to look at on this minute, or null: a look somebody asked for first, else the
-     * desk looked at longest ago, so a talkative group never starves the others. One look a minute
-     * keeps the sweep short. Runs inside the academy's context.
+     * The one group to look at on this minute, or null: a look somebody asked for first, then
+     * people waiting for an answer, else the group looked at longest ago. A look that is well
+     * overdue goes with the answers, so a talkative group never starves the others. One look a
+     * minute keeps the sweep short. Runs inside the academy's context.
      *
-     * @return ?array{desk: string, trigger: string}
+     * @return ?array{desk: string, scope: string, trigger: string}
      */
     public static function next(string $academyId, CarbonImmutable $now): ?array
     {
-        if (! self::ready() || ! Desks::on($academyId)) {
+        if (! self::scoped() || ! Desks::on($academyId)) {
             return null;
         }
-        $last = DB::table('crm_agent_runs')->where('academy_id', $academyId)->groupBy('desk')
-            ->selectRaw('desk, max(started_at) as at')->pluck('at', 'desk');
+        $last = DB::table('crm_agent_runs')->where('academy_id', $academyId)->groupBy('desk', 'scope')
+            ->selectRaw("desk || ':' || scope as part, max(started_at) as at")->pluck('at', 'part');
         $due = [];
         foreach (Desks::DESKS as $desk) {
-            $trigger = self::due($academyId, $desk, $now);
-            if ($trigger !== null) {
-                $due[] = ['desk' => $desk, 'trigger' => $trigger, 'rank' => [$trigger === 'MANUAL' ? 0 : 1, (string) ($last[$desk] ?? '')]];
+            foreach (self::scopes($academyId, $desk) as $scope) {
+                $trigger = self::due($academyId, $desk, $now, $scope);
+                if ($trigger === null) {
+                    continue;
+                }
+                $at = (string) ($last[$desk.':'.$scope] ?? '');
+                $every = self::state($academyId, $desk, $scope)['every_minutes'] ?? self::DEFAULTS['every_minutes'];
+                $overdue = $at === '' || CarbonImmutable::parse($at)->lessThanOrEqualTo($now->subMinutes($every + self::STARVED_MINUTES));
+                $due[] = ['desk' => $desk, 'scope' => $scope, 'trigger' => $trigger, 'rank' => [match (true) {
+                    $trigger === 'MANUAL' => 0,
+                    in_array($trigger, ['REPLY', 'HANDOVER'], true) || $overdue => 1,
+                    default => 2,
+                }, $at]];
             }
         }
         usort($due, fn (array $a, array $b): int => $a['rank'] <=> $b['rank']);
 
-        return $due === [] ? null : ['desk' => $due[0]['desk'], 'trigger' => $due[0]['trigger']];
+        return $due === [] ? null : ['desk' => $due[0]['desk'], 'scope' => $due[0]['scope'], 'trigger' => $due[0]['trigger']];
+    }
+
+    /** Has another group of this desk still to look since the owner pressed "look now"? */
+    private static function othersAsked(string $academyId, string $desk, string $scope, string $asked): bool
+    {
+        foreach (array_diff(self::scopes($academyId, $desk), [$scope]) as $other) {
+            $state = self::state($academyId, $desk, $other);
+            $at = self::rows('crm_agent_runs', $academyId, $desk, $other)->max('started_at');
+            if ($state !== null && $state['blocked'] === null && ($at === null || CarbonImmutable::parse((string) $at)->lessThan(CarbonImmutable::parse($asked)))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
-     * One look at one desk. `$in` runs a closure inside the academy's context, each call its own
-     * transaction: no transaction is held open while Claude is thinking.
+     * One look at one desk, or at one section of it. `$in` runs a closure inside the academy's
+     * context, each call its own transaction: no transaction is held open while Claude is thinking.
      *
      * @param  callable(callable): mixed  $in
      * @return 'ran'|'quiet'|'unavailable'|'failed'|'off'
      */
-    public function run(string $academyId, string $desk, string $trigger, callable $in, CarbonImmutable $now): string
+    public function run(string $academyId, string $desk, string $trigger, callable $in, CarbonImmutable $now, string $scope = ''): string
     {
-        $start = $in(function () use ($academyId, $desk, $trigger, $now): ?array {
-            $state = self::state($academyId, $desk);
-            if ($state === null || $state['blocked'] !== null) {
+        $start = $in(function () use ($academyId, $desk, $scope, $trigger, $now): ?array {
+            $state = self::state($academyId, $desk, $scope);
+            if ($state === null || $state['blocked'] !== null || ! self::scoped()) {
                 return null;
             }
-            if ($state['run_requested_at'] !== null) {
+            if ($state['run_requested_at'] !== null && ! self::othersAsked($academyId, $desk, $scope, $state['run_requested_at'])) {
                 self::patch($academyId, $desk, ['run_requested_at' => null]);
             }
             self::rows('crm_agent_actions', $academyId, $desk)->where('status', 'PENDING')
@@ -494,18 +627,17 @@ final class DeskAgent
             $brief = $desk === Desks::SALES
                 ? (new SalesAgentBrief)->build($academyId, $state, $now, $trigger)
                 : (new DeskAgentBrief)->build($academyId, $state, $now);
-            $last = self::rows('crm_agent_runs', $academyId, $desk)->where('status', 'OK')->where('trigger', '!=', 'FLAG')->orderByDesc('started_at')->first();
-            $busy = $last === null ? null : self::rows('crm_agent_runs', $academyId, $desk)->where('status', 'OK')->where('steps', '>', 0)->max('started_at');
+            $last = self::rows('crm_agent_runs', $academyId, $desk, $scope)->where('status', 'OK')->where('trigger', '!=', 'FLAG')->orderByDesc('started_at')->first();
+            $busy = $last === null ? null : self::rows('crm_agent_runs', $academyId, $desk, $scope)->where('status', 'OK')->where('steps', '>', 0)->max('started_at');
             // The same picture as last time, looked at recently: nothing to think about.
+            $daytime = InboxAlerts::daytime($now->setTimezone(Inbox::timezone($academyId)), $state['hours']);
             $quiet = $trigger === 'PASS' && $last !== null && $last->fingerprint === $brief->fingerprint
-                && $busy !== null && CarbonImmutable::parse((string) $busy)->greaterThan($now->subMinutes(
-                    InboxAlerts::daytime($now->setTimezone(Inbox::timezone($academyId)), $state['hours']) ? self::QUIET_MINUTES : self::NIGHT_QUIET_MINUTES,
-                ));
+                && $busy !== null && CarbonImmutable::parse((string) $busy)->greaterThan($now->subMinutes($daytime ? self::QUIET_MINUTES : self::NIGHT_QUIET_MINUTES));
             $capped = ! $quiet && $standing['state'] === 'capped';
             $model = $quiet ? null : $model;
             $runId = (string) Str::uuid7();
             DB::table('crm_agent_runs')->insert([
-                'id' => $runId, 'academy_id' => $academyId, 'desk' => $desk, 'trigger' => $trigger, 'mode' => $state['mode'], 'fingerprint' => $brief->fingerprint,
+                'id' => $runId, 'academy_id' => $academyId, 'desk' => $desk, 'scope' => $scope, 'trigger' => $trigger, 'mode' => $state['mode'], 'fingerprint' => $brief->fingerprint,
                 'status' => $quiet ? 'OK' : ($capped ? 'UNAVAILABLE' : 'RUNNING'),
                 'model' => $model, 'started_at' => Inbox::ts($now), 'finished_at' => $quiet || $capped ? Inbox::ts($now) : null,
             ]);
@@ -515,8 +647,10 @@ final class DeskAgent
 
             return [
                 'state' => $state, 'brief' => $brief, 'run' => $runId, 'quiet' => $quiet, 'model' => $model, 'capped' => $capped,
+                // In the day a look follows another within the hour: the instructions stay in Claude's cache.
+                'hourly' => $daytime,
                 'listening' => match (true) {
-                    $state['mode'] !== 'LIVE' => [],
+                    ! self::listens($state) => null,
                     $state['line_id'] === null => Assistant::listens($academyId),
                     default => self::listening($academyId, $state['line_id']),
                 },
@@ -526,7 +660,7 @@ final class DeskAgent
         if ($start === null) {
             return 'off';
         }
-        if ($start['state']['mode'] === 'LIVE') {
+        if ($start['listening'] !== null) {
             // Said again at every look: a save made while the gateway was down still gets heard.
             $this->client->watchGroups((string) $start['state']['token'], $start['listening']);
         }
@@ -550,7 +684,7 @@ final class DeskAgent
         try {
             $definitions = $tools->definitions();
             for ($step = 1; $step <= self::STEPS; $step++) {
-                $reply = $this->claude->message($model, $system, $messages, $definitions, self::TOKENS, 'medium', longRun: true);
+                $reply = $this->claude->message($model, $system, $messages, $definitions, self::TOKENS, 'medium', longRun: true, hourly: $start['hourly']);
                 $steps = $step;
                 $in(fn () => $this->budget->record($academyId, null, self::FEATURES[$desk], $model, $reply));
                 if ($reply->stopReason !== 'tool_use' || $reply->toolCalls === []) {
@@ -576,7 +710,7 @@ final class DeskAgent
             $status = 'FAILED';
         }
 
-        $in(function () use ($academyId, $start, $brief, $status, $steps, $summary, $tools, $now): void {
+        $in(function () use ($academyId, $desk, $trigger, $start, $brief, $status, $steps, $summary, $tools, $now): void {
             DB::table('crm_agent_runs')->where('id', $start['run'])->update([
                 'status' => $status, 'steps' => $steps, 'summary' => $tools->summary ?? $summary, 'finished_at' => DB::raw('now()'),
             ]);
@@ -587,6 +721,12 @@ final class DeskAgent
                 DB::table('crm_agent_heard')->where('academy_id', $academyId)
                     ->whereIn('id', array_map(fn (object $m): string => (string) $m->id, array_values($brief->messages)))
                     ->update(['handled_at' => Inbox::ts($now)]);
+            }
+            // What the team said to each other was news for this look only, shown or too old to be.
+            if ($status !== 'UNAVAILABLE' && $trigger !== 'FLAG') {
+                self::rows('crm_agent_heard', $academyId, $desk)->where('group_jid', (string) $start['state']['group_jid'])->whereNull('handled_at')
+                    ->where('triage', 'CHAT')->where('sent_at', '<=', Inbox::ts($now))->update(['handled_at' => Inbox::ts($now)]);
+                Handovers::shown($academyId, $brief->handovers, $now);
             }
             // The same for what a conversation was flagged with: looked at once, spoken of or not.
             foreach ($status !== 'UNAVAILABLE' && $brief instanceof SalesAgentBrief ? $brief->flagged : [] as $chatId => $flag) {

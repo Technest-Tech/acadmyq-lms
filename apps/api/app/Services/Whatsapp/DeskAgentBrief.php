@@ -63,6 +63,12 @@ final class DeskAgentBrief
     /** @var array<string, string> handle → conversation id */
     public array $chats = [];
 
+    /** @var list<string> what another desk passed to this one, by its crm_agent_actions id */
+    public array $handovers = [];
+
+    /** @var list<string> what the team said to each other, not to the assistant */
+    private array $among = [];
+
     /** @var array<string, array{n: int, at: string}> what was brought up lately, by its key */
     private array $mentions = [];
 
@@ -78,7 +84,7 @@ final class DeskAgentBrief
     private CarbonImmutable $now;
 
     /**
-     * @param  array{desk: string, mode: string, instructions: string, hours: array{from: string, to: string, all_day: bool}}  $state
+     * @param  array{desk: string, scope: string, group_jid: ?string, mode: string, instructions: string, hours: array{from: string, to: string, all_day: bool}}  $state
      */
     public function build(string $academyId, array $state, CarbonImmutable $now): self
     {
@@ -94,7 +100,8 @@ final class DeskAgentBrief
         $sections = $this->desk === Desks::SUPERVISION
             ? [...$this->waiting(), ...$this->lessons(), ...$this->requests(), ...$this->absences()]
             : [...$this->waiting(), ...$this->claims(), ...$this->money()];
-        [$heard, $typed] = $this->heard();
+        [$heard, $typed] = $this->heard($state);
+        $passed = $this->passed($state['scope']);
         $seen = ChatLookups::coverage($academyId, $this->desk);
 
         $this->text = implode("\n", array_filter([
@@ -113,11 +120,14 @@ final class DeskAgentBrief
             'NEW MESSAGES FROM THE TEAM ON THE GROUP (deal with each one):',
             $typed !== [] ? implode("\n", $typed) : '- none',
             '',
+            ...($this->among !== [] ? ['WHAT THE TEAM SAID TO EACH OTHER ON THE GROUP (most likely not for you: use it as information, answer only what clearly is):', ...$this->among, ''] : []),
+            ...($passed !== [] ? ['PASSED TO YOU BY ANOTHER DESK (tell the group what is needed, once, in your own words):', ...$passed, ''] : []),
+            ...Handovers::offer($academyId, $this->desk, $state['scope']),
             "THE OWNER'S INSTRUCTIONS:",
             $state['instructions'],
         ], fn (?string $l): bool => $l !== null));
 
-        $this->fingerprint = sha1((string) json_encode([$this->prints, $heard->pluck('id')->all(), $state['mode'], sha1($state['instructions'])]));
+        $this->fingerprint = sha1((string) json_encode([$this->prints, $heard->reject(fn (object $m): bool => ($m->triage ?? null) === 'CHAT')->pluck('id')->values()->all(), $this->handovers, $state['mode'], sha1($state['instructions'])]));
 
         return $this;
     }
@@ -170,11 +180,27 @@ final class DeskAgentBrief
         return $out;
     }
 
-    /** @return array{0: Collection<int, object>, 1: list<string>} */
-    private function heard(): array
+    /** @return list<string> */
+    private function passed(string $scope): array
     {
-        $rows = DeskAgent::rows('crm_agent_heard', $this->academyId, $this->desk)->whereNull('handled_at')
-            ->where('sent_at', '<=', Inbox::ts($this->now))->orderBy('sent_at')->limit(20)->get();
+        $out = [];
+        foreach (Handovers::waiting($this->academyId, $this->desk, $scope) as $i => $h) {
+            $handle = 'H'.($i + 1);
+            $this->handovers[] = (string) $h->id;
+            $this->about[$handle] = ['key' => 'handover:'.$h->id, 'kind' => 'HANDOVER', 'name' => $h->who];
+            $out[] = "- [{$handle}] from {$h->from_name}, ".$this->ago($h->created_at).", about {$h->who}: \"{$h->text}\"";
+        }
+
+        return $out;
+    }
+
+    /**
+     * @param  array{desk: string, group_jid: ?string}  $state
+     * @return array{0: Collection<int, object>, 1: list<string>}
+     */
+    private function heard(array $state): array
+    {
+        $rows = DeskAgent::typed($this->academyId, $state, $this->now);
         $quoted = $rows->pluck('quoted_wa_id')->filter()->unique()->values();
         $answered = $quoted->isEmpty() ? collect()
             : DeskAgent::rows('crm_agent_actions', $this->academyId, $this->desk)->whereIn('wa_id', $quoted->all())->get()->keyBy('wa_id');
@@ -186,9 +212,10 @@ final class DeskAgentBrief
                 ? $this->names[$m->user_id].' ('.array_search($m->user_id, $this->people, true).')'
                 : trim(($m->from_name ?? '') !== '' ? ChatLookups::scrub((string) $m->from_name) : 'somebody').' (NOT a team member on file)';
             $a = $m->quoted_wa_id !== null ? ($answered[$m->quoted_wa_id] ?? null) : null;
-            $out[] = "- [{$handle}] ".CarbonImmutable::parse((string) $m->sent_at)->setTimezone($this->zone)->format('H:i')." {$who}"
+            $line = "- [{$handle}] ".CarbonImmutable::parse((string) $m->sent_at)->setTimezone($this->zone)->format('H:i')." {$who}"
                 .($a !== null ? ' (replying to your message: "'.mb_substr((string) $a->text, 0, 120).'")' : '')
                 .': "'.ChatLookups::scrub(mb_substr((string) $m->text, 0, 600)).'"';
+            ($m->triage ?? null) === 'CHAT' ? $this->among[] = $line : $out[] = $line;
         }
 
         return [$rows, $out];

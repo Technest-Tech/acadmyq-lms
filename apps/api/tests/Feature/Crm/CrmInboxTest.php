@@ -38,7 +38,7 @@ final class ReadingClaude implements Claude
     /** @var list<array{model: string, system: string, prompt: string, effort: string}> */
     public array $calls = [];
 
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false, bool $hourly = false): ClaudeReply
     {
         $this->calls[] = ['model' => $model, 'system' => $system, 'prompt' => (string) $messages[0]['content'], 'effort' => $effort];
         $next = array_shift($this->readings) ?? throw new RuntimeException('ReadingClaude ran out of readings.');
@@ -510,6 +510,32 @@ it('flags an answer in the wrong language, a question left hanging and a trial n
     $this->claude->readings[] = $reading(['stage' => 'TRIAL_AGREED']);
     inboxSweep('12:30', '2026-05-16');
     expect(inboxRows('crm_chats')->sole()->flag_at)->not->toBeNull();
+});
+
+it('passes what an existing family says about their lessons to the supervision\'s assistant, and nothing of a new customer\'s', function () {
+    inboxSettings(['ai' => true, 'alerts' => false]);
+    $reading = fn (array $over): array => $over + ['summary' => 'x', 'stage' => 'NOT_A_LEAD', 'awaiting_reply' => true, 'next_step' => '', 'next_date' => '', 'check' => 'NONE', 'check_note' => '', 'lessons_note' => 'بتقول المدرس مجاش النهارده وكانت دافعة 500 جنيه، كلموها على 01055550001'];
+    // No supervision assistant: the reading is as it always was.
+    inboxSay('+201055550001', 'in', '11:00', 'المدرس مجاش النهارده');
+    $this->claude->readings[] = $reading([]);
+    inboxSweep('11:10');
+    expect(inboxRows('crm_agent_actions'))->toHaveCount(0);
+
+    $this->createModuleSubscription($this->academy, 'WHATSAPP');
+    $this->enterAcademyAsSuperAdmin($this->academy);
+    app(ModuleBilling::class)->setDisabledFeatures($this->academy, 'WHATSAPP', [], ['whatsapp.desks']);
+    DB::table('whatsapp_desks')->upsert([['academy_id' => $this->academy, 'desk' => 'SUPERVISION', 'options' => json_encode(['agent' => ['enabled' => true, 'mode' => 'DRY']])]], ['academy_id', 'desk'], ['options']);
+    $this->clearTenantContext();
+    inboxSay('+201055550001', 'in', '11:20', 'ومحدش رد عليا');
+    $this->claude->readings[] = $reading([]);
+    // A new customer is the sales desk's, whatever the note says.
+    inboxSay('+201055550002', 'in', '11:21', 'كام السعر؟');
+    $this->claude->readings[] = $reading(['stage' => 'INQUIRY']);
+    inboxSweep('11:32');
+    $passed = inboxRows('crm_agent_actions')->sole();
+    expect($passed)->kind->toBe('HANDOVER')->desk->toBe('SALES')->status->toBeIn(['PENDING', 'DONE'])->run_id->toBeNull();
+    expect($passed->text)->toContain('المدرس مجاش النهارده')->not->toContain('500')->not->toContain('01055550001');
+    expect(json_decode($passed->payload, true))->toMatchArray(['to' => 'SUPERVISION']);
 });
 
 it('opens a lead for a customer whose number WhatsApp hides once the conversation reads as a sale, and adds the number when it shows', function () {

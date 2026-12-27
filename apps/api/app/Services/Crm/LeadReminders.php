@@ -218,10 +218,14 @@ final class LeadReminders
             $targets[$general] = ['jid' => $general, 'label' => null, 'departments' => $leftover, 'unfiled' => true];
         }
         // The sales desk's own destinations ({@see Desks}): a group hears about every late lead,
-        // a person on the team about the leads that are hers.
+        // a person on the team about the leads that are hers. A group one section has to itself
+        // hears about that section's ({@see SalesSections}).
+        $codes = array_column($departments, 'code');
         foreach (Desks::targets($academyId, Desks::SALES, Desks::FOLLOWUPS) as $t) {
+            $hers = $t['person'] ? $codes : array_values(array_filter($codes, fn (string $code): bool => SalesSections::reaches($academyId, $t['jid'], $code)));
+            $unfiled = $t['person'] || SalesSections::reaches($academyId, $t['jid'], null);
             $targets[$t['jid']] ??= [
-                'jid' => $t['jid'], 'label' => null, 'departments' => [], 'unfiled' => true, 'everything' => true,
+                'jid' => $t['jid'], 'label' => null, 'departments' => $hers, 'unfiled' => $unfiled, 'everything' => $unfiled && count($hers) === count($codes),
                 'assignee' => $t['person'] ? $t['user_id'] : null,
             ];
         }

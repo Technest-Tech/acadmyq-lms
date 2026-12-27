@@ -41,7 +41,7 @@ final class WatchingClaude implements Claude
     /** @var array<string, string> a conversation's name → the handle Claude was shown for it; a script says "@Um Yusuf" */
     public array $handles = [];
 
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false, bool $hourly = false): ClaudeReply
     {
         $last = end($messages)['content'];
         $brief = (string) $messages[0]['content'];

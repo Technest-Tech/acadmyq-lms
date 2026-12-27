@@ -17925,6 +17925,7 @@
       "AGENT_NO_GROUP": "Choose the team group the assistant talks to first.",
       "AGENT_TRIAL_FROM_PAGE": "A trial is booked from the lead's page, or by answering the assistant on the group.",
       "GROUP_NOT_FOUND": "This group is no longer one of the desk's destinations. Refresh the page.",
+      "SECTION_NOT_FOUND": "That sales section is no longer there. Refresh the page.",
       "WATCH_OFF": "The review is not on for this desk.",
       "NO_GROUP": "This desk has no group yet. Add one under \"Edit destinations\" first.",
       "TARGET_NOT_FOUND": "This destination is no longer there. Refresh the page.",
@@ -17973,6 +17974,9 @@
       "desk": "Desk",
       "person": "Whose number",
       "noPerson": "Nobody in particular",
+      "section": "Sales section",
+      "noSection": "No section in particular",
+      "sectionHint": "Whoever writes to this number becomes a lead of this section, and its alerts go to the section's group.",
       "saveAndLink": "Save and link the number",
       "saved": "Number saved.",
       "removed": "Number removed.",
@@ -18282,6 +18286,9 @@
       },
       "group": "The team group it talks to",
       "noGroup": "Not chosen",
+      "sectionGroup": "Group of {section}",
+      "sameGroup": "The same team group",
+      "sectionsHint": "Does a sales section have a team of its own? Choose its group: the assistant follows up that section's leads there and never mentions them on another group. A section without a group, and leads in no section yet, are followed up on the team group.",
       "addGroupFirst": "Add the sales team's group to this desk's destinations first, then choose it here.",
       "every": "It looks every",
       "perDay": "Most messages a day",
@@ -18325,7 +18332,8 @@
         "PROPOSE": "Proposal",
         "DETAILS": "The lead's details",
         "CLOSE": "Closed the lead",
-        "TRIAL": "Booked a trial lesson"
+        "TRIAL": "Booked a trial lesson",
+        "HANDOVER": "Passed to another desk"
       },
       "result": {
         "CONTACTED": "Contacted",
@@ -18343,6 +18351,12 @@
         "REFUSED": "Refused",
         "UNDONE": "Undone"
       },
+      "handedTo": "Passed to: {desk}",
+      "handover": {
+        "PENDING": "Not read there yet",
+        "EXPIRED": "Did not reach the desk"
+      },
+      "onGroup": "On the group of: {group}",
       "due": "Follow-up",
       "why": "Why: {reason}",
       "unnamed": "Unnamed lead",
@@ -18354,15 +18368,15 @@
           "title": "Supervision assistant",
           "never": "It only talks to the team on their group: it never messages a parent or a teacher, and never changes a lesson or a student.",
           "addGroupFirst": "Add the supervision team's group to this desk's destinations first, then choose it here.",
-          "liveHint": "Live, it posts on the group from the supervision number and hears the team's replies.",
-          "noNumber": "It will not run live until the supervision desk has a sending number of its own, linked. Add it on the \"Numbers\" tab, then choose it on this tab under \"Leaves from\"."
+          "liveHint": "Live, it posts on the group and hears the team's replies. It sends from the academy's main number, or from the number you choose for the supervision desk under \"Leaves from\".",
+          "noNumber": "It will not run live because the sending number is not linked. Link it under \"Numbers and settings\"."
         },
         "PAYMENTS": {
           "title": "Payments assistant",
           "never": "It only talks to the team on their group: it never messages a customer, records a payment or changes a bill.",
           "addGroupFirst": "Add the payments team's group to this desk's destinations first, then choose it here.",
-          "liveHint": "Live, it posts on the group from the payments number and hears the team's replies.",
-          "noNumber": "It will not run live until the payments desk has a sending number of its own, linked. Add it on the \"Numbers\" tab, then choose it on this tab under \"Leaves from\"."
+          "liveHint": "Live, it posts on the group and hears the team's replies. It sends from the academy's main number, or from the number you choose for the payments desk under \"Leaves from\".",
+          "noNumber": "It will not run live because the sending number is not linked. Link it under \"Numbers and settings\"."
         }
       },
       "to": "To: {names}",
@@ -18377,7 +18391,8 @@
         "ABSENCE": "{name}'s absences",
         "CLAIM": "{name}'s transfer",
         "PAYER": "what {name} owes",
-        "noName": "no name"
+        "noName": "no name",
+        "HANDOVER": "what was passed on about {name}"
       },
       "logTitleDry": "What the assistant would have said",
       "evidence": {

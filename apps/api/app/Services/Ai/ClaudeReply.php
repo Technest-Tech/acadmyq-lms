@@ -20,5 +20,7 @@ final class ClaudeReply
         public readonly int $outputTokens = 0,
         public readonly int $cacheReadTokens = 0,
         public readonly int $cacheWriteTokens = 0,
+        /** The part of `cacheWriteTokens` stored for an hour, which costs more to store. */
+        public readonly int $cacheWriteHourTokens = 0,
     ) {}
 }

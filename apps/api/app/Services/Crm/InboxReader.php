@@ -7,6 +7,8 @@ namespace App\Services\Crm;
 use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\Claude;
+use App\Services\Whatsapp\ChatLookups;
+use App\Services\Whatsapp\Handovers;
 use App\Support\LeadTimeline;
 use App\Support\LeadWork;
 use Carbon\CarbonImmutable;
@@ -21,7 +23,8 @@ use Illuminate\Support\Facades\Log;
  * The reading is advice on the conversation's card. It moves a lead's follow-up day only while the
  * lead is as the inbox itself last left it: a day a rep chose by hand is never overwritten.
  * It never changes a lead's stage, never marks anybody lost and never sends anything. What it thinks
- * is wrong with our own answers it only flags, for the sales assistant to look at ({@see flag}).
+ * is wrong with our own answers it only flags, for the sales assistant to look at ({@see flag}). What
+ * is about lessons a family already takes it passes to the supervision's assistant ({@see Handovers}).
  *
  * What goes to the model is the conversation's text and nothing else: no phone number, no name
  * from our records. Voice notes and pictures go as "[voice note]", "[picture]": they are not
@@ -144,6 +147,9 @@ final class InboxReader
             $this->advise($academyId, $chat, $reading, $now);
         }
         $this->flag($academyId, $chat, $reading, $now);
+        if ($reading['lessons_note'] !== null) {
+            Handovers::fromReading($academyId, $chat, ChatLookups::name($academyId, $chat), $reading['lessons_note'], $now);
+        }
 
         return 'read';
     }
@@ -240,7 +246,7 @@ final class InboxReader
 
     /**
      * @param  array<string, mixed>  $in
-     * @return ?array{summary: string, stage: string, awaiting_reply: bool, next_step: ?string, next_on: ?string, check: ?string, check_note: ?string}
+     * @return ?array{summary: string, stage: string, awaiting_reply: bool, next_step: ?string, next_on: ?string, check: ?string, check_note: ?string, lessons_note: ?string}
      */
     private static function clean(array $in, CarbonImmutable $today): ?array
     {
@@ -263,6 +269,8 @@ final class InboxReader
             'next_on' => $valid ? $on : null,
             'check' => in_array($in['check'] ?? null, self::CHECKS, true) ? (string) $in['check'] : null,
             'check_note' => mb_substr(trim((string) ($in['check_note'] ?? '')), 0, 300) ?: null,
+            // Only from somebody who is not a new customer: a lead's questions are the sales desk's.
+            'lessons_note' => $stage === 'NOT_A_LEAD' ? (mb_substr(trim((string) ($in['lessons_note'] ?? '')), 0, 300) ?: null) : null,
         ];
     }
 
@@ -282,8 +290,9 @@ final class InboxReader
                     'next_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD of the next step, only when a day was named or clearly implied in the conversation. Empty otherwise.'],
                     'check' => ['type' => 'string', 'enum' => ['NONE', ...self::CHECKS], 'description' => 'Something wrong with the ACADEMY side\'s latest answers. NONE when there is not.'],
                     'check_note' => ['type' => 'string', 'description' => 'When check is not NONE: what is wrong, in a few words of simple Egyptian Arabic. Empty otherwise.'],
+                    'lessons_note' => ['type' => 'string', 'description' => 'When an existing family needs something about the lessons they already take: what, in one line of simple Egyptian Arabic. Empty otherwise.'],
                 ],
-                'required' => ['summary', 'stage', 'awaiting_reply', 'next_step', 'next_date', 'check', 'check_note'],
+                'required' => ['summary', 'stage', 'awaiting_reply', 'next_step', 'next_date', 'check', 'check_note', 'lessons_note'],
             ],
         ];
     }
@@ -323,6 +332,8 @@ final class InboxReader
         - NONE: neither. This is the usual answer; when in doubt, it is NONE.
 
         check_note: when check is not NONE, what is wrong in a few words, as you would tell the rep: "بيكتب بالفارسي واتبعتله الرد بالعربي", "سأل عن السعر واتبعتله رسالة الترحيب". Empty otherwise.
+
+        lessons_note: this number is for new customers, but a family whose child already takes lessons sometimes writes to it. When the stage is NOT_A_LEAD and their latest messages are about those lessons and still need somebody (a complaint, a teacher who did not come or came late, a lesson to move or cancel, a wish to change the teacher), say what they need in one line of simple Egyptian Arabic: "بتشتكي إن المعلمة اتأخرت حصتين ورا بعض وعايزة حد يكلمها". No amounts of money and no phone numbers. Empty for anything else: a new customer, a payment, a thank-you, or something already settled in the conversation.
         TXT;
     }
 }

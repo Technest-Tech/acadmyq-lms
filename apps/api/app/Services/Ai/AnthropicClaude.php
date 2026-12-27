@@ -23,7 +23,7 @@ final class AnthropicClaude implements Claude
 {
     private ?Client $client = null;
 
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false, bool $hourly = false): ClaudeReply
     {
         try {
             $message = $this->client()->messages->create(
@@ -32,7 +32,8 @@ final class AnthropicClaude implements Claude
                 model: $model,
                 cacheControl: $longRun ? ['type' => 'ephemeral'] : null,
                 outputConfig: ['effort' => $effort],
-                system: [['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral']]],
+                // The tools come before the instructions in the prompt, so this one mark keeps both.
+                system: [['type' => 'text', 'text' => $system, 'cacheControl' => ['type' => 'ephemeral'] + ($hourly ? ['ttl' => '1h'] : [])]],
                 tools: $tools === [] ? null : $tools,
             );
         } catch (RateLimitException $e) {
@@ -67,6 +68,7 @@ final class AnthropicClaude implements Claude
             outputTokens: (int) $message->usage->outputTokens,
             cacheReadTokens: (int) ($message->usage->cacheReadInputTokens ?? 0),
             cacheWriteTokens: (int) ($message->usage->cacheCreationInputTokens ?? 0),
+            cacheWriteHourTokens: (int) ($message->usage->cacheCreation->ephemeral1hInputTokens ?? 0),
         );
     }
 

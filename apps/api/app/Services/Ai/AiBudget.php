@@ -104,7 +104,7 @@ final class AiBudget
     /** Write one call to the meter and return what it cost, in micros. */
     public function record(string $academyId, ?string $userId, string $feature, string $model, ClaudeReply $reply): int
     {
-        $cost = self::cost($model, $reply->inputTokens, $reply->outputTokens, $reply->cacheReadTokens, $reply->cacheWriteTokens);
+        $cost = self::cost($model, $reply->inputTokens, $reply->outputTokens, $reply->cacheReadTokens, $reply->cacheWriteTokens, $reply->cacheWriteHourTokens);
 
         DB::table('ai_usage')->insert([
             'academy_id' => $academyId,
@@ -123,11 +123,12 @@ final class AiBudget
 
     /**
      * What a call cost in micros. A price of $X per million tokens is X micros per token. `input`
-     * counts only the tokens that were not cached; cached ones are charged at their own share. A
+     * counts only the tokens that were not cached; cached ones are charged at their own share, and
+     * `cacheWriteHour` is the part of `cacheWrite` that was stored for an hour. A
      * model missing from the price list is charged at the dearest one, so the cap errs on the
      * safe side.
      */
-    public static function cost(string $model, int $input, int $output, int $cacheRead = 0, int $cacheWrite = 0): int
+    public static function cost(string $model, int $input, int $output, int $cacheRead = 0, int $cacheWrite = 0, int $cacheWriteHour = 0): int
     {
         $models = (array) config('ai.models');
         $price = $models[$model] ?? collect($models)->sortByDesc('output')->first();
@@ -143,7 +144,8 @@ final class AiBudget
             $input * $in
             + $output * $out
             + $cacheRead * $in * (float) ($price['cache_read'] ?? 1)
-            + $cacheWrite * $in * (float) ($price['cache_write'] ?? 1.25)
+            + max(0, $cacheWrite - $cacheWriteHour) * $in * (float) ($price['cache_write'] ?? 1.25)
+            + $cacheWriteHour * $in * (float) ($price['cache_write_hour'] ?? 2)
         );
     }
 

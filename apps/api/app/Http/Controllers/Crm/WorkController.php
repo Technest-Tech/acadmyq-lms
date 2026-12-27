@@ -8,6 +8,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\Scheduling\Concerns\InteractsWithScheduling;
 use App\Services\Crm\LeadCommissions;
 use App\Services\Crm\LeadReminders;
+use App\Services\Whatsapp\DeskAgent;
+use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\WasenderClient;
 use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\Audit;
@@ -110,6 +112,10 @@ final class WorkController extends Controller
         $codes = array_column($departments, 'code');
         DB::table('crm_leads')->whereNotNull('department')->when($codes !== [], fn ($q) => $q->whereNotIn('department', $codes))
             ->update(['department' => null, 'updated_at' => now()]);
+        // The sales assistant may be following a section up on its own group: it listens there from now on.
+        if (DeskAgent::state($academy, Desks::SALES) !== null) {
+            app(DeskAgent::class)->listen($academy, Desks::SALES);
+        }
         Audit::log('crm.team', 'academy', $academy, $academy, $this->ctx()->userId, $this->ctx()->role, after: ['departments' => $departments, 'reminders' => $reminders]);
 
         return response()->json(['departments' => $departments, 'reminders' => $reminders]);

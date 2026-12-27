@@ -9,6 +9,7 @@ use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\LeadReminders;
 use App\Services\Crm\SalesAgentTools;
+use App\Services\Crm\SalesSections;
 use App\Services\Crm\TeacherTime;
 use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
@@ -16,6 +17,7 @@ use App\Services\Whatsapp\DeskWatch;
 use App\Services\Whatsapp\GatewayAdminClient;
 use App\Services\Whatsapp\GroupAlertCatalog;
 use App\Services\Whatsapp\GroupAlerts;
+use App\Services\Whatsapp\Handovers;
 use App\Services\Whatsapp\LessonGroupReminders;
 use App\Services\Whatsapp\PaymentClaims;
 use App\Services\Whatsapp\WasenderClient;
@@ -295,6 +297,10 @@ final class WhatsAppDeskController extends Controller
             'agent.per_day' => ['required_with:agent', 'integer', 'min:1', 'max:100'],
             'agent.per_person_daily' => ['required_with:agent', 'integer', 'min:1', 'max:30'],
             'agent.instructions' => ['sometimes', 'nullable', 'string', 'max:'.DeskAgent::INSTRUCTIONS_MAX],
+            // The sales sections whose group was changed: null = they share the main group.
+            'agent.sections' => ['sometimes', 'array', 'max:12'],
+            'agent.sections.*.code' => ['required', 'string', 'max:40', 'distinct'],
+            'agent.sections.*.group_id' => ['present', 'nullable', 'uuid'],
             'watch' => ['sometimes', 'array'],
             'watch.enabled' => ['required_with:watch', 'boolean'],
             'watch.every_minutes' => ['required_with:watch', 'integer', Rule::in(DeskWatch::EVERY)],
@@ -315,6 +321,9 @@ final class WhatsAppDeskController extends Controller
             $group = $data['agent']['group_id'] ?? null;
             abort_if($group !== null && ! DB::table('whatsapp_groups')->where('id', $group)->where('academy_id', $academy)
                 ->where('desk', $desk)->where('kind', '!=', 'DIRECT')->exists(), 422, 'GROUP_NOT_FOUND');
+            if ($desk === Desks::SALES) {
+                $this->saveSectionGroups($academy, $data['agent']['sections'] ?? [], $group);
+            }
             // The instructions travel only when they were edited: left out, the saved text stays.
             $options['agent'] = DeskAgent::options($data['agent'] + [
                 'instructions' => $options['agent']['instructions'] ?? null,
@@ -344,10 +353,41 @@ final class WhatsAppDeskController extends Controller
         $this->audit('whatsapp_desks.desk_updated', null, after: [
             'desk' => $desk, 'send_line_id' => $lineId, 'trial' => $options['trial'] ?? null, 'payments' => $options['payments'] ?? null,
             'agent' => isset($options['agent']) ? ['instructions' => isset($options['agent']['instructions']) ? '(edited)' : null] + $options['agent'] : null,
+            'sections' => $data['agent']['sections'] ?? null,
             'watch' => isset($options['watch']) ? ['instructions' => isset($options['watch']['instructions']) ? '(edited)' : null] + $options['watch'] : null,
         ]);
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Give a sales section a group of its own to be followed up on, or put it back on the main one.
+     * It is the section's one group everywhere: the automatic alerts about its numbers and its late
+     * follow-ups go there too ({@see SalesSections}).
+     *
+     * @param  list<array{code: string, group_id: ?string}>  $sections
+     */
+    private function saveSectionGroups(string $academy, array $sections, ?string $main): void
+    {
+        if ($sections === []) {
+            return;
+        }
+        $chosen = array_column($sections, 'group_id', 'code');
+        $groups = DB::table('whatsapp_groups')->where('academy_id', $academy)->where('desk', Desks::SALES)->where('kind', '!=', 'DIRECT')
+            ->whereIn('id', array_filter($chosen))->get(['id', 'jid', 'name', 'label'])->keyBy('id');
+        abort_if($groups->count() !== count(array_unique(array_filter($chosen))), 422, 'GROUP_NOT_FOUND');
+        DB::table('crm_settings')->where('academy_id', $academy)->lockForUpdate()->first();
+        $departments = LeadWork::departments($academy);
+        abort_if(array_diff(array_keys($chosen), array_column($departments, 'code')) !== [], 422, 'SECTION_NOT_FOUND');
+        foreach ($departments as $i => $d) {
+            if (! array_key_exists($d['code'], $chosen)) {
+                continue;
+            }
+            $group = $chosen[$d['code']] !== null && $chosen[$d['code']] !== $main ? $groups[$chosen[$d['code']]] : null;
+            $departments[$i]['group_jid'] = $group?->jid;
+            $departments[$i]['group_name'] = $group !== null ? (string) ($group->label ?? $group->name) : null;
+        }
+        DB::table('crm_settings')->where('academy_id', $academy)->update(['departments' => json_encode($departments)]);
     }
 
     /**
@@ -481,6 +521,12 @@ final class WhatsAppDeskController extends Controller
             ]);
         } else {
             DB::table('whatsapp_groups')->where('id', $target->id)->delete();
+        }
+        // A sales section that was followed up there goes back to the main group.
+        if ($target->desk === Desks::SALES && in_array($target->jid, array_column($departments = LeadWork::departments($academy), 'group_jid'), true)) {
+            DB::table('crm_settings')->where('academy_id', $academy)->update(['departments' => json_encode(array_map(
+                fn (array $d): array => $d['group_jid'] === $target->jid ? ['group_jid' => null, 'group_name' => null] + $d : $d, $departments,
+            ))]);
         }
         $this->audit('whatsapp_desks.target_removed', $id, before: ['desk' => $target->desk, 'name' => $target->name]);
 
@@ -848,9 +894,16 @@ final class WhatsAppDeskController extends Controller
             'name' => ['required', 'string', 'max:60'],
             'desk' => [$kind === 'READ' ? 'required' : 'nullable', Rule::in(Desks::DESKS)],
             'user_id' => ['nullable', 'uuid', Rule::in(array_column($this->staff($academy), 'id'))],
+            // The sales section it is the number of: who writes to it is that section's, and so is the
+            // group told about them. Left out = as it was.
+            'department' => ['sometimes', 'nullable', 'string', Rule::in(array_column(LeadWork::departments($academy), 'code'))],
         ]);
+        if ($kind === 'SEND') {
+            return ['name' => trim($data['name'])];
+        }
 
-        return ['name' => trim($data['name'])] + ($kind === 'READ' ? ['desk' => $data['desk'], 'user_id' => $data['user_id'] ?? null] : []);
+        return ['name' => trim($data['name']), 'desk' => $data['desk'], 'user_id' => $data['user_id'] ?? null]
+            + ($data['desk'] !== Desks::SALES ? ['department' => null] : (array_key_exists('department', $data) ? ['department' => $data['department']] : []));
     }
 
     /**
@@ -926,7 +979,10 @@ final class WhatsAppDeskController extends Controller
         $leads = DB::table('crm_leads')->where('academy_id', $academy)->whereIn('id', $ids('lead_ids'))->pluck('full_name', 'id');
         $people = DB::table('users')->whereIn('id', $ids('user_ids'))->pluck('full_name', 'id');
         $deciders = DB::table('users')->whereIn('id', $all->where('status', 'UNDONE')->pluck('decided_by')->filter()->unique()->all())->pluck('full_name', 'id');
-        $shape = function (object $a) use ($leads, $people, $deciders): array {
+        $sections = $desk === Desks::SALES ? LeadWork::departments($academy) : [];
+        $allSections = DeskAgent::scoped() ? SalesSections::own($academy, SalesSections::main($academy)) : [];
+        $own = $desk === Desks::SALES ? $allSections : [];
+        $shape = function (object $a) use ($leads, $people, $deciders, $own, $allSections): array {
             $payload = json_decode((string) $a->payload, true) ?: [];
             $evidence = is_array($payload['evidence'] ?? null) ? $payload['evidence'] : null;
 
@@ -938,7 +994,11 @@ final class WhatsAppDeskController extends Controller
                 'result' => $payload['result'] ?? null, 'due' => $payload['due'] ?? null,
                 'leads' => collect(json_decode((string) $a->lead_ids, true) ?: [])->map(fn (string $id): array => ['id' => $id, 'name' => $leads[$id] ?? null])->all(),
                 'people' => collect(json_decode((string) $a->user_ids, true) ?: [])->map(fn (string $id): ?string => $people[$id] ?? null)->filter()->values()->all(),
-                'about' => collect($payload['about'] ?? [])->map(fn (array $x): array => ['kind' => $x['kind'] ?? null, 'name' => $x['name'] ?? null])->values()->all(),
+                'about' => collect($payload['about'] ?? [])->map(fn (array $x): array => ['kind' => $x['kind'] ?? null, 'name' => $x['name'] ?? null])
+                    ->when($a->kind === Handovers::KIND, fn ($all) => $all->push(['kind' => null, 'name' => $payload['who'] ?? null]))->values()->all(),
+                // Which of the desk's groups it was for, when it has more than one; and the desk it was handed to.
+                'group' => $own !== [] ? ($own[$a->scope ?? '']['label'] ?? null) : null,
+                'handed_to' => $a->kind === Handovers::KIND ? ['desk' => $payload['to'] ?? null, 'section' => $allSections[$payload['to_scope'] ?? '']['label'] ?? null] : null,
                 'answers' => $payload['answers'] ?? null,
                 // The message a change rests on, who said yes to it, and whether it can be taken back.
                 'evidence' => $evidence !== null ? ['who' => $evidence['who'] ?? null, 'by' => $evidence['by'] ?? null, 'text' => (string) ($evidence['text'] ?? '')] : null,
@@ -951,6 +1011,13 @@ final class WhatsAppDeskController extends Controller
         return [
             'enabled' => $options['enabled'], 'mode' => $options['mode'], 'acts' => $options['acts'], 'every_minutes' => $options['every_minutes'],
             'group_id' => $options['group_id'], 'per_day' => $options['per_day'], 'per_person_daily' => $options['per_person_daily'],
+            // Each sales section and the group it is followed up on; no id = the main group, or (with a
+            // name) one the sales page chose that is not among this desk's groups.
+            'sections' => array_map(function (array $d) use ($academy): array {
+                $id = $d['group_jid'] !== null ? DB::table('whatsapp_groups')->where('academy_id', $academy)->where('desk', Desks::SALES)->where('jid', $d['group_jid'])->value('id') : null;
+
+                return ['code' => $d['code'], 'name' => $d['name'], 'group_id' => $id, 'group_name' => $d['group_name']];
+            }, $sections),
             'instructions' => $options['instructions'] ?? DeskAgent::defaultInstructions($desk),
             'default_instructions' => DeskAgent::defaultInstructions($desk),
             'every_choices' => DeskAgent::EVERY,

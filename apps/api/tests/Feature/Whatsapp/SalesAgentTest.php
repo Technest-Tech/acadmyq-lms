@@ -2,13 +2,17 @@
 
 declare(strict_types=1);
 
+use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\Claude;
 use App\Services\Ai\ClaudeReply;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
+use App\Services\Crm\LeadReminders;
 use App\Services\Crm\SalesAgent;
 use App\Services\ModuleBilling;
+use App\Services\Whatsapp\DeskAgent;
+use App\Services\Whatsapp\GroupAlerts;
 use Carbon\CarbonImmutable;
 use Database\Seeders\DemoAcademySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -38,7 +42,7 @@ final class ScriptedClaude implements Claude
     /** @var list<list<array{0: string, 1: array<string, mixed>}>|Throwable> one entry per call */
     public array $turns = [];
 
-    /** @var list<array{brief: string, results: list<array{content: string, isError: bool}>, tools: list<string>}> */
+    /** @var list<array{brief: string, results: list<array{content: string, isError: bool}>, tools: list<string>, hourly: bool}> */
     public array $calls = [];
 
     /** @var array<string, string> a lead's name → the handle Claude was shown for it; a script says "@Amal" */
@@ -47,13 +51,17 @@ final class ScriptedClaude implements Claude
     /** @var array<string, string> C1 / M1 → that line, in the look going on; a script says "#some word of it" */
     public array $said = [];
 
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false, bool $hourly = false): ClaudeReply
     {
+        if (($tools[0]['name'] ?? '') === 'for_assistant') {
+            return $this->sort((string) $messages[0]['content']);
+        }
         $last = end($messages)['content'];
         $this->calls[] = [
             'brief' => (string) $messages[0]['content'],
             'results' => is_array($last) ? array_map(fn (array $r): array => ['content' => (string) $r['content'], 'isError' => (bool) $r['isError']], $last) : [],
             'tools' => array_column($tools, 'name'),
+            'hourly' => $hourly,
         ];
         $seen = end($this->calls);
         $shown = $seen['brief']."\n".implode("\n", array_column($seen['results'], 'content'));
@@ -81,6 +89,24 @@ final class ScriptedClaude implements Claude
         }
 
         return new ClaudeReply('tool_use', [['type' => 'text', 'text' => '']], '', $calls, 4000, 200);
+    }
+
+    /** @var list<string> what the quick sorting was shown, one entry per call */
+    public array $sorted = [];
+
+    /** @var list<string>|Throwable words of the messages it calls talk between colleagues; the rest is for the assistant */
+    public array|Throwable $chatter = [];
+
+    private function sort(string $shown): ClaudeReply
+    {
+        $this->sorted[] = $shown;
+        if ($this->chatter instanceof Throwable) {
+            throw $this->chatter;
+        }
+        preg_match_all('/^\[(M\d+)\] (.+)$/mu', $shown, $m);
+        $for = array_keys(array_filter(array_combine($m[1], $m[2]), fn (string $line): bool => array_filter($this->chatter, fn (string $w): bool => str_contains($line, $w)) === []));
+
+        return new ClaudeReply('tool_use', [], '', [['id' => 'sort', 'name' => 'for_assistant', 'input' => ['messages' => $for]]], 800, 40);
     }
 }
 
@@ -131,7 +157,11 @@ beforeEach(function () {
         'gateway.test/sessions/*/qr' => Http::response(['state' => 'qr', 'qr' => 'data:image/png;base64,QR'], 200),
         'gateway.test/sessions/*' => Http::response(['ok' => true], 200),
         '*/api/status' => Http::response(['status' => 'CONNECTED', 'queueDepth' => 0, 'sentToday' => 0, 'dailyCap' => 500], 200),
-        '*/api/groups' => Http::response(['groups' => [['id' => '200-2@g.us', 'subject' => 'Sales team', 'size' => 4, 'announce' => false, 'isAdmin' => true, 'canSend' => true]]], 200),
+        '*/api/groups' => Http::response(['groups' => [
+            ['id' => '200-2@g.us', 'subject' => 'Sales team', 'size' => 4, 'announce' => false, 'isAdmin' => true, 'canSend' => true],
+            ['id' => '210-2@g.us', 'subject' => 'Sales FR', 'size' => 3, 'announce' => false, 'isAdmin' => true, 'canSend' => true],
+            ['id' => '300-3@g.us', 'subject' => 'Supervision', 'size' => 3, 'announce' => false, 'isAdmin' => true, 'canSend' => true],
+        ]], 200),
         '*/api/messages/*' => Http::response(['state' => 'sent'], 200),
         '*/api/watched-groups' => function (HttpRequest $r) use ($token) {
             $this->watched = [...$this->watched, [$token($r), $r['jids']]];
@@ -330,7 +360,7 @@ it('shows Claude the desk and the owner\'s instructions, and in a dry run sends 
     expect($this->claude->calls[1]['results'][0]['content'])->toContain('Amal')->toContain('+201112223334')
         ->toContain('CUSTOMER: كام السعر؟')->toContain('US: أهلا بيكي')->toContain('age (empty)');
     // It has no tool for what it must never do.
-    expect($this->claude->calls[0]['tools'])->toBe(['lead_details', 'find_leads', 'say', 'note', 'plan', 'result', 'details', 'close', 'book_trial', 'propose', 'act_for', 'decline', 'teachers', 'finish']);
+    expect($this->claude->calls[0]['tools'])->toBe(['lead_details', 'find_leads', 'say', 'note', 'plan', 'result', 'details', 'close', 'book_trial', 'propose', 'act_for', 'decline', 'teachers', 'hand_over', 'finish']);
 
     expect($this->sent)->toBe([]);
     expect(agentLeadRow($this->amal))->status->toBe('NEW')->follow_up_at->toBeNull();
@@ -1123,6 +1153,396 @@ it('hears only its own group on the sales number, once, and nothing in a dry run
     expect(end($this->watched))->toBe(['tok-line-1', []]);
     agentTeamSays('في التجربة', 'T-4');
     expect(agentRows('crm_agent_heard'))->toHaveCount(1);
+});
+
+// ── what the team says to each other ─────────────────────────────────────────
+
+it('does not start a look for the team\'s talk among themselves, and is shown it at the next one', function () {
+    agentSet();
+    agentSweep();
+    $calls = count($this->claude->calls);
+    $this->claude->chatter = ['هتغدى'];
+    agentTeamSays('هتغدى وأرجع، رقمي 01001234567', 'T-1', at: '2026-11-03T13:05:00Z');
+
+    // People write in bursts: nobody reads yet.
+    agentSweep('2026-11-03 13:05:30');
+    expect($this->claude->sorted)->toBe([]);
+    expect(agentSweep('2026-11-03 13:06:00')['agent'] ?? null)->toBeNull();
+    // Sorted once, by the cheapest model, with nobody's name or number in what it read.
+    agentSweep('2026-11-03 13:07:00');
+    expect($this->claude->sorted)->toHaveCount(1);
+    expect($this->claude->sorted[0])->toContain('هتغدى')->toContain('TEAM-')->not->toContain('Mai')->not->toContain('01001234567');
+    expect(agentRows('ai_usage', ['feature' => 'agent_triage'])->sole()->model)->toBe('claude-haiku-5-5');
+    expect(agentRows('crm_agent_heard')->sole())->triage->toBe('CHAT')->handled_at->toBeNull();
+
+    // It is not news by itself: the same picture as before asks nothing.
+    agentSweep('2026-11-03 13:32:00');
+    expect($this->claude->calls)->toHaveCount($calls);
+    // The next look that has something to look at reads it, apart from what is meant for it.
+    agentLead('Basma', '+201112220003');
+    agentSweep('2026-11-03 14:03:00');
+    $brief = end($this->claude->calls)['brief'];
+    expect($brief)->toContain('WHAT THE TEAM SAID TO EACH OTHER')->toContain('هتغدى وأرجع')
+        ->toContain("NEW MESSAGES FROM THE TEAM ON THE GROUP (deal with each one):\n- none");
+    expect(agentRows('crm_agent_heard')->sole()->handled_at)->not->toBeNull();
+});
+
+it('looks at once when one of the messages is for it, with the rest of the talk beside it', function () {
+    agentSet();
+    agentSweep();
+    $this->claude->chatter = ['صباح الفل'];
+    agentTeamSays('صباح الفل يا بنات', 'T-1', at: '2026-11-03T13:05:00Z');
+    agentTeamSays('كلمت أمل وهترد السبت', 'T-2', at: '2026-11-03T13:05:20Z');
+    expect(agentSweep('2026-11-03 13:06:30'))->toMatchArray(['agent' => 'REPLY']);
+    [$for, $among] = explode('WHAT THE TEAM SAID TO EACH OTHER', end($this->claude->calls)['brief']);
+    expect($for)->toContain('كلمت أمل وهترد السبت')->not->toContain('صباح الفل');
+    expect($among)->toContain('صباح الفل');
+    expect(agentRows('crm_agent_heard')->whereNull('handled_at'))->toHaveCount(0);
+});
+
+it('needs no sorting for an answer to its own message or somebody taking the number over', function () {
+    agentSet();
+    agentWill(['say', ['text' => 'أمل مستنية رد', 'leads' => ['L1'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => '-']]);
+    agentSweep();
+    $this->claude->chatter = ['تمام', 'استلمت']; // were it asked, it would call them talk
+    agentTeamSays('تمام', 'T-1', quoted: 'wamid.1', at: '2026-11-03T13:05:00Z');
+    expect(agentSweep('2026-11-03 13:06:00'))->toMatchArray(['agent' => 'REPLY']);
+    agentTeamSays('أنا استلمت', 'T-2', at: '2026-11-03T13:15:00Z');
+    expect(agentSweep('2026-11-03 13:16:00'))->toMatchArray(['agent' => 'REPLY']);
+    expect($this->claude->sorted)->toBe([]);
+});
+
+it('takes a message for its own when nothing could sort it', function () {
+    agentSet();
+    agentSweep();
+    $this->claude->chatter = new AiUnavailable('down');
+    agentTeamSays('مين مستني رد؟', 'T-1', at: '2026-11-03T13:05:00Z');
+    expect(agentSweep('2026-11-03 13:06:00'))->toMatchArray(['agent' => 'REPLY']);
+    expect(agentRows('crm_agent_heard')->sole()->triage)->toBe('FOR');
+
+    // And when the sorting itself never ran: after a few minutes, not before.
+    agentTeamSays('حد يرد عليا', 'T-2', at: '2026-11-03T13:20:00Z');
+    $due = fn (string $at): ?string => agentDb(fn () => DeskAgent::due($this->academy, 'SALES', CarbonImmutable::parse($at.'+00')));
+    expect($due('2026-11-03 13:23:00'))->toBeNull();
+    expect($due('2026-11-03 13:26:00'))->toBe('REPLY');
+});
+
+it('keeps its instructions stored for an hour in the day, and pays for that', function () {
+    agentAllDay();
+    agentSet();
+    agentSweep('2026-11-03 13:01:00');
+    agentLead('Basma', '+201112220003');
+    agentSweep('2026-11-03 21:30:00'); // 23:30 in Cairo: looks are hours apart
+    expect(array_column($this->claude->calls, 'hourly'))->toBe([true, false]);
+
+    // $2 a million in: written for five minutes at 1.25 of it, for an hour at twice.
+    expect(AiBudget::cost('claude-sonnet-5-6', 0, 0, 0, 1_000_000))->toBe(2_500_000);
+    expect(AiBudget::cost('claude-sonnet-5-6', 0, 0, 0, 1_000_000, 1_000_000))->toBe(4_000_000);
+    expect(AiBudget::cost('claude-sonnet-5-6', 0, 0, 0, 1_000_000, 400_000))->toBe(1_500_000 + 1_600_000);
+});
+
+// ── a section with a group of its own ────────────────────────────────────────
+
+/** English and French, the French one followed up on its own group. @return array{fr: string, en: string} a lead of each */
+function agentTwoGroups(array $over = []): array
+{
+    agentSections(['en' => 'English', 'fr' => 'Français']);
+    test()->frGroup = test()->postJson('/api/whatsapp-desks/SALES/targets', ['type' => 'group', 'jid' => '210-2@g.us', 'events' => [], 'notices' => []])->assertCreated()->json('target.id');
+    agentSet($over + ['sections' => [['code' => 'fr', 'group_id' => test()->frGroup]]]);
+
+    return ['fr' => agentLead('Camille', '+33611111111', ['department' => 'fr']), 'en' => agentLead('Emily', '+447911111111', ['department' => 'en'])];
+}
+
+it('follows each section up on its own group: neither hears of the other\'s leads', function () {
+    agentTwoGroups();
+    expect(end($this->watched))->toBe(['tok-line-1', ['200-2@g.us', '210-2@g.us']]);
+    agentWill(['find_leads', ['query' => 'Camille']], ['say', ['text' => 'إيميلي لسه محدش كلمها', 'leads' => ['@Emily'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'الإنجليزي']]);
+    agentWill(['say', ['text' => 'كامي لسه محدش كلمها', 'leads' => ['@Camille'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => 'الفرنسي']]);
+
+    // The main group first: its section, and the leads of no section.
+    expect(agentSweep('2026-11-03 13:01:00'))->toMatchArray(['agent' => 'PASS'])->not->toHaveKey('agent_scope');
+    $main = $this->claude->calls[0]['brief'];
+    expect($main)->toContain('THIS LOOK IS ABOUT ONE GROUP: «Sales team» (English, and leads in no section yet)')
+        ->toContain('Français has a group of its own')->toContain('Emily')->toContain('Amal')->not->toContain('Camille');
+    // Then the French one, on the next minute.
+    expect(agentSweep('2026-11-03 13:02:00'))->toMatchArray(['agent' => 'PASS', 'agent_scope' => 'fr']);
+    $french = $this->claude->calls[1]['brief'];
+    expect($french)->toContain('THIS LOOK IS ABOUT ONE GROUP: «Sales FR» (Français)')->toContain('Camille')
+        ->toContain('NOT SEEN: no number of this section is linked yet')->not->toContain('Emily')->not->toContain('Amal')
+        ->not->toContain('إيميلي'); // nor what was said on the other group
+    expect(collect($this->sent)->map(fn (array $m): array => [$m['to'], $m['text']])->all())->toBe([
+        ['200-2@g.us', 'إيميلي لسه محدش كلمها'], ['210-2@g.us', 'كامي لسه محدش كلمها'],
+    ]);
+    // Both looked: nothing more until the clock says so.
+    expect(agentSweep('2026-11-03 13:03:00')['agent'] ?? null)->toBeNull();
+
+    // One log on the page, each line with its group; and the desk's own list of what left it.
+    $screen = agentScreen();
+    expect(collect($screen['log'])->pluck('group', 'text')->all())->toBe(['كامي لسه محدش كلمها' => 'Français', 'إيميلي لسه محدش كلمها' => null]);
+    expect($screen['sections'])->toBe([
+        ['code' => 'en', 'name' => 'English', 'group_id' => null, 'group_name' => null],
+        ['code' => 'fr', 'name' => 'Français', 'group_id' => $this->frGroup, 'group_name' => 'Sales FR'],
+    ]);
+    expect(collect($this->getJson('/api/whatsapp-desks/hub')->assertOk()->json('log.SALES'))->pluck('to', 'about')->all())
+        ->toBe(['كامي لسه محدش كلمها' => 'Sales FR', 'إيميلي لسه محدش كلمها' => 'Sales team']);
+});
+
+it('says who has another section\'s lead, and nothing more', function () {
+    agentTwoGroups();
+    agentWill(['find_leads', ['query' => 'Camille']], ['find_leads', ['query' => 'Emily']]);
+    agentSweep();
+    expect(agentResults()[0]['content'])->toContain('Camille is with Français')->not->toContain('[L')->not->toContain('33611111111');
+    expect(agentResults()[1]['content'])->toContain('] Emily')->not->toContain('Also:');
+});
+
+it('counts each group\'s day by itself, and answers each on its own', function () {
+    agentTwoGroups(['per_day' => 1]);
+    $say = fn (string $text): array => ['say', ['text' => $text, 'leads' => [], 'people' => [], 'why' => 'x']];
+    agentWill($say('للإنجليزي'), $say('تاني'));
+    agentWill(['finish', ['summary' => '-']]);
+    agentWill($say('للفرنسي'), $say('تاني'));
+    agentWill(['finish', ['summary' => '-']]);
+    agentSweep('2026-11-03 13:01:00');
+    expect(array_column(agentResults(), 'isError'))->toBe([false, true]);
+    agentSweep('2026-11-03 13:02:00');
+    expect(array_column(agentResults(), 'isError'))->toBe([false, true]);
+
+    // Somebody writes on the French group: that group is looked at, and only it reads the message.
+    agentTeamSays('كلمت كامي وهترد السبت', 'T-1', at: '2026-11-03T13:10:00Z', group: '210-2@g.us');
+    expect(agentSweep('2026-11-03 13:11:00'))->toMatchArray(['agent' => 'REPLY', 'agent_scope' => 'fr']);
+    expect(end($this->claude->calls)['brief'])->toContain('كلمت كامي وهترد السبت');
+    expect(agentSweep('2026-11-03 13:12:00')['agent'] ?? null)->toBeNull();
+    expect(agentRows('crm_agent_heard')->sole()->handled_at)->not->toBeNull();
+});
+
+it('looks at a flagged conversation for the group whose lead it is', function () {
+    ['fr' => $camille] = agentTwoGroups();
+    agentSweep('2026-11-03 13:01:00');
+    agentSweep('2026-11-03 13:02:00');
+    agentChat($camille, [['in', 'Quel est le prix ?', '2026-11-03 13:03:00'], ['out', 'أهلا', '2026-11-03 13:04:00']], [
+        'flags' => json_encode(['LANGUAGE' => ['at' => '2026-11-03T13:05:00+00:00', 'note' => 'بتكتب بالفرنساوي', 'done' => false]]), 'flag_at' => '2026-11-03 13:05:00+00',
+    ]);
+    expect(agentSweep('2026-11-03 13:10:00'))->toMatchArray(['agent' => 'FLAG', 'agent_scope' => 'fr']);
+    expect(end($this->claude->calls)['brief'])->toContain('CHECK THIS NOW: LANGUAGE')->toContain('Camille');
+    expect(agentSweep('2026-11-03 13:16:00')['agent'] ?? null)->toBeNull();
+});
+
+it('leaves a lead alone on this group from the moment it goes to the other one', function () {
+    agentTwoGroups();
+    agentChat($this->amal, [['in', 'Bonjour, je veux des cours en français', '2026-11-03 12:00:00']]);
+    agentWill(['lead_details', ['lead' => '@Amal']]);
+    agentWill(
+        ['details', ['lead' => '@Amal', 'section' => 'fr', 'evidence' => '#Bonjour', 'why' => 'بتكتب فرنساوي']],
+        ['say', ['text' => 'أمل فرنساوي', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']],
+    );
+    agentSweep('2026-11-03 13:01:00');
+    expect(agentResults()[0]['content'])->toStartWith('done')->toContain('Their own group follows this lead up from now on');
+    expect(agentResults()[1])->toMatchArray(['isError' => true])->content->toContain('belongs to another section');
+    expect($this->sent)->toBe([]);
+    agentSweep('2026-11-03 13:02:00');
+    expect(end($this->claude->calls)['brief'])->toContain('Français')->toContain('Amal');
+});
+
+it('looks at every group once when the owner asks for a look now', function () {
+    agentTwoGroups();
+    agentSweep('2026-11-03 13:01:00');
+    agentSweep('2026-11-03 13:02:00');
+    Carbon::setTestNow('2026-11-03 13:05:00');
+    $this->postJson('/api/whatsapp-desks/agent/run')->assertOk();
+    $looked = [];
+    foreach (['13:06', '13:07'] as $at) {
+        expect(agentScreen()['run_requested'])->toBeTrue();
+        $done = agentSweep("2026-11-03 {$at}:00");
+        expect($done['agent'])->toBe('MANUAL');
+        $looked[] = $done['agent_scope'] ?? '';
+    }
+    expect($looked)->toEqualCanonicalizing(['', 'fr']);
+    expect(agentScreen()['run_requested'])->toBeFalse();
+    expect(agentSweep('2026-11-03 13:08:00')['agent'] ?? null)->toBeNull();
+});
+
+it('puts a section on a group and takes it off again from the page', function () {
+    agentTwoGroups();
+    $groupOf = fn (string $code): ?string => collect(json_decode(agentDb(fn () => DB::table('crm_settings')->where('academy_id', $this->academy)->value('departments')), true))->firstWhere('code', $code)['group_jid'] ?? null;
+    expect($groupOf('fr'))->toBe('210-2@g.us')->and($groupOf('en'))->toBeNull();
+    // A save that says nothing of the sections changes none.
+    agentSet();
+    expect($groupOf('fr'))->toBe('210-2@g.us');
+
+    $save = fn (array $sections): TestResponse => $this->putJson('/api/whatsapp-desks/SALES', ['send_line_id' => $this->line, 'agent' => [
+        'enabled' => true, 'mode' => 'LIVE', 'acts' => true, 'every_minutes' => 30, 'group_id' => $this->group, 'per_day' => 25, 'per_person_daily' => 6, 'sections' => $sections,
+    ]]);
+    $other = $this->postJson('/api/whatsapp-desks/SUPERVISION/targets', ['type' => 'group', 'jid' => '300-3@g.us', 'events' => [], 'notices' => []])->assertCreated()->json('target.id');
+    $save([['code' => 'fr', 'group_id' => $other]])->assertStatus(422)->assertJsonPath('message', 'GROUP_NOT_FOUND');
+    $save([['code' => 'de', 'group_id' => $this->frGroup]])->assertStatus(422)->assertJsonPath('message', 'SECTION_NOT_FOUND');
+    expect($groupOf('fr'))->toBe('210-2@g.us');
+
+    // The main group is no group of its own; and none is none.
+    $save([['code' => 'fr', 'group_id' => $this->group]])->assertOk();
+    expect($groupOf('fr'))->toBeNull();
+    expect(end($this->watched))->toBe(['tok-line-1', ['200-2@g.us']]);
+    $save([['code' => 'fr', 'group_id' => $this->frGroup]])->assertOk();
+    expect(end($this->watched))->toBe(['tok-line-1', ['200-2@g.us', '210-2@g.us']]);
+
+    // The sales page may move the section too: the number listens where it is followed up now.
+    $this->putJson('/api/crm/workspace/team', [
+        'departments' => [['code' => 'fr', 'name' => 'Français', 'members' => [], 'group_jid' => null, 'group_name' => null]],
+        'reminders' => ['enabled' => false, 'times' => [], 'group_jid' => null, 'group_name' => null],
+    ])->assertOk();
+    expect(end($this->watched))->toBe(['tok-line-1', ['200-2@g.us']]);
+
+    // A group taken off the desk is no section's any more.
+    $save([['code' => 'fr', 'group_id' => $this->frGroup]])->assertOk();
+    $this->deleteJson("/api/whatsapp-desks/targets/{$this->frGroup}")->assertOk();
+    expect($groupOf('fr'))->toBeNull();
+    agentSweep();
+    expect(end($this->claude->calls)['brief'])->not->toContain('THIS LOOK IS ABOUT ONE GROUP');
+});
+
+it('tells each section\'s group about the waits on its own number, and a late lead of its own', function () {
+    agentTwoGroups();
+    // Both groups hear about waits and late follow-ups; the French number is the French section's.
+    foreach ([$this->group, $this->frGroup] as $id) {
+        $this->patchJson("/api/whatsapp-desks/targets/{$id}", ['label' => null, 'events' => [], 'notices' => ['WAITING', 'FOLLOWUPS']])->assertOk();
+    }
+    $number = fn (string $name, ?string $section) => $this->postJson('/api/whatsapp-desks/numbers', ['kind' => 'READ', 'name' => $name, 'desk' => 'SALES', 'department' => $section]);
+    $number('x', 'de')->assertStatus(422);
+    $lines = ['fr' => $number('رقم الفرنسي', 'fr')->assertCreated()->json('id'), 'en' => $number('رقم الإنجليزي', null)->assertCreated()->json('id')];
+    expect(agentRows('crm_inbox_lines')->pluck('department', 'id')->all())->toEqual([$lines['fr'] => 'fr', $lines['en'] => null]);
+    // Saved again without a word about the section, it keeps it.
+    $this->patchJson("/api/whatsapp-desks/numbers/READ/{$lines['fr']}", ['name' => 'رقم الفرنسي', 'desk' => 'SALES'])->assertOk();
+    expect(agentRows('crm_inbox_lines', ['id' => $lines['fr']])->sole()->department)->toBe('fr');
+
+    agentDb(function () use ($lines): void {
+        DB::table('crm_settings')->where('academy_id', $this->academy)->update(['inbox' => json_encode(['ai' => false, 'alerts' => true, 'report' => false, 'reply_minutes' => 15])]);
+        DB::table('crm_inbox_lines')->where('academy_id', $this->academy)->update(['status' => 'CONNECTED', 'created_at' => '2026-11-01 00:00:00+00']);
+        foreach (['fr' => 'Client FR', 'en' => 'Client EN'] as $section => $name) {
+            $chat = (string) Str::uuid7();
+            DB::table('crm_chats')->insert(['id' => $chat, 'academy_id' => $this->academy, 'line_id' => $lines[$section], 'contact_key' => $name, 'contact_name' => $name,
+                'first_at' => '2026-11-03 12:30:00+00', 'last_at' => '2026-11-03 12:30:00+00']);
+            DB::table('crm_chat_messages')->insert(['academy_id' => $this->academy, 'chat_id' => $chat, 'wa_id' => 'W-'.$section, 'from_me' => false, 'body' => 'سؤال', 'sent_at' => '2026-11-03 12:30:00+00']);
+            Inbox::recount($chat);
+        }
+        DB::table('crm_leads')->where('academy_id', $this->academy)->update(['follow_up_at' => '2026-11-02', 'next_action' => 'CONTACT']);
+    });
+    agentSweep();
+    $texts = collect($this->sent)->groupBy('to')->map(fn (Collection $m): string => $m->pluck('text')->implode("\n"));
+    expect($texts['210-2@g.us'])->toContain('Client FR')->not->toContain('Client EN');
+    expect($texts['200-2@g.us'])->toContain('Client EN')->not->toContain('Client FR');
+
+    $this->sent = [];
+    agentDb(fn () => app(LeadReminders::class)->sendNow($this->academy, CarbonImmutable::now()));
+    $texts = collect($this->sent)->groupBy('to')->map(fn (Collection $m): string => $m->pluck('text')->implode("\n"));
+    expect($texts['210-2@g.us'])->toContain('Camille')->not->toContain('Emily')->not->toContain('Amal');
+    expect($texts['200-2@g.us'])->toContain('Emily')->toContain('Amal')->not->toContain('Camille');
+
+    // The French number drops: the French group is told, and the main one only when it alone hears of such things.
+    $drops = function () use ($lines): array {
+        $this->sent = [];
+        agentDb(function () use ($lines): void {
+            app(InboxAlerts::class)->lineDown($this->academy, DB::table('crm_inbox_lines')->where('id', $lines['fr'])->first(), CarbonImmutable::now());
+        });
+
+        return collect($this->sent)->pluck('to')->all();
+    };
+    foreach ([$this->group, $this->frGroup] as $id) {
+        $this->patchJson("/api/whatsapp-desks/targets/{$id}", ['label' => null, 'events' => [], 'notices' => ['LINE_DOWN']])->assertOk();
+    }
+    expect($drops())->toBe(['210-2@g.us']);
+});
+
+it('tells each section\'s group about its own trials', function () {
+    ['fr' => $camille, 'en' => $emily] = agentTwoGroups();
+    foreach ([$this->group, $this->frGroup] as $id) {
+        $this->patchJson("/api/whatsapp-desks/targets/{$id}", ['label' => null, 'events' => ['TRIAL_STARTED'], 'notices' => []])->assertOk();
+    }
+    agentDb(function () use ($camille, $emily): void {
+        // Listening since before the trials began.
+        DB::table('whatsapp_groups')->where('academy_id', $this->academy)->update(['created_at' => '2026-11-01 00:00:00+00', 'updated_at' => '2026-11-01 00:00:00+00']);
+        foreach ([$camille, $emily, null] as $i => $lead) {
+            DB::table('trials')->insert(['id' => (string) Str::uuid(), 'academy_id' => $this->academy, 'teacher_id' => $this->teacher, 'lead_id' => $lead,
+                'lead_name' => $lead === null ? 'No Lead' : null, 'lead_whatsapp' => '+20100000000'.$i, 'timezone' => 'Africa/Cairo', 'scheduled_at_utc' => '2026-11-03 13:10:00+00', 'duration_minutes' => 30, 'status' => 'SCHEDULED']);
+        }
+    });
+    Carbon::setTestNow('2026-11-03 13:10:30');
+    $this->clearTenantContext();
+    app(GroupAlerts::class)->runForAcademy($this->academy, CarbonImmutable::now());
+    Sanctum::actingAs($this->owner);
+    $texts = collect($this->sent)->groupBy('to')->map(fn (Collection $m): string => $m->pluck('text')->implode("\n"));
+    expect($texts['210-2@g.us'])->toContain('Camille')->not->toContain('Emily')->not->toContain('No Lead');
+    expect($texts['200-2@g.us'])->toContain('Emily')->toContain('No Lead')->not->toContain('Camille');
+});
+
+// ── to another desk, and from it ─────────────────────────────────────────────
+
+/** The supervision's assistant, on its own group, from the academy's own number. */
+function agentSupervision(string $mode): void
+{
+    $id = test()->postJson('/api/whatsapp-desks/SUPERVISION/targets', ['type' => 'group', 'jid' => '300-3@g.us', 'events' => [], 'notices' => []])->assertCreated()->json('target.id');
+    test()->putJson('/api/whatsapp-desks/SUPERVISION', ['send_line_id' => null, 'agent' => [
+        'enabled' => true, 'mode' => $mode, 'acts' => false, 'every_minutes' => 30, 'group_id' => $id, 'per_day' => 25, 'per_person_daily' => 6,
+    ]])->assertOk();
+}
+
+function agentHands(string $text, array $over = []): array
+{
+    return ['hand_over', $over + ['to' => 'SUPERVISION', 'who' => 'أم يوسف', 'text' => $text, 'why' => 'مش شغل المبيعات']];
+}
+
+it('hands a complaint to supervision, whose assistant looks at once and is shown it once', function () {
+    agentSet();
+    agentSupervision('LIVE');
+    agentSweep('2026-11-03 13:01:00');
+    agentSweep('2026-11-03 13:02:00'); // both have had their look
+    expect($this->claude->calls[0]['brief'])->toContain('OTHER DESKS YOU CAN HAND SOMETHING TO')->toContain('- SUPERVISION = ')->not->toContain('- PAYMENTS = ')->not->toContain('ON TRIAL');
+
+    agentTeamSays('أم يوسف بتقول المدرس مجاش', 'T-1', at: '2026-11-03T13:05:00Z');
+    agentWill(agentHands('أم يوسف كتبت على رقم المبيعات إن المدرس مجاش النهارده، محتاجة رد.'), agentHands('تاني'), agentHands('دفعت ٥٠٠ جنيه والمدرس مجاش', ['who' => 'أم علي']), agentHands('كلموها على 01001112223', ['who' => 'أم سارة']), agentHands('سؤال عن الفاتورة', ['to' => 'PAYMENTS']));
+    agentWill(['finish', ['summary' => 'حولتها للإشراف']]);
+    expect(agentSweep('2026-11-03 13:06:00'))->toMatchArray(['agent' => 'REPLY', 'agent_desk' => 'SALES']);
+    $results = agentResults();
+    expect(array_column($results, 'isError'))->toBe([false, true, true, true, true]);
+    expect($results[0]['content'])->toContain('Do not raise it on your group');
+    expect($results[2]['content'])->toContain('not told amounts of money');
+    expect($this->sent)->toBe([]);
+    expect(agentScreen()['log'][0])->toMatchArray(['kind' => 'HANDOVER', 'status' => 'PENDING', 'handed_to' => ['desk' => 'SUPERVISION', 'section' => null], 'about' => [['kind' => null, 'name' => 'أم يوسف']]]);
+
+    // The next minute it is supervision's.
+    agentWill(['say', ['text' => 'أم يوسف بتقول المدرس مجاش، مين يتابع؟', 'about' => ['H1'], 'people' => [], 'why' => 'x']], ['finish', ['summary' => '-']]);
+    expect(agentSweep('2026-11-03 13:07:00'))->toMatchArray(['agent' => 'HANDOVER', 'agent_desk' => 'SUPERVISION']);
+    expect(end($this->claude->calls)['brief'])->toContain('PASSED TO YOU BY ANOTHER DESK')->toContain('[H1] from ')->toContain('about أم يوسف: "أم يوسف كتبت على رقم المبيعات');
+    expect($this->sent)->toBe([['token' => 'tok-own', 'to' => '300-3@g.us', 'text' => 'أم يوسف بتقول المدرس مجاش، مين يتابع؟']]);
+    expect(agentScreen()['log'][0]['status'])->toBe('DONE');
+    expect(agentSweep('2026-11-03 13:08:00')['agent'] ?? null)->toBeNull();
+});
+
+it('tells the desk that hands something over when the other one is only on trial, so somebody is told', function () {
+    agentSet();
+    agentSupervision('DRY');
+    agentWill(agentHands('المدرس مجاش النهارده'));
+    agentSweep('2026-11-03 13:01:00');
+    expect($this->claude->calls[0]['brief'])->toContain('ON TRIAL: it writes nothing on its group yet');
+    expect(agentResults()[0])->toMatchArray(['isError' => false])->content->toContain('nobody has been told')->toContain('your own group');
+    // It reads it at its own next look, for the owner's log.
+    agentSweep('2026-11-03 13:02:00');
+    expect(end($this->claude->calls)['brief'])->toContain('DRY RUN')->toContain('المدرس مجاش النهارده');
+});
+
+it('hands nothing over in a dry run, and nothing to a desk whose assistant is off', function () {
+    agentSet(['mode' => 'DRY']);
+    agentWill(agentHands('المدرس مجاش'));
+    agentSweep('2026-11-03 13:01:00');
+    expect($this->claude->calls[0]['brief'])->not->toContain('OTHER DESKS YOU CAN HAND');
+    expect(agentResults()[0])->toMatchArray(['isError' => true])->content->toContain('has no assistant');
+
+    agentSupervision('LIVE');
+    agentSweep('2026-11-03 13:02:00');
+    $this->postJson('/api/whatsapp-desks/agent/run')->assertOk();
+    agentWill(agentHands('المدرس مجاش'));
+    agentSweep('2026-11-03 13:05:00');
+    expect(agentResults()[0]['content'])->toContain('not handed over');
+    expect(agentRows('crm_agent_actions', ['kind' => 'HANDOVER'])->sole()->status)->toBe('DRY');
+    expect(agentSweep('2026-11-03 13:06:00')['agent'] ?? null)->toBeNull();
 });
 
 // ── the switch ───────────────────────────────────────────────────────────────

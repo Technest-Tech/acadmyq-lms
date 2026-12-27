@@ -9,6 +9,7 @@ use App\Http\Controllers\Crm\WorkController;
 use App\Models\User;
 use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
+use App\Services\Whatsapp\Handovers;
 use App\Services\Whatsapp\WasenderClient;
 use App\Support\Audit;
 use App\Support\LeadTimeline;
@@ -38,6 +39,7 @@ use Throwable;
  *                      the team's group. A lead is moved AS the person who said so, with their own
  *                      permissions; the rest may be approved by whoever writes on the group, since
  *                      the reps share one number, and is recorded with who that was;
+ *   to another desk    hand_over: what is not sales' own goes to that desk's assistant ({@see Handovers});
  *   never              deleting a lead, confirming a payment, enrolling, writing to a customer:
  *                      there is no tool for any of them.
  *
@@ -79,7 +81,8 @@ final class SalesAgentTools
     private array $news = [];
 
     /**
-     * @param  array{mode: string, acts: bool, per_day: int, per_person_daily: int, token: ?string, group_jid: ?string}  $state
+     * @param  array{desk: string, scope: string, sections: list<string>, except: list<string>, mode: string, acts: bool, per_day: int, per_person_daily: int,
+     *     token: ?string, group_jid: ?string}  $state
      * @param  callable(callable): mixed  $in  runs a closure inside the academy's context
      */
     public function __construct(
@@ -179,6 +182,7 @@ final class SalesAgentTools
             $tool('teachers', 'The academy\'s teachers, for a trial. Give a time to see who is free then.', [
                 'when' => $when, 'clock' => $clock, 'minutes' => $minutes,
             ], []),
+            Handovers::tool(),
             $tool('finish', 'End this look. Call it last, always.', [
                 'summary' => ['type' => 'string', 'description' => 'One or two lines for the owner, in Arabic: what you saw and what you did.'],
             ], ['summary']),
@@ -206,6 +210,7 @@ final class SalesAgentTools
                 'act_for' => $this->actFor($input), // opens its own transaction, as the person
                 'decline' => $this->inContext(fn (): string => $this->decline($input)),
                 'teachers' => $this->inContext(fn (): string => $this->listTeachers($input)),
+                'hand_over' => $this->inContext(fn (): string => $this->handOver($input)),
                 'finish' => $this->finish($input),
                 default => throw new Refused('There is no such tool.'),
             };
@@ -283,13 +288,17 @@ final class SalesAgentTools
             ->where('l.academy_id', $this->academyId)->whereNull('l.deleted_at')
             ->where(fn ($w) => $w->where('l.full_name', 'ilike', $like)->orWhere('l.prospect_name', 'ilike', $like)
                 ->when(strlen($digits) >= 4, fn ($x) => $x->orWhere('l.whatsapp_phone', 'like', '%'.$digits.'%')))
-            ->orderByDesc('l.updated_at')->limit(8)
-            ->selectRaw('l.id, l.full_name, l.whatsapp_phone, u.full_name as owner, '.LeadWork::stage().' as stage')->get();
+            ->orderByDesc('l.updated_at')->limit(16)
+            ->selectRaw('l.id, l.full_name, l.whatsapp_phone, l.department, u.full_name as owner, '.LeadWork::stage().' as stage')->get();
         if ($rows->isEmpty()) {
             return 'No lead matches.';
         }
+        [$rows, $others] = $rows->partition(fn (object $l): bool => SalesSections::has($this->state, $l->department));
+        $names = collect(LeadWork::departments($this->academyId))->pluck('name', 'code');
+        $note = $others->isEmpty() ? '' : 'Also: '.$others->take(3)->map(fn (object $l): string => "{$l->full_name} is with ".($names[$l->department] ?? 'another section'))->implode('; ')
+            .'. That section has its own group: here you may only say who has them.';
 
-        return $rows->map(function (object $l): string {
+        return $rows->take(8)->map(function (object $l): string {
             $handle = array_search((string) $l->id, $this->brief->leads, true);
             if ($handle === false) {
                 $handle = 'L'.(count($this->brief->leads) + 1);
@@ -297,7 +306,7 @@ final class SalesAgentTools
             }
 
             return "[{$handle}] {$l->full_name} · {$l->whatsapp_phone} · stage {$l->stage} · owner ".($l->owner ?? 'NOBODY');
-        })->implode("\n");
+        })->push($note)->filter()->implode("\n");
     }
 
     /** @param array<string, mixed> $in */
@@ -375,9 +384,15 @@ final class SalesAgentTools
      */
     private function mayPost(array $leads, array $people, bool $isReply): void
     {
+        // Read again, not taken from the brief: this very look may have put a lead in its right section.
+        foreach (DB::table('crm_leads')->whereIn('id', $leads)->pluck('department', 'id') as $id => $section) {
+            if (! SalesSections::has($this->state, $section)) {
+                throw new Refused(array_search((string) $id, $this->brief->leads, true).' belongs to another section, which has a group of its own. Leave it out of this message.');
+            }
+        }
         $local = $this->now->setTimezone(Inbox::timezone($this->academyId));
         $counts = $this->state['mode'] === 'DRY' ? ['DRY'] : ['DONE', 'PENDING', 'APPROVED', 'DECLINED', 'EXPIRED'];
-        $lately = DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES)->whereIn('kind', ['SAY', 'PROPOSE'])
+        $lately = DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES, $this->state['scope'])->whereIn('kind', ['SAY', 'PROPOSE'])
             ->whereIn('status', $counts)->where('created_at', '>=', Inbox::ts(DeskAgent::since($local, $this->state['hours'])))->get(['lead_ids', 'user_ids', 'payload', 'created_at']);
         // The day's totals are the calendar day's; what was said about one lead is remembered past midnight.
         $today = $lately->filter(fn (object $a): bool => CarbonImmutable::parse((string) $a->created_at)->greaterThanOrEqualTo($local->startOfDay()));
@@ -424,7 +439,7 @@ final class SalesAgentTools
     private function post(string $kind, string $text, array $leads, array $people, array $payload, string $why, string $status): string
     {
         $row = [
-            'id' => (string) Str::uuid7(), 'academy_id' => $this->academyId, 'run_id' => $this->runId, 'kind' => $kind,
+            'id' => (string) Str::uuid7(), 'academy_id' => $this->academyId, 'scope' => $this->state['scope'], 'run_id' => $this->runId, 'kind' => $kind,
             'lead_ids' => json_encode($leads), 'user_ids' => json_encode($people), 'payload' => json_encode($payload),
             'text' => $text, 'reason' => mb_substr($why, 0, 500) ?: null, 'created_at' => Inbox::ts($this->now),
         ];
@@ -446,6 +461,14 @@ final class SalesAgentTools
         $this->news = array_diff_key($this->news, array_flip($leads));
 
         return 'sent';
+    }
+
+    /** @param array<string, mixed> $in */
+    private function handOver(array $in): string
+    {
+        $lead = isset($in['about']) && $in['about'] !== '' ? $this->lead($in['about']) : null;
+
+        return Handovers::fromTool($this->academyId, $this->runId, $this->state, $in, $lead !== null ? 'lead:'.$lead : null, $lead, $this->now);
     }
 
     // ── the CRM, by itself ───────────────────────────────────────────────────
@@ -604,6 +627,9 @@ final class SalesAgentTools
             throw new Refused('Nothing to fill in.'.$left);
         }
         $text = implode(' · ', $said);
+        if (isset($changes['department']) && ! SalesSections::has($this->state, $changes['department'])) {
+            $left .= ' Their own group follows this lead up from now on: say nothing of it on this one.';
+        }
 
         return $this->change('DETAILS', $id, [], $text, $in, $evidence, function () use ($id, $lead, $changes, $text): void {
             DB::table('crm_leads')->where('id', $id)->update($changes + ['updated_at' => now(), 'work_version' => $lead->work_version + 1]);
@@ -1090,7 +1116,7 @@ final class SalesAgentTools
     private function write(string $kind, string $status, array $leads, array $people, array $payload, ?string $text, ?string $why, ?string $id = null): void
     {
         DB::table('crm_agent_actions')->insert([
-            'id' => $id ?? (string) Str::uuid7(), 'academy_id' => $this->academyId, 'run_id' => $this->runId, 'kind' => $kind,
+            'id' => $id ?? (string) Str::uuid7(), 'academy_id' => $this->academyId, 'scope' => $this->state['scope'], 'run_id' => $this->runId, 'kind' => $kind,
             'status' => $status, 'lead_ids' => json_encode($leads), 'user_ids' => json_encode($people), 'payload' => json_encode($payload),
             'text' => $text, 'reason' => $why, 'created_at' => Inbox::ts($this->now),
         ]);
