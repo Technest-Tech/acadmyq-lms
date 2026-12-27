@@ -193,7 +193,7 @@ final class SalesAgentTools
             $tool('decline', 'Somebody on the group said no to one of your proposals.', [
                 'proposal' => ['type' => 'string'], 'message' => ['type' => 'string'],
             ], ['proposal', 'message']),
-            $tool('urgent_handled', 'Somebody on the group said, in a new message, that something URGENT you told them about is dealt with where you cannot see it: they called the customer, or sent the link in the lesson\'s own group. The reminder is then not sent. Not for "ok" or "I will": that is not done yet.', [
+            $tool('urgent_handled', 'Somebody on the group said, in a new message, that something URGENT you told them about is dealt with where you cannot see it: they called the customer, or sent the link in the lesson\'s own group. The reminders then stop. Not for "ok", "I will" or a bare "done": an answer in the customer\'s chat ends it by itself.', [
                 'lead' => $lead, 'message' => ['type' => 'string', 'description' => 'The handle (M1…) of that team message.'],
             ], ['lead', 'message']),
             $tool('teachers', 'The academy\'s teachers, for a trial. Give a time to see who is free then.', [
@@ -845,7 +845,7 @@ final class SalesAgentTools
             throw new Refused('Nothing urgent is open on that lead.');
         }
 
-        return 'ok: no reminder will be sent';
+        return 'ok: no more reminders of it';
     }
 
     /** @param array<string, mixed> $in */

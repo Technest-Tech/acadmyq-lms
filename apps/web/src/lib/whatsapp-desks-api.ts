@@ -50,7 +50,7 @@ export interface ReadNumber {
 export type DeskNumber = SendNumber | ReadNumber;
 
 /** A desk's own notices, besides the staff alerts. */
-export type DeskNotice = "FOLLOWUPS" | "WAITING" | "DAILY_REPORT" | "LINE_DOWN" | "WA_PAYMENTS" | "WATCH";
+export type DeskNotice = "FOLLOWUPS" | "WAITING" | "DAILY_REPORT" | "LINE_DOWN" | "WA_PAYMENTS" | "WATCH" | "URGENT";
 
 export interface TargetSettings {
   not_marked_after_minutes: number;
@@ -176,7 +176,7 @@ export interface AgentAction {
   at: string | null;
   proposal: AgentProposal | null;
   result: "CONTACTED" | "NO_REPLY" | "LATER" | "INTERESTED" | null;
-  /** Something that could not wait: the first word on it, or the one reminder. */
+  /** Something that could not wait: the first word on it, or a reminder. */
   urgent?: "FIRST" | "REMINDER" | null;
   /** `2026-11-05T17:00`, the academy's clock. */
   due: string | null;

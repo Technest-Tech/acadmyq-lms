@@ -279,8 +279,8 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
   const [asking, setAsking] = useState(false);
   const set = <K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) => setDraft((x) => ({ ...x, [key]: value }));
   const groups = desk.targets.filter((x) => x.type === "group");
-  // Who hears privately of something urgent nobody acted on: whoever is in person and hears the review's notes.
-  const owners = desk.targets.filter((x) => x.type === "person" && x.is_active && x.notices.includes("WATCH"));
+  // Who hears privately of something urgent nobody acted on: whoever chose to, and is a person.
+  const owners = desk.targets.filter((x) => x.type === "person" && x.is_active && x.notices.includes("URGENT"));
   const dirty = JSON.stringify(draft) !== JSON.stringify(agentDraft(saved));
   const numbersOk =
     Number.isInteger(draft.per_day) && draft.per_day >= 1 && draft.per_day <= 100 && Number.isInteger(draft.per_person_daily) && draft.per_person_daily >= 1 && draft.per_person_daily <= 30;

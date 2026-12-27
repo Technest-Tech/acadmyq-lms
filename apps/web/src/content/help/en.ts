@@ -1015,9 +1015,9 @@ const en: HelpContent = {
         title: "How do I hear of an urgent customer nobody answered?",
         steps: [
           "On the sales tab press [[Edit destinations]] and add your number as a person who gets a private message.",
-          "Choose [[Review notes]] for it, then save.",
+          "Choose [[Urgent, nobody acted]] for it, then save.",
         ],
-        note: "The assistant tells the group within minutes and reminds it once after 10 minutes. If half an hour goes by and nobody acts, you get a message, in the daytime only.",
+        note: "Urgent is a customer who wants to subscribe or pay, cannot get into a lesson or has answered us while we arrange something with them, or a promise of ours nobody kept. The assistant tells the group and reminds it after 10 minutes; after half an hour you get a message, and the group is reminded every half hour. For an ordinary customer nobody answered you get a message with the second alert, and the group is reminded every hour, for a day. Your messages and these repeated reminders go out in the daytime only, and each morning you get a list of what is still open. A \"done\" on the group does not end it: an answer in the customer's chat does.",
       },
       undo: {
         title: "How do I undo a change the sales assistant made?",

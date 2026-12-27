@@ -450,11 +450,11 @@ describe("A desk", () => {
       id, kind: "SAY", status: "DONE", text: `line ${id}`, reason: null, at: minutesAgo(5), proposal: null, result: null, due: null, leads: [], people: [], ...over,
     });
     const agent = { ...desk("SALES").agent!, enabled: true, mode: "LIVE" as const, log: [said("1", { urgent: "REMINDER" }), said("2", { urgent: "FIRST" }), said("3", {})] };
-    // The team's group may hear the review's notes: it is not somebody to be told in private.
-    const team = { ...desk("SALES").targets[0]!, notices: ["WATCH" as const] };
+    // A group that ticks it is not somebody to be told in private, and the review's notes are another thing.
+    const team = { ...desk("SALES").targets[0]!, notices: ["URGENT" as const] };
     const show = (targets: api.DeskTarget[]) =>
       vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES", { agent, targets }), desk("SUPERVISION"), desk("PAYMENTS")] }));
-    show([team, { ...team, id: "p-off", type: "person", label: "Omar", is_active: false }]);
+    show([team, { ...team, id: "p-off", type: "person", label: "Omar", is_active: false }, { ...team, id: "p-notes", type: "person", label: "Nada", notices: ["WATCH"] }]);
     const page = await open("SALES");
     await userEvent.click(screen.getByTestId("hub-edit-agent"));
     expect(screen.getByTestId("hub-agent-urgent")).toHaveTextContent(d.agent.urgentNobody);
@@ -467,6 +467,8 @@ describe("A desk", () => {
     await open("SALES");
     await userEvent.click(screen.getByTestId("hub-edit-agent"));
     expect(screen.getByTestId("hub-agent-urgent")).toHaveTextContent("Ahmed gets a private message");
+    expect(screen.getByTestId("hub-agent-urgent")).toHaveTextContent("something we promised and did not do");
+    expect(screen.getByTestId("hub-agent-urgent")).toHaveTextContent("Only an answer in the customer's own chat stops it");
 
     // The other two desks follow nothing of the kind.
     await userEvent.click(screen.getByTestId("hub-tab-SUPERVISION"));

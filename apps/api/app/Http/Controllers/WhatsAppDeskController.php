@@ -11,6 +11,7 @@ use App\Services\Crm\LeadReminders;
 use App\Services\Crm\SalesAgentTools;
 use App\Services\Crm\SalesSections;
 use App\Services\Crm\TeacherTime;
+use App\Services\Crm\UrgentMatters;
 use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\DeskWatch;
@@ -111,7 +112,12 @@ final class WhatsAppDeskController extends Controller
                 'desk' => $desk,
                 'send_line_id' => $row->send_line_id ?? null,
                 'alerts' => $alerts,
-                'notices' => array_values(array_filter(Desks::NOTICES[$desk], fn (string $n): bool => $n !== Desks::FOLLOWUPS || $crm !== null)),
+                'notices' => array_values(array_filter(Desks::NOTICES[$desk], fn (string $n): bool => match ($n) {
+                    Desks::FOLLOWUPS => $crm !== null,
+                    // Said only where the sales desk has its assistant.
+                    Desks::URGENT => UrgentMatters::on($academy),
+                    default => true,
+                })),
                 'targets' => $targets->where('desk', $desk)->map(fn (object $g): array => $this->presentTarget($g))->values()->all(),
                 'trial' => $desk === Desks::SALES ? Desks::trialOptions($options['trial'] ?? null) : null,
                 // Payments read off WhatsApp: recorded when certain, or left to the desk.
@@ -992,7 +998,7 @@ final class WhatsAppDeskController extends Controller
                 // A trial proposed with its teacher and hour can be said yes to from the page.
                 'ready' => ($payload['kind'] ?? null) !== 'TRIAL' || isset($payload['teacher'], $payload['at'], $payload['minutes']),
                 'result' => $payload['result'] ?? null, 'due' => $payload['due'] ?? null,
-                // Something that could not wait: the first word on it, or the reminder.
+                // Something that could not wait: the first word on it, or a reminder.
                 'urgent' => $payload['urgent'] ?? null,
                 'leads' => collect(json_decode((string) $a->lead_ids, true) ?: [])->map(fn (string $id): array => ['id' => $id, 'name' => $leads[$id] ?? null])->all(),
                 'people' => collect(json_decode((string) $a->user_ids, true) ?: [])->map(fn (string $id): ?string => $people[$id] ?? null)->filter()->values()->all(),

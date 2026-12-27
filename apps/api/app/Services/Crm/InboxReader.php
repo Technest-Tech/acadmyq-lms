@@ -12,6 +12,7 @@ use App\Services\Whatsapp\Handovers;
 use App\Support\LeadTimeline;
 use App\Support\LeadWork;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -24,7 +25,8 @@ use Illuminate\Support\Facades\Log;
  * lead is as the inbox itself last left it: a day a rep chose by hand is never overwritten.
  * It never changes a lead's stage, never marks anybody lost and never sends anything. What it thinks
  * is wrong with our own answers it only flags, for the sales assistant to look at ({@see flag}); what
- * cannot wait it raises, to be followed up until somebody acts ({@see UrgentMatters}). What is about lessons a family already takes it passes to the supervision's assistant ({@see Handovers}).
+ * cannot wait, and what we promised and did not do, it raises, to be followed up until somebody acts
+ * ({@see UrgentMatters}). What is about lessons a family already takes it passes to the supervision's assistant ({@see Handovers}).
  *
  * What goes to the model is the conversation's text and nothing else: no phone number, no name
  * from our records. Voice notes and pictures go as "[voice note]", "[picture]": they are not
@@ -44,6 +46,12 @@ final class InboxReader
 
     /** What may be wrong with OUR side of a conversation, worth telling the desk at once ({@see flag}). */
     public const CHECKS = ['LANGUAGE', 'UNANSWERED'];
+
+    /** The most a reading may write, its thinking included. Cut short, it loses its last fields: what cannot wait. */
+    private const ROOM = 4000;
+
+    /** What we said we would do and did not, when it is anything: the lesson's link, or something else. */
+    private const PROMISES = ['LINK', 'OTHER'];
 
     /** A trial agreed in the chat with none in the system. Read off the records, not asked of the model. */
     public const NO_BOOKING = 'NO_BOOKING';
@@ -95,13 +103,15 @@ final class InboxReader
         $local = $now->setTimezone($tz);
         $prompt = "[Today: {$local->format('l Y-m-d')}, {$local->format('H:i')} on the academy's clock]\n\nThe conversation, oldest first:\n".$lines;
 
+        // What is asked of it beyond the ordinary reading, only where somebody follows it up.
+        $follows = UrgentMatters::on($academyId);
         $model = AiBudget::cheapestModel();
         $reading = null;
         // An answer that is not a reading is asked for once more, with more thought: left at that,
         // the conversation would stay unread until somebody writes in it again.
         foreach (['low', 'medium'] as $effort) {
             try {
-                $reply = $this->claude->message($model, self::instructions(), [['role' => 'user', 'content' => $prompt]], [self::tool()], 1500, $effort);
+                $reply = $this->claude->message($model, self::instructions($follows), [['role' => 'user', 'content' => $prompt]], [self::tool($follows)], $follows ? self::ROOM : 1500, $effort);
             } catch (AiUnavailable $e) {
                 Log::warning('crm inbox: Claude unavailable', ['academy' => $academyId, 'reason' => $e->reason]);
 
@@ -131,6 +141,16 @@ final class InboxReader
 
             return 'skipped';
         }
+        // "Ok" to a link we have just promised is no customer left outside: the promise has its own clock.
+        if ($reading['urgent'] === 'CLASS' && $reading['promise'] === 'LINK' && ! $reading['awaiting_reply']) {
+            $reading['urgent'] = null;
+        }
+        // While an answer is owed only an answer ends the wait: not a reading of what cannot be read,
+        // nor of a question.
+        if ($follows && ! $reading['awaiting_reply'] && $chat->waiting_since !== null
+            && (($reading['urgent'] !== null && $reading['urgent'] !== 'TRIAL') || self::owed($chatId, (string) $chat->waiting_since))) {
+            $reading['awaiting_reply'] = true;
+        }
         DB::table('crm_chats')->where('id', $chatId)->update($changes + [
             'summary' => $reading['summary'], 'stage' => $reading['stage'], 'awaiting_reply' => $reading['awaiting_reply'],
             'next_step' => $reading['next_step'], 'next_on' => $reading['next_on'],
@@ -149,12 +169,54 @@ final class InboxReader
         $this->flag($academyId, $chat, $reading, $now);
         $handed = $reading['lessons_note'] !== null
             && Handovers::fromReading($academyId, $chat, ChatLookups::name($academyId, $chat), $reading['lessons_note'], $now);
+        // A colleague, a wrong number: what we tell them is no promise to a customer. A family of ours is one.
+        if ($reading['stage'] === 'NOT_A_LEAD' && ! in_array($chat->known_as, ['GUARDIAN', 'STUDENT'], true)) {
+            $reading['promise'] = 'NONE';
+        }
+        if ($reading['promise'] === 'NONE') {
+            UrgentMatters::kept($chatId, $now);
+        }
         // What supervision's assistant was just handed is told on supervision's group.
-        if ($reading['urgent'] !== null && ! $handed) {
-            UrgentMatters::raise($academyId, $chat, $reading['urgent'], $reading['urgent_note'], $now, $reading['urgent_at']);
+        if (! $handed) {
+            if ($reading['urgent'] !== null) {
+                UrgentMatters::raise($academyId, $chat, $reading['urgent'], $reading['urgent_note'], $now, $reading['urgent_at']);
+            }
+            $promised = in_array($reading['promise'], self::PROMISES, true) ? self::saidAt($messages, $reading['promise_at'], $tz) : null;
+            if ($promised !== null) {
+                UrgentMatters::promised($academyId, $chat, $reading['promise_note'], $reading['promise'] === 'LINK', $promised, $now);
+            }
         }
 
         return 'read';
+    }
+
+    /** Is there anything among the customer's unanswered messages that no reading may call answered? */
+    private static function owed(string $chatId, string $since): bool
+    {
+        return DB::table('crm_chat_messages')->where('chat_id', $chatId)->where('from_me', false)->where('sent_at', '>=', $since)->get(['kind', 'body'])
+            ->contains(fn (object $m): bool => $m->kind !== 'text' || self::asks((string) $m->body));
+    }
+
+    /** A question: marked as one, or opening with a word that asks. A link's own "?" is not one. */
+    private static function asks(string $text): bool
+    {
+        $text = trim((string) preg_replace('~https?://\S+~iu', ' ', $text));
+
+        return preg_match('/[?؟？]/u', $text) === 1
+            || preg_match('/^(?:(?:طيب|طب|تمام|اوك|أوك|ok|okay|and|so|et|و)[\s،,]+)?(?:هل|بكام|كام|امتى|إمتى|امتي|متى|فين|أين|ازاي|إزاي|كيف|how|when|where|what|which|who|why|combien|quand|comment|où)(?![\p{L}\p{M}])/iu', $text) === 1;
+    }
+
+    /**
+     * When we wrote the message the reading points at: the last of ours in the minute it gives, or
+     * our last message when it gives none we know.
+     *
+     * @param  Collection<int, object>  $messages
+     */
+    private static function saidAt(Collection $messages, string $minute, string $tz): ?CarbonImmutable
+    {
+        $ours = $messages->where('from_me', true)->map(fn (object $m): CarbonImmutable => CarbonImmutable::parse((string) $m->sent_at));
+
+        return $ours->last(fn (CarbonImmutable $at): bool => $at->setTimezone($tz)->format('Y-m-d H:i') === $minute) ?? $ours->last();
     }
 
     /**
@@ -250,7 +312,7 @@ final class InboxReader
     /**
      * @param  array<string, mixed>  $in
      * @return ?array{summary: string, stage: string, awaiting_reply: bool, next_step: ?string, next_on: ?string, check: ?string, check_note: ?string,
-     *     urgent: ?string, urgent_note: ?string, urgent_at: ?CarbonImmutable, lessons_note: ?string}
+     *     urgent: ?string, urgent_note: ?string, urgent_at: ?CarbonImmutable, promise: ?string, promise_note: ?string, promise_at: string, lessons_note: ?string}
      */
     private static function clean(array $in, CarbonImmutable $today): ?array
     {
@@ -276,6 +338,10 @@ final class InboxReader
             'urgent' => in_array($in['urgent'] ?? null, UrgentMatters::KINDS, true) ? (string) $in['urgent'] : null,
             'urgent_note' => mb_substr(trim((string) ($in['urgent_note'] ?? '')), 0, 300) ?: null,
             'urgent_at' => self::hour((string) ($in['urgent_time'] ?? ''), $today),
+            // Null when it did not say: nothing is known to be kept then.
+            'promise' => in_array($in['promise'] ?? null, ['NONE', ...self::PROMISES], true) ? (string) $in['promise'] : null,
+            'promise_note' => mb_substr(trim((string) ($in['promise_note'] ?? '')), 0, 300) ?: null,
+            'promise_at' => str_replace('T', ' ', mb_substr(trim((string) ($in['promise_time'] ?? '')), 0, 16)),
             // Only from somebody who is not a new customer: a lead's questions are the sales desk's.
             'lessons_note' => $stage === 'NOT_A_LEAD' ? (mb_substr(trim((string) ($in['lessons_note'] ?? '')), 0, 300) ?: null) : null,
         ];
@@ -293,9 +359,19 @@ final class InboxReader
         return $at->lessThan($local->subHours(12)) ? $at->addDay() : $at;
     }
 
-    /** @return array<string, mixed> */
-    private static function tool(): array
+    /**
+     * @param  bool  $follows  is what cannot wait followed up in this academy ({@see UrgentMatters::on})?
+     * @return array<string, mixed>
+     */
+    private static function tool(bool $follows = true): array
     {
+        $kinds = $follows ? UrgentMatters::KINDS : array_values(array_diff(UrgentMatters::KINDS, ['ARRANGING']));
+        $promise = $follows ? [
+            'promise' => ['type' => 'string', 'enum' => ['NONE', ...self::PROMISES], 'description' => 'Something the ACADEMY said it would send or do now, and nothing after it shows it done. NONE when there is not.'],
+            'promise_note' => ['type' => 'string', 'description' => 'When promise is not NONE: what we said we would do, in one short line of simple Egyptian Arabic. Empty otherwise.'],
+            'promise_time' => ['type' => 'string', 'description' => 'When promise is not NONE: the date and hour of the ACADEMY message that said it, copied from its line as YYYY-MM-DD HH:MM. Empty otherwise.'],
+        ] : [];
+
         return [
             'name' => self::TOOL,
             'description' => 'Record your reading of this conversation. Call it exactly once.',
@@ -309,20 +385,30 @@ final class InboxReader
                     'next_date' => ['type' => 'string', 'description' => 'YYYY-MM-DD of the next step, only when a day was named or clearly implied in the conversation. Empty otherwise.'],
                     'check' => ['type' => 'string', 'enum' => ['NONE', ...self::CHECKS], 'description' => 'Something wrong with the ACADEMY side\'s latest answers. NONE when there is not.'],
                     'check_note' => ['type' => 'string', 'description' => 'When check is not NONE: what is wrong, in a few words of simple Egyptian Arabic. Empty otherwise.'],
-                    'urgent' => ['type' => 'string', 'enum' => ['NONE', ...UrgentMatters::KINDS], 'description' => 'Something somebody has to deal with in the next few minutes. NONE when there is not.'],
+                    'urgent' => ['type' => 'string', 'enum' => ['NONE', ...$kinds], 'description' => 'Something somebody has to deal with in the next few minutes. NONE when there is not.'],
                     'urgent_note' => ['type' => 'string', 'description' => 'When urgent is not NONE: what they need now, in one short line of simple Egyptian Arabic. Empty otherwise.'],
                     'urgent_time' => ['type' => 'string', 'description' => 'When urgent is TRIAL: the hour of that trial as HH:MM (24 hours) on the academy\'s clock. Empty otherwise.'],
+                    ...$promise,
                     'lessons_note' => ['type' => 'string', 'description' => 'When an existing family needs something about the lessons they already take: what, in one line of simple Egyptian Arabic. Empty otherwise.'],
                 ],
-                'required' => ['summary', 'stage', 'awaiting_reply', 'next_step', 'next_date', 'check', 'check_note', 'urgent', 'urgent_note', 'urgent_time', 'lessons_note'],
+                'required' => ['summary', 'stage', 'awaiting_reply', 'next_step', 'next_date', 'check', 'check_note', 'urgent', 'urgent_note', 'urgent_time', ...array_keys($promise), 'lessons_note'],
             ],
         ];
     }
 
-    /** The fixed instructions. Byte-stable, so the prompt is cached across conversations. */
-    public static function instructions(): string
+    /**
+     * The fixed instructions. Byte-stable, so the prompt is cached across conversations.
+     *
+     * @param  bool  $follows  {@see tool}
+     */
+    public static function instructions(bool $follows = true): string
     {
-        return <<<'TXT'
+        return strtr(self::TEXT, $follows
+            ? ['{only}' => 'SUBSCRIBE, CLASS and ARRANGING', '{arranging}' => "\n".self::ARRANGING, '{promise}' => "\n\n".self::PROMISE]
+            : ['{only}' => 'SUBSCRIBE and CLASS', '{arranging}' => '', '{promise}' => '']);
+    }
+
+    private const TEXT = <<<'TXT'
         You read WhatsApp conversations between a sales rep of an online academy (Quran, languages, tutoring) and one customer, usually a parent asking about lessons for a child or an adult asking for themselves. Your reading goes on the customer's card in the academy's follow-up page, where the rep and her manager see it. They use it to know, at a glance, what this person wants and what has to happen next, without opening WhatsApp and scrolling.
 
         You are given the conversation's text, oldest message first. Each line starts with its date and hour on the academy's clock, then ACADEMY (the sales rep) or CUSTOMER. Voice notes, pictures and files appear only as a tag such as [voice note]: you cannot hear or see them, so do not guess what they contain.
@@ -355,15 +441,30 @@ final class InboxReader
 
         check_note: when check is not NONE, what is wrong in a few words, as you would tell the rep: "بيكتب بالفارسي واتبعتله الرد بالعربي", "سأل عن السعر واتبعتله رسالة الترحيب". Empty otherwise.
 
-        urgent: is there something here that somebody has to deal with in the next few minutes? For SUBSCRIBE and CLASS look only at what the customer wrote last and the academy has not answered yet.
+        urgent: is there something here that somebody has to deal with in the next few minutes? For {only} look only at what the customer wrote last and the academy has not answered yet.
         - SUBSCRIBE: the customer says they want to register, start or pay, or asks for the payment link or how to send the money. Asking about prices, times, teachers or how the lessons work is not this, and neither is wanting a trial lesson.
-        - CLASS: they cannot get into a lesson that is on now or about to start: the link does not work, they were sent no link and are waiting for it, nobody is there, the teacher has not come.
+        - CLASS: they cannot get into a lesson that is on now or about to start: the link does not work, they were sent no link and are waiting for it, nobody is there, the teacher has not come.{arranging}
         - TRIAL: a trial lesson was agreed for an hour that is less than one hour from now, and the conversation shows no link for it. Work the hour out from the time at the top, which is the academy's clock; the customer may have named it on their own. When you cannot tell which clock it is on, it is not this. Give the hour in urgent_time.
         - NONE: none of these. This is the usual answer.
 
-        urgent_note: when urgent is not NONE, what they need now, in one short line of simple Egyptian Arabic, as you would call it out to a colleague: "عايزة تبدأ من بكرة وبتسأل تحوّل المبلغ إزاي", "مستني رابط الحصة ومحدش بعته". No phone numbers and no links. Empty otherwise.
+        urgent_note: when urgent is not NONE, what they need now, in one short line of simple Egyptian Arabic, as you would call it out to a colleague: "عايزة تبدأ من بكرة وبتسأل تحوّل المبلغ إزاي", "مستني رابط الحصة ومحدش بعته". No phone numbers and no links. Empty otherwise.{promise}
 
         lessons_note: this number is for new customers, but a family whose child already takes lessons sometimes writes to it. When the stage is NOT_A_LEAD and their latest messages are about those lessons and still need somebody (a complaint, a teacher who did not come or came late, a lesson to move or cancel, a wish to change the teacher), say what they need in one line of simple Egyptian Arabic: "بتشتكي إن المعلمة اتأخرت حصتين ورا بعض وعايزة حد يكلمها". No amounts of money and no phone numbers. Empty for anything else: a new customer, a payment, a thank-you, or something already settled in the conversation.
         TXT;
-    }
+
+    private const ARRANGING = <<<'TXT'
+        - ARRANGING: we are arranging a trial lesson or a payment with them and they have just come back to us on it: the ACADEMY's last messages asked when, whether an hour or a day suits them, whether they are ready now, or to send the transfer, and the customer has replied and nobody has answered. Any reply counts, and a [voice note] or a [picture] above all: you cannot hear or see it, so somebody has to open it now. When the customer's unanswered messages after such a question hold a [voice note] or a [picture], it is this. It is not this when all they wrote closes it by itself (ok, thanks) and leaves us nothing to do, or when they said they will come back later.
+        A lesson's link that we have only just said we would send is not CLASS: it is a promise, below. It is CLASS once the hour of the lesson has come, or when the customer writes that they are waiting for it or cannot get in.
+        TXT;
+
+    private const PROMISE = <<<'TXT'
+        promise: did the ACADEMY say it would send or do something for this customer (not for a colleague), with nothing after it that shows it done? Look at the academy's latest messages: "I will send you the lesson link", "هبعتلك الأسعار", "هشوف المعلمة وأرد عليكِ", "I will call you". The customer saying ok or thanks does not do it, and neither does another message of ours about something else.
+        - LINK: what we said we would send is the link of a lesson.
+        - OTHER: anything else we said we would send, find out or do.
+        - NONE: nothing of the kind, or it was done after it was said: the thing was sent (text, [picture], [document], [voice note]), the question was answered, the hour was given. It is also NONE when it now waits on the customer ("send me his age and I will find you a teacher" and they have not), when it was said for a later day or hour that has not come, when it is only an offer or a general politeness ("we are here for any question", "we will be happy to have you"), and when the customer has since refused or it no longer matters. This is the usual answer; when in doubt, it is NONE.
+
+        promise_note: when promise is not NONE, what we said we would do, in one short line of simple Egyptian Arabic, as you would call it out to a colleague: "قلنا هنبعت رابط الحصة ولسه متبعتش", "وعدناها بالأسعار ومحدش بعتها". No phone numbers and no links. Empty otherwise.
+
+        promise_time: when promise is not NONE, the date and hour at the start of the ACADEMY line that said it, copied exactly as YYYY-MM-DD HH:MM. Empty otherwise.
+        TXT;
 }

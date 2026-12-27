@@ -17,31 +17,45 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 /**
- * متابعة المستعجل: a customer who wants to subscribe or pay, who cannot get into a lesson, or whose
- * trial is about to start with something missing, followed up until somebody deals with it.
+ * متابعة المستعجل: a customer who wants to subscribe or pay, who cannot get into a lesson, who has
+ * answered us while a trial or a payment is being arranged, or whose trial is about to start with
+ * something missing; and a promise of ours nobody kept. Followed up until somebody deals with it:
+ * while the ball is on our side the clock runs, and what stops it is the customer's own chat.
  *
  *   raised    the quick reading of the conversation says so ({@see InboxReader}), a couple of
- *             minutes after the customer wrote and got no answer; or the clock does, for a booked
- *             trial that is close with no link in the chat;
+ *             minutes after the customer wrote and got no answer, or ten after we promised
+ *             something; or the clock does, for a booked trial that is close with no link in the chat;
  *   told      the sales assistant looks at once and says it on the group, whatever it already said
  *             about that customer today. Where it could not look, the group is told all the same;
  *   reminded  ten minutes later, once, if nothing was done;
- *   owner     half an hour after the group was told: a private message to whoever hears the
- *             review's notes, never a group, and in the daytime only. What the night left
- *             unanswered he hears of in the morning.
+ *   owner     half an hour after the group was told: a private message to whoever chose to hear it
+ *             ({@see Desks::URGENT}), never a group, and in the daytime only. What the night left
+ *             unanswered he hears of in the morning;
+ *   again     from then on the group is reminded every half hour, in the daytime, everything still
+ *             open in one message.
  *
- * It ends when the customer is answered (a trial: when its link is sent, or its hour comes), or
- * when somebody says on the group that it is dealt with where we cannot see. At most two messages
- * on the group for one matter. The reminder and the owner's word are the clock's work:
- * no model is asked. Only for a sales desk whose assistant is on; in its trial run they are written
- * in its log and nobody is told. Runs inside the academy's context.
+ * It ends when the customer is answered (a trial: when its link is sent, or its hour comes; a
+ * promise: when a later reading no longer finds it open, or the link it was is sent), or when
+ * somebody says on the group that it is dealt with where we cannot see. A bare "done" there ends
+ * nothing.
+ *
+ * The owner also hears, in the daytime, of an ordinary wait that reached the desk's second alert
+ * ({@see InboxAlerts} tells the group), and once each morning of everything still open.
+ *
+ * The reminders and the owner's word are the clock's work: no model is asked. Only for a sales desk
+ * whose assistant is on; in its trial run they are written in its log and nobody is told. Runs
+ * inside the academy's context.
  */
 final class UrgentMatters
 {
     /** The flag a raised matter puts on its conversation, for the assistant to look at. */
     public const FLAG = 'URGENT';
 
-    public const KINDS = ['SUBSCRIBE', 'CLASS', 'TRIAL'];
+    /** What the reading may call urgent. All but a trial are a customer's unanswered message. */
+    public const KINDS = ['SUBSCRIBE', 'CLASS', 'ARRANGING', 'TRIAL'];
+
+    /** Something we said we would send or do, and did not. */
+    public const PROMISE = 'PROMISE';
 
     /** A customer's message is read once it has waited this long with no answer. */
     public const WAIT_MINUTES = 2;
@@ -50,14 +64,29 @@ final class UrgentMatters
 
     private const OWNER_MINUTES = 30;
 
+    /** Between two reminders on the group once the owner has been told. */
+    private const REPEAT_MINUTES = 30;
+
+    /** A promise younger than this is still being kept. */
+    private const PROMISE_MINUTES = 10;
+
+    /** What is still open in the morning, missed at its hour, is still told this long after. */
+    private const MORNING_MINUTES = 60;
+
+    /** Names listed in one message to the owner; the rest is a count. */
+    private const LISTED = 12;
+
     /** The assistant did not get to it (Claude is not reachable, its look broke): told without it. */
     private const LOOK_MINUTES = 6;
 
     /** The same kind of thing in the same conversation is not raised again sooner than this. */
     private const AGAIN_MINUTES = 60;
 
+    /** But each answer to a question of ours is another thing to act on: only a quick exchange is spared. */
+    private const ANSWER_AGAIN_MINUTES = 10;
+
     /** Nobody is told of something this old, and a trial is over long before. */
-    private const LET_GO_HOURS = 24;
+    public const LET_GO_HOURS = 24;
 
     private const TRIAL_HOURS = 2;
 
@@ -71,6 +100,12 @@ final class UrgentMatters
 
     /** Where a lesson is held online. */
     private const MEETING = '(meet\.google\.com|zoom\.(us|com)|teams\.(microsoft|live)\.com|webex\.com|whereby\.com|meet\.jit\.si|join\.skype\.com)/';
+
+    /** What is said of a matter the reading left no note on. */
+    private const WHAT = [
+        'SUBSCRIBE' => 'عايز يشترك', 'CLASS' => 'مش عارف يدخل الحصة', 'ARRANGING' => 'رد علينا واحنا بنرتب معاه، لازم حد يشوفه',
+        'TRIAL' => 'حصة تجريبية قربت وناقصها حاجة', self::PROMISE => 'وعدناه بحاجة ولسه متعملتش',
+    ];
 
     private static bool $ready = false;
 
@@ -86,6 +121,12 @@ final class UrgentMatters
     public static function on(string $academyId): bool
     {
         return self::ready() && DeskAgent::state($academyId, Desks::SALES) !== null;
+    }
+
+    /** And does it tell people, or is it only on trial? In a trial run the ordinary alerts stay as they are. */
+    public static function live(string $academyId): bool
+    {
+        return self::ready() && (DeskAgent::state($academyId, Desks::SALES)['mode'] ?? null) === 'LIVE';
     }
 
     /** What is open. */
@@ -113,33 +154,90 @@ final class UrgentMatters
             : $waiting === null) {
             return false;
         }
-        // Somebody who wants to pay, or stands outside the lesson, comes before a link still to be sent.
-        $trial = $kind === 'TRIAL' ? null : DB::table('crm_urgent_matters')->where('chat_id', $chat->id)->whereNull('closed_at')->where('kind', 'TRIAL')->value('id');
-        if ($trial !== null) {
-            self::close([(string) $trial], 'LET_GO', $now);
-            $chat = DB::table('crm_chats')->where('id', $chat->id)->first();
-        }
+        // Somebody who wants to pay, or stands outside the lesson, comes before a link still to be
+        // sent, and a trial that is close before anything else we promised.
+        $open = DB::table('crm_urgent_matters')->where('chat_id', $chat->id)->whereNull('closed_at')->first(['id', 'kind', 'link']);
+        $less = $open !== null && ($kind === 'TRIAL' ? $open->kind === self::PROMISE && ! $open->link : in_array($open->kind, ['TRIAL', self::PROMISE], true)) ? $open : null;
         $since = $kind === 'TRIAL' ? $now : $waiting;
-        $again = DB::table('crm_urgent_matters')->where('chat_id', $chat->id)
+        $again = DB::table('crm_urgent_matters')->where('chat_id', $chat->id)->when($less !== null, fn ($q) => $q->where('id', '!=', $less->id))
             ->where(fn ($q) => $q->whereNull('closed_at')
                 ->orWhere(fn ($w) => $w->where('kind', $kind)->where(fn ($t) => $t
                     // Answered before anybody had to be told leaves nothing said twice.
-                    ->where(fn ($x) => $x->where('raised_at', '>', Inbox::ts($now->subMinutes(self::AGAIN_MINUTES)))
+                    ->where(fn ($x) => $x->where('raised_at', '>', Inbox::ts($now->subMinutes($kind === 'ARRANGING' ? self::ANSWER_AGAIN_MINUTES : self::AGAIN_MINUTES)))
                         ->where(fn ($y) => $y->whereNotNull('told_at')->orWhere('closed_why', '!=', 'DONE')))
                     // The same wait, judged once already.
                     ->when($kind !== 'TRIAL', fn ($x) => $x->orWhere('since', '>=', Inbox::ts($since))))))->exists();
         if ($again) {
             return false;
         }
+        if ($less !== null) {
+            // A promise is not forgotten for it: the next reading finds it again if it is still open.
+            self::close([(string) $less->id], $less->kind === self::PROMISE ? 'REPLACED' : 'LET_GO', $now);
+            $chat = DB::table('crm_chats')->where('id', $chat->id)->first();
+        }
         DB::table('crm_urgent_matters')->insert([
             'id' => (string) Str::uuid7(), 'academy_id' => $academyId, 'chat_id' => $chat->id, 'lead_id' => $chat->lead_id, 'kind' => $kind,
             'note' => $note, 'since' => Inbox::ts($since), 'due_at' => $kind === 'TRIAL' ? Inbox::ts($due) : null, 'raised_at' => Inbox::ts($now),
         ]);
+        self::flag($chat, $note, $now);
+
+        return true;
+    }
+
+    /**
+     * The quick reading finds something we said we would do, and nothing after it that shows it done.
+     * Nobody is told before it is ten minutes old: they may be doing it right now.
+     *
+     * @param  bool  $link  what was promised is the lesson's link
+     * @param  CarbonImmutable  $since  our message that promised it
+     * @return bool whether it is a new matter
+     */
+    public static function promised(string $academyId, object $chat, ?string $note, bool $link, CarbonImmutable $since, CarbonImmutable $now): bool
+    {
+        if ($since->lessThanOrEqualTo($now->subHours(self::LET_GO_HOURS)) || ! self::on($academyId)) {
+            return false;
+        }
+        $from = $now->max($since->addMinutes(self::PROMISE_MINUTES));
+        $mine = fn () => DB::table('crm_urgent_matters')->where('chat_id', $chat->id);
+        $open = $mine()->whereNull('closed_at')->first();
+        if ($open !== null) {
+            // The same one, or another made after it: one clock runs, from the first.
+            if ($open->kind === self::PROMISE) {
+                $mine()->where('id', $open->id)->update([
+                    'note' => $note ?? $open->note, 'link' => $link, 'since' => Inbox::ts($since->max(CarbonImmutable::parse((string) $open->since))),
+                    ...($open->told_at === null ? ['raised_at' => Inbox::ts($from)] : []),
+                ]);
+            }
+
+            return false;
+        }
+        // Dealt with already: kept, let go, or said on the group to be done where we cannot see.
+        if (($link && self::linkSent((string) $chat->id, $since))
+            || $mine()->where('kind', self::PROMISE)->where('closed_why', '!=', 'REPLACED')->where('closed_at', '>=', Inbox::ts($since))->exists()) {
+            return false;
+        }
+        DB::table('crm_urgent_matters')->insert([
+            'id' => (string) Str::uuid7(), 'academy_id' => $academyId, 'chat_id' => $chat->id, 'lead_id' => DB::table('crm_chats')->where('id', $chat->id)->value('lead_id'),
+            'kind' => self::PROMISE, 'note' => $note, 'link' => $link, 'since' => Inbox::ts($since), 'raised_at' => Inbox::ts($from),
+        ]);
+
+        return true;
+    }
+
+    /** The reading finds nothing of ours left undone in this conversation. */
+    public static function kept(string $chatId, CarbonImmutable $now): void
+    {
+        if (self::ready()) {
+            self::close(DB::table('crm_urgent_matters')->where('chat_id', $chatId)->whereNull('closed_at')->where('kind', self::PROMISE)->pluck('id')->all(), 'DONE', $now);
+        }
+    }
+
+    /** Ask the assistant to look at this conversation now. */
+    private static function flag(object $chat, ?string $note, CarbonImmutable $now): void
+    {
         $flags = json_decode((string) $chat->flags, true) ?: [];
         $flags[self::FLAG] = ['at' => $now->toIso8601String(), 'note' => $note, 'done' => false];
         DB::table('crm_chats')->where('id', $chat->id)->update(['flags' => json_encode((object) $flags), 'flag_at' => Inbox::ts($now)]);
-
-        return true;
     }
 
     /**
@@ -195,6 +293,19 @@ final class UrgentMatters
     }
 
     /**
+     * Conversations that still show a wait, of which somebody said that it is dealt with where we
+     * cannot see. Nobody is reminded of them until the customer writes again.
+     *
+     * @return list<string>
+     */
+    public static function outOfSight(string $academyId): array
+    {
+        return self::ready() ? DB::table('crm_urgent_matters as m')->join('crm_chats as c', 'c.id', '=', 'm.chat_id')->where('m.academy_id', $academyId)
+            ->where('m.closed_why', 'DONE')->whereNotIn('m.kind', ['TRIAL', self::PROMISE])
+            ->whereColumn('m.since', '>=', 'c.waiting_since')->whereColumn('m.closed_at', '>=', 'c.last_in_at')->distinct()->pluck('m.chat_id')->all() : [];
+    }
+
+    /**
      * What the group was told of and is not dealt with yet.
      *
      * @return array<string, string> lead → when the group was told
@@ -207,20 +318,23 @@ final class UrgentMatters
     /**
      * The conversations a group already hears about from here, so the ordinary "customers waiting"
      * alert does not say it a second time. One the assistant is only about to look at holds that
-     * alert back until it has.
+     * alert back until it has. A promise in a conversation nobody could read since says nothing of
+     * what the customer wrote after it: that is left to the alert.
      *
      * @return array<string, ?string> conversation → the group that was told; null = in a minute
      */
     public static function followed(string $academyId, CarbonImmutable $now): array
     {
-        return self::ready() ? self::open($academyId)->where(fn ($q) => $q->whereNotNull('told_jid')
-            ->orWhere(fn ($w) => $w->whereNull('told_at')->where('raised_at', '>', Inbox::ts($now->subMinutes(self::LOOK_MINUTES)))))
+        return self::ready() ? self::open($academyId)->join('crm_chats as c', 'c.id', '=', 'crm_urgent_matters.chat_id')
+            ->where(fn ($q) => $q->where('kind', '!=', self::PROMISE)->orWhereColumn('c.read_upto', '>=', 'c.last_at'))
+            ->where(fn ($q) => $q->whereNotNull('told_jid')->orWhere(fn ($w) => $w->whereNull('told_at')
+                ->where('raised_at', '>', Inbox::ts($now->subMinutes(self::LOOK_MINUTES)))->where('raised_at', '<=', Inbox::ts($now))))
             ->pluck('told_jid', 'chat_id')->all() : [];
     }
 
     /**
      * On the minute: close what was dealt with, raise the trials that are close, remind, and tell
-     * the owner.
+     * the owner; of the ordinary waits too.
      *
      * @return int messages sent
      */
@@ -240,14 +354,18 @@ final class UrgentMatters
         $rows = DB::table('crm_urgent_matters as m')->join('crm_chats as c', 'c.id', '=', 'm.chat_id')->join('crm_inbox_lines as n', 'n.id', '=', 'c.line_id')
             ->leftJoin('crm_leads as l', fn ($j) => $j->on('l.id', '=', 'm.lead_id')->whereNull('l.deleted_at'))
             ->where('m.academy_id', $academyId)->whereNull('m.closed_at')->orderBy('m.raised_at')->limit(100)
-            ->get(['m.*', 'c.waiting_since', 'c.contact_name', 'c.contact_phone', 'n.name as line_name', 'n.deleted_at as line_gone',
+            ->get(['m.*', 'c.waiting_since', 'c.last_out_at', 'c.read_upto', 'c.flags', 'c.contact_name', 'c.contact_phone',
+                'n.name as line_name', 'n.deleted_at as line_gone', 'n.status as line_status',
                 'l.id as live_lead', 'l.full_name as lead_name', 'l.department as lead_section', 'n.department as line_section']);
-        if ($rows->isEmpty()) {
+        $live = $states !== [] && self::live($academyId);
+        if ($rows->isEmpty() && ! $live) {
             return 0;
         }
         $settings = Inbox::settings($academyId);
         $local = $now->setTimezone(Inbox::timezone($academyId));
-        $first = $remind = $owner = [];
+        $day = InboxAlerts::daytime($local, $settings);
+        $alone = self::owners($academyId) === [];
+        $first = $remind = $past = $due = $owner = $still = [];
         foreach ($rows as $m) {
             // The group of the lead's section; of the number's, for somebody who is no lead.
             $section = $m->live_lead !== null ? $m->lead_section : $m->line_section;
@@ -262,16 +380,24 @@ final class UrgentMatters
 
                 continue;
             }
-            // Outside a desk's hours nobody is there to be told; it goes on when the desk opens.
-            if ($at['blocked'] !== null || ! InboxAlerts::open($local, $settings)) {
+            $raised = CarbonImmutable::parse((string) $m->raised_at);
+            // Outside a desk's hours nobody is there to be told; it goes on when the desk opens. And
+            // a promise waits while they are writing: what they wrote since may be the thing itself.
+            if ($at['blocked'] !== null || ! InboxAlerts::open($local, $settings) || $raised->greaterThan($now) || self::writing($m)) {
                 continue;
             }
             // What a trial run only wrote down, nobody heard: once it is live it is told.
             $told = $m->told_at !== null && ($m->told_jid !== null || $at['mode'] === 'DRY') ? CarbonImmutable::parse((string) $m->told_at) : null;
+            $looked = $raised->lessThanOrEqualTo($now->subMinutes(self::LOOK_MINUTES));
+            if ($told !== null || $looked) {
+                $still[] = $m;
+            }
             if ($told === null) {
                 // Somebody who is no lead of ours is not in the assistant's list: it is told from here.
-                if ($m->live_lead === null || CarbonImmutable::parse((string) $m->raised_at)->lessThanOrEqualTo($now->subMinutes(self::LOOK_MINUTES))) {
+                if ($m->live_lead === null || $looked) {
                     $first[$at['scope']][] = $m;
+                } elseif ($m->kind === self::PROMISE && ! self::flagged($m, $raised)) {
+                    self::flag((object) ['id' => $m->chat_id, 'flags' => $m->flags], 'we promised something and it is not done: '.($m->note ?? self::WHAT[self::PROMISE]), $now);
                 }
 
                 continue;
@@ -279,26 +405,61 @@ final class UrgentMatters
             if ($m->reminded_at === null && $told->lessThanOrEqualTo($now->subMinutes(self::REMIND_MINUTES))) {
                 $remind[$at['scope']][] = $m;
             }
-            if ($m->owner_at === null && $told->lessThanOrEqualTo($now->subMinutes(self::OWNER_MINUTES)) && InboxAlerts::daytime($local, $settings)) {
+            if (! $day || $told->greaterThan($now->subMinutes(self::OWNER_MINUTES))) {
+                continue;
+            }
+            if ($m->owner_at === null) {
                 $owner[$at['mode']][] = $m;
+            }
+            // From here on every half hour. A number that dropped shows us no answer: it waits.
+            if (($m->owner_at !== null || $alone || $at['mode'] === 'DRY') && $m->line_status === 'CONNECTED') {
+                $past[$at['scope']][] = $m;
+                $last = CarbonImmutable::parse((string) ($m->again_at ?? $m->owner_at ?? $told->addMinutes(self::OWNER_MINUTES)));
+                $due[$at['scope']] = ($due[$at['scope']] ?? false) || $last->lessThanOrEqualTo($now->subMinutes(self::REPEAT_MINUTES));
             }
         }
         $byScope = array_column($states, null, 'scope');
         $sent = 0;
+        $listed = [];
+        if ($live && $day) {
+            [$sent, $listed] = $this->morning($academyId, $still, $settings, $local, $now);
+            $sent += $this->tellWaits($academyId, $settings, $now);
+        }
         foreach ($first as $scope => $matters) {
             $sent += $this->tell($academyId, $byScope[$scope], $matters, 'FIRST', $now);
         }
-        foreach ($remind as $scope => $matters) {
-            $sent += $this->tell($academyId, $byScope[$scope], $matters, 'REMINDER', $now);
+        foreach ($byScope as $scope => $state) {
+            // One message for a group: what is due brings along all it has been reminded of before.
+            $matters = array_values(array_column([...($remind[$scope] ?? []), ...(($due[$scope] ?? false) ? $past[$scope] : [])], null, 'id'));
+            $sent += $matters !== [] ? $this->tell($academyId, $state, $matters, 'REMINDER', $now) : 0;
         }
 
-        return $sent + $this->tellOwner($academyId, $owner['LIVE'] ?? [], $now);
+        return $sent + $this->tellOwner($academyId, array_values(array_filter($owner['LIVE'] ?? [], fn (object $m): bool => ! in_array((string) $m->id, $listed, true))), $now);
+    }
+
+    /** Has the academy written in this conversation since it was last read? Only a promise asks. */
+    private static function writing(object $m): bool
+    {
+        return $m->kind === self::PROMISE && $m->last_out_at !== null
+            && ($m->read_upto === null || CarbonImmutable::parse((string) $m->last_out_at)->greaterThan(CarbonImmutable::parse((string) $m->read_upto)));
+    }
+
+    /** Was the assistant asked to look at it since it came up? */
+    private static function flagged(object $m, CarbonImmutable $raised): bool
+    {
+        $at = (json_decode((string) $m->flags, true) ?: [])[self::FLAG]['at'] ?? null;
+
+        return $at !== null && CarbonImmutable::parse((string) $at)->greaterThanOrEqualTo($raised->startOfSecond());
     }
 
     /** Has what it waited on been done, or passed? */
     private function ended(object $m, CarbonImmutable $now): ?string
     {
         $since = CarbonImmutable::parse((string) $m->since);
+        if ($m->kind === self::PROMISE) {
+            // Anything but a link only the next reading can tell ({@see kept}).
+            return $m->link && self::linkSent((string) $m->chat_id, $since) ? 'DONE' : null;
+        }
         if ($m->kind !== 'TRIAL') {
             // Answered, or said to need no answer; what the customer wrote after that is a wait of its own.
             return $m->waiting_since === null || CarbonImmutable::parse((string) $m->waiting_since)->greaterThan($since) ? 'DONE' : null;
@@ -349,7 +510,7 @@ final class UrgentMatters
 
     /**
      * Said on the group by the clock: the first word when the assistant could not have it, and the
-     * one reminder.
+     * reminders.
      *
      * @param  array<string, mixed>  $state
      * @param  list<object>  $matters
@@ -379,10 +540,13 @@ final class UrgentMatters
             return 0;
         }
         $ids = array_map(fn (object $m): string => (string) $m->id, $matters);
-        DB::table('crm_urgent_matters')->whereIn('id', $ids)
-            ->update($step === 'FIRST'
-                ? ['told_at' => Inbox::ts($now), 'told_jid' => $dry ? null : $state['group_jid'], 'reminded_at' => null, 'owner_at' => null]
-                : ['reminded_at' => Inbox::ts($now)]);
+        $open = fn () => DB::table('crm_urgent_matters')->whereIn('id', $ids);
+        if ($step === 'FIRST') {
+            $open()->update(['told_at' => Inbox::ts($now), 'told_jid' => $dry ? null : $state['group_jid'], 'reminded_at' => null, 'again_at' => null]);
+        } else {
+            $open()->whereNull('reminded_at')->update(['reminded_at' => Inbox::ts($now)]);
+            $open()->where('told_at', '<=', Inbox::ts($now->subMinutes(self::OWNER_MINUTES)))->update(['again_at' => Inbox::ts($now)]);
+        }
         if ($step === 'FIRST') {
             // Told: the assistant has nothing left to look at in them.
             DB::statement("update crm_chats set flags = jsonb_set(flags, '{".self::FLAG.",done}', 'true'), flag_at = case when exists (
@@ -394,8 +558,8 @@ final class UrgentMatters
     }
 
     /**
-     * The owner's own word, privately: whoever hears the review's notes ({@see Desks::WATCH}) and is
-     * a person. With nobody there it stays unsaid, and is said if he adds himself while it still waits.
+     * The owner's own word, privately: whoever chose to hear it ({@see Desks::URGENT}) and is a
+     * person. With nobody there it stays unsaid, and is said if he adds himself while it still waits.
      *
      * @param  list<object>  $matters
      */
@@ -409,6 +573,7 @@ final class UrgentMatters
         if ($token === null) {
             return 0;
         }
+        $ids = array_map(fn (object $m): string => (string) $m->id, $matters);
         $lines = ['*مستعجل ولسه محدش اتصرف*'];
         foreach ($matters as $m) {
             array_push($lines, ...self::lines($m, $now));
@@ -416,12 +581,155 @@ final class UrgentMatters
         $zone = Inbox::timezone($academyId);
         $told = collect($matters)->map(fn (object $m): string => CarbonImmutable::parse((string) $m->told_at)->setTimezone($zone)->format('H:i'))->unique()->implode('، ');
         array_push($lines, '', "الجروب اتبلّغ الساعة {$told}".(collect($matters)->every(fn (object $m): bool => $m->reminded_at !== null) ? ' واتفكّر بعدها.' : '.'), rtrim(AcademyUrl::origin($academyId), '/').'/crm');
-        $text = implode("\n", $lines);
+        $sent = $this->toOwner($academyId, $people, $token, sha1(implode(',', $ids)), implode("\n", $lines), count($matters), $now);
+        // Tried once for everybody: a private number that cannot be reached does not ring every minute.
+        DB::table('crm_urgent_matters')->whereIn('id', $ids)->update(['owner_at' => Inbox::ts($now)]);
+
+        return $sent;
+    }
+
+    /**
+     * An ordinary wait that reached the desk's second alert is told to the owner too, once.
+     *
+     * @param  array<string, mixed>  $settings
+     */
+    private function tellWaits(string $academyId, array $settings, CarbonImmutable $now): int
+    {
+        // Who hears of every wait on this desk hears of this one from the alert itself.
+        $told = array_column(Desks::targets($academyId, Desks::SALES, Desks::WAITING), 'jid');
+        $people = array_values(array_filter(self::owners($academyId), fn (array $p): bool => ! in_array($p['jid'], $told, true)));
+        if ($people === []) {
+            return 0;
+        }
+        $followed = self::followed($academyId, $now);
+        $chats = array_values(array_filter(self::waits($academyId, $settings, $now), fn (object $c): bool => ! array_key_exists((string) $c->id, $followed) && $c->line_status === 'CONNECTED'
+            && ($c->owner_told_at === null || CarbonImmutable::parse((string) $c->owner_told_at)->lessThan(CarbonImmutable::parse((string) $c->waiting_since)))));
+        $token = $chats === [] ? null : $this->sender->tokenFor($academyId, Desks::SALES);
+        if ($token === null) {
+            return 0;
+        }
+        $text = implode("\n", ['*عملاء لسه محدش رد عليهم*', ...self::waitLines($chats), '', 'الجروب بيتفكّر بيهم كل ساعة بالنهار لحد ما حد يرد.', rtrim(AcademyUrl::origin($academyId), '/').'/crm']);
+        $key = 'waits:'.sha1(implode(',', array_map(fn (object $c): string => $c->id.$c->waiting_since, $chats)));
+        $sent = $this->toOwner($academyId, $people, $token, $key, $text, count($chats), $now);
+        DB::table('crm_chats')->whereIn('id', array_column($chats, 'id'))->update(['owner_told_at' => Inbox::ts($now)]);
+
+        return $sent;
+    }
+
+    /**
+     * When the day begins, the owner hears once of everything still open: what the night was not to
+     * wake him for, and what yesterday left.
+     *
+     * @param  list<object>  $matters
+     * @param  array<string, mixed>  $settings
+     * @return array{0: int, 1: list<string>} messages sent, and the matters he has now heard of
+     */
+    private function morning(string $academyId, array $matters, array $settings, CarbonImmutable $local, CarbonImmutable $now): array
+    {
+        $from = $local->setTimeFromTimeString($settings['from'].':00');
+        if ($local->lessThan($from) || $local->greaterThanOrEqualTo($from->addMinutes(self::MORNING_MINUTES))) {
+            return [0, []];
+        }
+        $day = 'morning:'.$local->format('Y-m-d');
+        $people = self::owners($academyId);
+        $heard = DB::table('crm_reminder_log')->where('academy_id', $academyId)
+            ->whereIn('dedupe_key', array_map(fn (array $p): string => "urgent-owner:{$day}:{$p['jid']}", $people))->pluck('target')->all();
+        $people = array_values(array_filter($people, fn (array $p): bool => ! in_array($p['jid'], $heard, true)));
+        $token = $people === [] ? null : $this->sender->tokenFor($academyId, Desks::SALES);
+        if ($token === null) {
+            return [0, []];
+        }
+        $open = self::open($academyId)->pluck('chat_id')->all();
+        $chats = array_values(array_filter(self::waits($academyId, $settings, $now), fn (object $c): bool => ! in_array($c->id, $open, true)));
+        if ($matters === [] && $chats === []) {
+            foreach ($people as $person) {
+                DB::table('crm_reminder_log')->insertOrIgnore(['academy_id' => $academyId, 'dedupe_key' => "urgent-owner:{$day}:{$person['jid']}", 'target' => $person['jid'],
+                    'status' => 'EMPTY', 'created_at' => Inbox::ts($now)]);
+            }
+
+            return [0, []];
+        }
+        $lines = ['*اللي لسه مفتوح في المبيعات الصبح*'];
+        if ($matters !== []) {
+            array_push($lines, '', '*مستعجل ('.count($matters).')*');
+            foreach (array_slice($matters, 0, self::LISTED) as $m) {
+                array_push($lines, ...array_slice(self::lines($m, $now), 1));
+            }
+            array_push($lines, ...(count($matters) > self::LISTED ? ['+ '.(count($matters) - self::LISTED).' كمان'] : []));
+        }
+        if ($chats !== []) {
+            array_push($lines, '', '*مستنيين رد ('.count($chats).')*', ...self::waitLines($chats));
+        }
+        array_push($lines, '', rtrim(AcademyUrl::origin($academyId), '/').'/crm');
+        $sent = $this->toOwner($academyId, $people, $token, $day, implode("\n", $lines), count($matters) + count($chats), $now);
+        if ($sent === 0) {
+            return [0, []]; // it did not reach him: each is told on its own
+        }
+        $ids = array_map(fn (object $m): string => (string) $m->id, $matters);
+        DB::table('crm_urgent_matters')->whereIn('id', $ids)->update(['owner_at' => Inbox::ts($now)]);
+        DB::table('crm_chats')->whereIn('id', array_column($chats, 'id'))->update(['owner_told_at' => Inbox::ts($now)]);
+
+        return [$sent, $ids];
+    }
+
+    /**
+     * The sales desk's customers whose wait has reached its second alert, longest first. A wait is
+     * counted on the desk's hours, and one older than a day is let go.
+     *
+     * @param  array<string, mixed>  $settings
+     * @return list<object>
+     */
+    private static function waits(string $academyId, array $settings, CarbonImmutable $now): array
+    {
+        $rule = Desks::replyRules($academyId, $settings)[Desks::SALES];
+        if (! $rule['alerts']) {
+            return [];
+        }
+        $zone = Inbox::timezone($academyId);
+
+        return InboxAlerts::waiting($academyId, Desks::SALES)->addSelect(['l.status as line_status', 'c.owner_told_at'])
+            ->whereNotIn('c.id', self::outOfSight($academyId))
+            ->where('c.waiting_since', '>', Inbox::ts($now->subHours(self::LET_GO_HOURS)))->limit(200)->get()
+            ->filter(function (object $c) use ($settings, $zone, $rule, $now): bool {
+                $since = InboxAlerts::counted(CarbonImmutable::parse((string) $c->waiting_since)->setTimezone($zone), $settings);
+                $c->minutes = $since->greaterThan($now) ? 0 : (int) $since->diffInMinutes($now, true);
+
+                return $c->minutes >= $rule['escalate_minutes'];
+            })->values()->all();
+    }
+
+    /**
+     * @param  list<object>  $chats
+     * @return list<string>
+     */
+    private static function waitLines(array $chats): array
+    {
+        $shown = array_slice($chats, 0, self::LISTED);
+        $said = InboxAlerts::lastWords(array_map(fn (object $c): string => (string) $c->id, $shown));
+        $lines = [];
+        foreach ($shown as $c) {
+            $lines[] = '• '.InboxAlerts::who($c).' · من '.LeadReminders::since(max(1, $c->minutes)).' · '.$c->line_name;
+            if (isset($said[(string) $c->id])) {
+                $lines[] = '   «'.$said[(string) $c->id].'»';
+            }
+        }
+
+        return [...$lines, ...(count($chats) > self::LISTED ? ['+ '.(count($chats) - self::LISTED).' كمان'] : [])];
+    }
+
+    /**
+     * One private message to each of them, never the same one twice.
+     *
+     * @param  list<array{jid: string, name: string}>  $people
+     * @return int how many it reached
+     */
+    private function toOwner(string $academyId, array $people, string $token, string $about, string $text, int $count, CarbonImmutable $now): int
+    {
         $sent = 0;
         foreach ($people as $person) {
-            $key = 'urgent-owner:'.sha1(implode(',', array_map(fn (object $m): string => (string) $m->id, $matters))).':'.$person['jid'];
+            $key = "urgent-owner:{$about}:{$person['jid']}";
             if (DB::table('crm_reminder_log')->insertOrIgnore(['academy_id' => $academyId, 'dedupe_key' => $key, 'target' => $person['jid'], 'status' => 'CLAIMED',
-                'body' => $text, 'leads' => count($matters), 'created_at' => Inbox::ts($now)]) === 0) {
+                'body' => $text, 'leads' => $count, 'created_at' => Inbox::ts($now)]) === 0) {
                 continue;
             }
             $res = $this->client->sendMessage($token, $person['jid'], $text);
@@ -429,28 +737,26 @@ final class UrgentMatters
                 ->update(['status' => $res['ok'] ? 'SENT' : 'FAILED', 'error' => $res['ok'] ? null : (string) $res['error']]);
             $sent += $res['ok'] ? 1 : 0;
         }
-        // Tried once for everybody: a private number that cannot be reached does not ring every minute.
-        DB::table('crm_urgent_matters')->whereIn('id', array_map(fn (object $m): string => (string) $m->id, $matters))->update(['owner_at' => Inbox::ts($now)]);
 
         return $sent;
     }
 
     /**
-     * Who is told privately when half an hour has gone by.
+     * Who is told privately when nobody has acted.
      *
      * @return list<array{jid: string, name: string}>
      */
     public static function owners(string $academyId): array
     {
-        return array_values(array_filter(Desks::targets($academyId, Desks::SALES, Desks::WATCH), fn (array $t): bool => $t['person']));
+        return array_values(array_filter(Desks::targets($academyId, Desks::SALES, Desks::URGENT), fn (array $t): bool => $t['person']));
     }
 
     /** @return list<string> */
     private static function lines(object $m, CarbonImmutable $now): array
     {
         $who = trim((string) ($m->lead_name ?? $m->contact_name ?? $m->contact_phone ?? 'رقم غير معروف'));
-        $since = $m->kind === 'TRIAL' ? '' : ' · من '.LeadReminders::since(max(1, (int) CarbonImmutable::parse((string) $m->since)->diffInMinutes($now, true)));
-        $what = $m->note ?? ['SUBSCRIBE' => 'عايز يشترك', 'CLASS' => 'مش عارف يدخل الحصة', 'TRIAL' => 'حصة تجريبية قربت وناقصها حاجة'][$m->kind];
+        $since = $m->kind === 'TRIAL' ? '' : ($m->kind === self::PROMISE ? ' · وعدناه من ' : ' · من ').LeadReminders::since(max(1, (int) CarbonImmutable::parse((string) $m->since)->diffInMinutes($now, true)));
+        $what = $m->note ?? self::WHAT[$m->kind];
 
         return ['', "• {$who}{$since} · {$m->line_name}", '   '.ChatLookups::scrub($what)];
     }

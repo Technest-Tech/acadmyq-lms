@@ -18162,7 +18162,11 @@
       },
       "WATCH": {
         "label": "Review notes",
-        "desc": "An important note as soon as it is written, the day's notes at the report's hour, and on the sales desk an urgent customer nobody acted on for half an hour. For the manager, not for the team."
+        "desc": "An important note as soon as it is written, and the day's notes at the report's hour. For the manager, not for the team."
+      },
+      "URGENT": {
+        "label": "Urgent, nobody acted",
+        "desc": "A private message in the daytime when a customer has waited too long or something urgent was not dealt with, and a list each morning of what is still open. For a person, not a group."
       }
     },
     "trial": {
@@ -18289,9 +18293,9 @@
       "sectionGroup": "Group of {section}",
       "sameGroup": "The same team group",
       "sectionsHint": "Does a sales section have a team of its own? Choose its group: the assistant follows up that section's leads there and never mentions them on another group. A section without a group, and leads in no section yet, are followed up on the team group.",
-      "urgentHint": "What is urgent does not wait its turn: a customer who wants to subscribe or pay, cannot get into their lesson, or has a trial close with no link. The group is told within minutes, and reminded once after 10 minutes.",
-      "urgentOwner": "If nobody acts within half an hour, {names} gets a private message, in the daytime only.",
-      "urgentNobody": "After half an hour nobody is told yet: add your number under \"Edit destinations\" and choose \"Review notes\" for it.",
+      "urgentHint": "What is urgent does not wait its turn: a customer who wants to subscribe or pay, cannot get into their lesson, or has answered us while we arrange a trial or a payment (a voice note or a picture too); a trial close with no link; or something we promised and did not do within 10 minutes. The group is told, reminded after 10 minutes, then every half hour in the daytime until it is dealt with. A customer with an ordinary question nobody answered is brought up every hour in the daytime after the second alert, for a day. Only an answer in the customer's own chat stops it, not a \"done\" on the group.",
+      "urgentOwner": "In the daytime {names} gets a private message if something urgent is left for half an hour or a customer waits until the second alert, and each morning a list of what is still open.",
+      "urgentNobody": "Nobody outside the group is told yet: add your number under \"Edit destinations\" and choose \"Urgent, nobody acted\" for it.",
       "urgent": {
         "FIRST": "Urgent",
         "REMINDER": "Urgent, reminder"
