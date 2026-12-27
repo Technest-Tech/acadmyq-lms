@@ -280,7 +280,10 @@ final class DeskWatch
         $lookups = [];
         if ($owner !== null) {
             try {
-                $lookups = $asOwner(fn (AuthContext $ctx): array => $this->lookups->definitions($ctx));
+                // Not the look-ups that read WhatsApp itself: those conversations are what it is shown.
+                $lookups = $asOwner(fn (AuthContext $ctx): array => array_values(array_filter(
+                    $this->lookups->definitions($ctx), fn (array $tool): bool => ! in_array($tool['name'], ChatLookups::NAMES, true),
+                )));
             } catch (Throwable $e) {
                 Log::warning('desk watch: look-ups not offered', ['academy' => $academyId, 'err' => $e->getMessage()]);
             }
@@ -409,7 +412,7 @@ final class DeskWatch
     }
 
     /** The name the academy's own records hold for a number it knows, so it can be looked up by it. */
-    private static function personName(string $academyId, ?string $knownAs, ?string $phone): ?string
+    public static function personName(string $academyId, ?string $knownAs, ?string $phone): ?string
     {
         if ($phone === null || ! in_array($knownAs, ['TEACHER', 'GUARDIAN', 'STUDENT'], true)) {
             return null;

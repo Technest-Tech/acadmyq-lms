@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services\Ai;
 
+use App\Services\Whatsapp\ChatLookups;
+use App\Services\Whatsapp\Desks;
 use App\Support\AuthContext;
 use App\Support\Entitlement;
 use Carbon\CarbonImmutable;
@@ -12,7 +14,9 @@ use Illuminate\Support\Str;
 use Throwable;
 
 /**
- * What the assistant can look up, each one a page of the panel read through {@see InternalApi}.
+ * What the assistant can look up, each one a page of the panel read through {@see InternalApi};
+ * and, for the owner of an academy with the WhatsApp desks, what was written on its read-only
+ * numbers ({@see ChatLookups}).
  *
  * All of it is READ ONLY: there is no look-up here that changes anything. A person is offered only
  * the look-ups their capabilities reach (`needs`) in an academy that holds the feature (`feature`),
@@ -82,10 +86,14 @@ final class AssistantTools
     /**
      * A look-up is offered to a person who holds ANY of its `needs`, in an academy that has its feature.
      *
-     * @param  array{needs: string, feature: ?string}  $tool
+     * @param  array{name: string, needs: string, feature: ?string}  $tool
      */
     private static function offered(array $tool, AuthContext $ctx): bool
     {
+        // WhatsApp is the owner's alone, whatever a role was given: a capability does not open it.
+        if (in_array($tool['name'], ChatLookups::NAMES, true)) {
+            return ChatLookups::offered($ctx);
+        }
         $holds = collect(explode('|', $tool['needs']))->contains(fn (string $code): bool => $ctx->can($code));
 
         return $holds && ($tool['feature'] === null || Entitlement::check($ctx, $tool['feature']));
@@ -102,6 +110,7 @@ final class AssistantTools
         ];
         $date = fn (string $what): array => ['type' => 'string', 'description' => $what.' (YYYY-MM-DD, on the academy\'s calendar)'];
         $month = ['type' => 'string', 'description' => 'A month as YYYY-MM. Leave out for the current month.'];
+        $desk = ['type' => 'string', 'enum' => Desks::DESKS, 'description' => 'Only this desk\'s numbers: SALES (new customers), SUPERVISION (families, teachers, lessons) or PAYMENTS. Leave out for all three.'];
 
         return [
             [
@@ -171,6 +180,34 @@ final class AssistantTools
                 'name' => 'salaries', 'method' => 'salaries', 'needs' => 'payout.read', 'feature' => 'payroll',
                 'description' => 'Teachers\' salary statements of a month: each teacher\'s total, whether the statement is still open or sealed, and whether it was transferred.',
                 'inputSchema' => $object(['month' => $month]),
+            ],
+            [
+                'name' => 'whatsapp_replies', 'method' => 'whatsappReplies', 'needs' => 'settings.manage', 'feature' => Desks::CAPABILITY,
+                'description' => 'Who was answered late on WhatsApp on one day, and who is still waiting: each person or group, on whose number, when they wrote, how long they waited and the first words; plus each number\'s counts (how many wrote, how many were answered, average and slowest). Use it for "who was late today", "who has not been answered", "how fast does the team answer".',
+                'inputSchema' => $object(['day' => $date('The day; leave out for today'), 'desk' => $desk]),
+            ],
+            [
+                'name' => 'whatsapp_conversations', 'method' => 'whatsappConversations', 'needs' => 'settings.manage', 'feature' => Desks::CAPABILITY,
+                'description' => 'Find WhatsApp conversations, private chats and groups, on the academy\'s read numbers. `name` matches the contact, a parent, a STUDENT (it finds the parent\'s chat), a teacher or a group, or the last digits of a phone number; `words` matches what was written. Returns each conversation\'s id for whatsapp_messages, whose number it is on, when it was last active and whether somebody there is waiting. The latest first.',
+                'inputSchema' => $object([
+                    'name' => ['type' => 'string', 'description' => 'Part of a name, or at least four digits of a number'],
+                    'words' => ['type' => 'string', 'description' => 'Words written in the conversation'],
+                    'desk' => $desk, 'day' => $date('Only conversations with something written on this day'),
+                ]),
+            ],
+            [
+                'name' => 'whatsapp_messages', 'method' => 'whatsappMessages', 'needs' => 'settings.manage', 'feature' => Desks::CAPABILITY,
+                'description' => 'What was written in ONE WhatsApp conversation, oldest first, with who wrote each message ("US" is the academy\'s own number). Needs an id from whatsapp_conversations or whatsapp_replies. Without days it gives the latest messages.',
+                'inputSchema' => $object([
+                    'conversation_id' => ['type' => 'string'],
+                    'from' => $date('First day; leave out for the latest messages'),
+                    'to' => $date('Last day; leave out for one day'),
+                ], ['conversation_id']),
+            ],
+            [
+                'name' => 'whatsapp_notes', 'method' => 'whatsappNotes', 'needs' => 'settings.manage', 'feature' => Desks::CAPABILITY,
+                'description' => 'The notes the daily review of the WhatsApp conversations wrote for the owner: somebody left without an answer, a promise nobody kept, WhatsApp saying one thing and the system another, a complaint. Without a day it gives every note still open.',
+                'inputSchema' => $object(['day' => $date('One day\'s notes; leave out for all that are open'), 'desk' => $desk]),
             ],
         ];
     }
@@ -592,6 +629,101 @@ final class AssistantTools
         ], (array) ($res['data']['rows'] ?? []));
 
         return ['month' => $month, 'total' => (int) ($res['data']['total'] ?? count($rows))] + self::capped($rows, 100);
+    }
+
+    // ── WhatsApp, for the owner ──────────────────────────────────────────────
+
+    /** @param array<string, mixed> $in */
+    private function whatsappReplies(array $in, string $academyId): array
+    {
+        [$day, $desk, $wrong] = $this->dayAndDesk($in, $academyId);
+        $now = CarbonImmutable::now();
+
+        return $wrong ?? ChatLookups::replies($academyId, $day ?? $now, $desk, $now);
+    }
+
+    /** @param array<string, mixed> $in */
+    private function whatsappConversations(array $in, string $academyId): array
+    {
+        [$day, $desk, $wrong] = $this->dayAndDesk($in, $academyId);
+        if ($wrong !== null) {
+            return $wrong;
+        }
+        $name = Str::limit(trim((string) ($in['name'] ?? '')), 80, '');
+        $words = Str::limit(trim((string) ($in['words'] ?? '')), 80, '');
+        if (($name !== '' && mb_strlen($name) < 2) || ($words !== '' && mb_strlen($words) < 2)) {
+            return self::bad('Give at least two letters.');
+        }
+        $tz = $this->timezone($academyId);
+        $at = fn (?string $ts): ?string => $ts === null ? null : CarbonImmutable::parse($ts)->setTimezone($tz)->format('Y-m-d H:i');
+        $found = ChatLookups::find($academyId, ['name' => $name, 'words' => $words, 'desk' => $desk, 'day' => $day]);
+
+        return [
+            'found' => count($found),
+            'conversations' => array_map(fn (array $c): array => array_filter([
+                'conversation_id' => $c['id'], 'with' => $c['name'], 'kind' => $c['source'] === 'GROUP' ? 'group' : 'private chat',
+                'who_they_are' => match ($c['known_as']) {
+                    'GUARDIAN' => 'parent', 'STUDENT' => 'student', 'TEACHER' => 'teacher', default => null,
+                },
+                'desk' => $c['desk'], 'number' => $c['line'], 'whose_number' => $c['rep'],
+                'last_message_at' => $at($c['last_at']), 'waiting_for_an_answer_since' => $at($c['waiting_since']), 'matching_line' => $c['match'],
+            ], fn (mixed $v): bool => $v !== null), $found),
+            'note' => count($found) >= ChatLookups::FOUND ? 'Only the latest '.ChatLookups::FOUND.' are listed.' : null,
+            'seen' => ChatLookups::coverage($academyId, $desk),
+        ];
+    }
+
+    /** @param array<string, mixed> $in */
+    private function whatsappMessages(array $in, string $academyId): array
+    {
+        $tz = $this->timezone($academyId);
+        $days = [];
+        foreach (['from', 'to'] as $key) {
+            if (isset($in[$key]) && preg_match(self::DATE, (string) $in[$key]) !== 1) {
+                return self::bad("Give `{$key}` as YYYY-MM-DD.");
+            }
+            $days[$key] = isset($in[$key]) ? CarbonImmutable::parse((string) $in[$key], $tz)->startOfDay() : null;
+        }
+        $from = $days['from'] ?? $days['to'];
+        $to = ($days['to'] ?? $days['from'])?->addDay();
+        $max = (int) config('ai.assistant.max_rows', 60);
+        $thread = ChatLookups::thread($academyId, (string) ($in['conversation_id'] ?? ''), $max, $from, $to);
+        if ($thread === null) {
+            return ['__error' => 'not_found', 'message' => 'There is no such conversation. Take the id from whatsapp_conversations.'];
+        }
+
+        return array_filter([
+            'with' => $thread['name'], 'kind' => $thread['source'] === 'GROUP' ? 'group' : 'private chat', 'desk' => $thread['desk'],
+            'number' => $thread['line'], 'whose_number' => $thread['rep'],
+            'waiting_for_an_answer_since' => $thread['waiting_since'] !== null ? CarbonImmutable::parse($thread['waiting_since'])->setTimezone($tz)->format('Y-m-d H:i') : null,
+            'messages' => array_map(fn (array $m): array => ['at' => $m['at']->format('Y-m-d H:i'), 'who' => $m['who'], 'text' => $m['text']], $thread['messages']),
+            'note' => $thread['more_before'] ? "Only the latest {$max} are listed: there are earlier ones. Ask for a day to read them." : ($thread['messages'] === [] ? 'Nothing was written on those days.' : null),
+        ], fn (mixed $v): bool => $v !== null);
+    }
+
+    /** @param array<string, mixed> $in */
+    private function whatsappNotes(array $in, string $academyId): array
+    {
+        [$day, $desk, $wrong] = $this->dayAndDesk($in, $academyId);
+
+        return $wrong ?? ChatLookups::notes($academyId, $day, $day, $desk);
+    }
+
+    /**
+     * @param  array<string, mixed>  $in
+     * @return array{0: ?CarbonImmutable, 1: ?string, 2: ?array{__error: string, message: string}} the day (its start, on the academy's clock), the desk, or what is wrong
+     */
+    private function dayAndDesk(array $in, string $academyId): array
+    {
+        if (isset($in['day']) && preg_match(self::DATE, (string) $in['day']) !== 1) {
+            return [null, null, self::bad('Give `day` as YYYY-MM-DD.')];
+        }
+        if (isset($in['desk']) && ! in_array($in['desk'], Desks::DESKS, true)) {
+            return [null, null, self::bad('`desk` must be one of: '.implode(', ', Desks::DESKS).'.')];
+        }
+        $day = isset($in['day']) ? CarbonImmutable::parse((string) $in['day'], $this->timezone($academyId))->startOfDay() : null;
+
+        return [$day, $in['desk'] ?? null, null];
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
