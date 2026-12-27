@@ -1640,13 +1640,13 @@ it('follows up a customer who wants to subscribe: told in two minutes, reminded,
     }
     expect($this->sent)->toHaveCount(1);
     expect(agentSweep('2026-11-03 13:17:00'))->toMatchArray(['urgent' => 1]);
-    expect($this->sent[1])->to->toBe('200-2@g.us')->text->toContain('تذكير', 'Amal', 'من 12 دقيقة', 'اللي ماسك الرقم');
+    expect($this->sent[1])->to->toBe('200-2@g.us')->text->toContain('تذكير', 'Amal', 'الانتظار: 12 دقيقة', 'اللي ماسك الرقم');
     foreach (['13:18', '13:30', '13:36'] as $at) {
         agentSweep("2026-11-03 {$at}:00");
     }
     expect($this->sent)->toHaveCount(2);
     expect(agentSweep('2026-11-03 13:37:00'))->toMatchArray(['urgent' => 1]);
-    expect($this->sent[2])->to->toBe('201000000009@s.whatsapp.net')->text->toContain('محدش اتصرف', 'Amal', '15:07');
+    expect($this->sent[2])->to->toBe('201000000009@s.whatsapp.net')->text->toContain('محدش اتصرف', 'Amal', '3:07 م');
     foreach (['13:38', '14:06'] as $at) {
         agentSweep("2026-11-03 {$at}:00");
     }
@@ -1655,7 +1655,7 @@ it('follows up a customer who wants to subscribe: told in two minutes, reminded,
     foreach (['14:07', '14:08', '14:36', '14:37'] as $at) {
         agentSweep("2026-11-03 {$at}:00");
     }
-    expect(array_slice(urgentSent(), 3))->toBe([['200-2@g.us', '*تذكير: لسه محتاج حد*'], ['200-2@g.us', '*تذكير: لسه محتاج حد*']]);
+    expect(array_slice(urgentSent(), 3))->toBe([['200-2@g.us', '*تذكير: مستعجل ولسه مفتوح*'], ['200-2@g.us', '*تذكير: مستعجل ولسه مفتوح*']]);
     // One look by the model, whatever the clock did after it.
     expect($this->claude->calls)->toHaveCount(1);
     expect(agentRows('crm_urgent_matters')->sole()->closed_at)->toBeNull();
@@ -1737,12 +1737,12 @@ it('tells the group itself when the assistant could not look, and reminds it onc
     }
     expect($this->sent)->toBe([]);
     agentSweep('2026-11-03 13:13:00');
-    expect(urgentSent())->toBe([['200-2@g.us', '*محتاج حد دلوقتي*']]);
+    expect(urgentSent())->toBe([['200-2@g.us', '*مستعجل: محتاج تصرف دلوقتي*']]);
     expect($this->sent[0]['text'])->toContain('Amal', 'مش عارفة تدخل الحصة')->not->toContain('01055550001');
     foreach (['13:14', '13:20', '13:22', '13:23', '13:35'] as $at) {
         agentSweep("2026-11-03 {$at}:00");
     }
-    expect(urgentSent())->toBe([['200-2@g.us', '*محتاج حد دلوقتي*'], ['200-2@g.us', '*تذكير: لسه محتاج حد*']]);
+    expect(urgentSent())->toBe([['200-2@g.us', '*مستعجل: محتاج تصرف دلوقتي*'], ['200-2@g.us', '*تذكير: مستعجل ولسه مفتوح*']]);
 });
 
 it('leaves what the assistant does not find urgent to the ordinary alert, and does not ask it twice', function () {
@@ -1759,7 +1759,7 @@ it('leaves what the assistant does not find urgent to the ordinary alert, and do
     expect($this->claude->calls)->toHaveCount(1);
     expect($this->sent)->toBe([]);
     expect(agentSweep('2026-11-03 13:20:00'))->toMatchArray(['alerts' => 1]);
-    expect($this->sent)->toHaveCount(1)->and($this->sent[0]['text'])->toContain('Amal')->not->toContain('محتاج حد دلوقتي');
+    expect($this->sent)->toHaveCount(1)->and($this->sent[0]['text'])->toContain('Amal')->not->toContain('محتاج تصرف دلوقتي');
 });
 
 it('writes it all down and tells nobody in a trial run, whose group still hears the ordinary alert', function () {
@@ -1781,7 +1781,7 @@ it('writes it all down and tells nobody in a trial run, whose group still hears 
     $this->sent = [];
     agentSweep('2026-11-03 13:40:00');
     agentSweep('2026-11-03 13:41:00');
-    expect(urgentSent())->toBe([['200-2@g.us', '*محتاج حد دلوقتي*']]);
+    expect(urgentSent())->toBe([['200-2@g.us', '*مستعجل: محتاج تصرف دلوقتي*']]);
 });
 
 it('at night tells whoever is on shift, and the owner in the morning if nobody acted', function () {
@@ -1942,7 +1942,7 @@ it('tells each section\'s own group, and the group of the number for somebody wh
     });
     $this->claude->readings[] = ['stage' => 'NOT_A_LEAD', 'urgent' => 'CLASS', 'urgent_note' => 'ابنها مش عارف يدخل الحصة'];
     agentSweep('2026-11-03 13:10:00');
-    expect(urgentSent())->toBe([['200-2@g.us', '*محتاج حد دلوقتي*']]);
+    expect(urgentSent())->toBe([['200-2@g.us', '*مستعجل: محتاج تصرف دلوقتي*']]);
     expect($this->sent[0]['text'])->toContain('Om Ali', 'ابنها مش عارف يدخل الحصة');
 });
 
@@ -1980,11 +1980,11 @@ function urgentMinutes(string ...$minutes): array
     return $out;
 }
 
-const URGENT_WAIT = '*واتساب المبيعات*';
+const URGENT_WAIT = '*عملاء مستنيين رد*';
 const URGENT_OWNER_WAIT = '*عملاء لسه محدش رد عليهم*';
-const URGENT_REMINDER = '*تذكير: لسه محتاج حد*';
+const URGENT_REMINDER = '*تذكير: مستعجل ولسه مفتوح*';
 const URGENT_OWNER = '*مستعجل ولسه محدش اتصرف*';
-const URGENT_MORNING = '*اللي لسه مفتوح في المبيعات الصبح*';
+const URGENT_MORNING = '*اللي لسه مفتوح في المبيعات*';
 
 it('reminds the group every hour of whoever nobody answers, and tells the owner once', function () {
     urgentDesk();
@@ -1998,7 +1998,7 @@ it('reminds the group every hour of whoever nobody answers, and tells the owner 
     ]);
     // The hour: the group a second time, and the owner.
     expect(urgentMinutes('14:05', '14:06'))->toBe([['14:05', $nada, URGENT_WAIT], ['14:05', 'group', URGENT_WAIT], ['14:05', 'owner', URGENT_OWNER_WAIT]]);
-    expect(collect($this->sent)->firstWhere('to', '201000000009@s.whatsapp.net')['text'])->toContain('Amal', 'من ساعة', '«بكام الاشتراك؟»')->not->toContain('Basma');
+    expect(collect($this->sent)->firstWhere('to', '201000000009@s.whatsapp.net')['text'])->toContain('Amal', 'الانتظار: ساعة', '«بكام الاشتراك؟»')->not->toContain('Basma');
     expect(urgentMinutes('14:25'))->toBe([['14:25', $nada, URGENT_WAIT], ['14:25', 'group', URGENT_WAIT], ['14:25', 'owner', URGENT_OWNER_WAIT]]);
     // From then on once an hour, both of them in one message, on the group alone.
     expect(urgentMinutes('15:04', '15:05', '15:25', '16:04', '16:05'))->toBe([['15:05', 'group', URGENT_WAIT], ['16:05', 'group', URGENT_WAIT]]);
@@ -2126,7 +2126,7 @@ it('follows up a promise of ours nobody kept, from ten minutes on, until the lin
     expect(urgentMinutes('13:15', '13:16'))->toBe([['13:15', 'group', 'أمل مستنية رابط الحصة']]);
     expect(end($this->claude->calls)['brief'])->toContain('URGENT', 'we promised something', 'قلنا هنبعت رابط الحصة');
     expect(urgentMinutes('13:25', '13:35', '13:45', '14:14', '14:15'))->toBe([['13:25', 'group', URGENT_REMINDER], ['13:45', 'owner', URGENT_OWNER], ['14:15', 'group', URGENT_REMINDER]]);
-    expect(collect($this->sent)->firstWhere('to', '201000000009@s.whatsapp.net')['text'])->toContain('وعدناه من 40 دقيقة', 'رابط الحصة');
+    expect(collect($this->sent)->firstWhere('to', '201000000009@s.whatsapp.net')['text'])->toContain('الوعد من: 40 دقيقة', 'رابط الحصة');
     urgentSay($chat, 'out', 'https://meet.google.com/abc-defg-hij', '2026-11-03 14:16:00');
     expect(urgentMinutes('14:17', '14:45', '15:15'))->toBe([]);
     expect(agentRows('crm_urgent_matters')->sole()->closed_why)->toBe('DONE');

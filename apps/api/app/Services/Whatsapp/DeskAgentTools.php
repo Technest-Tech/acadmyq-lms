@@ -49,7 +49,7 @@ final class DeskAgentTools
     /** The same thing is not brought up again sooner than this (minutes), nor more often than this a day. */
     private const LIMITS = ['CHAT' => [45, 3], 'GROUP' => [45, 3], 'OTHER' => [180, 2]];
 
-    private const TEXT_MAX = 900;
+    private const TEXT_MAX = 1200;
 
     private const MESSAGES = 25;
 
@@ -102,7 +102,7 @@ final class DeskAgentTools
                 'name' => ['type' => 'string'],
             ], ['name']),
             $tool('say', 'Post ONE message on the team\'s WhatsApp group. Name the person you mean. One message can cover several things for the same person.', [
-                'text' => ['type' => 'string', 'description' => 'The message, in the team\'s own language, short and plain. No emoji, no phone numbers, no links.'],
+                'text' => ['type' => 'string', 'description' => 'The message, in the team\'s own language, short and plain, laid out as HOW YOU TALK says: numbered entries on lines of their own, never one paragraph. No emoji, no phone numbers, no links.'],
                 'about' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Every handle from your list the message is about (C2, T1, F3…). Empty for a summary or a general answer.'],
                 'people' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'The handles (U1…) of the people it is addressed to. Empty when it is for everybody.'],
                 'reply_to' => ['type' => 'string', 'description' => 'The handle (M1…) of the team message this answers, when it is an answer.'],

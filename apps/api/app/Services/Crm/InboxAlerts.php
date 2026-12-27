@@ -10,6 +10,7 @@ use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\DeskWatch;
 use App\Services\Whatsapp\HeardTriage;
 use App\Services\Whatsapp\PaymentClaims;
+use App\Services\Whatsapp\TeamMessage;
 use App\Services\Whatsapp\WasenderClient;
 use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\AcademyUrl;
@@ -19,6 +20,7 @@ use App\Support\LeadWork;
 use App\Support\Tenancy;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -58,6 +60,9 @@ final class InboxAlerts
 
     /** Between two reminders of customers the group has been told of twice. */
     private const REPEAT_MINUTES = 60;
+
+    /** The alert's title where the academy has the desks; its place in the log is known by it ({@see DeskLog}). */
+    public const WAIT_TITLES = ['sales' => 'عملاء مستنيين رد', 'other' => 'رسائل مستنية رد'];
 
     /** Names listed in one message; the rest is a count. */
     private const LISTED = 12;
@@ -374,7 +379,7 @@ final class InboxAlerts
                 $lines[] = 'اللي ماسك الرقم دلوقتي يرد عليهم.';
             }
             $lines[] = rtrim(AcademyUrl::origin($academyId), '/').($sales ? '/crm' : '/whatsapp');
-            $body = implode("\n", $lines);
+            $body = Desks::on($academyId) ? self::waitMessage($academyId, $target, $chats, $said, $now->setTimezone($tz)) : implode("\n", $lines);
 
             $res = $this->client->sendMessage($token, $target['jid'], $body);
             // A group that cannot be reached is tried again every minute: written down twice an hour.
@@ -395,6 +400,39 @@ final class InboxAlerts
         }
 
         return $sent;
+    }
+
+    /**
+     * The same alert where the academy has the desks, in the layout all their messages share.
+     *
+     * @param  array<string, mixed>  $target
+     * @param  Collection<int, object>  $chats
+     * @param  array<string, string>  $said
+     */
+    private static function waitMessage(string $academyId, array $target, Collection $chats, array $said, CarbonImmutable $local): string
+    {
+        $sales = $target['desk'] === Desks::SALES;
+        // One number for all of them stands at the top once; more than one, on each.
+        $lines = $chats->pluck('line_name')->unique();
+        $message = new TeamMessage(self::WAIT_TITLES[$sales ? 'sales' : 'other'],
+            [$target['label'] ?? Desks::label($target['desk']), $lines->count() === 1 ? 'رقم '.$lines->first() : null], $local);
+        foreach ([2 => 'لسه محدش رد عليهم', 1 => 'كتبوا من شوية'] as $level => $heading) {
+            $part = $chats->where('level', $level);
+            if ($part->isEmpty()) {
+                continue;
+            }
+            $message->section($heading.' ('.$part->count().')');
+            foreach ($part->take(self::LISTED) as $chat) {
+                $message->entry($sales ? 'العميل' : 'الاسم', self::who($chat), [
+                    'الانتظار' => LeadReminders::since(max(1, (int) $chat->minutes)),
+                    'الرقم' => $lines->count() > 1 ? $chat->line_name : null,
+                    'آخر رسالة' => isset($said[(string) $chat->id]) ? '«'.$said[(string) $chat->id].'»' : null,
+                ]);
+            }
+            $message->more($part->count() - self::LISTED);
+        }
+
+        return $message->ask('اللي ماسك الرقم دلوقتي يرد عليهم.')->link(rtrim(AcademyUrl::origin($academyId), '/').($sales ? '/crm' : '/whatsapp'))->text();
     }
 
     /**
@@ -489,6 +527,10 @@ final class InboxAlerts
             return null;
         }
 
+        if (Desks::on($academyId)) {
+            return $this->dayMessage($academyId, $target, $today, $waiting, $dayStart, $now);
+        }
+
         $out = [
             '*تقرير واتساب '.Desks::label($target['desk']).($target['label'] !== null ? ' · '.$target['label'] : '').'*',
             'محادثات النهارده: '.$today->count(),
@@ -531,6 +573,46 @@ final class InboxAlerts
         $out[] = rtrim(AcademyUrl::origin($academyId), '/').($sales ? '/crm' : '/whatsapp');
 
         return implode("\n", $out);
+    }
+
+    /**
+     * The same report where the academy has the desks, in the layout all their messages share.
+     *
+     * @param  array{jid: string, label: ?string, desk: string, lines: list<object>}  $target
+     * @param  Collection<int, object>  $today
+     * @param  Collection<int, object>  $waiting
+     */
+    private function dayMessage(string $academyId, array $target, Collection $today, Collection $waiting, CarbonImmutable $dayStart, CarbonImmutable $now): string
+    {
+        $sales = $target['desk'] === Desks::SALES;
+        $several = count($target['lines']) > 1;
+        $message = (new TeamMessage('تقرير اليوم: '.Desks::label($target['desk']), [$target['label']], $dayStart, false))
+            ->section('أرقام اليوم')->line('المحادثات: '.$today->count());
+        if ($sales) {
+            $message->line('عملاء جدد: '.DB::table('crm_leads')->where('academy_id', $academyId)->whereNull('deleted_at')->where('source', 'WHATSAPP')
+                ->where('created_at', '>=', Inbox::ts($dayStart))->whereIn('id', $today->pluck('lead_id')->filter()->all())->count());
+        }
+        foreach (['TRIAL_AGREED' => 'اتفقوا على تجريبي', 'PAYMENT_PENDING' => 'منتظرين الدفع', 'WILL_REPLY' => 'قالوا هيردوا', 'NOT_INTERESTED' => 'مش مهتمين'] as $stage => $label) {
+            if (($n = $today->where('stage', $stage)->count()) > 0) {
+                $message->line($label.': '.$n);
+            }
+        }
+        if ($several) {
+            $message->section('كل رقم');
+            foreach ($target['lines'] as $line) {
+                $message->line($line->name.': '.$today->where('line_id', $line->id)->count().' محادثة، '.$waiting->where('line_id', $line->id)->count().' مستني رد');
+            }
+        }
+        $message->section('مستنيين رد دلوقتي ('.$waiting->count().')');
+        if ($waiting->isEmpty()) {
+            $message->line('مفيش، كله اترد عليه.');
+        }
+        foreach ($waiting->take(self::LISTED) as $chat) {
+            $minutes = (int) CarbonImmutable::parse((string) $chat->waiting_since)->diffInMinutes($now, true);
+            $message->item('من '.LeadReminders::since(max(1, $minutes)).': *'.TeamMessage::plain(self::who($chat)).'*'.($several ? ' · '.$chat->line_name : ''));
+        }
+
+        return $message->more($waiting->count() - self::LISTED)->link(rtrim(AcademyUrl::origin($academyId), '/').($sales ? '/crm' : '/whatsapp'))->text();
     }
 
     /**

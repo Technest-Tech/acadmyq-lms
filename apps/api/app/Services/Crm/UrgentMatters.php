@@ -7,6 +7,7 @@ namespace App\Services\Crm;
 use App\Services\Whatsapp\ChatLookups;
 use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
+use App\Services\Whatsapp\TeamMessage;
 use App\Services\Whatsapp\WasenderClient;
 use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\AcademyUrl;
@@ -518,13 +519,11 @@ final class UrgentMatters
      */
     private function tell(string $academyId, array $state, array $matters, string $step, CarbonImmutable $now): int
     {
-        $lines = [$step === 'FIRST' ? '*محتاج حد دلوقتي*' : '*تذكير: لسه محتاج حد*'];
+        $message = new TeamMessage($step === 'FIRST' ? 'مستعجل: محتاج تصرف دلوقتي' : 'تذكير: مستعجل ولسه مفتوح', [$state['label'] ?? null], $now->setTimezone(Inbox::timezone($academyId)));
         foreach ($matters as $m) {
-            array_push($lines, ...self::lines($m, $now));
+            self::entry($message, $m, $now);
         }
-        $lines[] = '';
-        $lines[] = 'اللي ماسك الرقم دلوقتي يتابعها.';
-        $text = implode("\n", $lines);
+        $text = $message->ask('اللي ماسك الرقم دلوقتي يتابع ويرد في الشات نفسه.')->text();
         $dry = $state['mode'] === 'DRY';
         $sent = $dry ? ['ok' => true] : $this->client->sendMessage((string) $state['token'], (string) $state['group_jid'], $text);
         // A group that cannot be reached is tried again every minute: written down twice an hour.
@@ -574,14 +573,15 @@ final class UrgentMatters
             return 0;
         }
         $ids = array_map(fn (object $m): string => (string) $m->id, $matters);
-        $lines = ['*مستعجل ولسه محدش اتصرف*'];
-        foreach ($matters as $m) {
-            array_push($lines, ...self::lines($m, $now));
-        }
         $zone = Inbox::timezone($academyId);
-        $told = collect($matters)->map(fn (object $m): string => CarbonImmutable::parse((string) $m->told_at)->setTimezone($zone)->format('H:i'))->unique()->implode('، ');
-        array_push($lines, '', "الجروب اتبلّغ الساعة {$told}".(collect($matters)->every(fn (object $m): bool => $m->reminded_at !== null) ? ' واتفكّر بعدها.' : '.'), rtrim(AcademyUrl::origin($academyId), '/').'/crm');
-        $sent = $this->toOwner($academyId, $people, $token, sha1(implode(',', $ids)), implode("\n", $lines), count($matters), $now);
+        $message = new TeamMessage('مستعجل ولسه محدش اتصرف', ['المبيعات'], $now->setTimezone($zone));
+        foreach ($matters as $m) {
+            self::entry($message, $m, $now);
+        }
+        $told = collect($matters)->map(fn (object $m): string => TeamMessage::clock(CarbonImmutable::parse((string) $m->told_at)->setTimezone($zone)))->unique()->implode('، ');
+        $text = $message->line('')->line("الجروب اتبلّغ الساعة {$told}".(collect($matters)->every(fn (object $m): bool => $m->reminded_at !== null) ? ' واتفكّر بعدها.' : '.'))
+            ->link(rtrim(AcademyUrl::origin($academyId), '/').'/crm')->text();
+        $sent = $this->toOwner($academyId, $people, $token, sha1(implode(',', $ids)), $text, count($matters), $now);
         // Tried once for everybody: a private number that cannot be reached does not ring every minute.
         DB::table('crm_urgent_matters')->whereIn('id', $ids)->update(['owner_at' => Inbox::ts($now)]);
 
@@ -608,7 +608,9 @@ final class UrgentMatters
         if ($token === null) {
             return 0;
         }
-        $text = implode("\n", ['*عملاء لسه محدش رد عليهم*', ...self::waitLines($chats), '', 'الجروب بيتفكّر بيهم كل ساعة بالنهار لحد ما حد يرد.', rtrim(AcademyUrl::origin($academyId), '/').'/crm']);
+        $message = new TeamMessage('عملاء لسه محدش رد عليهم', ['المبيعات'], $now->setTimezone(Inbox::timezone($academyId)));
+        self::waitEntries($message, $chats);
+        $text = $message->line('')->line('الجروب بيتفكّر بيهم كل ساعة بالنهار لحد ما حد يرد.')->link(rtrim(AcademyUrl::origin($academyId), '/').'/crm')->text();
         $key = 'waits:'.sha1(implode(',', array_map(fn (object $c): string => $c->id.$c->waiting_since, $chats)));
         $sent = $this->toOwner($academyId, $people, $token, $key, $text, count($chats), $now);
         DB::table('crm_chats')->whereIn('id', array_column($chats, 'id'))->update(['owner_told_at' => Inbox::ts($now)]);
@@ -649,19 +651,19 @@ final class UrgentMatters
 
             return [0, []];
         }
-        $lines = ['*اللي لسه مفتوح في المبيعات الصبح*'];
+        $message = new TeamMessage('اللي لسه مفتوح في المبيعات', ['ملخص الصبح'], $local);
         if ($matters !== []) {
-            array_push($lines, '', '*مستعجل ('.count($matters).')*');
+            $message->section('مستعجل ('.count($matters).')');
             foreach (array_slice($matters, 0, self::LISTED) as $m) {
-                array_push($lines, ...array_slice(self::lines($m, $now), 1));
+                self::entry($message, $m, $now);
             }
-            array_push($lines, ...(count($matters) > self::LISTED ? ['+ '.(count($matters) - self::LISTED).' كمان'] : []));
+            $message->more(count($matters) - self::LISTED);
         }
         if ($chats !== []) {
-            array_push($lines, '', '*مستنيين رد ('.count($chats).')*', ...self::waitLines($chats));
+            self::waitEntries($message->section('مستنيين رد ('.count($chats).')'), $chats);
         }
-        array_push($lines, '', rtrim(AcademyUrl::origin($academyId), '/').'/crm');
-        $sent = $this->toOwner($academyId, $people, $token, $day, implode("\n", $lines), count($matters) + count($chats), $now);
+        $text = $message->link(rtrim(AcademyUrl::origin($academyId), '/').'/crm')->text();
+        $sent = $this->toOwner($academyId, $people, $token, $day, $text, count($matters) + count($chats), $now);
         if ($sent === 0) {
             return [0, []]; // it did not reach him: each is told on its own
         }
@@ -698,23 +700,19 @@ final class UrgentMatters
             })->values()->all();
     }
 
-    /**
-     * @param  list<object>  $chats
-     * @return list<string>
-     */
-    private static function waitLines(array $chats): array
+    /** @param list<object> $chats */
+    private static function waitEntries(TeamMessage $message, array $chats): void
     {
         $shown = array_slice($chats, 0, self::LISTED);
         $said = InboxAlerts::lastWords(array_map(fn (object $c): string => (string) $c->id, $shown));
-        $lines = [];
         foreach ($shown as $c) {
-            $lines[] = '• '.InboxAlerts::who($c).' · من '.LeadReminders::since(max(1, $c->minutes)).' · '.$c->line_name;
-            if (isset($said[(string) $c->id])) {
-                $lines[] = '   «'.$said[(string) $c->id].'»';
-            }
+            $message->entry('العميل', InboxAlerts::who($c), [
+                'الانتظار' => LeadReminders::since(max(1, $c->minutes)),
+                'الرقم' => $c->line_name,
+                'آخر رسالة' => isset($said[(string) $c->id]) ? '«'.$said[(string) $c->id].'»' : null,
+            ]);
         }
-
-        return [...$lines, ...(count($chats) > self::LISTED ? ['+ '.(count($chats) - self::LISTED).' كمان'] : [])];
+        $message->more(count($chats) - self::LISTED);
     }
 
     /**
@@ -751,14 +749,16 @@ final class UrgentMatters
         return array_values(array_filter(Desks::targets($academyId, Desks::SALES, Desks::URGENT), fn (array $t): bool => $t['person']));
     }
 
-    /** @return list<string> */
-    private static function lines(object $m, CarbonImmutable $now): array
+    private static function entry(TeamMessage $message, object $m, CarbonImmutable $now): void
     {
         $who = trim((string) ($m->lead_name ?? $m->contact_name ?? $m->contact_phone ?? 'رقم غير معروف'));
-        $since = $m->kind === 'TRIAL' ? '' : ($m->kind === self::PROMISE ? ' · وعدناه من ' : ' · من ').LeadReminders::since(max(1, (int) CarbonImmutable::parse((string) $m->since)->diffInMinutes($now, true)));
-        $what = $m->note ?? self::WHAT[$m->kind];
-
-        return ['', "• {$who}{$since} · {$m->line_name}", '   '.ChatLookups::scrub($what)];
+        $since = LeadReminders::since(max(1, (int) CarbonImmutable::parse((string) $m->since)->diffInMinutes($now, true)));
+        $message->entry('الاسم', $who, [
+            'الموضوع' => ChatLookups::scrub($m->note ?? self::WHAT[$m->kind]),
+            // It is not always a customer: a teacher may be promised something on the sales number.
+            $m->kind === self::PROMISE ? 'الوعد من' : 'الانتظار' => $m->kind === 'TRIAL' ? null : $since,
+            'الرقم' => $m->line_name,
+        ]);
     }
 
     /** @param list<string> $ids */

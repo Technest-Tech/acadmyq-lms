@@ -12,6 +12,7 @@ use App\Services\Ai\Claude;
 use App\Services\Crm\ActAs;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
+use App\Services\Crm\SalesSections;
 use App\Support\AuthContext;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -606,15 +607,17 @@ final class DeskWatch
             }
             $names = DB::table('users')->whereIn('id', $urgent->pluck('user_id')->filter()->unique()->all())->pluck('full_name', 'id');
             foreach ($urgent as $f) {
-                $body = implode("\n", array_filter([
-                    'ملاحظة مهمة — '.Desks::label($desk),
-                    $f->title,
-                    ($f->user_id !== null && isset($names[$f->user_id]) ? 'الموظفة: '.$names[$f->user_id].' · ' : '').'المحادثة: '.$f->contact,
-                    $f->detail,
-                    $f->advice !== null ? 'المطلوب: '.$f->advice : null,
-                ]));
+                $message = (new TeamMessage('ملاحظة مهمة: '.Desks::label($desk), [], $local))->entry('المحادثة', (string) $f->contact, [
+                    'الملاحظة' => $f->title,
+                    'التفاصيل' => $f->detail,
+                    'الموظفة' => $f->user_id !== null ? ($names[$f->user_id] ?? null) : null,
+                ]);
+                $body = ($f->advice !== null ? $message->ask($f->advice) : $message)->text();
+                $section = self::sections($academyId, $desk, [$f])[(string) $f->id] ?? null;
                 foreach ($targets as $t) {
-                    $sent += $this->client->sendMessage($token, $t['jid'], $body)['ok'] ? 1 : 0;
+                    if (self::hears($academyId, $desk, $t, $section)) {
+                        $sent += $this->client->sendMessage($token, $t['jid'], $body)['ok'] ? 1 : 0;
+                    }
                 }
                 DB::table('whatsapp_findings')->where('id', $f->id)->update(['notified_at' => Inbox::ts($now)]);
             }
@@ -630,7 +633,7 @@ final class DeskWatch
                     continue; // this destination already had today's
                 }
                 $claim = DB::table('crm_reminder_log')->where('academy_id', $academyId)->where('dedupe_key', $key);
-                $body = self::digest($academyId, $desk, $day);
+                $body = self::digest($academyId, $desk, $day, $t);
                 if ($body === null) {
                     $claim->update(['status' => 'EMPTY']);
 
@@ -645,26 +648,65 @@ final class DeskWatch
         return $sent;
     }
 
-    private static function digest(string $academyId, string $desk, string $day): ?string
+    /**
+     * Which sales section each note is about: its lead's, or its number's for somebody who is no
+     * lead and for a WhatsApp group. The other desks have no sections.
+     *
+     * @param  iterable<object>  $findings  with `id`, `source`, `chat_id` and `line_id`
+     * @return array<string, ?string> by the note's id
+     */
+    private static function sections(string $academyId, string $desk, iterable $findings): array
+    {
+        if ($desk !== Desks::SALES) {
+            return [];
+        }
+        $findings = collect($findings);
+        $leads = DB::table('crm_chats as c')->join('crm_leads as l', 'l.id', '=', 'c.lead_id')->whereNull('l.deleted_at')
+            ->where('c.academy_id', $academyId)->whereIn('c.id', $findings->where('source', 'CHAT')->pluck('chat_id')->all())
+            ->get(['c.id', 'l.department'])->keyBy('id');
+        $lines = DB::table('crm_inbox_lines')->where('academy_id', $academyId)
+            ->whereIn('id', $findings->pluck('line_id')->filter()->unique()->all())->pluck('department', 'id');
+
+        return $findings->mapWithKeys(fn (object $f): array => [
+            (string) $f->id => $f->source === 'CHAT' && $leads->has($f->chat_id) ? $leads[$f->chat_id]->department : ($lines[$f->line_id] ?? null),
+        ])->all();
+    }
+
+    /** A section's group hears of its own section only; a person hears of them all. @param array{jid: string, person: bool} $target */
+    private static function hears(string $academyId, string $desk, array $target, ?string $section): bool
+    {
+        return $desk !== Desks::SALES || $target['person'] || SalesSections::reaches($academyId, $target['jid'], $section);
+    }
+
+    /** @param array{jid: string, person: bool} $target */
+    private static function digest(string $academyId, string $desk, string $day, array $target): ?string
     {
         $rows = DB::table('whatsapp_findings as f')->leftJoin('users as u', 'u.id', '=', 'f.user_id')
             ->where('f.academy_id', $academyId)->where('f.desk', $desk)->where('f.day', $day)->where('f.status', '!=', 'WRONG')
             ->orderByRaw("case f.severity when 'HIGH' then 0 when 'MEDIUM' then 1 else 2 end")->orderBy('f.created_at')
-            ->get(['f.title', 'f.severity', 'f.status', 'u.full_name']);
+            ->get(['f.id', 'f.source', 'f.chat_id', 'f.line_id', 'f.title', 'f.severity', 'f.status', 'u.full_name']);
+        $sections = self::sections($academyId, $desk, $rows);
+        $rows = $rows->filter(fn (object $f): bool => self::hears($academyId, $desk, $target, $sections[(string) $f->id] ?? null))->values();
         if ($rows->isEmpty()) {
             return null;
         }
-        $high = $rows->where('severity', 'HIGH')->count();
         $open = $rows->where('status', 'OPEN')->count();
-        $lines = $rows->take(8)->map(fn (object $f): string => '• '.($f->severity === 'HIGH' ? '[مهمة] ' : '').$f->title.($f->full_name ? ' — '.$f->full_name : ''))->all();
+        $message = new TeamMessage('مراجعة اليوم: '.Desks::label($desk), [
+            $rows->count().' ملاحظة'.($open < $rows->count() ? '، منها '.$open.' لسه مفتوحة' : ''),
+        ], CarbonImmutable::parse($day), false);
+        $shown = $rows->take(8);
+        foreach (['مهمة' => $shown->where('severity', 'HIGH'), 'للمتابعة' => $shown->where('severity', '!=', 'HIGH')] as $heading => $part) {
+            if ($part->isEmpty()) {
+                continue;
+            }
+            $all = $rows->filter(fn (object $f): bool => ($f->severity === 'HIGH') === ($heading === 'مهمة'))->count();
+            $message->section("{$heading} ({$all})");
+            foreach ($part as $f) {
+                $message->item($f->title.($f->full_name ? ' · '.$f->full_name : ''));
+            }
+        }
 
-        return implode("\n", array_filter([
-            'مراجعة '.Desks::label($desk).' — '.$day,
-            $rows->count().' ملاحظة'.($high > 0 ? "، منها {$high} مهمة" : '').($open < $rows->count() ? '، ولسه مفتوح '.$open : ''),
-            ...$lines,
-            $rows->count() > 8 ? '… و'.($rows->count() - 8).' كمان' : null,
-            'التفاصيل والدليل: لوحة التحكم ← واتساب ← اليوم',
-        ]));
+        return $message->more($rows->count() - 8)->line('')->line('الدليل على كل ملاحظة: لوحة التحكم ← واتساب ← اليوم')->text();
     }
 
     // ── the exact numbers ────────────────────────────────────────────────────

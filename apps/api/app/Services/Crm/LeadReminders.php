@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Crm;
 
 use App\Services\Whatsapp\Desks;
+use App\Services\Whatsapp\TeamMessage;
 use App\Services\Whatsapp\WasenderClient;
 use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\AcademyUrl;
@@ -283,6 +284,9 @@ final class LeadReminders
      */
     private function compose(string $academyId, ?string $label, Collection $leads, CarbonImmutable $now, string $tz): string
     {
+        if (Desks::on($academyId)) {
+            return $this->composeNeat($academyId, $label, $leads, $now, $tz);
+        }
         $lines = ['*متابعات المبيعات'.($label !== null ? ' · '.$label : '').'*', $leads->count().' عميل مستني متابعة'];
         $by = $leads->groupBy('waiting');
         foreach (self::HEADINGS as $key => $heading) {
@@ -310,18 +314,59 @@ final class LeadReminders
         return implode("\n", $lines);
     }
 
+    /**
+     * The same list where the academy has the desks, in the layout all their messages share.
+     *
+     * @param  Collection<int, object>  $leads
+     */
+    private function composeNeat(string $academyId, ?string $label, Collection $leads, CarbonImmutable $now, string $tz): string
+    {
+        $message = new TeamMessage('متابعات فات ميعادها ('.$leads->count().')', [$label ?? 'المبيعات'], $now->setTimezone($tz));
+        $by = $leads->groupBy('waiting');
+        foreach (self::HEADINGS as $key => $heading) {
+            $group = $by->get($key);
+            if ($group === null) {
+                continue;
+            }
+            $message->section($heading.' ('.$group->count().')');
+            foreach ($group->take(self::PER_SECTION) as $lead) {
+                // How long first: a line that begins with a French name would read from the left.
+                $message->item(implode(' · ', [$this->overdue($lead, $now, $tz), '*'.TeamMessage::plain((string) $lead->full_name).'*', ...$this->facts($lead)]));
+            }
+            $message->more($group->count() - self::PER_SECTION);
+        }
+        if (($other = $by->get('other')) !== null) {
+            $message->section('متابعات تانية متأخرة: '.$other->count());
+        }
+
+        return $message->ask('كل عميل يتكلم ويتحدد له ميعاد جديد.')->link(rtrim(AcademyUrl::origin($academyId), '/').'/crm')->text();
+    }
+
     private function line(object $lead, CarbonImmutable $now, string $tz): string
     {
-        $parts = [trim((string) $lead->full_name)];
+        $facts = $this->facts($lead);
+        $who = array_pop($facts);
+
+        return implode(' · ', [trim((string) $lead->full_name), ...$facts, $this->overdue($lead, $now, $tz), $who]);
+    }
+
+    private function overdue(object $lead, CarbonImmutable $now, string $tz): string
+    {
+        $due = CarbonImmutable::parse($lead->follow_up_at.' '.($lead->follow_up_time ?? '23:59:59'), $tz);
+
+        return 'من '.self::since((int) $due->diffInMinutes($now, true));
+    }
+
+    /** @return list<string> what they owe, when it is a payment, and last who has them */
+    private function facts(object $lead): array
+    {
+        $facts = [];
         if ($lead->waiting === 'payment' && $lead->quote_minor && $lead->quote_currency) {
             $amount = $lead->quote_minor / 100;
-            $parts[] = (fmod($amount, 1.0) === 0.0 ? number_format($amount) : number_format($amount, 2)).' '.$lead->quote_currency;
+            $facts[] = (fmod($amount, 1.0) === 0.0 ? number_format($amount) : number_format($amount, 2)).' '.$lead->quote_currency;
         }
-        $due = CarbonImmutable::parse($lead->follow_up_at.' '.($lead->follow_up_time ?? '23:59:59'), $tz);
-        $parts[] = 'من '.self::since((int) $due->diffInMinutes($now, true));
-        $parts[] = $lead->agent !== null ? 'مع '.trim((string) $lead->agent) : 'بدون مسؤول';
 
-        return implode(' · ', $parts);
+        return [...$facts, $lead->agent !== null ? 'مع '.trim((string) $lead->agent) : 'بدون مسؤول'];
     }
 
     /** "3 ساعات", "يومين": how long, in the words the desk uses. */

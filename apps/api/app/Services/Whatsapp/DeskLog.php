@@ -4,11 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Whatsapp;
 
+use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\SalesSections;
 use App\Support\LeadWork;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * "آخر ما خرج من القسم": the last messages each desk sent, whoever sent them. The engines write
@@ -103,7 +105,7 @@ final class DeskLog
                         str_starts_with($key, 'inbox-down:'), str_starts_with($key, 'sender-down:') => 'LINE_DOWN',
                         // Late follow-ups carry the day and hour they stand for; "send now" and the
                         // waits carry nothing, and only the waits speak of WhatsApp.
-                        $key !== '', ! str_starts_with((string) $r->body, '*واتساب') => 'FOLLOWUPS',
+                        $key !== '', ! Str::startsWith((string) $r->body, ['*واتساب', ...array_map(fn (string $t): string => '*'.$t, InboxAlerts::WAIT_TITLES)]) => 'FOLLOWUPS',
                         default => 'WAITING',
                     },
                     'to' => (string) ($place->label ?? $place->name ?? $sections->get($r->target) ?? $r->department ?? Desks::personPhone((string) $r->target) ?? Desks::label(Desks::SALES)),

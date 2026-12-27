@@ -58,7 +58,7 @@ final class SalesAgentTools
 
     private const LEAD_A_DAY = 3;
 
-    private const TEXT_MAX = 900;
+    private const TEXT_MAX = 1200;
 
     public ?string $summary = null;
 
@@ -135,7 +135,7 @@ final class SalesAgentTools
                 'query' => ['type' => 'string'],
             ], ['query']),
             $tool('say', 'Post ONE message on the sales team\'s WhatsApp group. One message can cover several leads.', [
-                'text' => ['type' => 'string', 'description' => 'The message, in the team\'s own language, short and plain. No emoji.'],
+                'text' => ['type' => 'string', 'description' => 'The message, in the team\'s own language, short and plain, laid out as HOW YOU TALK says: numbered entries on lines of their own, never one paragraph. No emoji.'],
                 'leads' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Every lead handle the message is about. Empty for a summary or a general answer.'],
                 'people' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Usually empty: it is for whoever holds the number now. The handles (U1…) of people only when it is really for them by name.'],
                 'reply_to' => ['type' => 'string', 'description' => 'The handle (M1…) of the team message this answers, when it is an answer.'],

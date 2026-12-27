@@ -430,7 +430,7 @@ it('reads a supervision number without opening a lead, and tells the desk who is
 
     expect($this->sent)->toHaveCount(1);
     expect($this->sent[0])->toMatchArray(['token' => 'tok-line-1', 'to' => '200-2@g.us']);
-    expect($this->sent[0]['text'])->toContain('واتساب الإشراف')->toContain('ولي أمر')->toContain('Mona');
+    expect($this->sent[0]['text'])->toContain('*رسائل مستنية رد*')->toContain('الإشراف')->toContain('ولي أمر')->toContain('Mona');
 
     $home = $this->getJson('/api/whatsapp-desks')->assertOk()->json();
     expect(collect($home['numbers'])->firstWhere('kind', 'READ'))->toMatchArray(['desk' => 'SUPERVISION', 'status' => 'CONNECTED', 'waiting' => 2]);
