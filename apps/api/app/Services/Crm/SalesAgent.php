@@ -7,6 +7,7 @@ namespace App\Services\Crm;
 use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\Claude;
+use App\Services\Whatsapp\Assistant;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\WasenderClient;
 use Carbon\CarbonImmutable;
@@ -125,7 +126,9 @@ final class SalesAgent
         if (! $options['enabled']) {
             return null;
         }
+        // The number the owner chose for the desk; none chosen (or it dropped) is the academy's own.
         $sender = Desks::sender($academyId, Desks::SALES);
+        $token = $sender['token'] ?? Desks::ownToken($academyId);
         $group = $options['group_id'] !== null
             ? DB::table('whatsapp_groups')->where('id', $options['group_id'])->where('academy_id', $academyId)->where('desk', Desks::SALES)
                 ->where('kind', '!=', 'DIRECT')->where('is_active', true)->first(['jid', 'name', 'label'])
@@ -135,40 +138,64 @@ final class SalesAgent
         return [
             ...$options,
             'instructions' => $options['instructions'] ?? self::defaultInstructions(),
-            'token' => $sender['token'] ?? null,
+            'token' => $token,
+            // Null = the academy's own number.
             'line_id' => $sender['line_id'] ?? null,
             'group_jid' => $group?->jid,
             'group_name' => $group !== null ? (string) ($group->label ?? $group->name) : null,
             'hours' => ['from' => $settings['from'], 'to' => $settings['to']],
             // A dry run needs neither: nothing leaves.
-            'blocked' => $options['mode'] !== 'LIVE' ? null : ($sender === null ? 'NO_NUMBER' : ($group === null ? 'NO_GROUP' : null)),
+            'blocked' => $options['mode'] !== 'LIVE' ? null : ($token === null ? 'NO_NUMBER' : ($group === null ? 'NO_GROUP' : null)),
         ];
     }
 
     /**
-     * Tell the gateway which group the sales number listens in: the assistant's, while it is live.
+     * Tell the gateway which group the assistant is answered in, while it is live: on the desk's
+     * number, or on the academy's own, whose list it shares with the WhatsApp assistant.
      * Called whenever the desk's choices are saved. Runs inside the academy's context.
      */
     public function listen(string $academyId): void
     {
-        $sender = Desks::ready() ? Desks::sender($academyId, Desks::SALES) : null;
-        if ($sender === null) {
+        if (! Desks::ready()) {
             return;
         }
+        $own = Desks::ownToken($academyId);
+        if ($own !== null) {
+            $this->client->watchGroups($own, Assistant::listens($academyId));
+        }
+        $sender = Desks::sender($academyId, Desks::SALES);
+        if ($sender !== null) {
+            $state = self::state($academyId);
+            $live = $state !== null && $state['mode'] === 'LIVE' && $state['blocked'] === null;
+            $this->client->watchGroups($sender['token'], $live ? [(string) $state['group_jid']] : []);
+        }
+    }
+
+    /**
+     * The group to listen in on the ACADEMY'S OWN number: the assistant's, while it is live there.
+     * Empty for every academy without the feature, and when the desk has a number of its own.
+     *
+     * @return list<string>
+     */
+    public static function ownGroups(string $academyId): array
+    {
         $state = self::state($academyId);
-        $live = $state !== null && $state['mode'] === 'LIVE' && $state['blocked'] === null;
-        $this->client->watchGroups($sender['token'], $live ? [(string) $state['group_jid']] : []);
+
+        return $state !== null && $state['mode'] === 'LIVE' && $state['blocked'] === null && $state['line_id'] === null
+            ? [(string) $state['group_jid']]
+            : [];
     }
 
     // ── what the team types ──────────────────────────────────────────────────
 
     /**
-     * A text typed in the assistant's group, on the sales desk's number (the gateway's
-     * `message.inbound` with that line's id). Runs inside the academy's context.
+     * A text typed in the assistant's group, on the number it talks from: the sales desk's (the
+     * gateway's `message.inbound` with that line's id) or, with no line, the academy's own. Runs
+     * inside the academy's context.
      *
      * @param  array<string, mixed>  $data
      */
-    public static function heard(string $academyId, string $lineId, array $data, CarbonImmutable $now): void
+    public static function heard(string $academyId, ?string $lineId, array $data, CarbonImmutable $now): void
     {
         $state = self::state($academyId);
         $waId = mb_substr(trim((string) ($data['msgId'] ?? '')), 0, 120);
@@ -275,14 +302,16 @@ final class SalesAgent
                 'model' => $model, 'started_at' => Inbox::ts($now), 'finished_at' => $quiet || $standing['state'] === 'capped' ? Inbox::ts($now) : null,
             ]);
 
-            return ['state' => $state, 'brief' => $brief, 'run' => $runId, 'quiet' => $quiet, 'model' => $model, 'capped' => ! $quiet && $standing['state'] === 'capped'];
+            $listens = $state['line_id'] === null ? Assistant::listens($academyId) : [(string) $state['group_jid']];
+
+            return ['state' => $state, 'listens' => $listens, 'brief' => $brief, 'run' => $runId, 'quiet' => $quiet, 'model' => $model, 'capped' => ! $quiet && $standing['state'] === 'capped'];
         });
         if ($start === null) {
             return 'off';
         }
         if ($start['state']['mode'] === 'LIVE') {
             // Said again at every look: a save made while the gateway was down still gets heard.
-            $this->client->watchGroups((string) $start['state']['token'], [(string) $start['state']['group_jid']]);
+            $this->client->watchGroups((string) $start['state']['token'], $start['listens']);
         }
         if ($start['quiet']) {
             return 'quiet';

@@ -17906,7 +17906,7 @@
       "GROUP_INACTIVE": "This destination is switched off. Switch it on, then test.",
       "BILL_NOT_OPEN": "This bill is no longer open. Refresh the page.",
       "AGENT_OFF": "The sales assistant is not switched on.",
-      "AGENT_NO_NUMBER": "The sales desk needs a sending number of its own, linked, for the assistant to work.",
+      "AGENT_NO_NUMBER": "The assistant needs a linked sending number: the academy's main number, or one you choose for the sales desk.",
       "AGENT_NO_GROUP": "Choose the team group the assistant talks to first.",
       "AGENT_TRIAL_FROM_PAGE": "A trial is booked from the lead's page, or by answering the assistant on the group.",
       "GROUP_NOT_FOUND": "This group is no longer one of the sales desk's destinations. Refresh the page.",
@@ -18260,7 +18260,7 @@
         "DRY": "Trial run: it only writes to the log",
         "LIVE": "Live",
         "dryHint": "In a trial run it sends nothing and changes nothing: the log shows what it would have done and why. Try it for a few days before going live.",
-        "liveHint": "Live, it posts on the group from the sales number and hears the team's replies."
+        "liveHint": "Live, it posts on the group and hears the team's replies. It sends from the academy's main number, or from the number you choose for the sales desk under \"Leaves from\"."
       },
       "group": "The team group it talks to",
       "noGroup": "Not chosen",
@@ -18285,7 +18285,7 @@
         "FAILED": "Last try {time} ago did not finish"
       },
       "blocked": {
-        "NO_NUMBER": "It will not run live until the sales desk has a sending number of its own, linked. Choose it under \"The number it sends from\" at the top of the card.",
+        "NO_NUMBER": "It will not run live because the sending number is not linked. Link it under \"Numbers and settings\".",
         "NO_GROUP": "It will not run live until you choose the team group it talks to."
       },
       "proposalsTitle": "Waiting for a yes ({n})",

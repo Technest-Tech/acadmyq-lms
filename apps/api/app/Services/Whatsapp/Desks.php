@@ -160,6 +160,19 @@ final class Desks
     }
 
     /**
+     * The academy's own number, when it can be sent from: linked now, or linked and coming back.
+     * Runs inside the academy's context.
+     */
+    public static function ownToken(string $academyId): ?string
+    {
+        $row = DB::table('academy_automation_settings')->where('academy_id', $academyId)->first(['wasender_token', 'wasender_session_status']);
+
+        return $row !== null && in_array(strtoupper((string) $row->wasender_session_status), self::USABLE, true)
+            ? self::decrypt($row->wasender_token)
+            : null;
+    }
+
+    /**
      * How the staff alerts and lesson reminders are split between numbers, or null when the
      * academy has one number only (every academy without the feature).
      *
