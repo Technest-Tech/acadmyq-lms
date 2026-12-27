@@ -160,9 +160,9 @@ final class InvoiceController extends Controller
      *
      * @return array{0:string,1:string}
      */
-    private static function followUpBindings(): array
+    private static function followUpBindings(?string $timezone = null): array
     {
-        return [now(self::timezone())->toDateString(), self::followUpCutoff()];
+        return [now($timezone ?? self::timezone())->toDateString(), self::followUpCutoff()];
     }
 
     /**
@@ -170,11 +170,23 @@ final class InvoiceController extends Controller
      *
      * @return array{0:string,1:string,2:int}
      */
-    private static function lateBindings(): array
+    private static function lateBindings(?string $timezone = null): array
     {
-        $today = now(self::timezone());
+        $today = now($timezone ?? self::timezone());
 
-        return [...self::followUpBindings(), (int) $today->year * 12 + (int) $today->month];
+        return [...self::followUpBindings($timezone), (int) $today->year * 12 + (int) $today->month];
+    }
+
+    /**
+     * The late bills of both lists as one condition on `invoices as inv`, for a reader outside the
+     * page (the payments desk's assistant): the same bills the page calls late, never a second rule.
+     * A package's or a centre subscription's bill is not among them, as on the page.
+     *
+     * @return array{0: string, 1: list<int|string>}
+     */
+    public static function lateWhere(string $timezone): array
+    {
+        return ['('.self::LATE_SQL.' and ('.self::SOURCE_SQL['hand'].' or '.self::SOURCE_SQL['lessons'].'))', self::lateBindings($timezone)];
     }
 
     private static function timezone(): string

@@ -1158,6 +1158,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::get('/whatsapp-desks/numbers/{kind}/{id}/status', [WhatsAppDeskController::class, 'status'])->whereUuid('id');
         Route::put('/whatsapp-desks/reading', [WhatsAppDeskController::class, 'updateReading']);
         Route::post('/whatsapp-desks/agent/run', [WhatsAppDeskController::class, 'runAgent'])->middleware('throttle:6,1');
+        Route::post('/whatsapp-desks/{desk}/agent/run', [WhatsAppDeskController::class, 'runAgent'])->whereIn('desk', ['SALES', 'SUPERVISION', 'PAYMENTS'])->middleware('throttle:6,1');
         Route::post('/whatsapp-desks/agent/proposals/{id}/decide', [WhatsAppDeskController::class, 'decideProposal'])->whereUuid('id');
         Route::get('/whatsapp-desks/watch', [WhatsAppDeskController::class, 'watch']);
         Route::post('/whatsapp-desks/findings/{id}/decide', [WhatsAppDeskController::class, 'decideFinding'])->whereUuid('id');

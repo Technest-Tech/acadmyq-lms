@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Crm;
 
+use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\DeskDaily;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\DeskWatch;
@@ -61,7 +62,7 @@ final class InboxAlerts
         private readonly WhatsAppSender $sender,
         private readonly InboxReader $reader,
         private readonly PaymentClaims $payments,
-        private readonly SalesAgent $agent,
+        private readonly DeskAgent $agent,
         private readonly DeskWatch $watch,
         private readonly DeskDaily $daily,
     ) {}
@@ -132,15 +133,17 @@ final class InboxAlerts
             }
         }
 
-        // The sales assistant thinks for a while: only once every academy's timed alerts are out.
+        // A desk's assistant thinks for a while: only once every academy's timed alerts are out, and
+        // one desk a minute.
         foreach ($desks as $academyId => $in) {
             try {
-                $trigger = $in(fn (): ?string => SalesAgent::due($academyId, $now));
-                if ($trigger !== null && $this->agent->run($academyId, $trigger, $in, $now) === 'ran') {
-                    $done[$academyId] = ($done[$academyId] ?? ['read' => 0, 'payments' => 0, 'alerts' => 0, 'report' => 0]) + ['agent' => $trigger];
+                $next = $in(fn (): ?array => DeskAgent::next($academyId, $now));
+                if ($next !== null && $this->agent->run($academyId, $next['desk'], $next['trigger'], $in, $now) === 'ran') {
+                    $done[$academyId] = ($done[$academyId] ?? ['read' => 0, 'payments' => 0, 'alerts' => 0, 'report' => 0])
+                        + ['agent' => $next['trigger'], 'agent_desk' => $next['desk']];
                 }
             } catch (Throwable $e) {
-                Log::error('sales agent sweep failed', ['academy' => $academyId, 'err' => $e->getMessage()]);
+                Log::error('desk agent sweep failed', ['academy' => $academyId, 'err' => $e->getMessage()]);
             }
         }
 

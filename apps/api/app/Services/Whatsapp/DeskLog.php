@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * "آخر ما خرج من القسم": the last messages each desk sent, whoever sent them. The engines write
  * them down in different places (staff alerts and lesson reminders, the desks' own notices, bills
- * and receipts, the sales assistant's words, payments read off WhatsApp); this reads those places
+ * and receipts, the desks' assistants' words, payments read off WhatsApp); this reads those places
  * and tells them as one list: what it was, to whom, when, and whether it arrived.
  *
  * Only what left a linked number is here. A message somebody sent by hand from a WhatsApp link is
@@ -147,23 +147,25 @@ final class DeskLog
         })->filter()->values();
     }
 
-    /** What the sales assistant said on the team's group. */
+    /** What each desk's assistant said on its team's group. */
     private static function assistant(string $academyId, string $since): Collection
     {
-        $said = DB::table('crm_agent_actions')->where('academy_id', $academyId)->where('kind', 'SAY')->whereIn('status', ['DONE', 'FAILED'])
-            ->where('created_at', '>=', $since)->orderByDesc('created_at')->limit(self::READ)->get(['id', 'text', 'status', 'created_at']);
-        if ($said->isEmpty()) {
-            return $said;
-        }
-        $raw = DB::table('whatsapp_desks')->where('academy_id', $academyId)->where('desk', Desks::SALES)->value('options');
-        $groupId = is_string($raw) ? (json_decode($raw, true)['agent']['group_id'] ?? null) : null;
-        $group = $groupId !== null ? DB::table('whatsapp_groups')->where('academy_id', $academyId)->where('id', $groupId)->first(['name', 'label']) : null;
+        return collect(Desks::DESKS)->flatMap(function (string $desk) use ($academyId, $since): Collection {
+            $said = DeskAgent::rows('crm_agent_actions', $academyId, $desk)->where('kind', 'SAY')->whereIn('status', ['DONE', 'FAILED'])
+                ->where('created_at', '>=', $since)->orderByDesc('created_at')->limit(self::READ)->get(['id', 'text', 'status', 'created_at']);
+            if ($said->isEmpty()) {
+                return $said;
+            }
+            $raw = DB::table('whatsapp_desks')->where('academy_id', $academyId)->where('desk', $desk)->value('options');
+            $groupId = is_string($raw) ? (json_decode($raw, true)['agent']['group_id'] ?? null) : null;
+            $group = $groupId !== null ? DB::table('whatsapp_groups')->where('academy_id', $academyId)->where('id', $groupId)->first(['name', 'label']) : null;
 
-        return $said->map(fn (object $a): array => [
-            'desk' => Desks::SALES, 'id' => (string) $a->id, 'at' => self::iso($a->created_at), 'kind' => 'ASSISTANT',
-            'to' => (string) ($group->label ?? $group->name ?? Desks::label(Desks::SALES)), 'about' => self::text($a->text !== null ? mb_substr((string) $a->text, 0, 80) : null),
-            'starts_at' => null, 'status' => $a->status === 'DONE' ? 'SENT' : 'FAILED',
-        ]);
+            return $said->map(fn (object $a): array => [
+                'desk' => $desk, 'id' => (string) $a->id, 'at' => self::iso($a->created_at), 'kind' => 'ASSISTANT',
+                'to' => (string) ($group->label ?? $group->name ?? Desks::label($desk)), 'about' => self::text($a->text !== null ? mb_substr((string) $a->text, 0, 80) : null),
+                'starts_at' => null, 'status' => $a->status === 'DONE' ? 'SENT' : 'FAILED',
+            ]);
+        });
     }
 
     /** The word the payments desk had about a transfer read off WhatsApp. */

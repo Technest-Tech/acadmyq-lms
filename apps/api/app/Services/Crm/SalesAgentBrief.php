@@ -4,13 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services\Crm;
 
+use App\Services\Whatsapp\DeskAgent;
+use App\Services\Whatsapp\Desks;
 use App\Support\LeadWork;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
- * What {@see SalesAgent} is shown each time it looks: the leads that may need somebody, the team,
+ * What the sales desk's assistant ({@see DeskAgent}) is shown each time it looks: the leads that may need somebody, the team,
  * what it said earlier today, the proposals still waiting and what the team typed on its group.
  *
  * Everything is named by a short handle (L3, U2, P1, M4) instead of an id: it is a third of the
@@ -64,14 +66,14 @@ final class SalesAgentBrief
 
         // What it did today, the proposals that wait, and what the team typed.
         $seen = $dry ? ['DONE', 'DRY', 'PENDING', 'APPROVED', 'DECLINED', 'EXPIRED'] : ['DONE', 'PENDING', 'APPROVED', 'DECLINED', 'EXPIRED'];
-        $today = DB::table('crm_agent_actions')->where('academy_id', $academyId)->where('created_at', '>=', $dayStart)
+        $today = DeskAgent::rows('crm_agent_actions', $academyId, Desks::SALES)->where('created_at', '>=', $dayStart)
             ->whereIn('status', $seen)->orderByDesc('created_at')->limit(40)->get();
-        $pending = DB::table('crm_agent_actions')->where('academy_id', $academyId)->where('kind', 'PROPOSE')->where('status', 'PENDING')
+        $pending = DeskAgent::rows('crm_agent_actions', $academyId, Desks::SALES)->where('kind', 'PROPOSE')->where('status', 'PENDING')
             ->orderBy('created_at')->limit(15)->get();
-        $heard = DB::table('crm_agent_heard')->where('academy_id', $academyId)->whereNull('handled_at')
+        $heard = DeskAgent::rows('crm_agent_heard', $academyId, Desks::SALES)->whereNull('handled_at')
             ->where('sent_at', '<=', Inbox::ts($now))->orderBy('sent_at')->limit(20)->get();
         $quoted = $heard->pluck('quoted_wa_id')->filter()->unique()->values();
-        $answered = $quoted->isEmpty() ? collect() : DB::table('crm_agent_actions')->where('academy_id', $academyId)->whereIn('wa_id', $quoted->all())->get()->keyBy('wa_id');
+        $answered = $quoted->isEmpty() ? collect() : DeskAgent::rows('crm_agent_actions', $academyId, Desks::SALES)->whereIn('wa_id', $quoted->all())->get()->keyBy('wa_id');
 
         // Leads that anything above talks about are shown whatever their state.
         $must = collect([$today, $pending, $answered->values()])->flatten(1)

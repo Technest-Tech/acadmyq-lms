@@ -42,7 +42,7 @@ final class FlagOverdueReportsJob implements ShouldQueue
     private const SYSTEM_USER_ID = '00000000-0000-0000-0000-000000000000';
 
     /** A report is "overdue" this many hours after the session's end. */
-    private const GRACE_HOURS = 2;
+    public const GRACE_HOURS = 2;
 
     /** Don't flag sessions older than this — a backstop so a first run never floods on history. */
     private const LOOKBACK_DAYS = 14;

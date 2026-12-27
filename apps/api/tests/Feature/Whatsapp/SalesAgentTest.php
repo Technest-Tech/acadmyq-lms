@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\Claude;
 use App\Services\Ai\ClaudeReply;
+use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\SalesAgent;
 use App\Services\ModuleBilling;
@@ -305,12 +306,12 @@ it('posts on the team\'s group from the sales number and keeps the lead\'s recor
     expect(substr((string) $lead->follow_up_time, 0, 5))->toBe('12:30');
     $timeline = agentRows('crm_lead_activities', ['lead_id' => $this->amal]);
     expect($timeline->pluck('body')->filter()->values()->all())->toEqualCanonicalizing(['العميلة سألت عن مواعيد المساء.', 'اتصلنا ومردتش']);
-    expect($timeline->pluck('created_by')->unique()->values()->all())->toBe([App\Services\Crm\Inbox::SYSTEM_USER_ID]);
+    expect($timeline->pluck('created_by')->unique()->values()->all())->toBe([Inbox::SYSTEM_USER_ID]);
     expect(agentRows('crm_agent_actions')->pluck('status', 'kind')->all())->toBe(['SAY' => 'DONE', 'NOTE' => 'DONE', 'RESULT' => 'DONE']);
     expect(agentRows('crm_agent_actions', ['kind' => 'SAY'])->sole()->wa_id)->toBe('wamid.1');
 
     // The page shows the stage the assistant recorded.
-    expect($this->getJson("/api/whatsapp-desks")->assertOk()->json('desks.0.agent.log.0.result'))->toBe('NO_REPLY');
+    expect($this->getJson('/api/whatsapp-desks')->assertOk()->json('desks.0.agent.log.0.result'))->toBe('NO_REPLY');
 });
 
 it('moves a follow-up date and an interested lead, and leaves money and closed leads to people', function () {
@@ -610,12 +611,12 @@ it('will not go live without a number of its own and a group, and says which is 
     ]])->assertStatus(422);
 });
 
-it('is off until switched on, belongs to the sales desk only, and stops with the feature', function () {
+it('is off until switched on, and stops with the feature', function () {
     agentSweep();
     expect($this->claude->calls)->toBe([]);
     expect(agentScreen())->toMatchArray(['enabled' => false, 'mode' => 'DRY']);
     $desks = collect($this->getJson('/api/whatsapp-desks')->json('desks'));
-    expect($desks->firstWhere('desk', 'PAYMENTS')['agent'])->toBeNull();
+    expect($desks->firstWhere('desk', 'PAYMENTS')['agent'])->toMatchArray(['enabled' => false, 'mode' => 'DRY', 'acts' => false]);
     $this->postJson('/api/whatsapp-desks/agent/run')->assertStatus(422);
 
     agentSet();

@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\DB;
  * follow-up hours ({@see LeadReminders}) and the monthly bill message. So a job is "on" exactly
  * when a message would really go out, and turning one on gives it to the desk's own group.
  *
- * The jobs with a screen of their own (the sales assistant, the review of conversations, the
+ * The jobs with a screen of their own (the assistants, the review of conversations, the
  * lesson and trial reminders) are saved where they always were.
  */
 final class DeskJobs

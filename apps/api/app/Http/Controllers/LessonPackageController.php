@@ -25,6 +25,7 @@ use App\Support\AuthContext;
 use App\Support\CurrentSubscription;
 use App\Support\PackagePurpose;
 use App\Support\StudentTeachers;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -1388,6 +1389,20 @@ final class LessonPackageController extends Controller
      * with money still owed on them — the SQL twin of the `due` flag in {@see present()}.
      */
     private function whereDue($query)
+    {
+        return self::due($query);
+    }
+
+    /**
+     * The packages of the "Due" page for a reader outside it (the payments desk's assistant): money
+     * still owed, not an open one of a removed student, not set aside by the office. Same aliases.
+     */
+    public static function onDueList(Builder $query): Builder
+    {
+        return self::due($query)->whereRaw(self::NOT_OPEN_OF_REMOVED)->whereNull('p.due_set_aside_at');
+    }
+
+    private static function due($query)
     {
         return $query->where(fn ($q) => $q
             ->where(fn ($unpaid) => $unpaid

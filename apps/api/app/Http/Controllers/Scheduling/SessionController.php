@@ -60,7 +60,7 @@ final class SessionController extends Controller
      * enough that a teacher marking their day in one sitting is never chased, short enough that a
      * forgotten lesson surfaces the same day.
      */
-    private const OVERDUE_GRACE_HOURS = 4;
+    public const OVERDUE_GRACE_HOURS = 4;
 
     /** Row cap for {@see overdue()}. The exact count is returned separately, so a cap never lies. */
     private const OVERDUE_LIMIT = 500;
@@ -70,7 +70,7 @@ final class SessionController extends Controller
      * cancels and hides them; this is the second lock, because lessons that slipped past it once
      * (a timetable that kept generating for a student deleted before the wind-down) sat there for weeks.
      */
-    private const STUDENT_NOT_REMOVED = 'not exists (select 1 from students rm_st where rm_st.id = se.student_id and rm_st.deleted_at is not null)';
+    public const STUDENT_NOT_REMOVED = 'not exists (select 1 from students rm_st where rm_st.id = se.student_id and rm_st.deleted_at is not null)';
 
     /**
      * Join each lesson's FIRST "Following" click (who, when) so a row can show that a supervisor

@@ -26,11 +26,12 @@ final class ActAs
      * @template T
      *
      * @param  callable(): T  $do
+     * @param  ?list<string>  $only  leave them only these of their permissions
      * @return T
      *
      * @throws \RuntimeException when the person is not active staff of the academy
      */
-    public static function staff(string $academyId, User $user, callable $do): mixed
+    public static function staff(string $academyId, User $user, callable $do, ?array $only = null): mixed
     {
         $userId = (string) $user->getKey();
         // user_roles is itself behind RLS: the same door the sign-in uses.
@@ -38,9 +39,10 @@ final class ActAs
         if (! $user->is_active || $role === null || (PermissionResolver::isCustom($role) && ! PermissionResolver::isActive($role))) {
             throw new \RuntimeException('NOT_STAFF');
         }
+        $permissions = AcademySettings::restrict((string) $role, $academyId, PermissionResolver::forRoleIn((string) $role, $academyId));
         $ctx = new AuthContext(
             userId: $userId, academyId: $academyId, role: (string) $role,
-            permissions: AcademySettings::restrict((string) $role, $academyId, PermissionResolver::forRoleIn((string) $role, $academyId)),
+            permissions: $only === null ? $permissions : array_values(array_intersect($permissions, $only)),
         );
         $before = app()->bound(AuthContext::class) ? app(AuthContext::class) : null;
         $was = Auth::user();

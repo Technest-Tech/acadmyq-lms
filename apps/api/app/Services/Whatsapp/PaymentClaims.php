@@ -92,7 +92,7 @@ final class PaymentClaims
         'CARD' => 'بطاقة', 'CASH' => 'نقدًا', 'OTHER' => 'طريقة أخرى', 'UNKNOWN' => 'الطريقة غير واضحة',
     ];
 
-    private const REASON_LABEL = [
+    public const REASON_LABEL = [
         'ASK' => 'التسجيل التلقائي موقوف',
         'UNCLEAR' => 'الإيصال غير واضح أو المبلغ لم يُقرأ بيقين',
         'NO_RECEIPT' => 'العميل قال إنه دفع ولم يرسل إيصالًا',

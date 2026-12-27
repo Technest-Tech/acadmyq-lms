@@ -6,8 +6,8 @@ namespace App\Http\Controllers;
 
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
-use App\Services\Crm\SalesAgent;
 use App\Services\Whatsapp\Assistant;
+use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\GroupAlerts;
 use App\Services\Whatsapp\GroupInbox;
@@ -98,6 +98,8 @@ final class WhatsAppWebhookController extends Controller
             } elseif ($event === 'group.message') {
                 // A group the read-only number is in: kept for the review, never answered.
                 app(GroupInbox::class)->receive($academyId, $data);
+                // The team's own group, while a desk's assistant is on trial there.
+                DeskAgent::overheard($academyId, $data, CarbonImmutable::now());
             } elseif ($event === 'connection.update') {
                 $change = app(Inbox::class)->connection($academyId, (string) $data['lineId'], $sessionId, $data);
                 if ($change !== null && $change['down']) {
@@ -130,8 +132,8 @@ final class WhatsAppWebhookController extends Controller
         if ($event === 'message.status') {
             $this->onMessageStatus($academyId, $data);
         } elseif ($event === 'message.inbound') {
-            // A text typed in a group this number listens in: the sales assistant's own group.
-            $this->inAcademyContext($academyId, fn () => SalesAgent::heard($academyId, $lineId, $data, CarbonImmutable::now()));
+            // A text typed in a group this number listens in: a desk's assistant's own group.
+            $this->inAcademyContext($academyId, fn () => DeskAgent::heard($academyId, $lineId, $data, CarbonImmutable::now()));
         } elseif ($event === 'send.paused') {
             $this->alertPaused($academyId, $data);
         } elseif ($event === 'connection.update' && $line->wa_session_id === $sessionId) {

@@ -7,6 +7,8 @@ namespace App\Services\Crm;
 use App\Http\Controllers\Crm\LeadController;
 use App\Http\Controllers\Crm\WorkController;
 use App\Models\User;
+use App\Services\Whatsapp\DeskAgent;
+use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\WasenderClient;
 use App\Support\Audit;
 use App\Support\LeadTimeline;
@@ -23,7 +25,7 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Throwable;
 
 /**
- * What {@see SalesAgent} can do in one look, and the limits it cannot talk its way around.
+ * What the sales desk's assistant ({@see DeskAgent}) can do in one look, and the limits it cannot talk its way around.
  *
  *   by itself          say (a message on the team's group), note, plan (a follow-up date), result
  *                      (where a lead stands, when the chat or a team member's own words show it);
@@ -274,7 +276,7 @@ final class SalesAgentTools
         if ($kind === 'LOST') {
             $payload['reason'] = mb_substr(trim((string) ($in['reason'] ?? '')), 0, 500) ?: null;
         }
-        if (DB::table('crm_agent_actions')->where('academy_id', $this->academyId)->where('kind', 'PROPOSE')->where('status', 'PENDING')
+        if (DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES)->where('kind', 'PROPOSE')->where('status', 'PENDING')
             ->whereRaw('lead_ids @> ?::jsonb', [json_encode([$lead])])->whereRaw("payload->>'kind' = ?", [$kind])->exists()) {
             throw new Refused('You already asked this about this lead and nobody has answered yet. Wait for the answer.');
         }
@@ -296,7 +298,7 @@ final class SalesAgentTools
         $zone = Inbox::timezone($this->academyId);
         $dayStart = Inbox::ts($this->now->setTimezone($zone)->startOfDay());
         $counts = $this->state['mode'] === 'DRY' ? ['DRY'] : ['DONE', 'PENDING', 'APPROVED', 'DECLINED', 'EXPIRED'];
-        $today = DB::table('crm_agent_actions')->where('academy_id', $this->academyId)->whereIn('kind', ['SAY', 'PROPOSE'])
+        $today = DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES)->whereIn('kind', ['SAY', 'PROPOSE'])
             ->whereIn('status', $counts)->where('created_at', '>=', $dayStart)->get(['lead_ids', 'user_ids', 'payload', 'created_at']);
         $replies = $today->filter(fn (object $a): bool => (json_decode((string) $a->payload, true)['reply_to'] ?? null) !== null)->count();
         $own = $today->count() - $replies;

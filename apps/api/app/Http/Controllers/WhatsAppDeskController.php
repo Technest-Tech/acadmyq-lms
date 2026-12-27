@@ -7,8 +7,8 @@ namespace App\Http\Controllers;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\LeadReminders;
-use App\Services\Crm\SalesAgent;
 use App\Services\Crm\SalesAgentTools;
+use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\DeskWatch;
 use App\Services\Whatsapp\GatewayAdminClient;
@@ -112,8 +112,8 @@ final class WhatsAppDeskController extends Controller
                 'trial' => $desk === Desks::SALES ? Desks::trialOptions($options['trial'] ?? null) : null,
                 // Payments read off WhatsApp: recorded when certain, or left to the desk.
                 'payments' => $desk === Desks::PAYMENTS ? PaymentClaims::options($options['payments'] ?? null) : null,
-                // The sales assistant: Claude following the desk up from written instructions.
-                'agent' => $desk === Desks::SALES ? $this->agent($academy, $options['agent'] ?? null) : null,
+                // The desk's assistant: Claude following it up with its team, from written instructions.
+                'agent' => $this->agent($academy, $desk, $options['agent'] ?? null),
                 // عين المدير: Claude reviewing the desk's conversations for the owner.
                 'watch' => $this->watchOptions($desk, $options['watch'] ?? null, $looks->get($desk)),
                 // The late follow-ups go out at the hours the sales page set; here only whether they do.
@@ -286,13 +286,13 @@ final class WhatsAppDeskController extends Controller
             'payments.mode' => ['required_with:payments', Rule::in(PaymentClaims::MODES)],
             'agent' => ['sometimes', 'array'],
             'agent.enabled' => ['required_with:agent', 'boolean'],
-            'agent.mode' => ['required_with:agent', Rule::in(SalesAgent::MODES)],
+            'agent.mode' => ['required_with:agent', Rule::in(DeskAgent::MODES)],
             'agent.acts' => ['required_with:agent', 'boolean'],
-            'agent.every_minutes' => ['required_with:agent', 'integer', Rule::in(SalesAgent::EVERY)],
+            'agent.every_minutes' => ['required_with:agent', 'integer', Rule::in(DeskAgent::EVERY)],
             'agent.group_id' => ['sometimes', 'nullable', 'uuid'],
             'agent.per_day' => ['required_with:agent', 'integer', 'min:1', 'max:100'],
             'agent.per_person_daily' => ['required_with:agent', 'integer', 'min:1', 'max:30'],
-            'agent.instructions' => ['sometimes', 'nullable', 'string', 'max:'.SalesAgent::INSTRUCTIONS_MAX],
+            'agent.instructions' => ['sometimes', 'nullable', 'string', 'max:'.DeskAgent::INSTRUCTIONS_MAX],
             'watch' => ['sometimes', 'array'],
             'watch.enabled' => ['required_with:watch', 'boolean'],
             'watch.every_minutes' => ['required_with:watch', 'integer', Rule::in(DeskWatch::EVERY)],
@@ -309,15 +309,15 @@ final class WhatsAppDeskController extends Controller
         if ($desk === Desks::PAYMENTS && isset($data['payments'])) {
             $options['payments'] = PaymentClaims::options($data['payments']);
         }
-        if ($desk === Desks::SALES && isset($data['agent'])) {
+        if (isset($data['agent'])) {
             $group = $data['agent']['group_id'] ?? null;
             abort_if($group !== null && ! DB::table('whatsapp_groups')->where('id', $group)->where('academy_id', $academy)
-                ->where('desk', Desks::SALES)->where('kind', '!=', 'DIRECT')->exists(), 422, 'GROUP_NOT_FOUND');
+                ->where('desk', $desk)->where('kind', '!=', 'DIRECT')->exists(), 422, 'GROUP_NOT_FOUND');
             // The instructions travel only when they were edited: left out, the saved text stays.
-            $options['agent'] = SalesAgent::options($data['agent'] + [
+            $options['agent'] = DeskAgent::options($data['agent'] + [
                 'instructions' => $options['agent']['instructions'] ?? null,
                 'run_requested_at' => $options['agent']['run_requested_at'] ?? null,
-            ]);
+            ], $desk);
         }
         if (isset($data['watch'])) {
             // Like the assistant's: the text travels only when it was edited.
@@ -337,10 +337,8 @@ final class WhatsAppDeskController extends Controller
                 ->whereIn('id', fn ($q) => $q->select('whatsapp_group_id')->from('trials')->where('academy_id', $academy)->whereNotNull('whatsapp_group_id'))
                 ->whereNull('desk')->update(['send_line_id' => $lineId, 'updated_at' => now()]);
         }
-        if ($desk === Desks::SALES) {
-            // The sales number listens in the assistant's group only while it is live there.
-            app(SalesAgent::class)->listen($academy);
-        }
+        // The desk's number listens in its assistant's group only while that is live there.
+        app(DeskAgent::class)->listen($academy, $desk);
         $this->audit('whatsapp_desks.desk_updated', null, after: [
             'desk' => $desk, 'send_line_id' => $lineId, 'trial' => $options['trial'] ?? null, 'payments' => $options['payments'] ?? null,
             'agent' => isset($options['agent']) ? ['instructions' => isset($options['agent']['instructions']) ? '(edited)' : null] + $options['agent'] : null,
@@ -527,17 +525,18 @@ final class WhatsAppDeskController extends Controller
     }
 
     // =========================================================================
-    // The sales assistant
+    // A desk's assistant
     // =========================================================================
 
-    /** POST /api/whatsapp-desks/agent/run — look now: the next minute's sweep does it. */
-    public function runAgent(): JsonResponse
+    /** POST /api/whatsapp-desks/{desk}/agent/run — look now: the next minute's sweep does it. */
+    public function runAgent(string $desk = Desks::SALES): JsonResponse
     {
         $academy = $this->academy();
-        $state = SalesAgent::state($academy);
+        abort_unless(in_array($desk, Desks::DESKS, true), 404);
+        $state = DeskAgent::state($academy, $desk);
         abort_if($state === null, 422, 'AGENT_OFF');
         abort_if($state['blocked'] !== null, 422, 'AGENT_'.$state['blocked']);
-        SalesAgent::patch($academy, ['run_requested_at' => CarbonImmutable::now()->toIso8601String()]);
+        DeskAgent::patch($academy, $desk, ['run_requested_at' => CarbonImmutable::now()->toIso8601String()]);
 
         return response()->json(['ok' => true]);
     }
@@ -599,7 +598,7 @@ final class WhatsAppDeskController extends Controller
         $open = $base()->where('f.status', 'OPEN')
             ->orderByRaw("case f.severity when 'HIGH' then 0 when 'MEDIUM' then 1 else 2 end")->orderByDesc('f.created_at')->limit(100)->get();
         $closed = $base()->where('f.status', '!=', 'OPEN')->where('f.decided_at', '>=', Inbox::ts(CarbonImmutable::now()->subDays(14)))
-            ->orderByDesc('f.decided_at')->limit(40)->get();
+            ->orderByDesc('f.decided_at')->limit(60)->get();
 
         return response()->json([
             'day' => $day->toDateString(),
@@ -881,18 +880,19 @@ final class WhatsAppDeskController extends Controller
     }
 
     /**
-     * The sales assistant as the screen shows it: its choices, why it cannot run, its last look,
+     * A desk's assistant as the screen shows it: its choices, why it cannot run, its last look,
      * what it asked that still waits, and the log of what it did (or, in a dry run, would have).
+     * `about` is what a supervision or payments message was about; the sales one's are leads.
      *
      * @return array<string, mixed>
      */
-    private function agent(string $academy, mixed $raw): array
+    private function agent(string $academy, string $desk, mixed $raw): array
     {
-        $options = SalesAgent::options($raw);
-        $state = SalesAgent::state($academy);
-        $last = DB::table('crm_agent_runs')->where('academy_id', $academy)->where('steps', '>', 0)->orderByDesc('started_at')->first();
-        $rows = DB::table('crm_agent_actions')->where('academy_id', $academy)->orderByDesc('created_at')->orderByDesc('id')->limit(40)->get();
-        $pending = DB::table('crm_agent_actions')->where('academy_id', $academy)->where('kind', 'PROPOSE')->where('status', 'PENDING')->orderBy('created_at')->limit(15)->get();
+        $options = DeskAgent::options($raw, $desk);
+        $state = DeskAgent::state($academy, $desk);
+        $last = DeskAgent::rows('crm_agent_runs', $academy, $desk)->where('steps', '>', 0)->orderByDesc('started_at')->first();
+        $rows = DeskAgent::rows('crm_agent_actions', $academy, $desk)->orderByDesc('created_at')->orderByDesc('id')->limit(60)->get();
+        $pending = DeskAgent::rows('crm_agent_actions', $academy, $desk)->where('kind', 'PROPOSE')->where('status', 'PENDING')->orderBy('created_at')->limit(15)->get();
         $all = $rows->concat($pending);
         $ids = fn (string $column): array => $all->flatMap(fn (object $a): array => json_decode((string) $a->{$column}, true) ?: [])->unique()->values()->all();
         $leads = DB::table('crm_leads')->where('academy_id', $academy)->whereIn('id', $ids('lead_ids'))->pluck('full_name', 'id');
@@ -906,15 +906,17 @@ final class WhatsAppDeskController extends Controller
                 'result' => $payload['result'] ?? null, 'due' => $payload['due'] ?? null,
                 'leads' => collect(json_decode((string) $a->lead_ids, true) ?: [])->map(fn (string $id): array => ['id' => $id, 'name' => $leads[$id] ?? null])->all(),
                 'people' => collect(json_decode((string) $a->user_ids, true) ?: [])->map(fn (string $id): ?string => $people[$id] ?? null)->filter()->values()->all(),
+                'about' => collect($payload['about'] ?? [])->map(fn (array $x): array => ['kind' => $x['kind'] ?? null, 'name' => $x['name'] ?? null])->values()->all(),
+                'answers' => $payload['answers'] ?? null,
             ];
         };
 
         return [
             'enabled' => $options['enabled'], 'mode' => $options['mode'], 'acts' => $options['acts'], 'every_minutes' => $options['every_minutes'],
             'group_id' => $options['group_id'], 'per_day' => $options['per_day'], 'per_person_daily' => $options['per_person_daily'],
-            'instructions' => $options['instructions'] ?? SalesAgent::defaultInstructions(),
-            'default_instructions' => SalesAgent::defaultInstructions(),
-            'every_choices' => SalesAgent::EVERY,
+            'instructions' => $options['instructions'] ?? DeskAgent::defaultInstructions($desk),
+            'default_instructions' => DeskAgent::defaultInstructions($desk),
+            'every_choices' => DeskAgent::EVERY,
             'blocked' => $state['blocked'] ?? null,
             'run_requested' => $options['run_requested_at'] !== null,
             'last_run' => $last === null ? null : ['at' => self::iso($last->started_at), 'status' => $last->status, 'mode' => $last->mode, 'summary' => $last->summary],

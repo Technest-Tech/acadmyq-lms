@@ -47,12 +47,14 @@ return [
 
     /**
      * A feature that is asked on a model of its own instead of the client's. Unset, the client's
-     * model answers. The review of the WhatsApp conversations and the sales assistant judge what
+     * model answers. The review of the WhatsApp conversations and the desks' assistants judge what
      * people did: they are worth a stronger model than the bulk reading.
      */
     'feature_models' => [
         'wa_watch' => env('AI_WA_WATCH_MODEL'),
         'sales_agent' => env('AI_SALES_AGENT_MODEL'),
+        'supervision_agent' => env('AI_SUPERVISION_AGENT_MODEL'),
+        'payments_agent' => env('AI_PAYMENTS_AGENT_MODEL'),
     ],
 
     /**
