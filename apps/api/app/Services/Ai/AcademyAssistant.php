@@ -130,7 +130,7 @@ final class AcademyAssistant
                         $ran = $this->tools->run($call['name'], $call['input'], $ctx);
                         $results[] = ['type' => 'tool_result', 'toolUseID' => $call['id'], 'content' => $ran['content'], 'isError' => ! $ran['ok']];
                     }
-                    if ($step === $steps - 1 || microtime(true) - $began >= (int) config('ai.assistant.look_seconds', 40)) {
+                    if ($step === $steps - 1 || microtime(true) - $began >= (int) config('ai.assistant.look_seconds', 20)) {
                         $results[] = ['type' => 'text', 'text' => self::ENOUGH];
                     }
                     // The assistant's turn goes back exactly as it came (its thinking included), then

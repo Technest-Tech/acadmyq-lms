@@ -94,8 +94,11 @@ return [
         'max_tokens' => 4000,
         /** The most calls to Claude one question may take; the last is for the answer itself. */
         'max_steps' => 10,
-        /** Past this many seconds it stops looking and answers with what it has. */
-        'look_seconds' => 40,
+        /**
+         * Past this many seconds it stops looking and answers with what it has. The web server gives
+         * up on a request after 60: the look-up under way and the answer itself have to fit in what is left.
+         */
+        'look_seconds' => 20,
         /** Earlier questions of the same conversation the model is reminded of. */
         'history_turns' => 6,
         /** Questions one person may ask in an hour. */
