@@ -59,7 +59,7 @@ const target = (over: Partial<api.DeskTarget> = {}): api.DeskTarget => ({
 
 const DEFAULT_RULES = "- A lead nobody answered in 15 minutes: nudge its owner.";
 
-const agent = (over: Partial<api.SalesAgentState> = {}): api.SalesAgentState => ({
+const agent = (over: Partial<api.DeskAgentState> = {}): api.DeskAgentState => ({
   enabled: false,
   mode: "DRY",
   acts: true,
@@ -574,7 +574,7 @@ describe("WhatsApp payments on the payments desk", () => {
 });
 
 describe("The sales assistant on the sales desk", () => {
-  const salesWith = (over: Partial<api.SalesAgentState>, deskOver: Partial<api.DeskState> = {}) =>
+  const salesWith = (over: Partial<api.DeskAgentState>, deskOver: Partial<api.DeskState> = {}) =>
     home({ desks: [desk("SALES", { agent: agent(over), ...deskOver }), desk("SUPERVISION"), desk("PAYMENTS")] });
   const on = { enabled: true, mode: "DRY", acts: true, every_minutes: 30, group_id: null, per_day: 25, per_person_daily: 6 };
 
@@ -664,6 +664,7 @@ describe("The sales assistant on the sales desk", () => {
     vi.mocked(api.getDesks).mockResolvedValue(salesWith({ enabled: true, run_requested: true }));
     await userEvent.click(screen.getByTestId("desk-agent-run"));
     expect(api.runAgentNow).toHaveBeenCalledTimes(1);
+    expect(api.runAgentNow).toHaveBeenCalledWith("SALES");
     expect(await screen.findByText(m.agent.runWaiting)).toBeInTheDocument();
     expect(screen.getByTestId("desk-agent-run")).toBeDisabled();
   });

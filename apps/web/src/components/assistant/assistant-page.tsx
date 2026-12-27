@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowDown, Banknote, CalendarClock, CalendarDays, CalendarX2, ClipboardList, PanelRight, SquarePen, Users } from "lucide-react";
+import { ArrowDown, Banknote, CalendarClock, CalendarDays, CalendarX2, ClipboardList, Eye, MessageCircle, PanelRight, SquarePen, Users } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState, type ComponentType } from "react";
 import { useAuth } from "@/components/auth-provider";
@@ -16,18 +16,24 @@ import {
   type AssistantStanding,
   type AssistantTurn,
 } from "@/lib/assistant-api";
+import { DESKS_CAPABILITY } from "@/lib/whatsapp-desks-api";
 import { Composer, onTouch } from "./composer";
 import { ConversationRail } from "./conversation-rail";
 import { AssistantMark, TurnView, type Note, type Turn } from "./turn";
 
-/** Starters, each shown only to someone who may read what it asks about. */
-const SUGGESTIONS: readonly { key: string; permission: string; icon: ComponentType<{ className?: string }> }[] = [
+/**
+ * Starters, each shown only to someone who may read what it asks about. `whatsapp` = about the
+ * academy's WhatsApp conversations, which the assistant opens to the owner alone.
+ */
+const SUGGESTIONS: readonly { key: string; permission: string; icon: ComponentType<{ className?: string }>; whatsapp?: true }[] = [
   { key: "unpaid", permission: "invoice.read", icon: Banknote },
   { key: "tomorrow", permission: "session.read", icon: CalendarDays },
   { key: "unmarked", permission: "session.read", icon: ClipboardList },
   { key: "cancelled", permission: "session.read", icon: CalendarX2 },
   { key: "trials", permission: "trial.read", icon: CalendarClock },
   { key: "activeStudents", permission: "student.read", icon: Users },
+  { key: "lateReplies", permission: "settings.manage", icon: MessageCircle, whatsapp: true },
+  { key: "waReview", permission: "settings.manage", icon: Eye, whatsapp: true },
 ];
 
 const NOTES: Record<Exclude<AskStatus, "answered">, Note> = {
@@ -67,7 +73,7 @@ const kept = (turns: AssistantTurn[]) =>
  */
 export function AssistantPage() {
   const t = useTranslations("assistant");
-  const { can } = useAuth();
+  const { can, session } = useAuth();
 
   const [standing, setStanding] = useState<AssistantStanding | null>(null);
   const [past, setPast] = useState<AssistantConversation[]>([]);
@@ -205,7 +211,9 @@ export function AssistantPage() {
     if (!onTouch()) input.current?.focus({ preventScroll: true });
   };
 
-  const suggestions = SUGGESTIONS.filter((s) => can(s.permission));
+  const readsWhatsApp =
+    (session?.role === "ACADEMY_OWNER" || session?.role === "SUPER_ADMIN") && (session?.capabilities?.includes(DESKS_CAPABILITY) ?? false);
+  const suggestions = SUGGESTIONS.filter((s) => can(s.permission) && (!s.whatsapp || readsWhatsApp));
   const empty = turns.length === 0;
 
   return (

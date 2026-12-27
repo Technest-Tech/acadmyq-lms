@@ -992,6 +992,16 @@ const en: HelpContent = {
           "To change its times or who gets it, press [[Edit]], then [[Save]].",
         ],
       },
+      assistant: {
+        title: "How do I try a desk's assistant before it talks to the team?",
+        steps: [
+          "Open the desk's tab and switch the assistant on. It starts on [[Trial run: it only writes to the log]], so it sends nothing.",
+          "Press [[Edit]], choose [[The team group it talks to]], then read the instructions and change them in your own words.",
+          "After a day or two, read [[What the assistant would have said]]: to whom, about what, and why.",
+          "When you are happy with it, change [[How it works]] to [[Live]], then press [[Save]].",
+        ],
+        note: "Live, it writes on the team's group only, from the desk's own number. It never messages a customer.",
+      },
       report: {
         title: "How do I get one report at the end of the day?",
         steps: [
@@ -1098,6 +1108,15 @@ const en: HelpContent = {
           "To check a figure, open the page named under the answer, next to [[Check the figures in:]].",
         ],
         note: "The assistant only reads: it marks no lesson and edits no bill, and it sees only what your permissions allow.",
+      },
+      whatsapp: {
+        title: "How do I ask about the WhatsApp conversations?",
+        steps: [
+          "Ask about the answers, for example: Who did we answer late today?",
+          "Or ask about a person, by their name or their child's, for example: What did we tell Yusuf's parent?",
+          "To see the conversation itself, open the WhatsApp page from under the answer.",
+        ],
+        note: "It reads what was typed on the numbers linked for reading only: it does not hear calls or voice notes, and old messages are not kept. These questions are for the academy's owner alone.",
       },
       allowance: {
         title: "What is the percentage under your conversations?",

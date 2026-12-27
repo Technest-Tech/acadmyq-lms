@@ -29,6 +29,7 @@ vi.mock("@/lib/whatsapp-desks-api", async (original) => ({
   reopenClaim: vi.fn(),
   recordClaim: vi.fn(),
   decideAgentProposal: vi.fn(),
+  runAgentNow: vi.fn(),
   updateDesk: vi.fn(),
   updateDeskJob: vi.fn(),
   saveDailyReport: vi.fn(),
@@ -212,7 +213,7 @@ describe("A desk", () => {
 
     expect(within(page).getByRole("region", { name: h.route.label })).toHaveTextContent("Noor's phone");
     const group = (name: string) => within(within(page).getByRole("region", { name })).getAllByRole("heading", { level: 3 }).map((x) => x.textContent);
-    expect(group(h.group.ai.title)).toEqual([d.watch.title]);
+    expect(group(h.group.ai.title)).toEqual([d.agent.forDesk.SUPERVISION.title, d.watch.title]);
     expect(group(h.group.team.title)).toEqual([h.job.marks.name, h.job.late.name]);
     expect(group(h.group.out.title)).toEqual([h.job.lessons.name]);
     expect(screen.getByTestId("hub-summary-marks")).toHaveTextContent("A lesson with no attendance after 30 minutes, and a report not written after 6 hours");
@@ -287,6 +288,87 @@ describe("A desk", () => {
     await waitFor(() => expect(screen.getByTestId("hub-switch-trial")).toBeEnabled());
     await userEvent.click(screen.getByTestId("hub-switch-trial"));
     expect(api.updateDesk).toHaveBeenLastCalledWith("SALES", { send_line_id: null, trial: { enabled: false, lead_minutes: 30, at_start: true, parent: true, teacher: true } });
+  });
+
+  it("gives supervision and payments an assistant of their own, in its own words, that changes nothing", async () => {
+    vi.mocked(api.updateDesk).mockResolvedValue(ok);
+    await open("SUPERVISION");
+    const mine = d.agent.forDesk.SUPERVISION;
+    expect(screen.getByRole("switch", { name: mine.title })).toHaveAttribute("aria-checked", "false");
+    await userEvent.click(screen.getByTestId("hub-switch-agent"));
+    expect(api.updateDesk).toHaveBeenLastCalledWith("SUPERVISION", {
+      send_line_id: "s1",
+      agent: { enabled: true, mode: "DRY", acts: false, every_minutes: 60, group_id: null, per_day: 25, per_person_daily: 6 },
+    });
+
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    const form = within(screen.getByTestId("hub-form-agent"));
+    expect(form.getByText(mine.never)).toBeInTheDocument();
+    expect(form.queryByText(d.agent.acts)).not.toBeInTheDocument();
+    expect(form.getByText(d.agent.mode.dryHint)).toBeInTheDocument();
+    await userEvent.selectOptions(form.getByTestId("hub-agent-mode"), "LIVE");
+    expect(form.getByText(mine.liveHint)).toBeInTheDocument();
+
+    await userEvent.click(screen.getByTestId("hub-tab-PAYMENTS"));
+    expect(screen.getByRole("switch", { name: d.agent.forDesk.PAYMENTS.title })).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("hub-tab-SALES"));
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(within(screen.getByTestId("hub-form-agent")).getByText(d.agent.acts)).toBeInTheDocument();
+  });
+
+  it("asks that desk's assistant to look, and says what stops it from running live", async () => {
+    vi.mocked(api.runAgentNow).mockResolvedValue(ok);
+    const on = { ...desk("PAYMENTS").agent!, enabled: true };
+    vi.mocked(api.getDesks).mockResolvedValue(
+      home({ desks: [desk("SALES"), desk("SUPERVISION", { agent: { ...on, mode: "LIVE", blocked: "NO_NUMBER" } }), desk("PAYMENTS", { agent: on })] }),
+    );
+    await open("PAYMENTS");
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(screen.getByTestId("hub-agent-log")).toHaveTextContent(d.agent.logEmpty);
+    await userEvent.click(screen.getByTestId("hub-agent-run"));
+    expect(api.runAgentNow).toHaveBeenCalledWith("PAYMENTS");
+
+    await userEvent.click(screen.getByTestId("hub-tab-SUPERVISION"));
+    expect(screen.getByTestId("hub-summary-agent")).toHaveTextContent(h.job.agent.liveTeam);
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(screen.getByText(d.agent.forDesk.SUPERVISION.noNumber)).toBeInTheDocument();
+  });
+
+  it("shows a trial run line by line: to whom, about what, in answer to what, and why", async () => {
+    const said = (id: string, over: Partial<api.AgentAction> = {}): api.AgentAction => ({
+      id, kind: "SAY", status: "DRY", text: `line ${id}`, reason: null, at: minutesAgo(5), proposal: null, result: null, due: null, leads: [], people: [], about: [], answers: null, ...over,
+    });
+    const agent = {
+      ...desk("SUPERVISION").agent!,
+      enabled: true,
+      last_run: { at: minutesAgo(5), status: "OK" as const, mode: "DRY" as const, summary: "One parent is waiting." },
+      log: [
+        said("1", { people: ["Hana"], reason: "Waiting for 40 minutes.", about: [{ kind: "CHAT", name: "Omar's father" }, { kind: "LESSONS", name: "Ms Noor" }] }),
+        said("2", { answers: "who is left?", about: [{ kind: "GROUP", name: null }] }),
+        ...["3", "4", "5", "6", "7"].map((id) => said(id)),
+      ],
+    };
+    vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES"), desk("SUPERVISION", { agent }), desk("PAYMENTS")] }));
+    await open("SUPERVISION");
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+
+    expect(screen.getByTestId("hub-form-agent")).toHaveTextContent("One parent is waiting.");
+    const log = within(screen.getByTestId("hub-agent-log"));
+    expect(log.getByText(d.agent.logTitleDry)).toBeInTheDocument();
+    const first = log.getByTestId("hub-agent-row-1");
+    expect(first).toHaveTextContent("To: Hana");
+    expect(first).toHaveTextContent("About: Omar's father's message، Ms Noor's lessons");
+    expect(first).toHaveTextContent("line 1");
+    expect(first).toHaveTextContent("Waiting for 40 minutes.");
+    expect(first).toHaveTextContent(d.agent.status.DRY);
+    const second = log.getByTestId("hub-agent-row-2");
+    expect(second).toHaveTextContent(d.agent.toGroup);
+    expect(second).toHaveTextContent('Answering: "who is left?"');
+    expect(second).toHaveTextContent(`the group ${d.agent.about.noName}`);
+
+    expect(log.queryByTestId("hub-agent-row-7")).not.toBeInTheDocument();
+    await userEvent.click(log.getByTestId("hub-agent-log-all"));
+    expect(log.getByTestId("hub-agent-row-7")).toBeInTheDocument();
   });
 
   it("keeps Claude's jobs shut while there is no key, and off can still be switched off", async () => {

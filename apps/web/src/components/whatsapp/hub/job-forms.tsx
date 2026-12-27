@@ -17,15 +17,17 @@ import {
   updateDesk,
   type AgentMode,
   type ComingTrial,
+  type Desk,
   type DesksHome,
   type DeskState,
   type JobInput,
   type JobState,
-  type SalesAgentState,
+  type DeskAgentState,
   type TargetSettings,
   type TrialReminders,
 } from "@/lib/whatsapp-desks-api";
 import { cn } from "@/lib/utils";
+import { AgentLog } from "./agent-log";
 import css from "./hub.module.css";
 import { Field, Ticks, useDateLocale, type HubData } from "./pieces";
 
@@ -233,8 +235,8 @@ export function ClaimsForm({ state, save }: { state: JobState; save: Save }) {
   );
 }
 
-type AgentDraft = Pick<SalesAgentState, "mode" | "acts" | "every_minutes" | "group_id" | "per_day" | "per_person_daily" | "instructions">;
-const agentDraft = (a: SalesAgentState): AgentDraft => ({
+type AgentDraft = Pick<DeskAgentState, "mode" | "acts" | "every_minutes" | "group_id" | "per_day" | "per_person_daily" | "instructions">;
+const agentDraft = (a: DeskAgentState): AgentDraft => ({
   mode: a.mode,
   acts: a.acts,
   every_minutes: a.every_minutes,
@@ -244,14 +246,28 @@ const agentDraft = (a: SalesAgentState): AgentDraft => ({
   instructions: a.instructions,
 });
 
-/** مساعد المبيعات: trial run or live, how often, which group, its limits, and the owner's instructions. */
+/** The words that name the desk, for each desk's assistant. The sales desk's are the ones it always had. */
+export function useAgentWords(desk: Desk) {
+  const d = useTranslations("whatsappDesks");
+  if (desk === "SALES") {
+    return { title: d("agent.title"), never: d("agent.never"), addGroupFirst: d("agent.addGroupFirst"), liveHint: d("agent.mode.liveHint"), noNumber: d("agent.blocked.NO_NUMBER") };
+  }
+  const own = (key: "title" | "never" | "addGroupFirst" | "liveHint" | "noNumber") => d(`agent.forDesk.${desk}.${key}`);
+  return { title: own("title"), never: own("never"), addGroupFirst: own("addGroupFirst"), liveHint: own("liveHint"), noNumber: own("noNumber") };
+}
+
+/**
+ * A desk's assistant: trial run or live, how often, which group, its limits, the owner's
+ * instructions, and what it did or would have done.
+ */
 export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
   const t = useTranslations("whatsappHub");
   const d = useTranslations("whatsappDesks");
   const since = useSince();
   const span = useSpan();
   const errorText = useDeskError();
-  const saved = desk.agent as SalesAgentState;
+  const words = useAgentWords(desk.desk);
+  const saved = desk.agent as DeskAgentState;
   const [draft, setDraft] = useState<AgentDraft>(() => agentDraft(saved));
   const [asking, setAsking] = useState(false);
   const set = <K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) => setDraft((x) => ({ ...x, [key]: value }));
@@ -270,7 +286,7 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
 
   const lookNow = () => {
     setAsking(true);
-    void runAgentNow()
+    void runAgentNow(desk.desk)
       .then(async () => {
         await data.refresh();
         data.say(d("agent.runAsked"));
@@ -289,6 +305,7 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
         <>
           <span className={css.hint}>
             {saved.last_run === null || saved.last_run.at === null ? d("agent.neverRan") : d(`agent.lastRun.${saved.last_run.status}`, { time: since(saved.last_run.at) })}
+            {saved.last_run?.summary && ` — ${saved.last_run.summary}`}
           </span>
           {saved.enabled && (
             <button type="button" className={css.btn} disabled={asking || dirty || saved.run_requested} onClick={lookNow} data-testid="hub-agent-run">
@@ -298,7 +315,7 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
         </>
       }
     >
-      {saved.blocked && draft.mode === "LIVE" && <p className={css.note}>{d(`agent.blocked.${saved.blocked}`)}</p>}
+      {saved.blocked && draft.mode === "LIVE" && <p className={css.note}>{saved.blocked === "NO_NUMBER" ? words.noNumber : d("agent.blocked.NO_GROUP")}</p>}
       <Field label={d("agent.mode.label")}>
         {(id) => (
           <select id={id} className={css.inp} value={draft.mode} onChange={(e) => set("mode", e.target.value as AgentMode)} data-testid="hub-agent-mode">
@@ -351,42 +368,29 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
         )}
       </Field>
       <div className={css.wide}>
-        <div className={css.ticks}>
-          <label>
-            <input type="checkbox" className={css.box} checked={draft.acts} onChange={(e) => set("acts", e.target.checked)} />
-            {d("agent.acts")}
-          </label>
-        </div>
-        <p className={css.hint}>{d(draft.mode === "DRY" ? "agent.mode.dryHint" : "agent.mode.liveHint")}</p>
+        {desk.desk === "SALES" && (
+          <div className={css.ticks}>
+            <label>
+              <input type="checkbox" className={css.box} checked={draft.acts} onChange={(e) => set("acts", e.target.checked)} />
+              {d("agent.acts")}
+            </label>
+          </div>
+        )}
+        <p className={css.hint}>{draft.mode === "DRY" ? d("agent.mode.dryHint") : words.liveHint}</p>
       </div>
-      {groups.length === 0 && <p className={css.note}>{d("agent.addGroupFirst")}</p>}
+      {groups.length === 0 && <p className={css.note}>{words.addGroupFirst}</p>}
       <Field label={t("form.agentInstructions")} wide>
         {(id) => <textarea id={id} className={css.inp} value={draft.instructions} maxLength={6000} onChange={(e) => set("instructions", e.target.value)} data-testid="hub-agent-instructions" />}
       </Field>
       <div className={cn(css.wide, css.hint)}>
-        {d("agent.never")}{" "}
+        {words.never}{" "}
         {draft.instructions.trim() !== saved.default_instructions.trim() && (
           <button type="button" className={cn(css.btn, css.plain)} onClick={() => set("instructions", saved.default_instructions)}>
             {d("agent.restoreDefault")}
           </button>
         )}
       </div>
-      {saved.log.length > 0 && (
-        <div className={css.wide} data-testid="hub-agent-log">
-          <span className={css.lab}>{d("agent.logTitle")}</span>
-          <ul className={css.dests}>
-            {saved.log.slice(0, 6).map((a) => (
-              <li key={a.id} className={css.quote}>
-                <b>{a.kind === "PROPOSE" && a.proposal ? d(`agent.proposal.${a.proposal}`) : d(`agent.kind.${a.kind}`)}</b>
-                {a.leads.length > 0 && ` · ${a.leads.map((l) => l.name ?? d("agent.unnamed")).join("، ")}`}
-                {a.status !== "DONE" && ` · ${d(`agent.status.${a.status}`)}`}
-                {a.text && <p>{a.text}</p>}
-                {a.reason && <p className={css.hint}>{d("agent.why", { reason: a.reason })}</p>}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {(saved.enabled || saved.log.length > 0) && <AgentLog agent={saved} />}
     </JobForm>
   );
 }

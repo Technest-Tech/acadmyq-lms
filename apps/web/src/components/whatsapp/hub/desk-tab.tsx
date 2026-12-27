@@ -10,7 +10,7 @@ import { launchLessonReminders, stopLessonReminders } from "@/lib/lesson-reminde
 import { updateDesk, updateDeskJob, type DeskJob, type DeskState, type JobInput, type JobState, type SentRow } from "@/lib/whatsapp-desks-api";
 import { cn } from "@/lib/utils";
 import css from "./hub.module.css";
-import { AgentForm, AlertsForm, ClaimsForm, FollowupsForm, LateForm, LessonsForm, TrialForm, WatchForm } from "./job-forms";
+import { AgentForm, AlertsForm, ClaimsForm, FollowupsForm, LateForm, LessonsForm, TrialForm, useAgentWords, WatchForm } from "./job-forms";
 import { ownLinked, Sw, Tag, useClock, useDateLocale, useWhen, type HubData } from "./pieces";
 
 type Group = "ai" | "team" | "out";
@@ -43,6 +43,7 @@ export function DeskTab({ desk, data }: { desk: DeskState; data: HubData }) {
   const when = useWhen();
   const clock = useClock();
   const errorText = useDeskError();
+  const agentWords = useAgentWords(desk.desk);
   const reminderError = useReminderError();
   const { home, hub, reminders } = data;
   const [open, setOpen] = useState<string | null>(null);
@@ -79,10 +80,10 @@ export function DeskTab({ desk, data }: { desk: DeskState; data: HubData }) {
     rows.push({
       id: "agent",
       group: "ai",
-      name: d("agent.title"),
+      name: agentWords.title,
       on: a.enabled,
       blocked: noClaude,
-      summary: t(a.mode === "DRY" ? "job.agent.dry" : "job.agent.live"),
+      summary: t(a.mode === "DRY" ? "job.agent.dry" : desk.desk === "SALES" ? "job.agent.live" : "job.agent.liveTeam"),
       toggle: (on) =>
         updateDesk(desk.desk, {
           send_line_id: desk.send_line_id,

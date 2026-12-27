@@ -90,7 +90,7 @@ export const HELP_TOPICS: readonly HelpTopicDef[] = [
     routes: ["/assistant"],
     anyOf: ["assistant.use"],
     capability: "ai.assistant",
-    tasks: [{ id: "ask" }, { id: "allowance" }],
+    tasks: [{ id: "ask" }, { id: "whatsapp", allOf: ["settings.manage"], capability: "whatsapp.desks" }, { id: "allowance" }],
   },
 
   // ── People ───────────────────────────────────────────────────────────────
@@ -381,7 +381,7 @@ export const HELP_TOPICS: readonly HelpTopicDef[] = [
     routes: ["/whatsapp"],
     allOf: ["settings.manage"],
     capability: "whatsapp.desks",
-    tasks: [{ id: "today" }, { id: "number" }, { id: "groups" }, { id: "jobs" }, { id: "report" }],
+    tasks: [{ id: "today" }, { id: "number" }, { id: "groups" }, { id: "jobs" }, { id: "assistant" }, { id: "report" }],
   },
   {
     id: "whatsapp",

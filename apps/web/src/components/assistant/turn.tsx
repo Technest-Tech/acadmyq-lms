@@ -39,6 +39,10 @@ const PAGES: Record<string, { href: string; label: string; can: readonly string[
   trials: { href: "/trials", label: "trials", can: ["trial.read"] },
   packages_summary: { href: "/packages", label: "packages", can: ["package.read"] },
   salaries: { href: "/payroll", label: "payroll", can: ["payout.read"] },
+  whatsapp_replies: { href: "/whatsapp", label: "whatsapp", can: ["settings.manage"] },
+  whatsapp_conversations: { href: "/whatsapp", label: "whatsapp", can: ["settings.manage"] },
+  whatsapp_messages: { href: "/whatsapp", label: "whatsapp", can: ["settings.manage"] },
+  whatsapp_notes: { href: "/whatsapp", label: "whatsapp", can: ["settings.manage"] },
 };
 
 /** How long a look-up may take before the page says it is still at it. */

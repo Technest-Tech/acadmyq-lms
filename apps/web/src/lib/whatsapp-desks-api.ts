@@ -156,10 +156,14 @@ export type AgentMode = "DRY" | "LIVE";
 export type AgentBlocked = "NO_NUMBER" | "NO_GROUP";
 export type AgentProposal = "LOST" | "REASSIGN" | "TRIAL";
 
+/** What a message was about: somebody waiting, a teacher's lessons, a transfer to check… */
+export type AgentSubject = "CHAT" | "GROUP" | "LESSONS" | "REQUEST" | "ABSENCE" | "CLAIM" | "PAYER";
+
 /**
- * One thing the sales assistant did, wanted to do, or asked the team about: a message on the
- * group (`SAY`), a note on a lead, a follow-up date (`PLAN`), a call result, or a question that
- * waits for a person's yes (`PROPOSE`). `DRY` = a trial run: logged, nothing sent or changed.
+ * One thing a desk's assistant did, wanted to do, or asked the team about: a message on the group
+ * (`SAY`), and on the sales desk also a note on a lead, a follow-up date (`PLAN`), a call result,
+ * or a question that waits for a person's yes (`PROPOSE`). `DRY` = a trial run: logged, nothing
+ * sent or changed.
  */
 export interface AgentAction {
   id: string;
@@ -174,17 +178,22 @@ export interface AgentAction {
   /** `2026-11-05T17:00`, the academy's clock. */
   due: string | null;
   leads: { id: string; name: string | null }[];
+  /** Who on the team it was for; none = everybody on the group. */
   people: string[];
+  /** The supervision and payments desks: who or what it was about. */
+  about?: { kind: AgentSubject | null; name: string | null }[];
+  /** The team's message it answered. */
+  answers?: string | null;
 }
 
 /** What the owner chooses for the assistant. */
 export interface AgentOptions {
   enabled: boolean;
   mode: AgentMode;
-  /** False = it only talks on the group; it changes nothing on a lead. */
+  /** The sales desk's alone. False = it only talks on the group; it changes nothing on a lead. */
   acts: boolean;
   every_minutes: number;
-  /** One of the sales desk's own groups. */
+  /** One of the desk's own groups. */
   group_id: string | null;
   per_day: number;
   per_person_daily: number;
@@ -193,10 +202,10 @@ export interface AgentOptions {
 }
 
 /**
- * مساعد المبيعات — Claude following the sales desk up from the owner's written instructions: it
- * talks to the team on their group and keeps the leads' follow-ups in order.
+ * A desk's assistant — Claude following the desk up from the owner's written instructions: it talks
+ * to the team on their group, and on the sales desk keeps the leads' follow-ups in order.
  */
-export interface SalesAgentState extends Required<Omit<AgentOptions, "instructions">> {
+export interface DeskAgentState extends Required<Omit<AgentOptions, "instructions">> {
   instructions: string;
   default_instructions: string;
   every_choices: number[];
@@ -290,8 +299,8 @@ export interface DeskState {
   trial: TrialReminders | null;
   /** The payments desk only. */
   payments: PaymentsOptions | null;
-  /** The sales desk only. */
-  agent: SalesAgentState | null;
+  /** The desk's assistant (مساعد المبيعات, مساعد الإشراف, مساعد المدفوعات). */
+  agent: DeskAgentState | null;
   /** The review of the desk's conversations (عين المدير). */
   watch: DeskWatchState;
   followups: { enabled: boolean; times: string[] } | null;
@@ -451,9 +460,9 @@ export function dismissClaim(id: string, done: boolean): Promise<{ ok: boolean }
   return apiFetch<{ ok: boolean }>(`${BASE}/claims/${id}/dismiss`, json("POST", { done }));
 }
 
-/** Ask the sales assistant to look now: it does on the next minute, whatever the hour. */
-export function runAgentNow(): Promise<{ ok: boolean }> {
-  return apiFetch<{ ok: boolean }>(`${BASE}/agent/run`, json("POST", {}));
+/** Ask a desk's assistant to look now: it does on the next minute, whatever the hour. */
+export function runAgentNow(desk: Desk): Promise<{ ok: boolean }> {
+  return apiFetch<{ ok: boolean }>(`${BASE}/${desk}/agent/run`, json("POST", {}));
 }
 
 /** The owner's own yes or no to something the assistant asked the team. */

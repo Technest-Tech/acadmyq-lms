@@ -13895,7 +13895,9 @@
       "unmarked": "Which lessons are still unmarked?",
       "cancelled": "Which lessons were cancelled this week?",
       "trials": "Which trial lessons are coming up?",
-      "activeStudents": "How many active students do we have?"
+      "activeStudents": "How many active students do we have?",
+      "lateReplies": "Who did we answer late on WhatsApp today?",
+      "waReview": "Which notes on the WhatsApp conversations are still open?"
     },
     "placeholder": "Type your question…",
     "send": "Send",
@@ -17905,8 +17907,8 @@
       "NOT_CONNECTED": "The number this desk sends from is not linked right now. Link it first.",
       "GROUP_INACTIVE": "This destination is switched off. Switch it on, then test.",
       "BILL_NOT_OPEN": "This bill is no longer open. Refresh the page.",
-      "AGENT_OFF": "The sales assistant is not switched on.",
-      "AGENT_NO_NUMBER": "The sales desk needs a sending number of its own, linked, for the assistant to work.",
+      "AGENT_OFF": "The assistant is not switched on for this desk.",
+      "AGENT_NO_NUMBER": "The desk needs a sending number of its own, linked, for the assistant to work.",
       "AGENT_NO_GROUP": "Choose the team group the assistant talks to first.",
       "AGENT_TRIAL_FROM_PAGE": "A trial is booked from the lead's page, or by answering the assistant on the group.",
       "GROUP_NOT_FOUND": "This group is no longer one of the sales desk's destinations. Refresh the page.",
@@ -18326,7 +18328,38 @@
       "unnamed": "Unnamed lead",
       "logTitle": "What the assistant did",
       "logEmpty": "Nothing yet. Press \"Look now\" or wait for the next look.",
-      "showAll": "Show all ({n})"
+      "showAll": "Show all ({n})",
+      "forDesk": {
+        "SUPERVISION": {
+          "title": "Supervision assistant",
+          "never": "It only talks to the team on their group: it never messages a parent or a teacher, and never changes a lesson or a student.",
+          "addGroupFirst": "Add the supervision team's group to this desk's destinations first, then choose it here.",
+          "liveHint": "Live, it posts on the group from the supervision number and hears the team's replies.",
+          "noNumber": "It will not run live until the supervision desk has a sending number of its own, linked. Add it on the \"Numbers\" tab, then choose it on this tab under \"Leaves from\"."
+        },
+        "PAYMENTS": {
+          "title": "Payments assistant",
+          "never": "It only talks to the team on their group: it never messages a customer, records a payment or changes a bill.",
+          "addGroupFirst": "Add the payments team's group to this desk's destinations first, then choose it here.",
+          "liveHint": "Live, it posts on the group from the payments number and hears the team's replies.",
+          "noNumber": "It will not run live until the payments desk has a sending number of its own, linked. Add it on the \"Numbers\" tab, then choose it on this tab under \"Leaves from\"."
+        }
+      },
+      "to": "To: {names}",
+      "toGroup": "To the whole group",
+      "answers": "Answering: \"{text}\"",
+      "about": {
+        "label": "About: {things}",
+        "CHAT": "{name}'s message",
+        "GROUP": "the group {name}",
+        "LESSONS": "{name}'s lessons",
+        "REQUEST": "a request, {name}",
+        "ABSENCE": "{name}'s absences",
+        "CLAIM": "{name}'s transfer",
+        "PAYER": "what {name} owes",
+        "noName": "no name"
+      },
+      "logTitleDry": "What the assistant would have said"
     },
     "watch": {
       "title": "Conversation review",
@@ -18565,7 +18598,8 @@
       "noClaude": "Needs a Claude key, which is not added yet",
       "agent": {
         "dry": "Trial run: writes what it would have done to the log, and sends nothing",
-        "live": "Live: talks to the team on the group and keeps the follow-ups in order"
+        "live": "Live: talks to the team on the group and keeps the follow-ups in order",
+        "liveTeam": "Live: talks to the team by name on the desk's group"
       },
       "claims": {
         "name": "Reading transfers",
@@ -18662,7 +18696,7 @@
         "WAITING": "Waiting for an answer",
         "WA_PAYMENTS": "Transfer from WhatsApp",
         "WATCH": "Important note",
-        "ASSISTANT": "Sales assistant",
+        "ASSISTANT": "The desk's assistant",
         "BILL_MONTHLY": "The month's bill",
         "SUBSTITUTE": "Substitute teacher message",
         "ABSENCE": "Absence",

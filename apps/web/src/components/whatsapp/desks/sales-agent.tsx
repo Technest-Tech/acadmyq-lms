@@ -15,7 +15,7 @@ import {
   type AgentMode,
   type AgentOptions,
   type DeskState,
-  type SalesAgentState,
+  type DeskAgentState,
 } from "@/lib/whatsapp-desks-api";
 import { cn } from "@/lib/utils";
 import { inputClass, useDeskError, useSince } from "./shared";
@@ -24,7 +24,7 @@ const RECENT = 8;
 
 type Draft = Omit<AgentOptions, "enabled" | "instructions"> & { instructions: string };
 
-const draftOf = (a: SalesAgentState): Draft => ({
+const draftOf = (a: DeskAgentState): Draft => ({
   mode: a.mode,
   acts: a.acts,
   every_minutes: a.every_minutes,
@@ -35,7 +35,7 @@ const draftOf = (a: SalesAgentState): Draft => ({
 });
 
 /** What the caller keys the block by: a save starts the form afresh, a new log line does not. */
-export const agentKey = (a: SalesAgentState): string => JSON.stringify([a.enabled, draftOf(a)]);
+export const agentKey = (a: DeskAgentState): string => JSON.stringify([a.enabled, draftOf(a)]);
 
 const STATUS_TONE: Partial<Record<AgentAction["status"], string>> = {
   DRY: "bg-sky-500/10 text-sky-700 dark:text-sky-400",
@@ -58,7 +58,7 @@ export function SalesAgentBlock({ desk, onChanged }: { desk: DeskState; onChange
   const errorText = useDeskError();
   const since = useSince();
 
-  const saved = desk.agent as SalesAgentState;
+  const saved = desk.agent as DeskAgentState;
   const [draft, setDraft] = useState<Draft>(() => draftOf(saved));
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -107,7 +107,7 @@ export function SalesAgentBlock({ desk, onChanged }: { desk: DeskState; onChange
 
   const lookNow = () =>
     run("run", async () => {
-      await runAgentNow();
+      await runAgentNow(desk.desk);
       await onChanged();
       toast.success(t("agent.runAsked"));
     });

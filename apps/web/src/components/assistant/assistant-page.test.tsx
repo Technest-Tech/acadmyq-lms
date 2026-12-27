@@ -38,10 +38,13 @@ const reply = (over: Partial<api.AskResult> = {}): api.AskResult => ({
   ...over,
 });
 
-const wrap = (permissions: string[] = ["assistant.use", "invoice.read", "session.read", "student.read"]) => (
+const wrap = (
+  permissions: string[] = ["assistant.use", "invoice.read", "session.read", "student.read"],
+  { role = "ACADEMY_OWNER", capabilities = ["ai.assistant"] }: { role?: Parameters<typeof makeSession>[0]; capabilities?: string[] } = {},
+) => (
   <NextIntlClientProvider locale="en" messages={enMessages}>
     <AuthContext.Provider
-      value={authValue(makeSession("ACADEMY_OWNER", { permissions, capabilities: ["ai.assistant"] }))}
+      value={authValue(makeSession(role, { permissions, capabilities }))}
     >
       <AssistantPage />
     </AuthContext.Provider>
@@ -100,6 +103,32 @@ describe("AssistantPage", () => {
     expect(screen.getByTestId("assistant-suggestion-unmarked")).toBeInTheDocument();
     expect(screen.queryByTestId("assistant-suggestion-unpaid")).not.toBeInTheDocument();
     expect(screen.queryByTestId("assistant-suggestion-activeStudents")).not.toBeInTheDocument();
+  });
+
+  it("offers questions about the WhatsApp chats to the owner of an academy with the desks alone", async () => {
+    const permissions = ["assistant.use", "settings.manage"];
+    const desks = ["ai.assistant", "whatsapp.desks"];
+    const owner = render(wrap(permissions, { capabilities: desks }));
+    expect(await screen.findByTestId("assistant-suggestion-lateReplies")).toHaveTextContent(T.suggestions.lateReplies);
+    expect(screen.getByTestId("assistant-suggestion-waReview")).toBeInTheDocument();
+    owner.unmount();
+
+    for (const who of [{ capabilities: ["ai.assistant"] }, { role: "SUPERVISOR" as const, capabilities: desks }]) {
+      const page = render(wrap(permissions, who));
+      await screen.findByTestId("assistant-usage");
+      expect(screen.queryByTestId("assistant-suggestion-lateReplies")).not.toBeInTheDocument();
+      expect(screen.queryByTestId("assistant-suggestion-waReview")).not.toBeInTheDocument();
+      page.unmount();
+    }
+  });
+
+  it("leads from an answer about the chats to the WhatsApp page", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.askAssistant).mockResolvedValue(reply({ answer: "Hana answered two late.", sources: ["whatsapp_replies", "whatsapp_messages"] }));
+    render(wrap(["assistant.use", "settings.manage"], { capabilities: ["ai.assistant", "whatsapp.desks"] }));
+    await user.click(await screen.findByTestId("assistant-suggestion-lateReplies"));
+    const links = within(await screen.findByTestId("assistant-sources")).getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/whatsapp"]);
   });
 
   it("asks a starter when it is pressed", async () => {

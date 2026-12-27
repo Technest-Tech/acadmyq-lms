@@ -1,0 +1,86 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import type { AgentAction, DeskAgentState } from "@/lib/whatsapp-desks-api";
+import { cn } from "@/lib/utils";
+import css from "./hub.module.css";
+import { Tag, useWhen } from "./pieces";
+
+const RECENT = 6;
+
+const TONE: Partial<Record<AgentAction["status"], "ok" | "bad" | "gold">> = { APPROVED: "ok", PENDING: "gold", FAILED: "bad", REFUSED: "bad" };
+
+/**
+ * What a desk's assistant did, newest first, or would have done in a trial run: when, to whom, about
+ * what, its words and its reason. It is what the owner reads before letting it send.
+ */
+export function AgentLog({ agent }: { agent: DeskAgentState }) {
+  const d = useTranslations("whatsappDesks");
+  const when = useWhen();
+  const [all, setAll] = useState(false);
+  const dry = agent.mode === "DRY";
+
+  const about = (a: AgentAction): string => {
+    const leads = a.leads.map((l) => l.name ?? d("agent.unnamed"));
+    const things = (a.about ?? []).map((x) => {
+      const name = x.name || d("agent.about.noName");
+      return x.kind ? d(`agent.about.${x.kind}`, { name }) : name;
+    });
+    return [...leads, ...things].join("، ");
+  };
+
+  return (
+    <div className={css.wide} data-testid="hub-agent-log">
+      <span className={css.lab}>{d(dry ? "agent.logTitleDry" : "agent.logTitle")}</span>
+      {agent.log.length === 0 ? (
+        <p className={css.hint}>{d("agent.logEmpty")}</p>
+      ) : (
+        <ul className={css.dests}>
+          {(all ? agent.log : agent.log.slice(0, RECENT)).map((a) => {
+            const subject = about(a);
+            return (
+              <li key={a.id} className={css.quote} data-testid={`hub-agent-row-${a.id}`}>
+                <div className={css.logTop}>
+                  <b>
+                    {a.kind === "SAY"
+                      ? a.people.length > 0
+                        ? d("agent.to", { names: a.people.join("، ") })
+                        : d("agent.toGroup")
+                      : a.kind === "PROPOSE" && a.proposal
+                        ? d(`agent.proposal.${a.proposal}`)
+                        : d(`agent.kind.${a.kind}`)}
+                  </b>
+                  <span>
+                    {a.at && <small className={cn(css.hint, css.n)}>{when(a.at)}</small>}
+                    {a.status !== "DONE" && <Tag tone={TONE[a.status]}>{d(`agent.status.${a.status}`)}</Tag>}
+                  </span>
+                </div>
+                {subject !== "" && <p className={css.hint}>{d("agent.about.label", { things: subject })}</p>}
+                {a.answers && <p className={css.hint}>{d("agent.answers", { text: a.answers })}</p>}
+                {(a.result || a.due) && (
+                  <p className={css.hint}>
+                    {a.result && d(`agent.result.${a.result}`)}
+                    {a.result && a.due && " · "}
+                    {a.due && (
+                      <>
+                        {d("agent.due")} <bdi dir="ltr">{a.due.replace("T", " ")}</bdi>
+                      </>
+                    )}
+                  </p>
+                )}
+                {a.text && <p>{a.text}</p>}
+                {a.reason && <p className={css.hint}>{d("agent.why", { reason: a.reason })}</p>}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {!all && agent.log.length > RECENT && (
+        <button type="button" className={cn(css.btn, css.plain)} onClick={() => setAll(true)} data-testid="hub-agent-log-all">
+          {d("agent.showAll", { n: agent.log.length })}
+        </button>
+      )}
+    </div>
+  );
+}
