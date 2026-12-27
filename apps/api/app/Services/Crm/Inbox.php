@@ -55,6 +55,9 @@ final class Inbox
         // waiting when they open.
         'from' => '10:00',
         'to' => '22:00',
+        // The desks never close: alerts, the assistants and the review work at any hour, and
+        // `from`–`to` is then only the daytime that routine reminders keep to.
+        'all_day' => false,
         'alerts' => true,
         // Open a lead for a number nobody knows as soon as it writes.
         'auto_lead' => true,
@@ -65,7 +68,7 @@ final class Inbox
         'keep_days' => 30,
     ];
 
-    /** @return array{reply_minutes: int, escalate_minutes: int, from: string, to: string, alerts: bool, auto_lead: bool, ai: bool, report: bool, report_time: string, keep_days: int} */
+    /** @return array{reply_minutes: int, escalate_minutes: int, from: string, to: string, all_day: bool, alerts: bool, auto_lead: bool, ai: bool, report: bool, report_time: string, keep_days: int} */
     public static function settings(string $academyId): array
     {
         $raw = (array) json_decode((string) (DB::table('crm_settings')->where('academy_id', $academyId)->value('inbox') ?? '{}'), true);
@@ -78,6 +81,7 @@ final class Inbox
             'escalate_minutes' => max($reply + 1, $int('escalate_minutes', 2, 1440)),
             'from' => $time('from'),
             'to' => $time('to'),
+            'all_day' => (bool) ($raw['all_day'] ?? self::DEFAULTS['all_day']),
             'alerts' => (bool) ($raw['alerts'] ?? self::DEFAULTS['alerts']),
             'auto_lead' => (bool) ($raw['auto_lead'] ?? self::DEFAULTS['auto_lead']),
             'ai' => (bool) ($raw['ai'] ?? self::DEFAULTS['ai']),
@@ -85,6 +89,17 @@ final class Inbox
             'report_time' => $time('report_time'),
             'keep_days' => $int('keep_days', 3, 180),
         ];
+    }
+
+    /**
+     * The hours the desks keep, as their assistants and the review are given them.
+     *
+     * @param  array{from: string, to: string, all_day: bool}  $settings
+     * @return array{from: string, to: string, all_day: bool}
+     */
+    public static function hours(array $settings): array
+    {
+        return ['from' => $settings['from'], 'to' => $settings['to'], 'all_day' => $settings['all_day']];
     }
 
     /**

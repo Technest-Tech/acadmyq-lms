@@ -525,6 +525,27 @@ it('looks at one desk a minute, asks nothing when nothing changed, and nothing o
     expect(teamSweep('2026-11-03 21:31:00'))->toMatchArray(['agent' => 'MANUAL', 'agent_desk' => 'PAYMENTS']);
 });
 
+it('works at any hour when the desks never close, and remembers after midnight what it said before it', function () {
+    teamLesson('2026-11-02 14:00:00+00');
+    $this->putJson('/api/whatsapp-desks/reading', [
+        'reply_minutes' => 15, 'escalate_minutes' => 60, 'from' => '10:00', 'to' => '22:00', 'all_day' => true, 'alerts' => false, 'report' => false, 'report_time' => '22:00',
+    ])->assertOk();
+    teamAgent('SUPERVISION', ['per_day' => 1]);
+    teamWill(teamSay('حصص مش متسجلة', ['T1'], ['U2']));
+    expect(teamSweep('2026-11-03 21:30:00'))->toMatchArray(['agent' => 'PASS']); // 23:30 in Cairo
+    expect($this->claude->calls[0]['brief'])->toContain('IT IS NIGHT NOW');
+
+    $this->postJson('/api/whatsapp-desks/SUPERVISION/agent/run')->assertOk();
+    teamWill(teamSay('حصص مش متسجلة', ['T1'], ['U2']), teamSay('حاجة جديدة', [], []));
+    teamWill(['finish', ['summary' => '-']]);
+    teamSweep('2026-11-03 22:20:00'); // 00:20
+    $last = end($this->claude->calls);
+    expect($last['brief'])->toContain('yesterday 23:30');
+    // The same thing is held back by its own gap; the new day's count starts again.
+    expect(array_column($last['results'], 'isError'))->toBe([true, false]);
+    expect($last['results'][0]['content'])->toContain('180 minutes');
+});
+
 it('stops at the month\'s cap and rests when Claude cannot be reached, and keeps the team\'s words for later', function () {
     teamAgent();
     teamGroup('+201222222222', 'خلصت', 'G-1');

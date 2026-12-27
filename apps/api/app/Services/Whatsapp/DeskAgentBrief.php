@@ -78,7 +78,7 @@ final class DeskAgentBrief
     private CarbonImmutable $now;
 
     /**
-     * @param  array{desk: string, mode: string, instructions: string, hours: array{from: string, to: string}}  $state
+     * @param  array{desk: string, mode: string, instructions: string, hours: array{from: string, to: string, all_day: bool}}  $state
      */
     public function build(string $academyId, array $state, CarbonImmutable $now): self
     {
@@ -90,7 +90,7 @@ final class DeskAgentBrief
         $dry = $state['mode'] === 'DRY';
 
         $team = $this->team();
-        $said = $this->said($dry);
+        $said = $this->said($dry, DeskAgent::since($local, $state['hours']));
         $sections = $this->desk === Desks::SUPERVISION
             ? [...$this->waiting(), ...$this->lessons(), ...$this->requests(), ...$this->absences()]
             : [...$this->waiting(), ...$this->claims(), ...$this->money()];
@@ -98,7 +98,7 @@ final class DeskAgentBrief
         $seen = ChatLookups::coverage($academyId, $this->desk);
 
         $this->text = implode("\n", array_filter([
-            'NOW: '.$local->format('Y-m-d l H:i')." ({$this->zone}). Working hours {$state['hours']['from']}–{$state['hours']['to']}.",
+            'NOW: '.$local->format('Y-m-d l H:i')." ({$this->zone}). ".DeskAgent::hoursNow($local, $state['hours']),
             'DESK: '.$this->desk.' ('.Desks::label($this->desk).').',
             $dry ? 'MODE: DRY RUN. Nothing you say is sent; it is only shown to the owner. Act exactly as you would for real.' : 'MODE: LIVE.',
             $seen['note'] !== null ? 'NOT SEEN: '.$seen['note'] : null,
@@ -146,12 +146,11 @@ final class DeskAgentBrief
     }
 
     /** What it said today, and (for each thing) how often lately. @return list<string> */
-    private function said(bool $dry): array
+    private function said(bool $dry, CarbonImmutable $since): array
     {
         $rows = DeskAgent::rows('crm_agent_actions', $this->academyId, $this->desk)->where('kind', 'SAY')
             ->whereIn('status', $dry ? ['DONE', 'DRY'] : ['DONE'])
             ->where('created_at', '>=', Inbox::ts($this->now->subDays(self::REMEMBERS_DAYS)))->orderByDesc('created_at')->limit(300)->get();
-        $dayStart = $this->now->setTimezone($this->zone)->startOfDay();
         $out = [];
         foreach ($rows as $a) {
             $about = json_decode((string) $a->payload, true)['about'] ?? [];
@@ -160,12 +159,12 @@ final class DeskAgentBrief
                 $this->mentions[$key] = ['n' => ($this->mentions[$key]['n'] ?? 0) + 1, 'at' => $this->mentions[$key]['at'] ?? (string) $a->created_at];
             }
             $at = CarbonImmutable::parse((string) $a->created_at)->setTimezone($this->zone);
-            if ($at->lessThan($dayStart) || count($out) >= self::LISTED) {
+            if ($at->lessThan($since) || count($out) >= self::LISTED) {
                 continue;
             }
             $who = collect(json_decode((string) $a->user_ids, true) ?: [])->map(fn (string $id): string => $this->names[$id] ?? '')->filter()->implode('، ');
             $names = collect($about)->pluck('name')->filter()->implode('، ');
-            $out[] = '- '.$at->format('H:i').($who !== '' ? " to {$who}" : '').($names !== '' ? " about {$names}" : '').': "'.mb_substr((string) $a->text, 0, 200).'"';
+            $out[] = '- '.DeskAgent::at($at, $this->now->setTimezone($this->zone)).($who !== '' ? " to {$who}" : '').($names !== '' ? " about {$names}" : '').': "'.mb_substr((string) $a->text, 0, 200).'"';
         }
 
         return $out;

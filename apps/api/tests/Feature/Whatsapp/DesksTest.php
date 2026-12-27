@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\LeadReminders;
 use App\Services\ModuleBilling;
@@ -12,6 +13,7 @@ use Database\Seeders\DemoAcademySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request as HttpRequest;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
@@ -119,7 +121,7 @@ function deskSender(string $name = 'رقم التذكيرات'): string
     return $id;
 }
 
-function deskRows(string $table, array $where = []): \Illuminate\Support\Collection
+function deskRows(string $table, array $where = []): Collection
 {
     test()->enterAcademyAsSuperAdmin(test()->academy);
     $rows = DB::table($table)->where('academy_id', test()->academy)->where($where)->get();
@@ -442,15 +444,22 @@ it('sets how long somebody may wait and the working hours, and leaves the sales 
     Sanctum::actingAs($this->owner);
 
     $body = ['reply_minutes' => 20, 'escalate_minutes' => 90, 'from' => '09:00', 'to' => '21:00', 'alerts' => true, 'report' => false, 'report_time' => '21:30'];
-    $this->putJson('/api/whatsapp-desks/reading', $body)->assertOk()->assertJsonPath('reading', $body);
+    $saved = $this->putJson('/api/whatsapp-desks/reading', $body)->assertOk()->json('reading');
+    expect($saved)->toEqual($body + ['all_day' => false]);
     $this->getJson('/api/whatsapp-desks')->assertOk()->assertJsonPath('reading.reply_minutes', 20)->assertJsonPath('reading.report', false);
 
     $this->enterAcademyAsSuperAdmin($this->academy);
-    $all = \App\Services\Crm\Inbox::settings($this->academy);
+    $all = Inbox::settings($this->academy);
     $this->clearTenantContext();
     expect($all)->toMatchArray(['reply_minutes' => 20, 'to' => '21:00', 'ai' => false, 'keep_days' => 45, 'auto_lead' => true]);
 
     $this->putJson('/api/whatsapp-desks/reading', ['escalate_minutes' => 10] + $body)->assertStatus(422);
+
+    // The desks never close: the hours stay as the daytime, and a save that does not speak of it keeps it.
+    $this->putJson('/api/whatsapp-desks/reading', ['all_day' => true] + $body)->assertOk()->assertJsonPath('reading.all_day', true)->assertJsonPath('reading.from', '09:00');
+    $this->putJson('/api/whatsapp-desks/reading', $body)->assertOk()->assertJsonPath('reading.all_day', true);
+    $this->putJson('/api/whatsapp-desks/reading', ['all_day' => 'yes please'] + $body)->assertStatus(422);
+    $this->putJson('/api/whatsapp-desks/reading', ['all_day' => false] + $body)->assertOk()->assertJsonPath('reading.all_day', false);
 });
 
 // ── the sales desk: late follow-ups ──────────────────────────────────────────

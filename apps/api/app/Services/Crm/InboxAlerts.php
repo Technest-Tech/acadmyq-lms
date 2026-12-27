@@ -548,6 +548,12 @@ final class InboxAlerts
     /** Is the desk open at this moment of the academy's clock? */
     public static function open(CarbonImmutable $local, array $settings): bool
     {
+        return ($settings['all_day'] ?? false) || self::daytime($local, $settings);
+    }
+
+    /** Is it inside the hours the desk set, whether or not it also works outside them? */
+    public static function daytime(CarbonImmutable $local, array $settings): bool
+    {
         $t = $local->format('H:i');
         [$from, $to] = [$settings['from'], $settings['to']];
 

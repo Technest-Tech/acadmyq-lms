@@ -252,14 +252,16 @@ final class DeskAgentTools
      */
     private function mayPost(array $about, array $people, bool $isReply): void
     {
-        $dayStart = Inbox::ts($this->now->setTimezone(Inbox::timezone($this->academyId))->startOfDay());
-        $today = DeskAgent::rows('crm_agent_actions', $this->academyId, $this->state['desk'])->where('kind', 'SAY')
-            ->where('status', $this->state['mode'] === 'LIVE' ? 'DONE' : 'DRY')->where('created_at', '>=', $dayStart)
+        $local = $this->now->setTimezone(Inbox::timezone($this->academyId));
+        $lately = DeskAgent::rows('crm_agent_actions', $this->academyId, $this->state['desk'])->where('kind', 'SAY')
+            ->where('status', $this->state['mode'] === 'LIVE' ? 'DONE' : 'DRY')->where('created_at', '>=', Inbox::ts(DeskAgent::since($local, $this->state['hours'])))
             ->get(['user_ids', 'payload', 'created_at'])
             ->each(function (object $a): void {
                 $a->payload = json_decode((string) $a->payload, true) ?: [];
                 $a->user_ids = json_decode((string) $a->user_ids, true) ?: [];
             });
+        // The day's totals are the calendar day's; what was said about one thing is remembered past midnight.
+        $today = $lately->filter(fn (object $a): bool => CarbonImmutable::parse((string) $a->created_at)->greaterThanOrEqualTo($local->startOfDay()));
         $own = $today->filter(fn (object $a): bool => ($a->payload['reply_to'] ?? null) === null)->count();
         if ($isReply ? $today->count() >= $this->state['per_day'] * 2 : $own >= $this->state['per_day']) {
             throw new Refused("The day's limit of messages on the group is reached ({$this->state['per_day']}). Say nothing more today.");
@@ -275,7 +277,7 @@ final class DeskAgentTools
         }
         foreach ($about as $handle => $thing) {
             [$gap, $aDay] = self::LIMITS[$thing['kind']] ?? self::LIMITS['OTHER'];
-            $before = $today->filter(fn (object $a): bool => in_array($thing['key'], array_column($a->payload['about'] ?? [], 'key'), true));
+            $before = $lately->filter(fn (object $a): bool => in_array($thing['key'], array_column($a->payload['about'] ?? [], 'key'), true));
             if ($before->count() >= $aDay) {
                 throw new Refused("{$handle} ({$thing['name']}) has been brought up ".$before->count().' times today already. Do not mention it again today.');
             }

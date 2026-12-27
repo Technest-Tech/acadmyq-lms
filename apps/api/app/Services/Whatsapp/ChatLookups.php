@@ -128,7 +128,7 @@ final class ChatLookups
 
         return [
             'day' => $dayStart->toDateString(),
-            'working_hours' => $settings['from'].'–'.$settings['to'],
+            'working_hours' => $settings['all_day'] ? 'round the clock' : $settings['from'].'–'.$settings['to'],
             'late_after_minutes' => collect($rules)->when($desk !== null, fn ($r) => $r->only([$desk]))->map(fn (array $r): int => $r['reply_minutes'])->all(),
             'late_total' => count($late),
             'late' => array_slice($late, 0, self::LATE_LISTED),

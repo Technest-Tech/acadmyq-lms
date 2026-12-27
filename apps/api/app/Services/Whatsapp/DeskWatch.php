@@ -126,7 +126,7 @@ final class DeskWatch
     /**
      * The review of one desk as it stands, or null when it is off. Runs inside the academy's context.
      *
-     * @return ?array{enabled: bool, every_minutes: int, instructions: string, run_requested_at: ?string, hours: array{from: string, to: string}, reply_minutes: int, escalate_minutes: int}
+     * @return ?array{enabled: bool, every_minutes: int, instructions: string, run_requested_at: ?string, hours: array{from: string, to: string, all_day: bool}, reply_minutes: int, escalate_minutes: int}
      */
     public static function state(string $academyId, string $desk): ?array
     {
@@ -144,7 +144,7 @@ final class DeskWatch
         return [
             ...$options,
             'instructions' => $options['instructions'] ?? self::defaultInstructions($desk),
-            'hours' => ['from' => $settings['from'], 'to' => $settings['to']],
+            'hours' => Inbox::hours($settings),
             'reply_minutes' => $reply['reply_minutes'],
             'escalate_minutes' => $reply['escalate_minutes'],
         ];
@@ -183,11 +183,7 @@ final class DeskWatch
         if ($state['run_requested_at'] !== null) {
             return 'MANUAL';
         }
-        $local = Inbox::clock($academyId, $now)->format('H:i');
-        $open = $state['hours']['from'] <= $state['hours']['to']
-            ? $local >= $state['hours']['from'] && $local < $state['hours']['to']
-            : $local >= $state['hours']['from'] || $local < $state['hours']['to'];
-        if (! $open) {
+        if (! InboxAlerts::open($now->setTimezone(Inbox::timezone($academyId)), $state['hours'])) {
             return null;
         }
         $time = $lastAt === null
@@ -498,7 +494,9 @@ final class DeskWatch
             ->where('decided_at', '>=', Inbox::ts($now->subDays(21)))->orderByDesc('decided_at')->limit(6)->get(['kind', 'title']);
 
         return implode("\n", [
-            'NOW: '.$local->format('Y-m-d l H:i')." ({$zone}). Working hours {$state['hours']['from']}–{$state['hours']['to']}.",
+            'NOW: '.$local->format('Y-m-d l H:i')." ({$zone}). ".($state['hours']['all_day']
+                ? 'The desk never closes: the team works round the clock, in shifts, so every minute of waiting counts, at night too.'
+                : "Working hours {$state['hours']['from']}–{$state['hours']['to']}."),
             'DESK: '.$desk.' ('.Desks::label($desk).').',
             "An answer is late after {$state['reply_minutes']} working minutes; somebody left unanswered for {$state['escalate_minutes']} working minutes was missed.",
             '',
@@ -737,7 +735,7 @@ final class DeskWatch
 
             HOW TO JUDGE
             - Most conversations are fine. Say nothing about them. A note is for a real problem: the owner will read every one, and a wrong or petty note costs his trust and is unfair to the person named.
-            - Be fair to the team. Count time inside working hours only: a message sent at night starts waiting when the desk opens. A closing "thanks" or "ok" needs no answer. Somebody who answered a little late and well is not a problem.
+            - Be fair to the team. Count time inside working hours only: where the desk closes, a message sent after that starts waiting when it opens. A closing "thanks" or "ok" needs no answer. Somebody who answered a little late and well is not a problem.
             - Before you say WhatsApp and the system disagree, look it up: lessons for what was said about a lesson, bills for what was said about a payment, students or teachers to find the person. If you cannot find the person or the look-up fails, do not guess: either leave it, or note it as something to check and say that you could not confirm it.
             - What you cannot see, you do not know: phone calls, voice notes (shown as [audio]) and pictures are not readable. If the answer may have been given by voice or by phone, say so in the note instead of calling it a miss, and lower its severity.
             - One note per problem. Do not note again what is listed as already noted today.

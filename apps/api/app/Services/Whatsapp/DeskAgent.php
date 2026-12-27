@@ -10,6 +10,7 @@ use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\AssistantTools;
 use App\Services\Ai\Claude;
 use App\Services\Crm\Inbox;
+use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\SalesAgent;
 use App\Services\Crm\SalesAgentBrief;
 use App\Services\Crm\SalesAgentTools;
@@ -36,7 +37,7 @@ use Throwable;
  *                ONLY: they change nothing in the academy's records.
  *
  *   • {@see next()} — on the minute sweep: which desk to look at, if any. Every N minutes in
- *     working hours, at once when the team typed on the group, when the owner pressed "look now",
+ *     working hours (at any hour when the desks never close), at once when the team typed on the group, when the owner pressed "look now",
  *     or (sales) when a conversation's reading says something on our side needs putting right.
  *   • {@see run()} — one look. Nothing changed since the last one → no call to Claude at all.
  *   • {@see heard()} / {@see overheard()} — what the team types on the group, kept for the next look.
@@ -77,6 +78,12 @@ final class DeskAgent
 
     /** With nothing changed, it still looks this often: time passing is itself news. */
     private const QUIET_MINUTES = 60;
+
+    /** The same at night, on a desk that never closes: only something new is worth a look then. */
+    private const NIGHT_QUIET_MINUTES = 180;
+
+    /** On a desk that never closes, what was said this long ago is still remembered after midnight. */
+    private const REMEMBERS_HOURS = 12;
 
     /** A message from the team nobody could look at for this long is let go. */
     private const HEARD_HOURS = 12;
@@ -148,7 +155,7 @@ final class DeskAgent
      *
      * @return ?array{desk: string, enabled: bool, mode: string, acts: bool, every_minutes: int, per_day: int, per_person_daily: int, instructions: string,
      *     run_requested_at: ?string, token: ?string, line_id: ?string, group_jid: ?string, group_name: ?string,
-     *     hours: array{from: string, to: string}, blocked: ?string}
+     *     hours: array{from: string, to: string, all_day: bool}, blocked: ?string}
      */
     public static function state(string $academyId, string $desk): ?array
     {
@@ -179,7 +186,7 @@ final class DeskAgent
             'line_id' => $sender['line_id'] ?? null,
             'group_jid' => $group?->jid,
             'group_name' => $group !== null ? (string) ($group->label ?? $group->name) : null,
-            'hours' => ['from' => $settings['from'], 'to' => $settings['to']],
+            'hours' => Inbox::hours($settings),
             // A dry run needs neither: nothing leaves.
             'blocked' => $options['mode'] !== 'LIVE' ? null : ($token === null ? 'NO_NUMBER' : ($group === null ? 'NO_GROUP' : null)),
         ];
@@ -340,6 +347,44 @@ final class DeskAgent
         ]);
     }
 
+    // ── the clock ────────────────────────────────────────────────────────────
+
+    /**
+     * Since when a thing it said is "today": midnight. A desk that never closes also remembers the
+     * last hours before midnight, or it would say at 00:05 what it said at 23:40.
+     *
+     * @param  array{from: string, to: string, all_day: bool}  $hours
+     */
+    public static function since(CarbonImmutable $local, array $hours): CarbonImmutable
+    {
+        $midnight = $local->startOfDay();
+
+        return $hours['all_day'] ? $midnight->min($local->subHours(self::REMEMBERS_HOURS)) : $midnight;
+    }
+
+    /** When it said something, for its own list: the date too when that was not today. */
+    public static function at(CarbonImmutable $said, CarbonImmutable $local): string
+    {
+        return ($said->isSameDay($local) ? '' : 'yesterday ').$said->format('H:i');
+    }
+
+    /**
+     * What the hours mean for this look, for the line that tells it the time.
+     *
+     * @param  array{from: string, to: string, all_day: bool}  $hours
+     */
+    public static function hoursNow(CarbonImmutable $local, array $hours): string
+    {
+        if (! $hours['all_day']) {
+            return "Working hours {$hours['from']}–{$hours['to']}.";
+        }
+        $text = "The desk never closes: the team works round the clock, in shifts. Daytime is {$hours['from']}–{$hours['to']}, and that is what \"working hours\" means in the owner's instructions.";
+
+        return $text.(InboxAlerts::daytime($local, $hours)
+            ? ' It is daytime now.'
+            : " IT IS NIGHT NOW. Somebody is on shift, so whatever cannot wait is said now: a customer who needs something from us, the one question something is waiting on, something due before {$hours['from']}, an answer to the team. Routine reminders, late follow-ups, lists and the day's summary wait for {$hours['from']}. Everything you do without writing on the group, you do as at any hour.");
+    }
+
     // ── on the minute ────────────────────────────────────────────────────────
 
     /**
@@ -362,10 +407,7 @@ final class DeskAgent
         if ($state['run_requested_at'] !== null) {
             return 'MANUAL';
         }
-        $local = Inbox::clock($academyId, $now)->format('H:i');
-        $open = $state['hours']['from'] <= $state['hours']['to']
-            ? $local >= $state['hours']['from'] && $local < $state['hours']['to']
-            : $local >= $state['hours']['from'] || $local < $state['hours']['to'];
+        $open = InboxAlerts::open($now->setTimezone(Inbox::timezone($academyId)), $state['hours']);
         // A model that could not be reached is not asked again every minute.
         $rested = $lastAt === null || $lastAt->lessThanOrEqualTo($now->subMinutes(in_array($last->status, ['UNAVAILABLE', 'FAILED'], true) ? 5 : 1));
         // In a dry run nobody on the group is waiting for it: what they typed keeps until the next look.
@@ -456,7 +498,9 @@ final class DeskAgent
             $busy = $last === null ? null : self::rows('crm_agent_runs', $academyId, $desk)->where('status', 'OK')->where('steps', '>', 0)->max('started_at');
             // The same picture as last time, looked at recently: nothing to think about.
             $quiet = $trigger === 'PASS' && $last !== null && $last->fingerprint === $brief->fingerprint
-                && $busy !== null && CarbonImmutable::parse((string) $busy)->greaterThan($now->subMinutes(self::QUIET_MINUTES));
+                && $busy !== null && CarbonImmutable::parse((string) $busy)->greaterThan($now->subMinutes(
+                    InboxAlerts::daytime($now->setTimezone(Inbox::timezone($academyId)), $state['hours']) ? self::QUIET_MINUTES : self::NIGHT_QUIET_MINUTES,
+                ));
             $capped = ! $quiet && $standing['state'] === 'capped';
             $model = $quiet ? null : $model;
             $runId = (string) Str::uuid7();

@@ -387,6 +387,15 @@ it('waits for a conversation to go quiet, for the desk\'s hours, and for the des
     expect($this->claude->calls)->toHaveCount(3)
         ->and(watchRows('whatsapp_watch_runs')->last())->toMatchArray(['trigger' => 'MANUAL', 'status' => 'OK', 'chats' => 1]);
     expect(collect($this->getJson('/api/whatsapp-desks')->json('desks'))->firstWhere('desk', 'SUPERVISION')['watch']['run_requested'])->toBeFalse();
+
+    // Once the desks never close, half past midnight is an hour like any other.
+    $this->putJson('/api/whatsapp-desks/reading', [
+        'reply_minutes' => 15, 'escalate_minutes' => 60, 'from' => '10:00', 'to' => '22:00', 'all_day' => true, 'alerts' => false, 'report' => false, 'report_time' => '22:00',
+    ])->assertOk();
+    watchSays('+201001112223', 'حد صاحي؟', 'P5', '2026-11-03T22:15:00Z');
+    watchSweep('2026-11-03 22:32:00');
+    expect($this->claude->calls)->toHaveCount(4)
+        ->and(end($this->claude->calls)['brief'])->toContain('never closes')->toContain('at night too')->not->toContain('Working hours 10:00');
 });
 
 it('starts from the last day and a half, and leaves the team\'s own chats and other desks alone', function () {

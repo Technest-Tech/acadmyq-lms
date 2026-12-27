@@ -514,10 +514,14 @@ final class WhatsAppDeskController extends Controller
             'escalate_minutes' => ['required', 'integer', 'min:2', 'max:1440', 'gt:reply_minutes'],
             'from' => ['required', 'date_format:H:i'],
             'to' => ['required', 'date_format:H:i'],
+            'all_day' => ['sometimes', 'boolean'],
             'alerts' => ['required', 'boolean'],
             'report' => ['required', 'boolean'],
             'report_time' => ['required', 'date_format:H:i'],
         ]);
+        if (isset($data['all_day'])) {
+            $data['all_day'] = (bool) $data['all_day'];
+        }
         $data['alerts'] = (bool) $data['alerts'];
         $data['report'] = (bool) $data['report'];
         Inbox::saveSettings($academy, $data + Inbox::settings($academy));
@@ -1027,7 +1031,7 @@ final class WhatsAppDeskController extends Controller
     /**
      * How the read numbers are watched, without the sales page's own choices.
      *
-     * @return array{reply_minutes: int, escalate_minutes: int, from: string, to: string, alerts: bool, report: bool, report_time: string}
+     * @return array{reply_minutes: int, escalate_minutes: int, from: string, to: string, all_day: bool, alerts: bool, report: bool, report_time: string}
      */
     private function reading(string $academy): array
     {
@@ -1035,7 +1039,7 @@ final class WhatsAppDeskController extends Controller
 
         return [
             'reply_minutes' => $all['reply_minutes'], 'escalate_minutes' => $all['escalate_minutes'],
-            'from' => $all['from'], 'to' => $all['to'], 'alerts' => $all['alerts'],
+            'from' => $all['from'], 'to' => $all['to'], 'all_day' => $all['all_day'], 'alerts' => $all['alerts'],
             'report' => $all['report'], 'report_time' => $all['report_time'],
         ];
     }

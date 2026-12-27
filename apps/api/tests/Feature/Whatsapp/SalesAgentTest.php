@@ -1029,6 +1029,68 @@ it('looks on its own clock, not at all at night, and not again while nothing has
     expect(agentScreen()['run_requested'])->toBeFalse();
 });
 
+/** The desks never close; the daytime stays 10:00–22:00. */
+function agentAllDay(): void
+{
+    test()->putJson('/api/whatsapp-desks/reading', [
+        'reply_minutes' => 15, 'escalate_minutes' => 60, 'from' => '10:00', 'to' => '22:00', 'all_day' => true,
+        'alerts' => false, 'report' => false, 'report_time' => '22:00',
+    ])->assertOk()->assertJsonPath('reading.all_day', true);
+}
+
+it('works at any hour once the desks never close, and at night looks again only when something is new', function () {
+    agentAllDay();
+    agentSet(['every_minutes' => 30]);
+    // 23:30 in Cairo.
+    expect(agentSweep('2026-11-03 21:30:00'))->toMatchArray(['agent' => 'PASS']);
+    expect($this->claude->calls)->toHaveCount(1);
+    expect($this->claude->calls[0]['brief'])->toContain('never closes')->toContain('IT IS NIGHT NOW')->toContain('Routine reminders')->not->toContain('It is daytime now');
+
+    // The hours go by, over midnight, with nothing new: no call to Claude.
+    foreach (['22:05', '22:40', '23:15', '23:50'] as $at) {
+        agentSweep("2026-11-03 {$at}:00");
+    }
+    expect($this->claude->calls)->toHaveCount(1);
+    // Somebody new at two in the morning is looked at on the next look.
+    agentLead('Basma', '+201112220003');
+    agentSweep('2026-11-04 00:25:00');
+    expect($this->claude->calls)->toHaveCount(2);
+    expect(end($this->claude->calls)['brief'])->toContain('Basma');
+    // With nothing new it still looks every three hours.
+    agentSweep('2026-11-04 02:00:00');
+    expect($this->claude->calls)->toHaveCount(2);
+    agentSweep('2026-11-04 03:26:00');
+    expect($this->claude->calls)->toHaveCount(3);
+
+    // 10:01: the day's own work starts.
+    agentSweep('2026-11-04 08:01:00');
+    expect($this->claude->calls)->toHaveCount(4);
+    expect(end($this->claude->calls)['brief'])->toContain('It is daytime now')->not->toContain('IT IS NIGHT NOW');
+});
+
+it('does not say again after midnight what it said just before it, and starts a new day\'s count', function () {
+    agentAllDay();
+    agentSet(['per_day' => 1]);
+    agentWill(['say', ['text' => 'أمل مستنية رد', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']]);
+    agentSweep('2026-11-03 21:45:00'); // 23:45 in Cairo
+    expect($this->sent)->toHaveCount(1);
+
+    // 00:15: half an hour later, on another date.
+    $this->postJson('/api/whatsapp-desks/agent/run')->assertOk();
+    agentWill(['say', ['text' => 'أمل مستنية رد', 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']]);
+    agentWill(['finish', ['summary' => 'x']]);
+    agentSweep('2026-11-03 22:15:00');
+    expect(end($this->claude->calls)['brief'])->toContain('yesterday 23:45 SAY')->toContain('أمل مستنية رد');
+    expect(agentResults()[0])->toMatchArray(['isError' => true])->and(agentResults()[0]['content'])->toContain('less than 45 minutes');
+    expect($this->sent)->toHaveCount(1);
+
+    // Yesterday's one message a day is spent; today's is not.
+    $this->postJson('/api/whatsapp-desks/agent/run')->assertOk();
+    agentWill(['say', ['text' => 'سؤال تاني', 'leads' => [], 'people' => [], 'why' => 'x']]);
+    agentSweep('2026-11-03 22:20:00');
+    expect($this->sent)->toHaveCount(2);
+});
+
 it('keeps what the team typed until a look could be had, and does not ask a model that is down every minute', function () {
     agentSet();
     agentSweep('2026-11-03 13:01:00');

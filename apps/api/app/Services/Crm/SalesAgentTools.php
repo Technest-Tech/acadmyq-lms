@@ -375,11 +375,12 @@ final class SalesAgentTools
      */
     private function mayPost(array $leads, array $people, bool $isReply): void
     {
-        $zone = Inbox::timezone($this->academyId);
-        $dayStart = Inbox::ts($this->now->setTimezone($zone)->startOfDay());
+        $local = $this->now->setTimezone(Inbox::timezone($this->academyId));
         $counts = $this->state['mode'] === 'DRY' ? ['DRY'] : ['DONE', 'PENDING', 'APPROVED', 'DECLINED', 'EXPIRED'];
-        $today = DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES)->whereIn('kind', ['SAY', 'PROPOSE'])
-            ->whereIn('status', $counts)->where('created_at', '>=', $dayStart)->get(['lead_ids', 'user_ids', 'payload', 'created_at']);
+        $lately = DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES)->whereIn('kind', ['SAY', 'PROPOSE'])
+            ->whereIn('status', $counts)->where('created_at', '>=', Inbox::ts(DeskAgent::since($local, $this->state['hours'])))->get(['lead_ids', 'user_ids', 'payload', 'created_at']);
+        // The day's totals are the calendar day's; what was said about one lead is remembered past midnight.
+        $today = $lately->filter(fn (object $a): bool => CarbonImmutable::parse((string) $a->created_at)->greaterThanOrEqualTo($local->startOfDay()));
         $replies = $today->filter(fn (object $a): bool => (json_decode((string) $a->payload, true)['reply_to'] ?? null) !== null)->count();
         $own = $today->count() - $replies;
         if ($isReply ? $today->count() >= $this->state['per_day'] * 2 : $own >= $this->state['per_day']) {
@@ -403,7 +404,7 @@ final class SalesAgentTools
             if ($alerted) {
                 throw new Refused(array_search($leadId, $this->brief->leads, true).': the group was alerted about this wait automatically a short while ago. Leave it out of this message.');
             }
-            $about = $today->filter(fn (object $a): bool => in_array($leadId, json_decode((string) $a->lead_ids, true) ?: [], true));
+            $about = $lately->filter(fn (object $a): bool => in_array($leadId, json_decode((string) $a->lead_ids, true) ?: [], true));
             $handle = array_search($leadId, $this->brief->leads, true);
             if ($about->count() >= self::LEAD_A_DAY) {
                 throw new Refused("{$handle} has been brought up ".$about->count().' times today already. Do not mention it again today.');

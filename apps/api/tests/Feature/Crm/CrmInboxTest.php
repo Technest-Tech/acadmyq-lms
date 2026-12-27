@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\Claude;
 use App\Services\Ai\ClaudeReply;
+use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
 use App\Services\ModuleBilling;
 use Carbon\CarbonImmutable;
@@ -338,6 +339,21 @@ it('counts a wait on working hours only, and leaves parents in but colleagues ou
     inboxSweep('12:00', '2026-05-16');
     expect($this->sent)->toHaveCount(1);
     expect($this->sent[0]['text'])->toContain('Khaled')->not->toContain('Mona');
+});
+
+it('tells the group at any hour when the desks never close, and the sales page\'s own save keeps that', function () {
+    $this->enterAcademyAsSuperAdmin($this->academy);
+    Inbox::saveSettings($this->academy, ['all_day' => true]);
+    $this->clearTenantContext();
+    inboxSettings([]); // says nothing of it
+
+    inboxSay('+201055550001', 'in', '23:30', 'السلام عليكم');
+    expect(inboxSweep('23:40'))->toBe([]);
+    expect(inboxSweep('23:45'))->toMatchArray(['alerts' => 1]);
+    // An hour's wait, on the other side of midnight.
+    expect(inboxSweep('00:31', '2026-05-16'))->toMatchArray(['alerts' => 1]);
+    expect(inboxSweep('03:00', '2026-05-16'))->toBe([]);
+    expect($this->sent)->toHaveCount(2);
 });
 
 it('sends the day in a few lines at the desk\'s hour, once to each group', function () {

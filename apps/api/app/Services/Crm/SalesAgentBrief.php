@@ -55,14 +55,13 @@ final class SalesAgentBrief
     /**
      * A look started by a flag is shown the flagged conversations alone: it is quick, and cheap.
      *
-     * @param  array{mode: string, acts: bool, instructions: string, hours: array{from: string, to: string}}  $state
+     * @param  array{mode: string, acts: bool, instructions: string, hours: array{from: string, to: string, all_day: bool}}  $state
      */
     public function build(string $academyId, array $state, CarbonImmutable $now, string $trigger = 'PASS'): self
     {
         $narrow = $trigger === 'FLAG';
         $zone = Inbox::timezone($academyId);
         $local = $now->setTimezone($zone);
-        $dayStart = Inbox::ts($local->startOfDay());
         $dry = $state['mode'] === 'DRY';
 
         // The team.
@@ -81,7 +80,7 @@ final class SalesAgentBrief
 
         // What it did today, the proposals that wait, and what the team typed.
         $seen = ['DONE', 'PENDING', 'APPROVED', 'DECLINED', 'EXPIRED', 'UNDONE', ...($dry ? ['DRY'] : [])];
-        $today = DeskAgent::rows('crm_agent_actions', $academyId, Desks::SALES)->where('created_at', '>=', $dayStart)
+        $today = DeskAgent::rows('crm_agent_actions', $academyId, Desks::SALES)->where('created_at', '>=', Inbox::ts(DeskAgent::since($local, $state['hours'])))
             ->whereIn('status', $seen)->orderByDesc('created_at')->limit(40)->get();
         $pending = DeskAgent::rows('crm_agent_actions', $academyId, Desks::SALES)->where('kind', 'PROPOSE')->where('status', 'PENDING')
             ->orderBy('created_at')->limit(15)->get();
@@ -144,6 +143,8 @@ final class SalesAgentBrief
         $more = max(0, count($listed) - self::LEADS);
         $listed = array_slice($listed, 0, self::LEADS);
 
+        // At night nothing is said about a late follow-up, so one growing later is not news.
+        $night = $state['hours']['all_day'] && ! InboxAlerts::daytime($local, $state['hours']);
         $lines = [];
         $handleOf = [];
         foreach ($listed as $i => $row) {
@@ -200,14 +201,14 @@ final class SalesAgentBrief
             }
             $lines[] = '- '.implode(' · ', $parts);
             $prints[] = [$l->id, $l->stage, $l->assignee_id, $l->follow_up_at, $l->follow_up_time, $l->last_in_at, $l->last_out_at, $l->trial_status, $l->trial_at,
-                $f['waiting'] !== null ? intdiv($f['waiting'], 30) : null, $f['overdue'] !== null ? intdiv($f['overdue'], 60) : null, array_keys($check[$l->id] ?? [])];
+                $f['waiting'] !== null ? intdiv($f['waiting'], $night ? 120 : 30) : null, $f['overdue'] !== null && ! $night ? intdiv($f['overdue'], 60) : null, array_keys($check[$l->id] ?? [])];
         }
 
         $did = [];
         foreach ($today->take(25) as $a) {
             $about = collect(json_decode((string) $a->lead_ids, true) ?: [])->map(fn (string $id): string => $handleOf[$id] ?? '')->filter()->implode(',');
             $who = collect(json_decode((string) $a->user_ids, true) ?: [])->map(fn (string $id): string => $this->names[$id] ?? '')->filter()->implode('، ');
-            $at = CarbonImmutable::parse((string) $a->created_at)->setTimezone($zone)->format('H:i');
+            $at = DeskAgent::at(CarbonImmutable::parse((string) $a->created_at)->setTimezone($zone), $local);
             $did[] = "- {$at} {$a->kind}".($a->status !== 'DONE' ? " ({$a->status})" : '').($about !== '' ? " about {$about}" : '').($who !== '' ? " to {$who}" : '')
                 .($a->text ? ': "'.mb_substr((string) $a->text, 0, 160).'"' : '');
         }
@@ -246,7 +247,7 @@ final class SalesAgentBrief
         }
 
         $this->text = implode("\n", array_filter([
-            'NOW: '.$local->format('Y-m-d l H:i')." ({$zone}). Working hours {$state['hours']['from']}–{$state['hours']['to']}.",
+            'NOW: '.$local->format('Y-m-d l H:i')." ({$zone}). ".DeskAgent::hoursNow($local, $state['hours']),
             $dry ? 'MODE: DRY RUN. Nothing you do is sent or saved; it is only shown to the owner. Act exactly as you would for real.' : 'MODE: LIVE.',
             $state['acts'] ? null : 'TALK ONLY: you may not change any lead now.',
             '',
