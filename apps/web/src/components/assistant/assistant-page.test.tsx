@@ -131,6 +131,15 @@ describe("AssistantPage", () => {
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["/whatsapp"]);
   });
 
+  it("leads from an answer about who is still to pay to the bills, the CRM, the packages and WhatsApp", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.askAssistant).mockResolvedValue(reply({ sources: ["whatsapp_payment_requests", "bills", "leads", "packages"] }));
+    render(wrap(["assistant.use", "settings.manage", "invoice.read", "crm.read", "package.read"], { capabilities: ["ai.assistant", "whatsapp.desks"] }));
+    await user.click(await screen.findByTestId("assistant-suggestion-lateReplies"));
+    const links = within(await screen.findByTestId("assistant-sources")).getAllByRole("link");
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/whatsapp", "/invoices", "/crm", "/packages"]);
+  });
+
   it("asks a starter when it is pressed", async () => {
     const user = userEvent.setup();
     vi.mocked(api.askAssistant).mockResolvedValue(reply());

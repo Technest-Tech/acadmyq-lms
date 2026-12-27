@@ -37,11 +37,14 @@ const PAGES: Record<string, { href: string; label: string; can: readonly string[
   teachers: { href: "/teachers", label: "teachers", can: ["teacher.read"] },
   teacher_performance: { href: "/teacher-quality", label: "teacherQuality", can: ["teacher_quality.insights", "teacher_quality.read"] },
   trials: { href: "/trials", label: "trials", can: ["trial.read"] },
+  leads: { href: "/crm", label: "crm", can: ["crm.read"] },
+  packages: { href: "/packages", label: "packages", can: ["package.read"] },
   packages_summary: { href: "/packages", label: "packages", can: ["package.read"] },
   salaries: { href: "/payroll", label: "payroll", can: ["payout.read"] },
   whatsapp_replies: { href: "/whatsapp", label: "whatsapp", can: ["settings.manage"] },
   whatsapp_conversations: { href: "/whatsapp", label: "whatsapp", can: ["settings.manage"] },
   whatsapp_messages: { href: "/whatsapp", label: "whatsapp", can: ["settings.manage"] },
+  whatsapp_payment_requests: { href: "/whatsapp", label: "whatsapp", can: ["settings.manage"] },
   whatsapp_notes: { href: "/whatsapp", label: "whatsapp", can: ["settings.manage"] },
 };
 

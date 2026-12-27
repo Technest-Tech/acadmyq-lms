@@ -34,7 +34,7 @@ use Illuminate\Support\Str;
 final class ChatLookups
 {
     /** The panel assistant's look-ups that read WhatsApp. */
-    public const NAMES = ['whatsapp_replies', 'whatsapp_conversations', 'whatsapp_messages', 'whatsapp_notes'];
+    public const NAMES = ['whatsapp_replies', 'whatsapp_conversations', 'whatsapp_messages', 'whatsapp_payment_requests', 'whatsapp_notes'];
 
     public const FOUND = 15;
 
