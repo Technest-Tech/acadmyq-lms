@@ -78,7 +78,7 @@ final class WhatsAppWebhookController extends Controller
                 'connection.update' => $this->onConnectionUpdate($academyId, (string) $request->json('sessionId', ''), $data),
                 'message.status' => $this->onMessageStatus($academyId, $data),
                 'send.paused' => $this->alertPaused($academyId, $data),
-                'message.inbound' => $this->inAcademyContext($academyId, fn () => app(Assistant::class)->handleInbound($academyId, $data)),
+                'message.inbound' => $this->onInbound($academyId, $data),
                 default => null,
             };
         } catch (Throwable $e) {
@@ -87,6 +87,18 @@ final class WhatsAppWebhookController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * A text typed in a group the academy's own number listens in: the WhatsApp assistant's, or the
+     * sales assistant's when it talks from this number. Each takes only its own group's.
+     *
+     * @param  array<string,mixed>  $data
+     */
+    private function onInbound(string $academyId, array $data): void
+    {
+        $this->inAcademyContext($academyId, fn () => app(Assistant::class)->handleInbound($academyId, $data));
+        $this->inAcademyContext($academyId, fn () => DeskAgent::heard($academyId, null, $data, CarbonImmutable::now()));
     }
 
     /** @param array<string,mixed> $data */

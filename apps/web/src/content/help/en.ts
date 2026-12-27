@@ -1000,7 +1000,7 @@ const en: HelpContent = {
           "After a day or two, read [[What the assistant would have said]]: to whom, about what, and why.",
           "When you are happy with it, change [[How it works]] to [[Live]], then press [[Save]].",
         ],
-        note: "Live, it writes on the team's group only, from the desk's own number. It never messages a customer.",
+        note: "Live, it writes on the team's group only and never messages a customer. The supervision and payments assistants need a sending number of the desk's own.",
       },
       report: {
         title: "How do I get one report at the end of the day?",

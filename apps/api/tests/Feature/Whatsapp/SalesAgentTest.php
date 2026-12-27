@@ -176,6 +176,22 @@ function agentSet(array $over = []): void
     ]])->assertOk();
 }
 
+/** The same, with no number chosen for the desk: the academy's own. */
+function agentSetOwn(array $over = []): void
+{
+    test()->putJson('/api/whatsapp-desks/SALES', ['send_line_id' => null, 'agent' => $over + [
+        'enabled' => true, 'mode' => 'LIVE', 'acts' => true, 'every_minutes' => 30, 'group_id' => test()->group, 'per_day' => 25, 'per_person_daily' => 6,
+    ]])->assertOk();
+}
+
+function agentOwn(string $status): void
+{
+    test()->enterAcademyAsSuperAdmin(test()->academy);
+    DB::table('academy_automation_settings')->where('academy_id', test()->academy)->update(['wasender_session_status' => $status]);
+    test()->clearTenantContext();
+    Sanctum::actingAs(test()->owner);
+}
+
 function agentLead(string $name, string $phone, array $over = []): string
 {
     test()->enterAcademyAsSuperAdmin(test()->academy);
@@ -588,18 +604,17 @@ it('hears only its own group on the sales number, once, and nothing in a dry run
 
 // ── the switch ───────────────────────────────────────────────────────────────
 
-it('will not go live without a number of its own and a group, and says which is missing', function () {
+it('will not go live without a linked number and a group, and says which is missing', function () {
     agentSet(['group_id' => null]);
     expect(agentScreen()['blocked'])->toBe('NO_GROUP');
     $this->postJson('/api/whatsapp-desks/agent/run')->assertStatus(422);
     agentSweep();
     expect($this->claude->calls)->toBe([]);
 
-    // On the academy's own number: the WhatsApp assistant's listening is left alone.
+    // No number chosen for the desk, and the academy's own is logged out: nothing to talk from.
+    agentOwn('LOGGED_OUT');
     $this->watched = [];
-    $this->putJson('/api/whatsapp-desks/SALES', ['send_line_id' => null, 'agent' => [
-        'enabled' => true, 'mode' => 'LIVE', 'acts' => true, 'every_minutes' => 30, 'group_id' => $this->group, 'per_day' => 25, 'per_person_daily' => 6,
-    ]])->assertOk();
+    agentSetOwn();
     expect(agentScreen()['blocked'])->toBe('NO_NUMBER');
     expect($this->watched)->toBe([]);
     agentSweep('2026-11-03 13:40:00');
@@ -609,6 +624,37 @@ it('will not go live without a number of its own and a group, and says which is 
     $this->putJson('/api/whatsapp-desks/SALES', ['send_line_id' => $this->line, 'agent' => [
         'enabled' => true, 'mode' => 'LIVE', 'acts' => true, 'every_minutes' => 30, 'group_id' => (string) Str::uuid(), 'per_day' => 25, 'per_person_daily' => 6,
     ]])->assertStatus(422);
+});
+
+it('talks from the academy\'s own number when the owner chose no other, beside the WhatsApp assistant', function () {
+    // The older assistant already listens in its own group on that number.
+    $this->enterAcademyAsSuperAdmin($this->academy);
+    DB::table('whatsapp_assistants')->insert(['academy_id' => $this->academy, 'group_jid' => '700-7@g.us', 'group_name' => 'المساعد', 'is_active' => true, 'replies_enabled' => true]);
+    $this->clearTenantContext();
+    Sanctum::actingAs($this->owner);
+
+    agentSetOwn();
+    expect(agentScreen()['blocked'])->toBeNull();
+    expect(end($this->watched))->toBe(['tok-own', ['700-7@g.us', '200-2@g.us']]);
+
+    agentWill(['say', ['text' => 'مي، أمل مستنية رد', 'leads' => ['L1'], 'people' => ['U3'], 'why' => 'سألت من ساعة']]);
+    agentSweep();
+    expect(collect($this->sent)->pluck('token')->unique()->values()->all())->toBe(['tok-own']);
+    // Said again at the look, and still both groups.
+    expect(end($this->watched))->toBe(['tok-own', ['700-7@g.us', '200-2@g.us']]);
+
+    // What the team types on that number is heard, only in the assistant's group.
+    $says = fn (string $id, string $group) => agentHook('message.inbound', ['msgId' => $id, 'group' => $group, 'text' => 'كلمتها', 'from' => '201222222222', 'name' => 'Mai', 'sentAt' => '2026-11-03T13:01:00Z'], '');
+    $says('O-1', '200-2@g.us');
+    $says('O-2', '700-7@g.us');
+    expect(agentRows('crm_agent_heard')->pluck('wa_id')->all())->toBe(['O-1']);
+
+    // Given a number of its own, it moves there and the academy's number keeps only the older one.
+    $this->watched = [];
+    agentSet();
+    expect($this->watched)->toBe([['tok-own', ['700-7@g.us']], ['tok-line-1', ['200-2@g.us']]]);
+    $says('O-3', '200-2@g.us');
+    expect(agentRows('crm_agent_heard'))->toHaveCount(1);
 });
 
 it('is off until switched on, and stops with the feature', function () {

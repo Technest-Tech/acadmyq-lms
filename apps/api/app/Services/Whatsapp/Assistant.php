@@ -89,7 +89,7 @@ final class Assistant
             'created_at' => $now,
             'updated_at' => $now,
         ]);
-        $this->client->watchGroups($token, [$made['group']['id']]);
+        $this->client->watchGroups($token, self::with($academyId, [(string) $made['group']['id']]));
 
         $this->send($academyId, 'WELCOME', 'menu', [$this->report->menu()], null, [], $now);
 
@@ -117,7 +117,7 @@ final class Assistant
         ]);
         $token = $this->sender->tokenFor($academyId);
         if ($token !== null) {
-            $this->client->watchGroups($token, []);
+            $this->client->watchGroups($token, self::with($academyId, []));
         }
     }
 
@@ -127,20 +127,43 @@ final class Assistant
         DB::table('whatsapp_assistants')->where('academy_id', $academyId)->delete();
         $token = $this->sender->tokenFor($academyId);
         if ($token !== null) {
-            $this->client->watchGroups($token, []);
+            $this->client->watchGroups($token, self::with($academyId, []));
         }
     }
 
     /** Tell the gateway again which group to listen in (after a pause/resume, or a re-linked number). */
     public function syncListening(string $academyId): bool
     {
-        $row = $this->row($academyId);
         $token = $this->sender->tokenFor($academyId);
         if ($token === null) {
             return false;
         }
 
-        return $this->client->watchGroups($token, $row !== null && $row->group_jid !== null && $row->is_active && $row->replies_enabled ? [(string) $row->group_jid] : []);
+        return $this->client->watchGroups($token, self::listens($academyId));
+    }
+
+    /**
+     * Every group the academy's own number listens in: this assistant's, and the sales assistant's
+     * while it talks from the same number. The gateway keeps ONE list per number and each call
+     * replaces it, so whoever sets it sends all of it.
+     *
+     * @return list<string>
+     */
+    public static function listens(string $academyId): array
+    {
+        $jid = DB::table('whatsapp_assistants')->where('academy_id', $academyId)->whereNotNull('group_jid')
+            ->where('is_active', true)->where('replies_enabled', true)->value('group_jid');
+
+        return self::with($academyId, $jid !== null ? [(string) $jid] : []);
+    }
+
+    /**
+     * @param  list<string>  $jids
+     * @return list<string>
+     */
+    private static function with(string $academyId, array $jids): array
+    {
+        return array_values(array_unique([...$jids, ...DeskAgent::ownGroups($academyId)]));
     }
 
     // ── the day's summary, on the clock ──────────────────────────────────────

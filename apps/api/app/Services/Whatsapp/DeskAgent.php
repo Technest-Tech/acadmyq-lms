@@ -40,9 +40,9 @@ use Throwable;
  *   • {@see heard()} / {@see overheard()} — what the team types on the group, kept for the next look.
  *
  * A dry run (the default) sends nothing and changes nothing: the log shows what it would have
- * said, and to whom. Live needs the desk to have a sending number of its own and a group to talk
- * on; the academy's own number is never used, so the WhatsApp assistant's listening is untouched.
- * No desk's assistant ever writes to a customer.
+ * said, and to whom. Live needs a linked number and a group to talk on. The sales assistant talks
+ * from the number chosen for its desk, or from the academy's own when none is; the supervision and
+ * payments ones only from a number of their desk's own. None ever writes to a customer.
  */
 final class DeskAgent
 {
@@ -152,7 +152,10 @@ final class DeskAgent
         if (! $options['enabled']) {
             return null;
         }
+        // The number the owner chose for the desk. The sales assistant also talks from the academy's
+        // own when none is chosen (or the chosen one dropped); the two others never do.
         $sender = Desks::sender($academyId, $desk);
+        $token = $sender['token'] ?? ($desk === Desks::SALES ? Desks::ownToken($academyId) : null);
         $group = $options['group_id'] !== null
             ? DB::table('whatsapp_groups')->where('id', $options['group_id'])->where('academy_id', $academyId)->where('desk', $desk)
                 ->where('kind', '!=', 'DIRECT')->where('is_active', true)->first(['jid', 'name', 'label'])
@@ -163,13 +166,14 @@ final class DeskAgent
             ...$options,
             'desk' => $desk,
             'instructions' => $options['instructions'] ?? self::defaultInstructions($desk),
-            'token' => $sender['token'] ?? null,
+            'token' => $token,
+            // Null beside a token = the academy's own number.
             'line_id' => $sender['line_id'] ?? null,
             'group_jid' => $group?->jid,
             'group_name' => $group !== null ? (string) ($group->label ?? $group->name) : null,
             'hours' => ['from' => $settings['from'], 'to' => $settings['to']],
             // A dry run needs neither: nothing leaves.
-            'blocked' => $options['mode'] !== 'LIVE' ? null : ($sender === null ? 'NO_NUMBER' : ($group === null ? 'NO_GROUP' : null)),
+            'blocked' => $options['mode'] !== 'LIVE' ? null : ($token === null ? 'NO_NUMBER' : ($group === null ? 'NO_GROUP' : null)),
         ];
     }
 
@@ -186,15 +190,38 @@ final class DeskAgent
     }
 
     /**
-     * Tell the gateway which groups the desk's number listens in: its live assistant's. Called
-     * whenever the desk's choices are saved. Runs inside the academy's context.
+     * Tell the gateway which groups the desk's number listens in: its live assistant's. The sales
+     * assistant may talk from the academy's own number, whose list it shares with the WhatsApp
+     * assistant. Called whenever the desk's choices are saved. Runs inside the academy's context.
      */
     public function listen(string $academyId, string $desk): void
     {
-        $sender = self::ready() ? Desks::sender($academyId, $desk) : null;
+        if (! self::ready()) {
+            return;
+        }
+        $own = $desk === Desks::SALES ? Desks::ownToken($academyId) : null;
+        if ($own !== null) {
+            $this->client->watchGroups($own, Assistant::listens($academyId));
+        }
+        $sender = Desks::sender($academyId, $desk);
         if ($sender !== null) {
             $this->client->watchGroups($sender['token'], self::listening($academyId, $sender['line_id']));
         }
+    }
+
+    /**
+     * The group to listen in on the ACADEMY'S OWN number: the sales assistant's, while it is live
+     * there. Empty for every academy without the feature, and when that desk has a number of its own.
+     *
+     * @return list<string>
+     */
+    public static function ownGroups(string $academyId): array
+    {
+        $state = self::state($academyId, Desks::SALES);
+
+        return $state !== null && $state['mode'] === 'LIVE' && $state['blocked'] === null && $state['line_id'] === null
+            ? [(string) $state['group_jid']]
+            : [];
     }
 
     /**
@@ -219,15 +246,16 @@ final class DeskAgent
     // ── what the team types ──────────────────────────────────────────────────
 
     /**
-     * A text typed in a live assistant's group, on its desk's own number (the gateway's
-     * `message.inbound` with that line's id). Runs inside the academy's context.
+     * A text typed in a live assistant's group, on the number it talks from: the desk's (the
+     * gateway's `message.inbound` with that line's id) or, with no line, the academy's own. Runs
+     * inside the academy's context.
      *
      * @param  array<string, mixed>  $data
      */
-    public static function heard(string $academyId, string $lineId, array $data, CarbonImmutable $now): void
+    public static function heard(string $academyId, ?string $lineId, array $data, CarbonImmutable $now): void
     {
         $state = self::stateOfGroup($academyId, (string) ($data['group'] ?? ''));
-        if ($state === null || $state['mode'] !== 'LIVE' || $state['line_id'] !== $lineId) {
+        if ($state === null || $state['mode'] !== 'LIVE' || $state['blocked'] !== null || $state['line_id'] !== $lineId) {
             return;
         }
         self::keep($academyId, $state, $data, (string) ($data['from'] ?? ''), null, $now);
@@ -416,7 +444,11 @@ final class DeskAgent
 
             return [
                 'state' => $state, 'brief' => $brief, 'run' => $runId, 'quiet' => $quiet, 'model' => $model, 'capped' => $capped,
-                'listening' => $state['mode'] === 'LIVE' ? self::listening($academyId, (string) $state['line_id']) : [],
+                'listening' => match (true) {
+                    $state['mode'] !== 'LIVE' => [],
+                    $state['line_id'] === null => Assistant::listens($academyId),
+                    default => self::listening($academyId, $state['line_id']),
+                },
                 'owner' => $ownerId !== null ? User::query()->find($ownerId) : null,
             ];
         });

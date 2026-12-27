@@ -363,9 +363,19 @@ it('talks from the desk\'s own number once it is live, hears the group there, an
 });
 
 it('will not go live on the academy\'s own number, or without a group', function () {
-    teamAgent('SUPERVISION', ['mode' => 'LIVE']);
-    expect(teamScreen()['blocked'])->toBe('NO_NUMBER');
-    $this->postJson('/api/whatsapp-desks/SUPERVISION/agent/run')->assertStatus(422);
+    // The academy's own number is linked, and the sales assistant may use it; these two may not.
+    $this->enterAcademyAsSuperAdmin($this->academy);
+    DB::table('academy_automation_settings')->where('academy_id', $this->academy)->update(['wasender_session_status' => 'CONNECTED']);
+    $this->clearTenantContext();
+    Sanctum::actingAs($this->owner);
+    foreach (['SUPERVISION', 'PAYMENTS'] as $desk) {
+        teamAgent($desk, ['mode' => 'LIVE']);
+        expect(teamScreen($desk)['blocked'])->toBe('NO_NUMBER');
+        $this->postJson("/api/whatsapp-desks/{$desk}/agent/run")->assertStatus(422);
+    }
+    expect($this->watched)->toBe([]);
+    teamHook('message.inbound', ['msgId' => 'O-1', 'group' => '300-3@g.us', 'text' => 'كلمتها', 'from' => '201222222222', 'name' => 'Hana', 'sentAt' => '2026-11-03T13:00:00Z'], '');
+    expect(teamRows('crm_agent_heard'))->toHaveCount(0);
     [$send] = teamSends('رقم الإشراف');
     teamAgent('SUPERVISION', ['mode' => 'LIVE', 'group_id' => null], $send);
     expect(teamScreen()['blocked'])->toBe('NO_GROUP');
