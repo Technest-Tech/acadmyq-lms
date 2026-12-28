@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Whatsapp;
 
 use App\Jobs\FlagOverdueReportsJob;
+use App\Services\Crm\SalesSections;
 use App\Support\AcademyUrl;
 use App\Support\AuthContext;
 use App\Support\Entitlement;
@@ -371,8 +372,8 @@ final class GroupAlerts
                     GroupAlertCatalog::SESSION_NOT_MARKED => $this->sessionsNotMarked($academyId, $floor, $group->settings['not_marked_after_minutes'], $now),
                     GroupAlertCatalog::GROUP_LESSON_NOT_MARKED => $groupLessons ? $this->groupLessonsNotMarked($academyId, $floor, $group->settings['not_marked_after_minutes'], $now) : [],
                     GroupAlertCatalog::REPORT_OVERDUE => $reports ? $this->reportsOverdue($academyId, $floor, $group->settings['report_overdue_hours'], $now) : [],
-                    GroupAlertCatalog::TRIAL_STARTED => $this->trialsStarted($academyId, $floor, $now),
-                    GroupAlertCatalog::TRIAL_NOT_MARKED => $this->trialsNotMarked($academyId, $floor, $group->settings['not_marked_after_minutes'], $now),
+                    GroupAlertCatalog::TRIAL_STARTED => $this->ownTrials($academyId, $group, $this->trialsStarted($academyId, $floor, $now)),
+                    GroupAlertCatalog::TRIAL_NOT_MARKED => $this->ownTrials($academyId, $group, $this->trialsNotMarked($academyId, $floor, $group->settings['not_marked_after_minutes'], $now)),
                     GroupAlertCatalog::PACKAGE_LOW => $this->packageNotifications($academyId, 'PACKAGE_LOW', GroupAlertCatalog::PACKAGE_LOW, $floor, $now),
                     GroupAlertCatalog::PACKAGE_ENDED => $this->packageNotifications($academyId, 'PACKAGE_COMPLETED', GroupAlertCatalog::PACKAGE_ENDED, $floor, $now),
                     GroupAlertCatalog::SUBSCRIPTION_FINISHED => $this->subscriptionNotifications($academyId, GroupAlertCatalog::SUBSCRIPTION_FINISHED, $floor, $now),
@@ -602,6 +603,7 @@ final class GroupAlerts
             'subject' => (string) $t->id,
             'due_at' => CarbonImmutable::parse($t->scheduled_at_utc),
             'payload' => $this->trialPayload($t, $link),
+            'section' => $t->section,
         ])->all();
     }
 
@@ -629,6 +631,7 @@ final class GroupAlerts
             'subject' => (string) $t->id,
             'due_at' => CarbonImmutable::parse($t->scheduled_at_utc)->addMinutes((int) $t->duration_minutes + $afterMinutes),
             'payload' => $this->trialPayload($t, $link),
+            'section' => $t->section,
         ])->all();
     }
 
@@ -871,10 +874,27 @@ final class GroupAlerts
             ->orderBy('tr.scheduled_at_utc')
             ->limit(self::DETECT_LIMIT)
             ->select([
-                'tr.id', 'tr.scheduled_at_utc', 'tr.duration_minutes', 'te.full_name as teacher',
+                'tr.id', 'tr.scheduled_at_utc', 'tr.duration_minutes', 'te.full_name as teacher', 'cl.department as section',
                 DB::raw('coalesce(st.full_name, cl.full_name, tr.lead_name) as student'),
                 DB::raw('coalesce(st.whatsapp_phone, cl.whatsapp_phone, tr.lead_whatsapp) as phone'),
             ]);
+    }
+
+    /**
+     * The trials a group hears about: all of them, unless it is the group of one sales section
+     * ({@see SalesSections}), which hears about its own leads'.
+     *
+     * @param  list<array<string, mixed>>  $found
+     * @return list<array<string, mixed>>
+     */
+    private function ownTrials(string $academyId, object $group, array $found): array
+    {
+        if ($found === [] || ($group->desk ?? null) !== Desks::SALES) {
+            return $found;
+        }
+        $reaches = [];
+
+        return array_values(array_filter($found, fn (array $hit): bool => $reaches[(string) $hit['section']] ??= SalesSections::reaches($academyId, (string) $group->jid, $hit['section'])));
     }
 
     /** @return array<string,mixed> */

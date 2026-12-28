@@ -10,6 +10,14 @@ declare(strict_types=1);
  * monthly cap (`ai_settings`, set per client in Super Admin; the defaults below when unset).
  */
 return [
+    'owner' => [
+        'academy' => env('AI_OWNER_ACADEMY_ID'),
+        'user' => env('AI_OWNER_USER_ID'),
+        'acknowledgement' => env('AI_OWNER_APPROVED_ACK', ''),
+        'hybrid' => (bool) env('AI_OWNER_HYBRID', false),
+        'fallback' => (bool) env('AI_OWNER_FALLBACK', false),
+    ],
+
     'api_key' => env('ANTHROPIC_API_KEY'),
 
     /** Seconds one call to Claude may take before it is given up (it is tried once more). */
@@ -18,7 +26,8 @@ return [
     /**
      * The models a client can be put on, cheapest first, with what a million tokens cost in US
      * dollars (Anthropic's price list, 2026-12-10). `cache_read` / `cache_write` are the share of
-     * the input price a cached token costs. A model's `long` prices apply to a prompt longer than
+     * the input price a cached token costs (`cache_write_hour`: one stored for an hour instead of
+     * five minutes). A model's `long` prices apply to a prompt longer than
      * `long_after` tokens. The cheapest one is what a client is moved to near its cap.
      *
      * When Anthropic changes a price, change it here: the meter multiplies by these numbers.
@@ -26,16 +35,16 @@ return [
     'models' => [
         'claude-haiku-5-5' => [
             'label' => 'Haiku 5.5',
-            'input' => 0.10, 'output' => 0.50, 'cache_read' => 0.1, 'cache_write' => 1.25,
+            'input' => 0.10, 'output' => 0.50, 'cache_read' => 0.1, 'cache_write' => 1.25, 'cache_write_hour' => 2,
             'long_after' => 100_000, 'long' => ['input' => 0.50, 'output' => 2.50],
         ],
         'claude-sonnet-5-6' => [
             'label' => 'Sonnet 5.6',
-            'input' => 2.00, 'output' => 10.00, 'cache_read' => 0.05, 'cache_write' => 1.25,
+            'input' => 2.00, 'output' => 10.00, 'cache_read' => 0.05, 'cache_write' => 1.25, 'cache_write_hour' => 2,
         ],
         'claude-opus-5-6' => [
             'label' => 'Opus 5.6',
-            'input' => 4.00, 'output' => 20.00, 'cache_read' => 0.05, 'cache_write' => 1.25,
+            'input' => 4.00, 'output' => 20.00, 'cache_read' => 0.05, 'cache_write' => 1.25, 'cache_write_hour' => 2,
         ],
     ],
 

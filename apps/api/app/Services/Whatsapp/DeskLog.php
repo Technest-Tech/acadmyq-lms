@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Services\Whatsapp;
 
+use App\Services\Crm\InboxAlerts;
+use App\Services\Crm\SalesSections;
 use App\Support\LeadWork;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * "آخر ما خرج من القسم": the last messages each desk sent, whoever sent them. The engines write
@@ -98,10 +101,11 @@ final class DeskLog
                     'kind' => match (true) {
                         str_starts_with($key, 'daily-report:') => 'DAILY',
                         str_starts_with($key, 'inbox-report:'), str_starts_with($key, 'watch-report:') => 'DAILY_REPORT',
+                        str_starts_with($key, 'urgent-owner:') => 'URGENT',
                         str_starts_with($key, 'inbox-down:'), str_starts_with($key, 'sender-down:') => 'LINE_DOWN',
                         // Late follow-ups carry the day and hour they stand for; "send now" and the
                         // waits carry nothing, and only the waits speak of WhatsApp.
-                        $key !== '', ! str_starts_with((string) $r->body, '*واتساب') => 'FOLLOWUPS',
+                        $key !== '', ! Str::startsWith((string) $r->body, ['*واتساب', ...array_map(fn (string $t): string => '*'.$t, InboxAlerts::WAIT_TITLES)]) => 'FOLLOWUPS',
                         default => 'WAITING',
                     },
                     'to' => (string) ($place->label ?? $place->name ?? $sections->get($r->target) ?? $r->department ?? Desks::personPhone((string) $r->target) ?? Desks::label(Desks::SALES)),
@@ -152,7 +156,7 @@ final class DeskLog
     {
         return collect(Desks::DESKS)->flatMap(function (string $desk) use ($academyId, $since): Collection {
             $said = DeskAgent::rows('crm_agent_actions', $academyId, $desk)->where('kind', 'SAY')->whereIn('status', ['DONE', 'FAILED'])
-                ->where('created_at', '>=', $since)->orderByDesc('created_at')->limit(self::READ)->get(['id', 'text', 'status', 'created_at']);
+                ->where('created_at', '>=', $since)->orderByDesc('created_at')->limit(self::READ)->get(['id', 'text', 'status', 'created_at', ...(DeskAgent::scoped() ? ['scope'] : [])]);
             if ($said->isEmpty()) {
                 return $said;
             }
@@ -160,9 +164,11 @@ final class DeskLog
             $groupId = is_string($raw) ? (json_decode($raw, true)['agent']['group_id'] ?? null) : null;
             $group = $groupId !== null ? DB::table('whatsapp_groups')->where('academy_id', $academyId)->where('id', $groupId)->first(['name', 'label']) : null;
 
+            $sections = $desk === Desks::SALES ? SalesSections::own($academyId, SalesSections::main($academyId)) : [];
+
             return $said->map(fn (object $a): array => [
                 'desk' => $desk, 'id' => (string) $a->id, 'at' => self::iso($a->created_at), 'kind' => 'ASSISTANT',
-                'to' => (string) ($group->label ?? $group->name ?? Desks::label($desk)), 'about' => self::text($a->text !== null ? mb_substr((string) $a->text, 0, 80) : null),
+                'to' => (string) ($sections[$a->scope ?? '']['name'] ?? $group->label ?? $group->name ?? Desks::label($desk)), 'about' => self::text($a->text !== null ? mb_substr((string) $a->text, 0, 80) : null),
                 'starts_at' => null, 'status' => $a->status === 'DONE' ? 'SENT' : 'FAILED',
             ]);
         });

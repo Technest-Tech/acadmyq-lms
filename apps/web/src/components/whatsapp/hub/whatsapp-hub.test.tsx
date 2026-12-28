@@ -4,7 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import enMessages from "../../../../messages/en.json";
 import { ApiError } from "@/lib/api";
-import { claim, desk, finding, home, hub, load, minutesAgo, proposal, readNumber, reminders, sendNumber, watch } from "./hub-fixtures";
+import { claim, desk, finding, home, hub, load, minutesAgo, proposal, readNumber, reminders, sendNumber, target, watch } from "./hub-fixtures";
 import { WhatsAppHub } from "./whatsapp-hub";
 
 // The WhatsApp page of an academy with the desks: what waits for the owner in one list, each
@@ -60,13 +60,14 @@ const d = enMessages.whatsappDesks;
 const ok = { ok: true };
 
 async function open(tab?: string) {
-  render(
+  const page = render(
     <NextIntlClientProvider locale="en" messages={enMessages}>
       <WhatsAppHub />
     </NextIntlClientProvider>,
   );
   await screen.findByTestId("hub-tab-today");
   if (tab) await userEvent.click(screen.getByTestId(`hub-tab-${tab}`));
+  return page;
 }
 
 beforeEach(() => {
@@ -444,6 +445,37 @@ describe("A desk", () => {
     expect(log.getByTestId("hub-agent-row-7")).toBeInTheDocument();
   });
 
+  it("says who hears of something urgent nobody acted on, and marks it in the log", async () => {
+    const said = (id: string, over: Partial<api.AgentAction>): api.AgentAction => ({
+      id, kind: "SAY", status: "DONE", text: `line ${id}`, reason: null, at: minutesAgo(5), proposal: null, result: null, due: null, leads: [], people: [], ...over,
+    });
+    const agent = { ...desk("SALES").agent!, enabled: true, mode: "LIVE" as const, log: [said("1", { urgent: "REMINDER" }), said("2", { urgent: "FIRST" }), said("3", {})] };
+    // A group that ticks it is not somebody to be told in private, and the review's notes are another thing.
+    const team = { ...desk("SALES").targets[0]!, notices: ["URGENT" as const] };
+    const show = (targets: api.DeskTarget[]) =>
+      vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES", { agent, targets }), desk("SUPERVISION"), desk("PAYMENTS")] }));
+    show([team, { ...team, id: "p-off", type: "person", label: "Omar", is_active: false }, { ...team, id: "p-notes", type: "person", label: "Nada", notices: ["WATCH"] }]);
+    const page = await open("SALES");
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(screen.getByTestId("hub-agent-urgent")).toHaveTextContent(d.agent.urgentNobody);
+    expect(screen.getByTestId("hub-agent-row-1")).toHaveTextContent(d.agent.urgent.REMINDER);
+    expect(screen.getByTestId("hub-agent-row-2")).toHaveTextContent(d.agent.urgent.FIRST);
+    expect(screen.getByTestId("hub-agent-row-3")).not.toHaveTextContent(d.agent.urgent.FIRST);
+
+    page.unmount();
+    show([team, { ...team, id: "p-1", type: "person", label: "Ahmed" }]);
+    await open("SALES");
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(screen.getByTestId("hub-agent-urgent")).toHaveTextContent("Ahmed gets a private message");
+    expect(screen.getByTestId("hub-agent-urgent")).toHaveTextContent("something we promised and did not do");
+    expect(screen.getByTestId("hub-agent-urgent")).toHaveTextContent("Only an answer in the customer's own chat stops it");
+
+    // The other two desks follow nothing of the kind.
+    await userEvent.click(screen.getByTestId("hub-tab-SUPERVISION"));
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(screen.queryByTestId("hub-agent-urgent")).not.toBeInTheDocument();
+  });
+
   it("shows what the assistant changed on a lead, on what words, and takes it back", async () => {
     vi.mocked(api.undoAgentAction).mockResolvedValueOnce(ok).mockRejectedValueOnce(new ApiError(409, "AGENT_UNDO_CHANGED", { message: "AGENT_UNDO_CHANGED" }));
     const did = (id: string, over: Partial<api.AgentAction>): api.AgentAction => ({
@@ -476,6 +508,62 @@ describe("A desk", () => {
     await waitFor(() => expect(screen.getByTestId("hub-agent-undo-2")).toBeEnabled());
     await userEvent.click(screen.getByTestId("hub-agent-undo-2"));
     await waitFor(() => expect(screen.getByTestId("hub-toast")).toHaveTextContent(d.errors.AGENT_UNDO_CHANGED));
+  });
+
+  it("gives a sales section a group of its own, and sends only what was changed", async () => {
+    vi.mocked(api.updateDesk).mockResolvedValue(ok);
+    const sections = [
+      { code: "en", name: "English", group_id: null, group_name: null },
+      { code: "fr", name: "French", group_id: null, group_name: "Chosen elsewhere" },
+    ];
+    const targets = [target({ id: "t-SALES", name: "Sales team" }), target({ id: "t-fr", jid: "210-2@g.us", name: "Sales FR" })];
+    vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES", { targets, agent: { ...desk("SALES").agent!, sections } }), desk("SUPERVISION"), desk("PAYMENTS")] }));
+    await open("SALES");
+    // The switch says nothing of the sections.
+    await userEvent.click(screen.getByTestId("hub-switch-agent"));
+    expect(vi.mocked(api.updateDesk).mock.lastCall?.[1].agent).not.toHaveProperty("sections");
+
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    const english = screen.getByLabelText("Group of English");
+    const french = screen.getByLabelText("Group of French");
+    expect(english).toHaveValue("");
+    // The team's own group is not offered beside "the same group"; one chosen on the sales page is shown by its name.
+    expect(within(english).getAllByRole("option").map((o) => o.textContent)).toEqual([d.agent.sameGroup, "Sales FR"]);
+    expect(within(french).getByRole("option", { name: "Chosen elsewhere", selected: true })).toBeInTheDocument();
+    await userEvent.selectOptions(french, "t-fr");
+    await userEvent.click(screen.getByTestId("hub-form-agent-save"));
+    expect(api.updateDesk).toHaveBeenLastCalledWith("SALES", {
+      send_line_id: null,
+      agent: {
+        enabled: true, mode: "DRY", acts: true, every_minutes: 60, group_id: "t-SALES", per_day: 25, per_person_daily: 6,
+        sections: [{ code: "fr", group_id: "t-fr" }],
+      },
+    });
+  });
+
+  it("says what was passed to another desk, whether it was read there, and which group a line was for", async () => {
+    const line = (id: string, over: Partial<api.AgentAction>): api.AgentAction => ({
+      id, kind: "HANDOVER", status: "PENDING", text: `line ${id}`, reason: null, at: minutesAgo(5), proposal: null, result: null, due: null, leads: [], people: [],
+      about: [{ kind: null, name: "Omar's mother" }], handed_to: { desk: "SUPERVISION", section: null }, ...over,
+    });
+    const log = [
+      line("1", {}),
+      line("2", { status: "EXPIRED", handed_to: { desk: "SALES", section: "French" } }),
+      line("3", { status: "DONE" }),
+      line("4", { kind: "SAY", status: "DONE", handed_to: null, about: [], group: "French" }),
+    ];
+    vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES", { agent: { ...desk("SALES").agent!, enabled: true, mode: "LIVE", log } }), desk("SUPERVISION"), desk("PAYMENTS")] }));
+    await open("SALES");
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    const row = (id: string) => screen.getByTestId(`hub-agent-row-${id}`);
+    expect(row("1")).toHaveTextContent(`Passed to: ${d.desk.SUPERVISION.title}`);
+    expect(row("1")).toHaveTextContent("About: Omar's mother");
+    expect(row("1")).toHaveTextContent(d.agent.handover.PENDING);
+    expect(row("1")).not.toHaveTextContent(d.agent.status.PENDING);
+    expect(row("2")).toHaveTextContent(`Passed to: ${d.desk.SALES.title} · French`);
+    expect(row("2")).toHaveTextContent(d.agent.handover.EXPIRED);
+    expect(row("3")).not.toHaveTextContent(d.agent.handover.PENDING);
+    expect(row("4")).toHaveTextContent("On the group of: French");
   });
 
   it("keeps Claude's jobs shut while there is no key, and off can still be switched off", async () => {
@@ -548,6 +636,31 @@ describe("Numbers and settings", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("files a read-only sales number under its section, and asks no section of the other desks", async () => {
+    vi.mocked(api.updateDeskNumber).mockResolvedValue(ok);
+    const sections = [
+      { code: "en", name: "English", group_id: null, group_name: null },
+      { code: "fr", name: "French", group_id: null, group_name: null },
+    ];
+    vi.mocked(api.getDesks).mockResolvedValue(
+      home({ numbers: [readNumber({ desk: "SALES", department: "fr" })], desks: [desk("SALES", { agent: { ...desk("SALES").agent!, sections } }), desk("SUPERVISION"), desk("PAYMENTS")] }),
+    );
+    await open("settings");
+    expect(screen.getByTestId("hub-number-r1")).toHaveTextContent(`${d.desk.SALES.title} · French`);
+    await userEvent.click(screen.getByTestId("hub-edit-number-r1"));
+    expect(screen.getByTestId("hub-number-section")).toHaveValue("fr");
+    await userEvent.selectOptions(screen.getByTestId("hub-number-section"), "en");
+    await userEvent.click(screen.getByTestId("hub-number-save"));
+    expect(api.updateDeskNumber).toHaveBeenLastCalledWith("READ", "r1", { name: "Noor's phone", desk: "SALES", user_id: null, department: "en" });
+
+    await waitFor(() => expect(screen.queryByTestId("hub-number-dialog")).not.toBeInTheDocument());
+    await userEvent.click(screen.getByTestId("hub-edit-number-r1"));
+    await userEvent.selectOptions(screen.getByTestId("hub-number-desk"), "SUPERVISION");
+    expect(screen.queryByTestId("hub-number-section")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("hub-number-save"));
+    expect(api.updateDeskNumber).toHaveBeenLastCalledWith("READ", "r1", { name: "Noor's phone", desk: "SUPERVISION", user_id: null });
   });
 
   it("removes a number only after a second press", async () => {

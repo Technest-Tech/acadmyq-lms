@@ -599,6 +599,16 @@ function XpayCheckout({
         )}
       </button>
 
+      {/* XPay takes no NZD: the API prices the payment in dollars (XpayCharge), so say so first. */}
+      {currency === "NZD" && (
+        <p className="text-center text-xs text-slate-600">
+          <T
+            en="The payment page shows this amount in US dollars, at today's exchange rate."
+            ar="يظهر المبلغ في صفحة الدفع بالدولار الأمريكي، بسعر صرف اليوم."
+          />
+        </p>
+      )}
+
       <p className="flex items-center justify-center gap-1.5 text-center text-xs text-slate-500">
         <ShieldCheck
           className="size-3.5 shrink-0 text-emerald-600"

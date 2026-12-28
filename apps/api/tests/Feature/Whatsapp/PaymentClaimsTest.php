@@ -39,7 +39,7 @@ final class ReceiptClaude implements Claude
     /** @var list<array{model: string, text: string, pictures: int}> */
     public array $calls = [];
 
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false, bool $hourly = false): ClaudeReply
     {
         $content = $messages[0]['content'];
         $this->calls[] = [

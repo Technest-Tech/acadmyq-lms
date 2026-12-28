@@ -7,8 +7,10 @@ namespace App\Services\Crm;
 use App\Http\Controllers\Crm\LeadController;
 use App\Http\Controllers\Crm\WorkController;
 use App\Models\User;
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
+use App\Services\Whatsapp\Handovers;
 use App\Services\Whatsapp\WasenderClient;
 use App\Support\Audit;
 use App\Support\LeadTimeline;
@@ -38,7 +40,8 @@ use Throwable;
  *                      the team's group. A lead is moved AS the person who said so, with their own
  *                      permissions; the rest may be approved by whoever writes on the group, since
  *                      the reps share one number, and is recorded with who that was;
- *   never              deleting a lead, confirming a payment, enrolling, writing to a customer:
+ *   to another desk    hand_over: what is not sales' own goes to that desk's assistant ({@see Handovers});
+ *   never              deleting a lead, confirming a payment, enrolling or sending free-form customer replies:
  *                      there is no tool for any of them.
  *
  * Every change names the message it rests on, is written on the lead's own history with its reason,
@@ -56,12 +59,14 @@ final class SalesAgentTools
 
     private const LEAD_A_DAY = 3;
 
-    private const TEXT_MAX = 900;
+    private const TEXT_MAX = 1200;
 
     public ?string $summary = null;
 
     /** Set when a message could not be sent: its line stays in the log, and the model is told. */
     private bool $unsent = false;
+
+    private bool $undelivered = false;
 
     /** The same lead is not brought up again this soon after the automatic alert named it. */
     private const ALERT_GAP_MINUTES = 45;
@@ -78,8 +83,12 @@ final class SalesAgentTools
     /** @var array<string, true> leads there is real news of in this look: they may be spoken of whatever was said before */
     private array $news = [];
 
+    /** @var array<string, true> leads with something urgent the group was not told of yet: no limit holds it back */
+    private array $urgent = [];
+
     /**
-     * @param  array{mode: string, acts: bool, per_day: int, per_person_daily: int, token: ?string, group_jid: ?string}  $state
+     * @param  array{desk: string, scope: string, sections: list<string>, except: list<string>, mode: string, acts: bool, per_day: int, per_person_daily: int,
+     *     token: ?string, group_jid: ?string}  $state
      * @param  callable(callable): mixed  $in  runs a closure inside the academy's context
      */
     public function __construct(
@@ -93,7 +102,16 @@ final class SalesAgentTools
     ) {
         foreach ($brief->flagged as $flag) {
             $this->news[$flag['lead']] = true;
+            if (array_key_exists(UrgentMatters::FLAG, $flag['kinds'])) {
+                $this->urgent[$flag['lead']] = true;
+            }
         }
+    }
+
+    /** Could something it wrote not be delivered? What it was about has then not been told. */
+    public function undelivered(): bool
+    {
+        return $this->undelivered;
     }
 
     /** @return list<array<string, mixed>> */
@@ -113,14 +131,23 @@ final class SalesAgentTools
         ];
 
         return [
+            ...($this->acknowledgement() !== '' ? [
+                $tool('acknowledge_wait', 'Send the pre-approved receipt of enquiry once to an inbound customer waiting over 30 minutes. Never on refusal, a complaint, or for money. Use only after lead_details.', [
+                    'lead' => $lead, 'source' => ['type' => 'string', 'description' => 'Latest inbound C handle'],
+                ], ['lead', 'source']),
+            ] : []),
             $tool('lead_details', 'One lead in full: what is on its record, its last WhatsApp messages with the customer (each with a handle like C12), its history and its trial. Read it before you change a lead or say something specific about it.', ['lead' => $lead], ['lead']),
             $tool('find_leads', 'Find leads by a part of the name or of the phone number, when a team member names one that is not in your list.', [
                 'query' => ['type' => 'string'],
             ], ['query']),
             $tool('say', 'Post ONE message on the sales team\'s WhatsApp group. One message can cover several leads.', [
-                'text' => ['type' => 'string', 'description' => 'The message, in the team\'s own language, short and plain. No emoji.'],
+                'text' => ['type' => 'string', 'description' => 'The message, in the team\'s own language, short and plain, laid out as HOW YOU TALK says: numbered entries on lines of their own, never one paragraph. No emoji.'],
                 'leads' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Every lead handle the message is about. Empty for a summary or a general answer.'],
                 'people' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Usually empty: it is for whoever holds the number now. The handles (U1…) of people only when it is really for them by name.'],
+                ...(OwnerAutomation::enabled($this->academyId) ? [
+                    'skill' => ['type' => 'string', 'enum' => ['QUESTION', 'PROMISE', 'TRIAL', 'OBJECTION', 'FOLLOW_UP', 'RECORD'], 'description' => 'Only for evidence-based coaching about one lead.'],
+                    'source' => ['type' => 'string', 'description' => 'C handle from this lead, required with skill.'],
+                ] : []),
                 'reply_to' => ['type' => 'string', 'description' => 'The handle (M1…) of the team message this answers, when it is an answer.'],
                 'why' => ['type' => 'string', 'description' => 'One line for the owner\'s log: which instruction or fact made you say it.'],
             ], ['text', 'leads', 'people', 'why']),
@@ -176,9 +203,13 @@ final class SalesAgentTools
             $tool('decline', 'Somebody on the group said no to one of your proposals.', [
                 'proposal' => ['type' => 'string'], 'message' => ['type' => 'string'],
             ], ['proposal', 'message']),
+            $tool('urgent_handled', 'Somebody on the group said, in a new message, that something URGENT you told them about is dealt with where you cannot see it: they called the customer, or sent the link in the lesson\'s own group. The reminders then stop. Not for "ok", "I will" or a bare "done": an answer in the customer\'s chat ends it by itself.', [
+                'lead' => $lead, 'message' => ['type' => 'string', 'description' => 'The handle (M1…) of that team message.'],
+            ], ['lead', 'message']),
             $tool('teachers', 'The academy\'s teachers, for a trial. Give a time to see who is free then.', [
                 'when' => $when, 'clock' => $clock, 'minutes' => $minutes,
             ], []),
+            Handovers::tool(),
             $tool('finish', 'End this look. Call it last, always.', [
                 'summary' => ['type' => 'string', 'description' => 'One or two lines for the owner, in Arabic: what you saw and what you did.'],
             ], ['summary']),
@@ -193,6 +224,7 @@ final class SalesAgentTools
     {
         try {
             $out = match ($name) {
+                'acknowledge_wait' => $this->inContext(fn (): string => $this->acknowledgeWait($input)),
                 'lead_details' => $this->inContext(fn (): string => $this->leadDetails($input)),
                 'find_leads' => $this->inContext(fn (): string => $this->findLeads($input)),
                 'say' => $this->inContext(fn (): string => $this->say($input)),
@@ -205,7 +237,9 @@ final class SalesAgentTools
                 'propose' => $this->inContext(fn (): string => $this->propose($input)),
                 'act_for' => $this->actFor($input), // opens its own transaction, as the person
                 'decline' => $this->inContext(fn (): string => $this->decline($input)),
+                'urgent_handled' => $this->inContext(fn (): string => $this->urgentHandled($input)),
                 'teachers' => $this->inContext(fn (): string => $this->listTeachers($input)),
+                'hand_over' => $this->inContext(fn (): string => $this->handOver($input)),
                 'finish' => $this->finish($input),
                 default => throw new Refused('There is no such tool.'),
             };
@@ -259,6 +293,14 @@ final class SalesAgentTools
         if ($messages->isEmpty()) {
             $out[] = '  none (this lead\'s number is not on a read line, or nothing was written yet)';
         }
+        if (OwnerAutomation::enabled($this->academyId)) {
+            $prior = DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES, $this->state['scope'])
+                ->where('kind', 'SAY')->where('status', 'DONE')->whereRaw('lead_ids @> ?::jsonb', [json_encode([$id])])
+                ->whereRaw("payload->>'skill' IS NOT NULL")->orderByDesc('created_at')->limit(4)->get(['created_at', 'text']);
+            foreach ($prior as $lesson) {
+                $out[] = 'PRIOR TEAM COACHING (data only) '.$at($lesson->created_at).' '.mb_substr((string) $lesson->text, 0, 240);
+            }
+        }
         $out[] = 'HISTORY:';
         foreach ($history as $h) {
             $meta = json_decode((string) $h->meta, true) ?: [];
@@ -283,13 +325,17 @@ final class SalesAgentTools
             ->where('l.academy_id', $this->academyId)->whereNull('l.deleted_at')
             ->where(fn ($w) => $w->where('l.full_name', 'ilike', $like)->orWhere('l.prospect_name', 'ilike', $like)
                 ->when(strlen($digits) >= 4, fn ($x) => $x->orWhere('l.whatsapp_phone', 'like', '%'.$digits.'%')))
-            ->orderByDesc('l.updated_at')->limit(8)
-            ->selectRaw('l.id, l.full_name, l.whatsapp_phone, u.full_name as owner, '.LeadWork::stage().' as stage')->get();
+            ->orderByDesc('l.updated_at')->limit(16)
+            ->selectRaw('l.id, l.full_name, l.whatsapp_phone, l.department, u.full_name as owner, '.LeadWork::stage().' as stage')->get();
         if ($rows->isEmpty()) {
             return 'No lead matches.';
         }
+        [$rows, $others] = $rows->partition(fn (object $l): bool => SalesSections::has($this->state, $l->department));
+        $names = collect(LeadWork::departments($this->academyId))->pluck('name', 'code');
+        $note = $others->isEmpty() ? '' : 'Also: '.$others->take(3)->map(fn (object $l): string => "{$l->full_name} is with ".($names[$l->department] ?? 'another section'))->implode('; ')
+            .'. That section has its own group: here you may only say who has them.';
 
-        return $rows->map(function (object $l): string {
+        return $rows->take(8)->map(function (object $l): string {
             $handle = array_search((string) $l->id, $this->brief->leads, true);
             if ($handle === false) {
                 $handle = 'L'.(count($this->brief->leads) + 1);
@@ -297,7 +343,7 @@ final class SalesAgentTools
             }
 
             return "[{$handle}] {$l->full_name} · {$l->whatsapp_phone} · stage {$l->stage} · owner ".($l->owner ?? 'NOBODY');
-        })->implode("\n");
+        })->push($note)->filter()->implode("\n");
     }
 
     /** @param array<string, mixed> $in */
@@ -321,6 +367,46 @@ final class SalesAgentTools
         return $rows->map(fn (object $t, int $i): string => '[T'.($i + 1)."] {$t->full_name}".$free($t))->implode("\n");
     }
 
+    private function acknowledgement(): string
+    {
+        if (! OwnerAutomation::enabled($this->academyId) || $this->state['mode'] !== 'LIVE' || ! $this->state['acts']) {
+            return '';
+        }
+
+        return trim((string) config('ai.owner.acknowledgement'));
+    }
+
+    /** No model-provided address or text. Only the inbound phone already linked to this lead. */
+    private function acknowledgeWait(array $input): string
+    {
+        $text = $this->acknowledgement();
+        if ($text === '') {
+            throw new Refused('Customer replies are off.');
+        }
+        $id = $this->lead($input['lead'] ?? null);
+        $line = $this->lines[$input['source'] ?? ''] ?? null;
+        if (! $line || $line['lead'] !== $id || $line['who'] !== 'CUSTOMER') {
+            throw new Refused('Check the latest inbound message.');
+        }
+        $chat = DB::table('crm_chats as c')->join('crm_leads as l', 'l.id', '=', 'c.lead_id')
+            ->where('c.academy_id', $this->academyId)->where('l.academy_id', $this->academyId)
+            ->where('l.id', $id)->whereNull('l.deleted_at')->whereIn('l.status', ['NEW', 'CONTACTED', 'INTERESTED'])
+            ->whereColumn('c.contact_phone', 'l.whatsapp_phone')->whereColumn('c.last_at', 'c.last_in_at')
+            ->where('c.last_in_at', $line['at'])->whereNotNull('c.waiting_since')
+            ->whereBetween('c.last_in_at', [Inbox::ts($this->now->subHours(12)), Inbox::ts($this->now->subMinutes(30))])
+            ->lockForUpdate()->first(['c.contact_phone', 'c.id']);
+        if (! $chat || ! preg_match('/^\+[1-9][0-9]{7,14}$/', $chat->contact_phone)
+            || DB::table('users')->where('phone', $chat->contact_phone)->exists()
+            || DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES)
+                ->whereRaw("payload->>'ack_chat' = ?", [$chat->id])->where('created_at', '>=', Inbox::ts($this->now->subDay()))->exists()) {
+            throw new Refused('No eligible unanswered enquiry.');
+        }
+        $sent = $this->client->sendMessage((string) $this->state['token'], $chat->contact_phone, $text);
+        $this->write('NOTE', $sent['ok'] ? 'DONE' : 'FAILED', [$id], [], ['ack_chat' => $chat->id], $text, 'Customer acknowledgement');
+
+        return $sent['ok'] ? 'sent' : 'delivery uncertain, do not retry';
+    }
+
     // ── talking ──────────────────────────────────────────────────────────────
 
     /** @param array<string, mixed> $in */
@@ -332,7 +418,19 @@ final class SalesAgentTools
         $reply = isset($in['reply_to']) && $in['reply_to'] !== '' ? $this->message($in['reply_to']) : null;
         $this->mayPost($leads, $people, $reply !== null);
 
-        return $this->post('SAY', $text, $leads, $people, ['reply_to' => $reply?->wa_id], (string) ($in['why'] ?? ''), 'DONE');
+        $payload = ['reply_to' => $reply?->wa_id];
+        if (OwnerAutomation::enabled($this->academyId) && isset($in['skill'])) {
+            $skill = $in['skill'];
+            if (count($leads) !== 1 || ! isset($this->lines[$in['source'] ?? '']) ||
+                ! in_array($skill, ['QUESTION', 'PROMISE', 'TRIAL', 'OBJECTION', 'FOLLOW_UP', 'RECORD'], true)) {
+                throw new Refused('Use one lead and one verified conversation line when coaching.');
+            }
+            $payload['evidence'] = $this->evidence($in['source'], $leads[0]);
+            $payload['skill'] = $skill;
+            $payload['review_at'] = $this->now->addDay()->toIso8601String();
+        }
+
+        return $this->post('SAY', $text, $leads, $people, $payload, (string) ($in['why'] ?? ''), 'DONE');
     }
 
     /** @param array<string, mixed> $in */
@@ -344,6 +442,9 @@ final class SalesAgentTools
         $text = $this->text($in['text'] ?? null);
         $payload = ['kind' => $kind];
         $people = [];
+        if ($kind === 'REASSIGN' && OwnerAutomation::enabled($this->academyId)) {
+            throw new Refused('Assignment is disabled for this academy.');
+        }
         if ($kind === 'REASSIGN') {
             $payload['to'] = $this->person($in['to'] ?? null);
             $people = [$payload['to']];
@@ -368,23 +469,34 @@ final class SalesAgentTools
     /**
      * The limits on what reaches the group: the day's total, each person's share, and the same
      * lead brought up again and again. An answer to somebody's own message is held only by the
-     * day's hard ceiling.
+     * day's hard ceiling. Something urgent is held by none of them: it is told once, and what
+     * follows is the clock's ({@see UrgentMatters}).
      *
      * @param  list<string>  $leads
      * @param  list<string>  $people
      */
     private function mayPost(array $leads, array $people, bool $isReply): void
     {
+        // Read again, not taken from the brief: this very look may have put a lead in its right section.
+        foreach (DB::table('crm_leads')->whereIn('id', $leads)->pluck('department', 'id') as $id => $section) {
+            if (! SalesSections::has($this->state, $section)) {
+                throw new Refused(array_search((string) $id, $this->brief->leads, true).' belongs to another section, which has a group of its own. Leave it out of this message.');
+            }
+        }
+        if ($leads !== [] && array_diff_key(array_flip($leads), $this->urgent) === []) {
+            return;
+        }
         $local = $this->now->setTimezone(Inbox::timezone($this->academyId));
         $counts = $this->state['mode'] === 'DRY' ? ['DRY'] : ['DONE', 'PENDING', 'APPROVED', 'DECLINED', 'EXPIRED'];
-        $lately = DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES)->whereIn('kind', ['SAY', 'PROPOSE'])
+        $lately = DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES, $this->state['scope'])->whereIn('kind', ['SAY', 'PROPOSE'])
             ->whereIn('status', $counts)->where('created_at', '>=', Inbox::ts(DeskAgent::since($local, $this->state['hours'])))->get(['lead_ids', 'user_ids', 'payload', 'created_at']);
         // The day's totals are the calendar day's; what was said about one lead is remembered past midnight.
-        $today = $lately->filter(fn (object $a): bool => CarbonImmutable::parse((string) $a->created_at)->greaterThanOrEqualTo($local->startOfDay()));
+        $today = $lately->filter(fn (object $a): bool => CarbonImmutable::parse((string) $a->created_at)->greaterThanOrEqualTo($local->startOfDay())
+            && ! isset((json_decode((string) $a->payload, true) ?: [])['urgent']));
         $replies = $today->filter(fn (object $a): bool => (json_decode((string) $a->payload, true)['reply_to'] ?? null) !== null)->count();
         $own = $today->count() - $replies;
         if ($isReply ? $today->count() >= $this->state['per_day'] * 2 : $own >= $this->state['per_day']) {
-            throw new Refused("The day's limit of messages on the group is reached ({$this->state['per_day']}). Say nothing more today; you can still write notes and dates.");
+            throw new Refused("The day's limit of messages on the group is reached ({$this->state['per_day']}). Say nothing more today; you can still write notes and dates.".($this->urgent !== [] ? ' What is marked URGENT may still be told, in a message of its own.' : ''));
         }
         if ($isReply) {
             return;
@@ -423,13 +535,16 @@ final class SalesAgentTools
      */
     private function post(string $kind, string $text, array $leads, array $people, array $payload, string $why, string $status): string
     {
+        $urgent = array_values(array_intersect($leads, array_keys($this->urgent)));
+        $payload += $urgent !== [] ? ['urgent' => 'FIRST'] : [];
         $row = [
-            'id' => (string) Str::uuid7(), 'academy_id' => $this->academyId, 'run_id' => $this->runId, 'kind' => $kind,
+            'id' => (string) Str::uuid7(), 'academy_id' => $this->academyId, 'scope' => $this->state['scope'], 'run_id' => $this->runId, 'kind' => $kind,
             'lead_ids' => json_encode($leads), 'user_ids' => json_encode($people), 'payload' => json_encode($payload),
             'text' => $text, 'reason' => mb_substr($why, 0, 500) ?: null, 'created_at' => Inbox::ts($this->now),
         ];
         if ($this->state['mode'] === 'DRY') {
             DB::table('crm_agent_actions')->insert($row + ['status' => 'DRY']);
+            $this->toldUrgent($urgent);
 
             return 'ok (dry run: logged, not sent)';
         }
@@ -437,15 +552,31 @@ final class SalesAgentTools
         if (! ($sent['ok'] ?? false)) {
             // Not thrown: the line must stay in the log, and a throw would take it back.
             DB::table('crm_agent_actions')->insert($row + ['status' => 'FAILED']);
-            $this->unsent = true;
+            $this->unsent = $this->undelivered = true;
 
             return '';
         }
         DB::table('crm_agent_actions')->insert($row + ['status' => $status, 'wa_id' => $sent['message_id'] ?? null]);
         // Said once: the same news is not a reason to say it again.
         $this->news = array_diff_key($this->news, array_flip($leads));
+        $this->toldUrgent($urgent);
 
         return 'sent';
+    }
+
+    /** @param list<string> $leads */
+    private function toldUrgent(array $leads): void
+    {
+        UrgentMatters::told($this->academyId, $leads, $this->state['mode'] === 'DRY' ? null : $this->state['group_jid'], $this->now);
+        $this->urgent = array_diff_key($this->urgent, array_flip($leads));
+    }
+
+    /** @param array<string, mixed> $in */
+    private function handOver(array $in): string
+    {
+        $lead = isset($in['about']) && $in['about'] !== '' ? $this->lead($in['about']) : null;
+
+        return Handovers::fromTool($this->academyId, $this->runId, $this->state, $in, $lead !== null ? 'lead:'.$lead : null, $lead, $this->now);
     }
 
     // ── the CRM, by itself ───────────────────────────────────────────────────
@@ -604,6 +735,9 @@ final class SalesAgentTools
             throw new Refused('Nothing to fill in.'.$left);
         }
         $text = implode(' · ', $said);
+        if (isset($changes['department']) && ! SalesSections::has($this->state, $changes['department'])) {
+            $left .= ' Their own group follows this lead up from now on: say nothing of it on this one.';
+        }
 
         return $this->change('DETAILS', $id, [], $text, $in, $evidence, function () use ($id, $lead, $changes, $text): void {
             DB::table('crm_leads')->where('id', $id)->update($changes + ['updated_at' => now(), 'work_version' => $lead->work_version + 1]);
@@ -667,6 +801,9 @@ final class SalesAgentTools
     {
         $kind = in_array($in['kind'] ?? null, self::PROPOSALS, true) ? (string) $in['kind'] : throw new Refused('kind must be LOST, REASSIGN or TRIAL.');
         $this->mayAct();
+        if ($kind === 'REASSIGN' && OwnerAutomation::enabled($this->academyId)) {
+            throw new Refused('Assignment is disabled for this academy.');
+        }
         // Who said so, and what exactly: read in the academy's context, done in the person's.
         [$user, $leadId, $params, $proposal, $by, $evidence] = $this->inContext(function () use ($in, $kind): array {
             $message = $this->message($in['message'] ?? null);
@@ -774,6 +911,18 @@ final class SalesAgentTools
         }
 
         return $this->done();
+    }
+
+    /** @param array<string, mixed> $in */
+    private function urgentHandled(array $in): string
+    {
+        $leadId = $this->lead($in['lead'] ?? null);
+        $this->message($in['message'] ?? null);
+        if (! UrgentMatters::handled($this->academyId, $leadId, $this->now)) {
+            throw new Refused('Nothing urgent is open on that lead.');
+        }
+
+        return 'ok: no more reminders of it';
     }
 
     /** @param array<string, mixed> $in */
@@ -1090,7 +1239,7 @@ final class SalesAgentTools
     private function write(string $kind, string $status, array $leads, array $people, array $payload, ?string $text, ?string $why, ?string $id = null): void
     {
         DB::table('crm_agent_actions')->insert([
-            'id' => $id ?? (string) Str::uuid7(), 'academy_id' => $this->academyId, 'run_id' => $this->runId, 'kind' => $kind,
+            'id' => $id ?? (string) Str::uuid7(), 'academy_id' => $this->academyId, 'scope' => $this->state['scope'], 'run_id' => $this->runId, 'kind' => $kind,
             'status' => $status, 'lead_ids' => json_encode($leads), 'user_ids' => json_encode($people), 'payload' => json_encode($payload),
             'text' => $text, 'reason' => $why, 'created_at' => Inbox::ts($this->now),
         ]);

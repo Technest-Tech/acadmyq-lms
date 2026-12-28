@@ -25,6 +25,19 @@ export function AgentLog({ agent, data }: { agent: DeskAgentState; data: Pick<Hu
   const [busy, setBusy] = useState("");
   const dry = agent.mode === "DRY";
 
+  const title = (a: AgentAction): string => {
+    if (a.kind === "SAY") return a.people.length > 0 ? d("agent.to", { names: a.people.join("، ") }) : d("agent.toGroup");
+    if (a.kind === "PROPOSE" && a.proposal) return d(`agent.proposal.${a.proposal}`);
+    if (a.kind === "HANDOVER" && a.handed_to?.desk) {
+      const desk = d(`desk.${a.handed_to.desk}.title`);
+      return d("agent.handedTo", { desk: a.handed_to.section ? `${desk} · ${a.handed_to.section}` : desk });
+    }
+    return d(`agent.kind.${a.kind}`);
+  };
+  // A thing passed on waits for the other desk's next look, not for anybody's yes.
+  const status = (a: AgentAction): string =>
+    a.kind === "HANDOVER" && (a.status === "PENDING" || a.status === "EXPIRED") ? d(`agent.handover.${a.status}`) : d(`agent.status.${a.status}`);
+
   const about = (a: AgentAction): string => {
     const leads = a.leads.map((l) => l.name ?? d("agent.unnamed"));
     const things = (a.about ?? []).map((x) => {
@@ -58,20 +71,14 @@ export function AgentLog({ agent, data }: { agent: DeskAgentState; data: Pick<Hu
             return (
               <li key={a.id} className={css.quote} data-testid={`hub-agent-row-${a.id}`}>
                 <div className={css.logTop}>
-                  <b>
-                    {a.kind === "SAY"
-                      ? a.people.length > 0
-                        ? d("agent.to", { names: a.people.join("، ") })
-                        : d("agent.toGroup")
-                      : a.kind === "PROPOSE" && a.proposal
-                        ? d(`agent.proposal.${a.proposal}`)
-                        : d(`agent.kind.${a.kind}`)}
-                  </b>
+                  <b>{title(a)}</b>
                   <span>
                     {a.at && <small className={cn(css.hint, css.n)}>{when(a.at)}</small>}
-                    {a.status !== "DONE" && <Tag tone={TONE[a.status]}>{d(`agent.status.${a.status}`)}</Tag>}
+                    {a.urgent && <Tag tone="gold">{d(`agent.urgent.${a.urgent}`)}</Tag>}
+                    {a.status !== "DONE" && <Tag tone={TONE[a.status]}>{status(a)}</Tag>}
                   </span>
                 </div>
+                {a.group && <p className={css.hint}>{d("agent.onGroup", { group: a.group })}</p>}
                 {subject !== "" && <p className={css.hint}>{d("agent.about.label", { things: subject })}</p>}
                 {a.answers && <p className={css.hint}>{d("agent.answers", { text: a.answers })}</p>}
                 {(a.result || a.due) && (

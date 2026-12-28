@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Services\ExchangeRates;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Log;
 
 /**
  * GET /api/reports/exchange-rates — live FX rates into the academy's home currency (EGP).
@@ -25,6 +24,8 @@ use Illuminate\Support\Facades\Log;
  */
 final class ExchangeRateController extends Controller
 {
+    public function __construct(private readonly ExchangeRates $rates) {}
+
     public function index(): JsonResponse
     {
         // Same capability that guards the financial-statistics page itself.
@@ -37,8 +38,8 @@ final class ExchangeRateController extends Controller
         $cacheKey = "fx_rates:{$home}";
         $ttl = max(60, (int) $cfg['ttl']);
 
-        $payload = Cache::remember($cacheKey, $ttl, function () use ($cfg, $home, $wanted): ?array {
-            return $this->fetchRates($cfg, $home, $wanted);
+        $payload = Cache::remember($cacheKey, $ttl, function () use ($wanted): ?array {
+            return $this->rates->fetch($wanted);
         });
 
         // A failed fetch returns null — don't cache the failure; fall back to the last good payload.
@@ -106,83 +107,13 @@ final class ExchangeRateController extends Controller
 
     private function allRates(): JsonResponse
     {
-        $cfg = config('services.exchange');
-        $home = strtoupper((string) $cfg['home_currency']);
-        $cacheKey = "fx_rates_all:{$home}";
-
-        $payload = Cache::remember($cacheKey, max(60, (int) $cfg['ttl']), fn (): ?array => $this->fetchRates($cfg, $home, null));
-        if ($payload === null) {
-            Cache::forget($cacheKey);
-            $stale = Cache::get("{$cacheKey}:last");
-
-            return response()->json(is_array($stale)
-                ? ['stale' => true] + $stale
-                : ['home' => $home, 'available' => false, 'stale' => false, 'as_of' => null, 'source' => null, 'rates' => []]);
-        }
-        Cache::forever("{$cacheKey}:last", $payload);
-
-        return response()->json($payload);
-    }
-
-    /**
-     * Fetch home-based rates and invert them to foreign→home. Returns null on any failure so the
-     * caller can fall back to a stale copy rather than caching a broken result.
-     *
-     * @param  array<string,mixed>  $cfg
-     * @param  list<string>|null  $wanted  null = every currency the source quotes
-     * @return array<string,mixed>|null
-     */
-    private function fetchRates(array $cfg, string $home, ?array $wanted): ?array
-    {
-        try {
-            $response = Http::timeout((int) $cfg['timeout'])
-                ->acceptJson()
-                ->get(rtrim((string) $cfg['base_url'], '/')."/{$home}");
-
-            if (! $response->successful()) {
-                Log::warning('exchange-rates: upstream returned non-2xx', ['status' => $response->status()]);
-
-                return null;
-            }
-
-            $body = $response->json();
-
-            // open.er-api.com shape: { result, time_last_update_unix, base_code, rates: { USD: 0.0203, ... } }
-            $rates = $body['rates'] ?? null;
-            if (! is_array($rates) || ($body['result'] ?? null) === 'error') {
-                Log::warning('exchange-rates: unexpected upstream payload');
-
-                return null;
-            }
-
-            $out = [];
-            foreach ($wanted ?? array_map('strval', array_keys($rates)) as $cur) {
-                if ($cur === $home) {
-                    continue;
-                }
-                $perHome = $rates[$cur] ?? null; // foreign units per 1 home unit
-                if (! is_numeric($perHome) || (float) $perHome <= 0) {
-                    continue;
-                }
-                $out[] = [
-                    'currency' => $cur,
-                    // home units per 1 foreign unit — what the page multiplies foreign totals by.
-                    'to_home' => round(1 / (float) $perHome, 6),
-                ];
-            }
-
-            return [
-                'home' => $home,
-                'available' => true,
-                'stale' => false,
-                'as_of' => $body['time_last_update_unix'] ?? null,
-                'source' => parse_url((string) $cfg['base_url'], PHP_URL_HOST),
-                'rates' => $out,
-            ];
-        } catch (\Throwable $e) {
-            Log::warning('exchange-rates: fetch failed', ['error' => $e->getMessage()]);
-
-            return null;
-        }
+        return response()->json($this->rates->all() ?? [
+            'home' => strtoupper((string) config('services.exchange.home_currency')),
+            'available' => false,
+            'stale' => false,
+            'as_of' => null,
+            'source' => null,
+            'rates' => [],
+        ]);
     }
 }

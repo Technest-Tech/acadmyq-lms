@@ -27,7 +27,8 @@ use Throwable;
  *   find_conversations   never another desk's;
  *   the panel's look-ups the few of {@see AssistantTools} its desk works with, read with the owner's
  *                        login cut down to those pages: what it reads it may repeat on a group, so
- *                        the lessons desk sees no price and neither sees a salary or a total.
+ *                        the lessons desk sees no price and neither sees a salary or a total;
+ *   hand_over            what is another desk's work goes to that desk's assistant ({@see Handovers}).
  *
  * There is no tool that changes a lesson, a student, a bill or a payment, and none that writes to
  * a customer. The sales desk's assistant has tools of its own: {@see SalesAgentTools}.
@@ -48,7 +49,7 @@ final class DeskAgentTools
     /** The same thing is not brought up again sooner than this (minutes), nor more often than this a day. */
     private const LIMITS = ['CHAT' => [45, 3], 'GROUP' => [45, 3], 'OTHER' => [180, 2]];
 
-    private const TEXT_MAX = 900;
+    private const TEXT_MAX = 1200;
 
     private const MESSAGES = 25;
 
@@ -61,7 +62,7 @@ final class DeskAgentTools
     private array $known = [];
 
     /**
-     * @param  array{desk: string, mode: string, per_day: int, per_person_daily: int, token: ?string, group_jid: ?string}  $state
+     * @param  array{desk: string, scope: string, mode: string, per_day: int, per_person_daily: int, token: ?string, group_jid: ?string}  $state
      * @param  callable(callable): mixed  $in  runs a closure inside the academy's context
      */
     public function __construct(
@@ -101,12 +102,13 @@ final class DeskAgentTools
                 'name' => ['type' => 'string'],
             ], ['name']),
             $tool('say', 'Post ONE message on the team\'s WhatsApp group. Name the person you mean. One message can cover several things for the same person.', [
-                'text' => ['type' => 'string', 'description' => 'The message, in the team\'s own language, short and plain. No emoji, no phone numbers, no links.'],
+                'text' => ['type' => 'string', 'description' => 'The message, in the team\'s own language, short and plain, laid out as HOW YOU TALK says: numbered entries on lines of their own, never one paragraph. No emoji, no phone numbers, no links.'],
                 'about' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Every handle from your list the message is about (C2, T1, F3…). Empty for a summary or a general answer.'],
                 'people' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'The handles (U1…) of the people it is addressed to. Empty when it is for everybody.'],
                 'reply_to' => ['type' => 'string', 'description' => 'The handle (M1…) of the team message this answers, when it is an answer.'],
                 'why' => ['type' => 'string', 'description' => 'One line for the owner\'s log, in Egyptian Arabic: which instruction or fact made you say it.'],
             ], ['text', 'about', 'people', 'why']),
+            Handovers::tool(),
             $tool('finish', 'End this look. Call it last, always.', [
                 'summary' => ['type' => 'string', 'description' => 'One or two lines for the owner, in Egyptian Arabic: what you saw and what you said.'],
             ], ['summary']),
@@ -127,6 +129,7 @@ final class DeskAgentTools
                 'conversation' => $this->inContext(fn (): string => $this->conversation($input)),
                 'find_conversations' => $this->inContext(fn (): string => $this->findConversations($input)),
                 'say' => $this->inContext(fn (): string => $this->say($input)),
+                'hand_over' => $this->inContext(fn (): string => $this->handOver($input)),
                 'finish' => $this->finish($input),
                 default => throw new Refused('There is no such tool.'),
             };
@@ -200,6 +203,9 @@ final class DeskAgentTools
         }
         if (ChatLookups::scrub($text) !== $text) {
             throw new Refused('No phone numbers, account numbers or links on the group. Say the name instead.');
+        }
+        if ($this->state['desk'] === Desks::SUPERVISION && preg_match(Handovers::MONEY, $text) === 1) {
+            throw new Refused('No amounts of money on the supervision group: that is the payments desk\'s. Leave it out, or hand it over.');
         }
         $about = [];
         foreach ((array) ($in['about'] ?? []) as $handle) {
@@ -286,6 +292,17 @@ final class DeskAgentTools
                 throw new Refused("{$handle} ({$thing['name']}) was mentioned less than {$gap} minutes ago. Leave it out of this message.");
             }
         }
+    }
+
+    /** @param array<string, mixed> $in */
+    private function handOver(array $in): string
+    {
+        $about = null;
+        if (isset($in['about']) && $in['about'] !== '') {
+            $about = $this->brief->about[(string) $in['about']] ?? throw new Refused("There is nothing called {$in['about']} in this look. Use a handle from your list, or leave it out.");
+        }
+
+        return Handovers::fromTool($this->academyId, $this->runId, $this->state, $in, $about['key'] ?? null, null, $this->now);
     }
 
     /** @param array<string, mixed> $in */

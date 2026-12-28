@@ -235,7 +235,13 @@ export function ClaimsForm({ state, save }: { state: JobState; save: Save }) {
   );
 }
 
-type AgentDraft = Pick<DeskAgentState, "mode" | "acts" | "every_minutes" | "group_id" | "per_day" | "per_person_daily" | "instructions">;
+/** A section's group that was chosen on the sales page and is not among this desk's own. */
+const ELSEWHERE = "elsewhere";
+
+type AgentDraft = Pick<DeskAgentState, "mode" | "acts" | "every_minutes" | "group_id" | "per_day" | "per_person_daily" | "instructions"> & {
+  /** Each sales section's group; "" = the main one. */
+  sections: Record<string, string>;
+};
 const agentDraft = (a: DeskAgentState): AgentDraft => ({
   mode: a.mode,
   acts: a.acts,
@@ -244,6 +250,7 @@ const agentDraft = (a: DeskAgentState): AgentDraft => ({
   per_day: a.per_day,
   per_person_daily: a.per_person_daily,
   instructions: a.instructions,
+  sections: Object.fromEntries((a.sections ?? []).map((s) => [s.code, s.group_id ?? (s.group_name ? ELSEWHERE : "")])),
 });
 
 /** The words that name the desk, for each desk's assistant. The sales desk's are the ones it always had. */
@@ -272,14 +279,26 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
   const [asking, setAsking] = useState(false);
   const set = <K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) => setDraft((x) => ({ ...x, [key]: value }));
   const groups = desk.targets.filter((x) => x.type === "group");
+  // Who hears privately of something urgent nobody acted on: whoever chose to, and is a person.
+  const owners = desk.targets.filter((x) => x.type === "person" && x.is_active && x.notices.includes("URGENT"));
   const dirty = JSON.stringify(draft) !== JSON.stringify(agentDraft(saved));
   const numbersOk =
     Number.isInteger(draft.per_day) && draft.per_day >= 1 && draft.per_day <= 100 && Number.isInteger(draft.per_person_daily) && draft.per_person_daily >= 1 && draft.per_person_daily <= 30;
 
   const save = async () => {
-    const { instructions, ...rest } = draft;
-    // The instructions travel only when they were edited.
-    await updateDesk(desk.desk, { send_line_id: desk.send_line_id, agent: { enabled: saved.enabled, ...rest, ...(instructions !== saved.instructions ? { instructions } : {}) } });
+    const { instructions, sections, ...rest } = draft;
+    const before = agentDraft(saved).sections;
+    const moved = Object.keys(sections).filter((code) => sections[code] !== before[code]);
+    // The instructions and the sections' groups travel only when they were edited.
+    await updateDesk(desk.desk, {
+      send_line_id: desk.send_line_id,
+      agent: {
+        enabled: saved.enabled,
+        ...rest,
+        ...(instructions !== saved.instructions ? { instructions } : {}),
+        ...(moved.length > 0 ? { sections: moved.map((code) => ({ code, group_id: sections[code] || null })) } : {}),
+      },
+    });
     await data.refresh();
     data.say(d("agent.saved"));
   };
@@ -347,6 +366,30 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
           </select>
         )}
       </Field>
+      {(saved.sections ?? []).map((s) => (
+        <Field key={s.code} label={d("agent.sectionGroup", { section: s.name })}>
+          {(id) => (
+            <select
+              id={id}
+              className={css.inp}
+              value={draft.sections[s.code] ?? ""}
+              onChange={(e) => set("sections", { ...draft.sections, [s.code]: e.target.value })}
+              data-testid={`hub-agent-section-${s.code}`}
+            >
+              <option value="">{d("agent.sameGroup")}</option>
+              {s.group_id === null && s.group_name && <option value={ELSEWHERE}>{s.group_name}</option>}
+              {groups
+                .filter((g) => g.id !== draft.group_id || g.id === draft.sections[s.code])
+                .map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.label ?? g.name}
+                  </option>
+                ))}
+            </select>
+          )}
+        </Field>
+      ))}
+      {(saved.sections ?? []).length > 0 && <p className={cn(css.hint, css.wide)}>{d("agent.sectionsHint")}</p>}
       <Field label={d("agent.perDay")}>
         {(id) => (
           <input id={id} type="number" inputMode="numeric" dir="ltr" min={1} max={100} className={css.inp} value={Number.isNaN(draft.per_day) ? "" : draft.per_day} onChange={(e) => set("per_day", e.target.valueAsNumber)} />
@@ -378,6 +421,12 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
           </div>
         )}
         <p className={css.hint}>{draft.mode === "DRY" ? d("agent.mode.dryHint") : words.liveHint}</p>
+        {desk.desk === "SALES" && (
+          <p className={css.hint} data-testid="hub-agent-urgent">
+            {d("agent.urgentHint")}{" "}
+            {owners.length > 0 ? d("agent.urgentOwner", { names: owners.map((x) => x.label ?? x.name).join("، ") }) : d("agent.urgentNobody")}
+          </p>
+        )}
       </div>
       {groups.length === 0 && <p className={css.note}>{words.addGroupFirst}</p>}
       <Field label={t("form.agentInstructions")} wide>

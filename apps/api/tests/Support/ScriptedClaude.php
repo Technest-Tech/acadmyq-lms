@@ -18,7 +18,7 @@ final class ScriptedClaude implements Claude
     /** @var list<array{model: string, system: string, messages: array, tools: array, effort: string}> */
     public array $calls = [];
 
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false, bool $hourly = false): ClaudeReply
     {
         $this->calls[] = compact('model', 'system', 'messages', 'tools', 'effort');
         $next = array_shift($this->script) ?? throw new RuntimeException('ScriptedClaude ran out of replies.');

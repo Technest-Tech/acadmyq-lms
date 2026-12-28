@@ -26,6 +26,7 @@ export function SettingsTab({ data, onEditNumber }: { data: HubData; onEditNumbe
   const [busy, setBusy] = useState(false);
 
   const linked = ownLinked(home);
+  const sectionName = (code: string | null) => home.desks.find((x) => x.desk === "SALES")?.agent?.sections?.find((x) => x.code === code)?.name ?? null;
   const ownSends = home.desks.filter((x) => x.send_line_id === null).map((x) => d(`desk.${x.desk}.title`));
   const down = (n: DeskNumber) => n.status === "DISCONNECTED" || n.status === "LOGGED_OUT";
 
@@ -108,7 +109,7 @@ export function SettingsTab({ data, onEditNumber }: { data: HubData; onEditNumbe
                 <td data-l={d("numbers.desk")}>
                   {n.kind === "READ" ? (
                     <>
-                      {d(`desk.${n.desk}.title`)}
+                      {[d(`desk.${n.desk}.title`), sectionName(n.department)].filter(Boolean).join(" · ")}
                       {n.user_name && <small>{n.user_name}</small>}
                     </>
                   ) : n.desks.length > 0 ? (

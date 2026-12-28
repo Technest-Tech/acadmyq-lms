@@ -7,6 +7,7 @@ namespace App\Services\Whatsapp;
 use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\Claude;
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Crm\Inbox;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -88,7 +89,7 @@ final class PaymentReader
 
         $model = $standing['model'] ?? AiBudget::cheapestModel();
         try {
-            $reply = $this->claude->message($model, self::instructions(), [['role' => 'user', 'content' => $content]], [self::tool()], 800, 'medium');
+            $reply = OwnerAutomation::forTask($this->claude, $academyId, self::FEATURE)->message($model, self::instructions(), [['role' => 'user', 'content' => $content]], [self::tool()], 800, 'medium');
         } catch (AiUnavailable $e) {
             Log::warning('wa payments: Claude unavailable', ['academy' => $academyId, 'reason' => $e->reason]);
 

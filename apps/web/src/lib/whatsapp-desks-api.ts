@@ -50,7 +50,7 @@ export interface ReadNumber {
 export type DeskNumber = SendNumber | ReadNumber;
 
 /** A desk's own notices, besides the staff alerts. */
-export type DeskNotice = "FOLLOWUPS" | "WAITING" | "DAILY_REPORT" | "LINE_DOWN" | "WA_PAYMENTS" | "WATCH";
+export type DeskNotice = "FOLLOWUPS" | "WAITING" | "DAILY_REPORT" | "LINE_DOWN" | "WA_PAYMENTS" | "WATCH" | "URGENT";
 
 export interface TargetSettings {
   not_marked_after_minutes: number;
@@ -157,17 +157,18 @@ export type AgentBlocked = "NO_NUMBER" | "NO_GROUP";
 export type AgentProposal = "LOST" | "REASSIGN" | "TRIAL";
 
 /** What a message was about: somebody waiting, a teacher's lessons, a transfer to check… */
-export type AgentSubject = "CHAT" | "GROUP" | "LESSONS" | "REQUEST" | "ABSENCE" | "CLAIM" | "PAYER";
+export type AgentSubject = "CHAT" | "GROUP" | "LESSONS" | "REQUEST" | "ABSENCE" | "CLAIM" | "PAYER" | "HANDOVER";
 
 /**
  * One thing a desk's assistant did, wanted to do, or asked the team about: a message on the group
  * (`SAY`), and on the sales desk also a change to a lead (a note, a follow-up date, where it stands,
  * its missing details, closing it, a trial booked), or a question that waits for a person's yes
- * (`PROPOSE`). `DRY` = a trial run: logged, nothing sent or changed.
+ * (`PROPOSE`), or something passed to another desk's assistant (`HANDOVER`: `PENDING` until that desk
+ * was shown it). `DRY` = a trial run: logged, nothing sent or changed.
  */
 export interface AgentAction {
   id: string;
-  kind: "SAY" | "NOTE" | "PLAN" | "RESULT" | "DETAILS" | "CLOSE" | "TRIAL" | "PROPOSE";
+  kind: "SAY" | "NOTE" | "PLAN" | "RESULT" | "DETAILS" | "CLOSE" | "TRIAL" | "PROPOSE" | "HANDOVER";
   status: "DONE" | "DRY" | "REFUSED" | "FAILED" | "PENDING" | "APPROVED" | "DECLINED" | "EXPIRED" | "UNDONE";
   text: string | null;
   /** Why it did it, in its own words. */
@@ -175,6 +176,8 @@ export interface AgentAction {
   at: string | null;
   proposal: AgentProposal | null;
   result: "CONTACTED" | "NO_REPLY" | "LATER" | "INTERESTED" | null;
+  /** Something that could not wait: the first word on it, or a reminder. */
+  urgent?: "FIRST" | "REMINDER" | null;
   /** `2026-11-05T17:00`, the academy's clock. */
   due: string | null;
   leads: { id: string; name: string | null }[];
@@ -193,6 +196,18 @@ export interface AgentAction {
   /** This change to a lead can still be taken back. */
   undoable?: boolean;
   undone_by?: string | null;
+  /** The sales section whose own group it was for; null = the desk's main group. */
+  group?: string | null;
+  handed_to?: { desk: Desk | null; section: string | null } | null;
+}
+
+/** A sales section and the group it is followed up on. */
+export interface AgentSection {
+  code: string;
+  name: string;
+  /** One of the desk's groups; null = the main group, or (with a name) one chosen on the sales page. */
+  group_id: string | null;
+  group_name: string | null;
 }
 
 export interface AgentEvidence {
@@ -215,14 +230,18 @@ export interface AgentOptions {
   per_person_daily: number;
   /** Left out = unchanged; blank = back to the default text. */
   instructions?: string | null;
+  /** The sales sections whose group was changed; null = the main group. */
+  sections?: { code: string; group_id: string | null }[];
 }
 
 /**
  * A desk's assistant — Claude following the desk up from the owner's written instructions: it talks
  * to the team on their group, and on the sales desk keeps the leads' follow-ups in order.
  */
-export interface DeskAgentState extends Required<Omit<AgentOptions, "instructions">> {
+export interface DeskAgentState extends Required<Omit<AgentOptions, "instructions" | "sections">> {
   instructions: string;
+  /** The sales desk's sections, each followed up on its own group or on the main one. */
+  sections?: AgentSection[];
   default_instructions: string;
   every_choices: number[];
   /** Why it cannot run live yet. */
@@ -369,6 +388,8 @@ export interface NumberInput {
   name: string;
   desk?: Desk | null;
   user_id?: string | null;
+  /** A read-only sales number: the section whose customers write to it. Left out = unchanged. */
+  department?: string | null;
 }
 
 export interface TargetInput {

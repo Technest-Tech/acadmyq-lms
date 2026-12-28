@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -674,4 +675,108 @@ it('settles a non-EGP invoice against the presentment amount, not the EGP settle
 
     $this->postJson("/api/i/{$token}/xpay/session")->assertOk();
     expect($this->getJson("/api/i/{$token}/xpay/session/cs_test_7")->json('paid'))->toBeTrue();
+});
+
+// ── A bill in a currency XPay does not take (NZD) ───────────────────────────
+
+/** One pound buys 0.04 NZD and 0.02 USD, so NZD 100.00 is USD 50.00. */
+function fakeNzdRates(int $publishedAt): array
+{
+    Cache::forget('fx_rates_all:EGP');
+    Cache::forget('fx_rates_all:EGP:last');
+
+    return ['open.er-api.com/*' => Http::response([
+        'result' => 'success',
+        'time_last_update_unix' => $publishedAt,
+        'rates' => ['EGP' => 1, 'NZD' => 0.04, 'USD' => 0.02],
+    ])];
+}
+
+it('prices an NZD bill in dollars at today\'s rate and closes it in NZD', function () {
+    $academyId = $this->createAcademy();
+    provisionXpay($this, $academyId);
+    [$invoiceId, $token] = $this->createInvoice($academyId, null, ['total_minor' => 12000, 'subtotal_minor' => 12000, 'currency' => 'NZD']);
+    $this->clearTenantContext();
+
+    Http::fake(fakeNzdRates(time()) + ['api.xpay.app/checkout/sessions' => Http::response(
+        xpaySession('cs_test_nzd', $invoiceId, $academyId, 6000, ['status' => 'open', 'paymentStatus' => 'unpaid', 'currency' => 'USD']),
+        201,
+    )]);
+
+    $this->postJson("/api/i/{$token}/xpay/session")->assertOk();
+
+    Http::assertSent(function ($request) use ($invoiceId) {
+        if (! str_contains($request->url(), 'api.xpay.app')) {
+            return false;
+        }
+        $body = $request->data();
+
+        return $body['currency'] === 'USD'
+            && $body['lineItems'][0]['priceData']['currency'] === 'USD'
+            && $body['lineItems'][0]['priceData']['unitAmount'] === 6000
+            && str_ends_with($body['lineItems'][0]['priceData']['productData']['name'], '(NZD 120.00)')
+            && $request->hasHeader('Idempotency-Key', "inv_{$invoiceId}_12000_USD6000");
+    });
+
+    postWebhook($this, $academyId, [
+        'id' => 'evt_nzd', 'type' => 'checkout.session.completed', 'livemode' => false,
+        'data' => ['object' => xpaySession('cs_test_nzd', $invoiceId, $academyId, 6000, ['currency' => 'USD'])],
+    ])->assertOk()->assertJson(['marked_paid' => true]);
+
+    $this->asAcademy($academyId);
+    $invoice = DB::table('invoices')->where('id', $invoiceId)->first();
+    expect($invoice->status)->toBe('PAID')
+        ->and($invoice->currency)->toBe('NZD')
+        ->and((int) $invoice->amount_paid_minor)->toBe(12000);
+});
+
+it('does not close an NZD bill when fewer dollars came in than were asked for', function () {
+    $academyId = $this->createAcademy();
+    provisionXpay($this, $academyId);
+    [$invoiceId, $token] = $this->createInvoice($academyId, null, ['total_minor' => 12000, 'subtotal_minor' => 12000, 'currency' => 'NZD']);
+    $this->clearTenantContext();
+
+    Http::fake(fakeNzdRates(time()) + ['api.xpay.app/checkout/sessions' => Http::response(
+        xpaySession('cs_test_nzd2', $invoiceId, $academyId, 6000, ['status' => 'open', 'paymentStatus' => 'unpaid', 'currency' => 'USD']),
+        201,
+    )]);
+    $this->postJson("/api/i/{$token}/xpay/session")->assertOk();
+
+    postWebhook($this, $academyId, [
+        'id' => 'evt_nzd2', 'type' => 'checkout.session.completed', 'livemode' => false,
+        'data' => ['object' => xpaySession('cs_test_nzd2', $invoiceId, $academyId, 5999, ['currency' => 'USD'])],
+    ])->assertOk()->assertJson(['marked_paid' => false]);
+
+    $this->asAcademy($academyId);
+    expect(DB::table('invoices')->where('id', $invoiceId)->value('status'))->toBe('OPEN');
+});
+
+it('refuses an NZD payment rather than charge at an old rate', function () {
+    $academyId = $this->createAcademy();
+    provisionXpay($this, $academyId);
+    [, $token] = $this->createInvoice($academyId, null, ['total_minor' => 12000, 'subtotal_minor' => 12000, 'currency' => 'NZD']);
+    $this->clearTenantContext();
+
+    Http::fake(fakeNzdRates(time() - 5 * 86400));
+
+    $this->postJson("/api/i/{$token}/xpay/session")->assertStatus(503);
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), 'api.xpay.app'));
+});
+
+it('asks for no exchange rate when XPay takes the bill\'s own currency', function () {
+    $academyId = $this->createAcademy();
+    provisionXpay($this, $academyId);
+    [$invoiceId, $token] = $this->createInvoice($academyId, null, ['total_minor' => 12000, 'subtotal_minor' => 12000, 'currency' => 'CAD']);
+    $this->clearTenantContext();
+
+    Http::fake(fakeNzdRates(time()) + ['api.xpay.app/checkout/sessions' => Http::response(
+        xpaySession('cs_test_cad', $invoiceId, $academyId, 12000, ['status' => 'open', 'paymentStatus' => 'unpaid', 'currency' => 'CAD']),
+        201,
+    )]);
+
+    $this->postJson("/api/i/{$token}/xpay/session")->assertOk();
+    Http::assertSent(fn ($request) => $request['currency'] === 'CAD'
+        && $request['lineItems'][0]['priceData']['unitAmount'] === 12000
+        && $request->hasHeader('Idempotency-Key', "inv_{$invoiceId}_12000"));
+    Http::assertNotSent(fn ($request) => str_contains($request->url(), 'er-api'));
 });

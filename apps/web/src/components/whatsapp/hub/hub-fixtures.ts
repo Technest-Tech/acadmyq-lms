@@ -48,7 +48,7 @@ export const proposal: AgentAction = {
 };
 
 const NOTICES: Record<Desk, DeskState["notices"]> = {
-  SALES: ["FOLLOWUPS", "WAITING", "DAILY_REPORT", "LINE_DOWN", "WATCH"],
+  SALES: ["FOLLOWUPS", "WAITING", "DAILY_REPORT", "LINE_DOWN", "WATCH", "URGENT"],
   SUPERVISION: ["WAITING", "DAILY_REPORT", "LINE_DOWN", "WATCH"],
   PAYMENTS: ["WA_PAYMENTS", "WAITING", "DAILY_REPORT", "LINE_DOWN", "WATCH"],
 };

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Whatsapp;
 
 use App\Services\Crm\Inbox;
+use App\Services\Crm\UrgentMatters;
 use App\Support\Entitlement;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Crypt;
@@ -76,9 +77,15 @@ final class Desks
      */
     public const WATCH = 'WATCH';
 
+    /**
+     * A customer the sales desk left waiting too long, or something urgent nobody dealt with
+     * ({@see UrgentMatters}): a private word to a person. A group that hears it is told nothing by it.
+     */
+    public const URGENT = 'URGENT';
+
     /** A desk's own notices: what its destinations may hear besides the staff alerts. */
     public const NOTICES = [
-        self::SALES => [self::FOLLOWUPS, self::WAITING, self::DAILY_REPORT, self::LINE_DOWN, self::WATCH],
+        self::SALES => [self::FOLLOWUPS, self::WAITING, self::DAILY_REPORT, self::LINE_DOWN, self::WATCH, self::URGENT],
         self::SUPERVISION => [self::WAITING, self::DAILY_REPORT, self::LINE_DOWN, self::WATCH],
         self::PAYMENTS => [self::WA_PAYMENTS, self::WAITING, self::DAILY_REPORT, self::LINE_DOWN, self::WATCH],
     ];

@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\CreatesAuthUsers;
 use Tests\Concerns\CreatesTenantData;
@@ -41,7 +42,7 @@ final class WatchingClaude implements Claude
     /** @var array<string, string> a conversation's name → the handle Claude was shown for it; a script says "@Um Yusuf" */
     public array $handles = [];
 
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false, bool $hourly = false): ClaudeReply
     {
         $last = end($messages)['content'];
         $brief = (string) $messages[0]['content'];
@@ -527,8 +528,8 @@ it('tells the destinations that hear the review of an important note at once, an
     expect($done)->toMatchArray(['watch' => 'SUPERVISION', 'watch_told' => 1])
         ->and($this->sent)->toHaveCount(1)
         ->and($this->sent[0])->toMatchArray(['token' => 'tok-own', 'to' => '700-7@g.us'])
-        ->and($this->sent[0]['text'])->toContain('ملاحظة مهمة — الإشراف')->toContain('أم يوسف زعلانة من التأخير')
-        ->toContain('الموظفة: Hana · المحادثة: Um Yusuf')->toContain('المطلوب: كلموها النهاردة');
+        ->and($this->sent[0]['text'])->toContain('ملاحظة مهمة: الإشراف')->toContain('أم يوسف زعلانة من التأخير')
+        ->toContain('المحادثة: *Um Yusuf*')->toContain('الموظفة: Hana')->toContain('*المطلوب:* كلموها النهاردة');
     watchSweep('2026-11-03 13:13:00');
     expect($this->sent)->toHaveCount(1);
 
@@ -538,8 +539,61 @@ it('tells the destinations that hear the review of an important note at once, an
     watchSweep('2026-11-03 20:00:00');
     watchSweep('2026-11-03 20:01:00');
     expect($this->sent)->toHaveCount(2)
-        ->and($this->sent[1]['text'])->toContain('مراجعة الإشراف — 2026-11-03')->toContain('2 ملاحظة، منها 1 مهمة')
-        ->toContain('• [مهمة] أم يوسف زعلانة من التأخير — Hana')->toContain('• طلب ميعاد من غير رد — Hana')->toContain('واتساب ← اليوم');
+        ->and($this->sent[1]['text'])->toContain('مراجعة اليوم: الإشراف')->toContain('2 ملاحظة')->toContain('*مهمة (1)*')
+        ->toContain('1. أم يوسف زعلانة من التأخير · Hana')->toContain('2. طلب ميعاد من غير رد · Hana')->toContain('واتساب ← اليوم');
+});
+
+it('tells a sales section\'s own group of its own notes only, the main group of the rest, and a person of them all', function () {
+    [$en, $fr] = [watchRead('SALES', 'Sales EN'), watchRead('SALES', 'Sales FR')];
+    $this->enterAcademyAsSuperAdmin($this->academy);
+    $now = now()->toIso8601String();
+    $main = (string) Str::uuid();
+    $row = ['academy_id' => $this->academy, 'desk' => 'SALES', 'language' => 'ar', 'events' => '[]', 'event_since' => '{}', 'desk_events' => '["WATCH"]', 'settings' => '{}', 'is_active' => true, 'created_at' => $now, 'updated_at' => $now];
+    DB::table('whatsapp_groups')->insert([
+        $row + ['id' => $main, 'jid' => '801-1@g.us', 'name' => 'Main', 'kind' => 'STAFF'],
+        $row + ['id' => (string) Str::uuid(), 'jid' => '802-2@g.us', 'name' => 'FR', 'kind' => 'STAFF'],
+        $row + ['id' => (string) Str::uuid(), 'jid' => '201090000001@s.whatsapp.net', 'name' => 'Ahmed', 'kind' => 'DIRECT'],
+    ]);
+    DB::table('whatsapp_desks')->upsert([['academy_id' => $this->academy, 'desk' => 'SALES', 'options' => json_encode([
+        'agent' => ['enabled' => true, 'mode' => 'DRY', 'group_id' => $main], 'watch' => ['enabled' => true, 'every_minutes' => 120],
+    ])]], ['academy_id', 'desk'], ['options']);
+    DB::table('crm_settings')->where('academy_id', $this->academy)->update(['departments' => json_encode([
+        ['code' => 'en', 'name' => 'English', 'members' => []],
+        ['code' => 'fr', 'name' => 'French', 'members' => [], 'group_jid' => '802-2@g.us', 'group_name' => 'FR'],
+    ])]);
+    DB::table('crm_inbox_lines')->where('id', $en[0])->update(['department' => 'en']);
+    DB::table('crm_inbox_lines')->where('id', $fr[0])->update(['department' => 'fr']);
+    $chat = function (string $line, string $phone, ?string $section) use ($now): string {
+        $lead = $section === null ? null : (string) Str::uuid();
+        if ($lead !== null) {
+            DB::table('crm_leads')->insert(['id' => $lead, 'academy_id' => $this->academy, 'full_name' => 'Lead '.$section, 'department' => $section, 'created_at' => $now, 'updated_at' => $now]);
+        }
+        $id = (string) Str::uuid();
+        DB::table('crm_chats')->insert(['id' => $id, 'academy_id' => $this->academy, 'line_id' => $line, 'contact_key' => $phone, 'contact_phone' => $phone, 'lead_id' => $lead, 'first_at' => $now, 'last_at' => $now]);
+
+        return $id;
+    };
+    $note = fn (string $line, string $chat, string $title, string $severity): bool => DB::table('whatsapp_findings')->insert([
+        'academy_id' => $this->academy, 'desk' => 'SALES', 'source' => 'CHAT', 'chat_id' => $chat, 'line_id' => $line, 'kind' => 'NO_REPLY',
+        'severity' => $severity, 'title' => $title, 'day' => '2026-11-03', 'created_at' => $now,
+    ]);
+    $note($en[0], $chat($en[0], '+201005550001', 'en'), 'note-en', 'HIGH');
+    $note($fr[0], $chat($fr[0], '+201005550002', null), 'note-fr-number', 'HIGH');
+    // The lead's own section wins over the number it wrote on.
+    $note($en[0], $chat($en[0], '+201005550003', 'fr'), 'note-fr-lead', 'MEDIUM');
+    $this->clearTenantContext();
+
+    $heard = fn (string $to): string => collect($this->sent)->where('to', $to)->pluck('text')->implode("\n");
+    watchSweep('2026-11-03 13:12:00');
+    expect($heard('801-1@g.us'))->toContain('note-en')->not->toContain('note-fr')
+        ->and($heard('802-2@g.us'))->toContain('note-fr-number')->not->toContain('note-en');
+
+    $this->sent = [];
+    watchSweep('2026-11-03 20:00:00');
+    $day = fn (string $to): string => (string) collect($this->sent)->where('to', $to)->pluck('text')->first(fn (string $t): bool => str_contains($t, 'مراجعة اليوم'));
+    expect($day('801-1@g.us'))->toContain('1 ملاحظة')->toContain('note-en')->not->toContain('note-fr')
+        ->and($day('802-2@g.us'))->toContain('2 ملاحظة')->toContain('note-fr-number')->toContain('note-fr-lead')->not->toContain('note-en')
+        ->and($day('201090000001@s.whatsapp.net').$day('+201090000001'))->toContain('3 ملاحظة');
 });
 
 it('sends no day summary when there is nothing to say, and leaves out what the owner called wrong', function () {

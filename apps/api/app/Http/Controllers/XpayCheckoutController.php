@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Services\Xpay\XpayCharge;
 use App\Services\Xpay\XpayClient;
 use App\Services\Xpay\XpayFulfillment;
 use Illuminate\Http\JsonResponse;
@@ -55,6 +56,8 @@ final class XpayCheckoutController extends Controller
         if ($amountMinor <= 0) {
             abort(422, 'This invoice has nothing left to pay.');
         }
+        // The bill's own amount, or its price in dollars when XPay does not take the bill's currency.
+        $charge = XpayCharge::for($amountMinor, (string) $cfg['currency']);
 
         $frontend = rtrim((string) (config('app.frontend_url') ?: config('app.url')), '/');
         $invoiceUrl = $frontend.'/i/'.$token;
@@ -65,16 +68,16 @@ final class XpayCheckoutController extends Controller
                 'mode' => 'payment',
                 'uiMode' => 'hosted',
                 'submitType' => 'PAY',
-                'currency' => strtoupper((string) $cfg['currency']),
+                'currency' => $charge->currency,
                 'lineItems' => [[
                     // An inline price rather than a catalog reference: every invoice is a one-off
                     // amount, so there is nothing to reuse across sessions.
                     'priceData' => [
-                        'currency' => strtoupper((string) $cfg['currency']),
+                        'currency' => $charge->currency,
                         // XPay takes the currency's REAL minor unit (baisa for OMR), not our ×100.
-                        'unitAmount' => XpayClient::toGatewayMinor($amountMinor, (string) $cfg['currency']),
+                        'unitAmount' => XpayClient::toGatewayMinor($charge->amountMinor, $charge->currency),
                         'productData' => [
-                            'name' => $this->lineItemName($cfg),
+                            'name' => $this->lineItemName($cfg).$charge->billedLabel,
                         ],
                     ],
                     'quantity' => 1,
@@ -95,7 +98,7 @@ final class XpayCheckoutController extends Controller
             ],
             // Scoped to the invoice + amount: a double-clicked "Pay now" reuses the same session,
             // but a genuinely new attempt after the amount changed gets a fresh one.
-            idempotencyKey: 'inv_'.$cfg['invoice_id'].'_'.$amountMinor,
+            idempotencyKey: 'inv_'.$cfg['invoice_id'].'_'.$amountMinor.$charge->keySuffix(),
         );
 
         $sessionId = (string) ($session['id'] ?? '');
@@ -108,8 +111,8 @@ final class XpayCheckoutController extends Controller
             $sessionId,
             (string) $cfg['academy_id'],
             (string) $cfg['invoice_id'],
-            $amountMinor,
-            strtoupper((string) $cfg['currency']),
+            $charge->amountMinor,
+            $charge->currency,
             (string) ($session['status'] ?? 'open'),
             (string) ($session['paymentStatus'] ?? 'unpaid'),
             $url,

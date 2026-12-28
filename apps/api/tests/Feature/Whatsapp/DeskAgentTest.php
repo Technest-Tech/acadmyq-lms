@@ -40,8 +40,14 @@ final class TalkingClaude implements Claude
     /** @var list<array{model: string, system: string, brief: string, results: list<array{content: string, isError: bool}>, tools: list<string>}> */
     public array $calls = [];
 
-    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false): ClaudeReply
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false, bool $hourly = false): ClaudeReply
     {
+        if (($tools[0]['name'] ?? '') === 'for_assistant') {
+            // The quick sorting of what the team typed: here everything is for the assistant.
+            preg_match_all('/^\[(M\d+)\] /m', (string) $messages[0]['content'], $m);
+
+            return new ClaudeReply('tool_use', [], '', [['id' => 'sort', 'name' => 'for_assistant', 'input' => ['messages' => $m[1]]]], 800, 40);
+        }
         $last = end($messages)['content'];
         $this->calls[] = [
             'model' => $model, 'system' => $system, 'brief' => (string) $messages[0]['content'],
@@ -282,7 +288,7 @@ it('shows the supervision assistant who is waiting, what nobody marked and who k
         ->not->toContain('01001112223')->not->toContain('201001112223');
     // Money is not this desk's business.
     expect($brief)->not->toContain('MONEY')->and($this->claude->calls[0]['tools'])
-        ->toEqualCanonicalizing(['lessons', 'students', 'student_file', 'teachers', 'conversation', 'find_conversations', 'say', 'finish']);
+        ->toEqualCanonicalizing(['lessons', 'students', 'student_file', 'teachers', 'conversation', 'find_conversations', 'say', 'hand_over', 'finish']);
     expect($this->claude->calls[0]['system'])->toBe(DeskAgentPrompt::instructions('SUPERVISION'));
 });
 
@@ -294,7 +300,8 @@ it('sends nothing in a dry run, and logs what it would have said, to whom, about
     teamSweep();
 
     expect($this->sent)->toBe([]);
-    expect($this->watched)->toBe([]); // no number was told to listen anywhere
+    // The academy's own number listens in the team's group, so the log shows what it would answer.
+    expect(collect($this->watched)->unique()->values()->all())->toBe([['tok-own', ['300-3@g.us']]]);
     expect($this->claude->calls[1]['results'][0]['content'])->toContain('Um Yusuf: فين ميعاد الحصة؟');
     expect($this->claude->calls[1]['results'][1])->toBe(['content' => 'ok (dry run: logged, not sent)', 'isError' => false]);
     $row = teamRows('crm_agent_actions')->sole();
@@ -362,10 +369,35 @@ it('talks from the desk\'s own number once it is live, hears the group there, an
     expect(collect($log['SUPERVISION'])->where('kind', 'ASSISTANT'))->toHaveCount(2)->and($log['SALES'])->toBe([]);
 });
 
-it('will not go live on the academy\'s own number, or without a group', function () {
-    // The academy's own number is linked, and the sales assistant may use it; these two may not.
+it('goes live on the academy\'s own number when the desk has none of its own, each desk on its own group', function () {
+    teamAgent('SUPERVISION', ['mode' => 'LIVE']);
+    teamAgent('PAYMENTS', ['mode' => 'LIVE']);
+    expect(teamScreen()['blocked'])->toBeNull()->and(teamScreen('PAYMENTS')['blocked'])->toBeNull();
+    expect(end($this->watched))->toBe(['tok-own', ['300-3@g.us', '400-4@g.us']]);
+
+    teamWill(teamSay('حصص امبارح لسه مش متسجلة', [], ['U2']), ['finish', ['summary' => '-']]);
+    teamWill(teamSay('في تحويل مستني مراجعة', [], []), ['finish', ['summary' => '-']]);
+    teamSweep('2026-11-03 13:01:00');
+    teamSweep('2026-11-03 13:02:00');
+    expect(collect($this->sent)->pluck('token')->unique()->values()->all())->toBe(['tok-own']);
+    expect(collect($this->sent)->pluck('to')->sort()->values()->all())->toBe(['300-3@g.us', '400-4@g.us']);
+
+    // What is typed on that number goes to the desk whose group it is, and to nobody from another group.
+    foreach (['O-1' => '300-3@g.us', 'O-2' => '400-4@g.us', 'O-3' => '900-9@g.us'] as $id => $group) {
+        teamHook('message.inbound', ['msgId' => $id, 'group' => $group, 'text' => 'خلصت', 'from' => '201222222222', 'name' => 'Hana', 'sentAt' => '2026-11-03T13:02:00Z'], '');
+    }
+    expect(teamRows('crm_agent_heard')->pluck('desk', 'wa_id')->all())->toBe(['O-1' => 'SUPERVISION', 'O-2' => 'PAYMENTS']);
+
+    // Given a number of its own, supervision moves there; payments stays where it was.
+    [$send, $token] = teamSends('رقم الإشراف');
+    $this->watched = [];
+    teamAgent('SUPERVISION', ['mode' => 'LIVE'], $send);
+    expect($this->watched)->toBe([['tok-own', ['400-4@g.us']], [$token, ['300-3@g.us']]]);
+});
+
+it('will not go live with no linked number at all, or without a group', function () {
     $this->enterAcademyAsSuperAdmin($this->academy);
-    DB::table('academy_automation_settings')->where('academy_id', $this->academy)->update(['wasender_session_status' => 'CONNECTED']);
+    DB::table('academy_automation_settings')->where('academy_id', $this->academy)->update(['wasender_session_status' => 'LOGGED_OUT']);
     $this->clearTenantContext();
     Sanctum::actingAs($this->owner);
     foreach (['SUPERVISION', 'PAYMENTS'] as $desk) {
@@ -474,7 +506,7 @@ it('shows the payments assistant the transfers to check and the families with mo
         ->toContain('[F1] Um Yusuf · bill 2026-10 500 EGP, late 2d · chat C1, last written by us 2d ago')
         ->toContain('1 bills or packages have been late for more than 90 days')
         ->not->toContain('777')->not->toContain('Old Debt')->not->toContain('LESSONS NOT MARKED')->not->toContain('201001112223');
-    expect($this->claude->calls[0]['tools'])->toEqualCanonicalizing(['lessons', 'bills', 'students', 'student_file', 'conversation', 'find_conversations', 'say', 'finish']);
+    expect($this->claude->calls[0]['tools'])->toEqualCanonicalizing(['lessons', 'bills', 'students', 'student_file', 'conversation', 'find_conversations', 'say', 'hand_over', 'finish']);
     $results = $this->claude->calls[1]['results'];
     expect(array_column($results, 'isError'))->toBe([false, true, false]);
     expect($results[0]['content'])->toContain('500.00');

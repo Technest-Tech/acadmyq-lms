@@ -146,7 +146,7 @@ export function LinkDialog({ target, onClose, onLinked }: { target: LinkTarget; 
   );
 }
 
-type NumberDraft = { kind: NumberKind; name: string; desk: Desk; user_id: string | null };
+type NumberDraft = { kind: NumberKind; name: string; desk: Desk; user_id: string | null; department: string | null };
 
 /**
  * A new number (what it does, its name, and for a read-only one its desk and whose phone it is),
@@ -178,11 +178,20 @@ export function NumberDialog({
     SEND: home.numbers.filter((n) => n.kind === "SEND").length >= home.limits.send,
     READ: home.numbers.filter((n) => n.kind === "READ").length >= home.limits.read,
   };
+  const sections = home.desks.find((x) => x.desk === "SALES")?.agent?.sections ?? [];
   const [draft, setDraft] = useState<NumberDraft>(() =>
     number
-      ? { kind: number.kind, name: number.name, desk: number.kind === "READ" ? number.desk : "SALES", user_id: number.kind === "READ" ? number.user_id : null }
-      : { kind: full[kind] ? (kind === "SEND" ? "READ" : "SEND") : kind, name: "", desk: desk ?? "SALES", user_id: null },
+      ? {
+          kind: number.kind,
+          name: number.name,
+          desk: number.kind === "READ" ? number.desk : "SALES",
+          user_id: number.kind === "READ" ? number.user_id : null,
+          // A section that was removed since is no choice any more.
+          department: number.kind === "READ" && sections.some((s) => s.code === number.department) ? number.department : null,
+        }
+      : { kind: full[kind] ? (kind === "SEND" ? "READ" : "SEND") : kind, name: "", desk: desk ?? "SALES", user_id: null, department: null },
   );
+  const inSection = draft.kind === "READ" && draft.desk === "SALES" && sections.length > 0;
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   const [error, setError] = useState("");
@@ -201,7 +210,7 @@ export function NumberDialog({
 
   const save = () =>
     run(async () => {
-      const input = { name: draft.name.trim(), ...(draft.kind === "READ" ? { desk: draft.desk, user_id: draft.user_id } : {}) };
+      const input = { name: draft.name.trim(), ...(draft.kind === "READ" ? { desk: draft.desk, user_id: draft.user_id } : {}), ...(inSection ? { department: draft.department } : {}) };
       if (number) {
         await updateDeskNumber(number.kind, number.id, input);
         await onSaved(null);
@@ -308,6 +317,20 @@ export function NumberDialog({
               </select>
             </label>
           </div>
+        )}
+        {inSection && (
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium">{d("numbers.section")}</span>
+            <select className={inputClass} value={draft.department ?? ""} onChange={(e) => setDraft({ ...draft, department: e.target.value || null })} data-testid="hub-number-section">
+              <option value="">{d("numbers.noSection")}</option>
+              {sections.map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <span className="text-muted-foreground block text-xs">{d("numbers.sectionHint")}</span>
+          </label>
         )}
         {draft.kind === "SEND" && !number && <p className="text-muted-foreground text-xs">{t("number.sendHint")}</p>}
       </div>

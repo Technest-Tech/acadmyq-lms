@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\People\FamilyPayController;
+use App\Services\Xpay\XpayCharge;
 use App\Services\Xpay\XpayClient;
 use App\Services\Xpay\XpayFulfillment;
 use App\Support\AcademyUrl;
@@ -64,6 +65,8 @@ final class FamilyXpayController extends Controller
             abort(422, $currencies->count() > 1 ? 'Choose which currency to pay.' : 'There is nothing left to pay.');
         }
         $amountMinor = (int) $bills->sum('due_minor');
+        // The total as it is, or its price in dollars when XPay does not take the bills' currency.
+        $charge = XpayCharge::for($amountMinor, $currency);
 
         $secret = $this->secretKey($academyId);
         $pageUrl = AcademyUrl::origin($academyId).'/f/'.$token;
@@ -76,13 +79,13 @@ final class FamilyXpayController extends Controller
                 'mode' => 'payment',
                 'uiMode' => 'hosted',
                 'submitType' => 'PAY',
-                'currency' => $currency,
+                'currency' => $charge->currency,
                 'lineItems' => [[
                     'priceData' => [
-                        'currency' => $currency,
-                        'unitAmount' => XpayClient::toGatewayMinor($amountMinor, $currency),
+                        'currency' => $charge->currency,
+                        'unitAmount' => XpayClient::toGatewayMinor($charge->amountMinor, $charge->currency),
                         'productData' => [
-                            'name' => Str::limit($academyName.' — '.$bills->count().' bills', 250, ''),
+                            'name' => Str::limit($academyName.' — '.$bills->count().' bills', 200, '').$charge->billedLabel,
                         ],
                     ],
                     'quantity' => 1,
@@ -99,7 +102,7 @@ final class FamilyXpayController extends Controller
                     'academy_id' => $academyId,
                 ],
             ],
-            idempotencyKey: 'fam_'.$guardianId.'_'.$amountMinor.'_'.$fingerprint,
+            idempotencyKey: 'fam_'.$guardianId.'_'.$amountMinor.'_'.$fingerprint.$charge->keySuffix(),
         );
 
         $sessionId = (string) ($session['id'] ?? '');
@@ -108,15 +111,15 @@ final class FamilyXpayController extends Controller
             abort(502, 'XPay did not return a checkout link. Please try again.');
         }
 
-        Tenancy::withContext($ctx, function () use ($sessionId, $academyId, $guardianId, $amountMinor, $currency, $session, $url, $bills): void {
+        Tenancy::withContext($ctx, function () use ($sessionId, $academyId, $guardianId, $charge, $session, $url, $bills): void {
             $now = now()->toIso8601String();
             DB::table('xpay_checkout_sessions')->upsert([[
                 'id' => $sessionId,
                 'academy_id' => $academyId,
                 'invoice_id' => null,
                 'guardian_id' => $guardianId,
-                'amount_minor' => $amountMinor,
-                'currency' => $currency,
+                'amount_minor' => $charge->amountMinor,
+                'currency' => $charge->currency,
                 'status' => (string) ($session['status'] ?? 'open'),
                 'payment_status' => (string) ($session['paymentStatus'] ?? 'unpaid'),
                 'url' => $url,

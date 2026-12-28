@@ -89,7 +89,7 @@ export function DeskTab({ desk, data }: { desk: DeskState; data: HubData }) {
           send_line_id: desk.send_line_id,
           agent: { enabled: on, mode: a.mode, acts: a.acts, every_minutes: a.every_minutes, group_id: a.group_id, per_day: a.per_day, per_person_daily: a.per_person_daily },
         }),
-      form: () => <AgentForm key={JSON.stringify([a.enabled, a.mode, a.every_minutes, a.group_id, a.per_day, a.per_person_daily, a.acts, a.instructions])} desk={desk} data={data} />,
+      form: () => <AgentForm key={JSON.stringify([a.enabled, a.mode, a.every_minutes, a.group_id, a.per_day, a.per_person_daily, a.acts, a.instructions, a.sections])} desk={desk} data={data} />,
     });
   }
   hubJob("claims", "ai", (s) => t(s.mode === "ASK" ? "job.claims.ask" : "job.claims.auto"), (s) => <ClaimsForm key={s.mode} state={s} save={saveJob("claims")} />);
