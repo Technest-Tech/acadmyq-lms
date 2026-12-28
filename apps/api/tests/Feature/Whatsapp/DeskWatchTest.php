@@ -714,3 +714,58 @@ it('is the owner\'s screen only', function () {
     Sanctum::actingAs($this->owner);
     $this->getJson('/api/whatsapp-desks/watch')->assertStatus(402);
 });
+
+// ── the owner's academy: "nobody answered" is checked before it is filed ─────
+
+function watchOwnerAcademy(array $off = []): void
+{
+    config()->set('ai.owner.academy', test()->academy);
+    config()->set('ai.owner.user', test()->owner->id);
+    config()->set('ai.owner.off', $off);
+}
+
+it('does not file "nobody answered" on a question the teacher answered in the group, a greeting before the answer or not', function () {
+    watchOwnerAcademy();
+    watchSet();
+    watchGroupSays('+201001112223', 'هو الحفظ برواية قالون؟', 'G1', '2026-11-03T12:34:31Z');
+    watchGroupSays('+201000000077', 'وعليكم السلام', 'G2', '2026-11-03T12:34:35Z');
+    watchGroupSays('+201000000077', 'نعم رواية قالون', 'G3', '2026-11-03T12:34:39Z');
+    // The office itself wrote nothing, so the group still counts as waiting for it.
+    expect(watchRows('whatsapp_group_chats')->sole()->waiting_since)->not->toBeNull();
+
+    watchWill(watchNote('حصة يوسف', ['title' => 'سؤال عن قالون من غير رد']));
+    watchWill(['finish', []]);
+    watchSweep();
+
+    $result = $this->claude->calls[1]['results'][0];
+    expect($result['isError'])->toBeTrue()
+        ->and($result['content'])->toContain('14:34:35 TEACHER: وعليكم السلام', '14:34:39 TEACHER: نعم رواية قالون', 'still_open');
+    expect(watchRows('whatsapp_findings'))->toHaveCount(0);
+});
+
+it('still files it when the question is really open: nobody wrote after it, or what was written does not answer it', function () {
+    watchOwnerAcademy();
+    watchSet();
+    // Nobody of ours wrote after the question: filed at once.
+    watchSays('+201001112223', 'هو الحفظ برواية قالون؟', 'P1', '2026-11-03T12:34:31Z');
+    // In the group only a greeting came back: refused once, and filed when it says the lines do not answer.
+    watchGroupSays('+201001112223', 'ممكن نغير ميعاد الحصة؟', 'G1', '2026-11-03T12:40:00Z');
+    watchGroupSays('+201000000077', 'وعليكم السلام', 'G2', '2026-11-03T12:41:00Z');
+
+    watchWill(watchNote('Um Yusuf', ['title' => 'سؤال قالون من غير رد']), watchNote('حصة يوسف', ['title' => 'تغيير الميعاد من غير رد']));
+    watchWill(watchNote('حصة يوسف', ['title' => 'تغيير الميعاد من غير رد', 'still_open' => true]), ['finish', []]);
+    watchSweep();
+
+    expect(array_column($this->claude->calls[1]['results'], 'isError'))->toBe([false, true]);
+    expect(watchRows('whatsapp_findings')->pluck('title')->all())->toBe(['سؤال قالون من غير رد', 'تغيير الميعاد من غير رد']);
+});
+
+it('files it unchecked for any other academy, and for the owner\'s with the check switched off', function () {
+    watchOwnerAcademy(['recheck']);
+    watchSet();
+    watchGroupSays('+201001112223', 'هو الحفظ برواية قالون؟', 'G1', '2026-11-03T12:34:31Z');
+    watchGroupSays('+201000000077', 'نعم رواية قالون', 'G3', '2026-11-03T12:34:39Z');
+    watchWill(watchNote('حصة يوسف'), ['finish', []]);
+    watchSweep();
+    expect(watchRows('whatsapp_findings'))->toHaveCount(1);
+});

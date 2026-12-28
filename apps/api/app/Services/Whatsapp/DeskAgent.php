@@ -93,6 +93,15 @@ final class DeskAgent
     /** The same at night, on a desk that never closes: only something new is worth a look then. */
     private const NIGHT_QUIET_MINUTES = 180;
 
+    /**
+     * People write in bursts, a line at a time. It answers once the group has been quiet this long,
+     * so three lines get one look and one answer…
+     */
+    private const REPLY_QUIET_SECONDS = 45;
+
+    /** …or once what was typed for it has waited this long, however much is still being written. */
+    private const REPLY_AT_MOST_SECONDS = 150;
+
     /** On a desk that never closes, what was said this long ago is still remembered after midnight. */
     private const REMEMBERS_HOURS = 12;
 
@@ -420,7 +429,16 @@ final class DeskAgent
         $userId ??= $phone === null ? null : DB::table('users as u')->join('user_roles as ur', 'ur.user_id', '=', 'u.id')
             ->where('ur.academy_id', $academyId)->where('u.is_active', true)->where('u.phone', $phone)->value('u.id');
         $quoted = trim((string) ($data['quoted'] ?? ''));
-        DB::table('crm_agent_heard')->insertOrIgnore([
+        // Who the message tags, when the gateway says: a tag of a colleague is a word to that colleague
+        // (shown at the next look like the rest of their talk), a tag of this number is a word to the
+        // assistant. An answer to a message keeps to the sorting: it may be an answer to the assistant's.
+        $triage = match (true) {
+            ! self::scoped() => [],
+            ($data['tagged'] ?? null) === 'me' => ['triage' => 'FOR'],
+            ($data['tagged'] ?? null) === 'others' && $quoted === '' => ['triage' => 'CHAT'],
+            default => [],
+        };
+        DB::table('crm_agent_heard')->insertOrIgnore($triage + [
             'id' => (string) Str::uuid7(), 'academy_id' => $academyId, 'desk' => $state['desk'], 'wa_id' => $waId, 'group_jid' => (string) $state['group_jid'],
             'from_phone' => $phone, 'from_name' => mb_substr(trim((string) ($data['name'] ?? '')), 0, 80) ?: null, 'user_id' => $userId,
             'text' => mb_substr($text, 0, 2000), 'quoted_wa_id' => $quoted !== '' ? mb_substr($quoted, 0, 120) : null,
@@ -516,13 +534,18 @@ final class DeskAgent
         // In a dry run nobody on the group is waiting for it: what they typed keeps until the next look.
         if ($rested && $state['mode'] === 'LIVE') {
             // What is only colleagues talking waits for the next look; what nobody could sort does not.
-            $heard = self::rows('crm_agent_heard', $academyId, $desk)->where('group_jid', (string) $state['group_jid'])->whereNull('handled_at')
-                ->where('sent_at', '<=', Inbox::ts($now->subSeconds(20)))
+            $typed = fn (): Builder => self::rows('crm_agent_heard', $academyId, $desk)->where('group_jid', (string) $state['group_jid'])
+                ->where('sent_at', '<=', Inbox::ts($now));
+            $heard = $typed()->whereNull('handled_at')
                 ->where(fn ($q) => $q->where('triage', 'FOR')
                     ->orWhere(fn ($w) => $w->whereNull('triage')->where('sent_at', '<=', Inbox::ts($now->subMinutes(HeardTriage::GIVE_UP_MINUTES)))));
+            // Somebody still typing is let finish: one look for all of it. Not for ever.
+            $first = (clone $heard)->min('sent_at');
+            $writing = $first !== null && CarbonImmutable::parse((string) $first)->greaterThan($now->subSeconds(self::REPLY_AT_MOST_SECONDS))
+                && $typed()->where('sent_at', '>', Inbox::ts($now->subSeconds(self::REPLY_QUIET_SECONDS)))->exists();
             // The sales reps' shifts start and end outside the desk's hours: whoever is writing now
             // ("استلمت") is answered now. What nobody answered then waits for the desk to open.
-            if ($open ? $heard->exists() : $desk === Desks::SALES && $heard->where('sent_at', '>=', Inbox::ts($now->subMinutes(30)))->exists()) {
+            if (! $writing && ($open ? $first !== null : $desk === Desks::SALES && $heard->where('sent_at', '>=', Inbox::ts($now->subMinutes(30)))->exists())) {
                 return 'REPLY';
             }
         }
@@ -684,7 +707,9 @@ final class DeskAgent
         $tools = $brief instanceof SalesAgentBrief
             ? new SalesAgentTools($academyId, $start['run'], $start['state'], $brief, $in, $now, $this->client)
             : new DeskAgentTools($academyId, $start['run'], $start['state'], $brief, $in, $now, $this->client, $this->lookups, $start['owner']);
-        $system = $desk === Desks::SALES ? SalesAgent::instructions() : DeskAgentPrompt::instructions($desk);
+        $system = $desk === Desks::SALES
+            ? SalesAgent::instructions(OwnerAutomation::feature($academyId, 'voice'), OwnerAutomation::feature($academyId, 'evidence'))
+            : DeskAgentPrompt::instructions($desk);
         if ($desk === Desks::SALES && OwnerAutomation::enabled($academyId)) {
             $system .= "\n".OwnerAutomation::COACHING;
         }
@@ -760,6 +785,10 @@ final class DeskAgent
             // Something urgent it read about and did not tell is not urgent. What it could not deliver is.
             if ($status === 'OK' && $brief instanceof SalesAgentBrief && $tools instanceof SalesAgentTools && ! $tools->undelivered()) {
                 UrgentMatters::judged($academyId, array_keys(array_filter($brief->flagged, fn (array $f): bool => array_key_exists(UrgentMatters::FLAG, $f['kinds']))), $now);
+            }
+            // The list was read: each lead on it has had its turn.
+            if ($status === 'OK' && $steps > 0 && $brief instanceof SalesAgentBrief && $start['state']['mode'] === 'LIVE' && $trigger !== 'FLAG') {
+                $brief->covered($academyId, (string) $start['state']['scope'], $now);
             }
         });
 

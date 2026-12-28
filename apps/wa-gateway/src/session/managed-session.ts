@@ -23,6 +23,7 @@ import type { WebhookClient } from '../webhook/webhook-client.js'
 import { qrToDataUrl } from '../qr/qr.js'
 import { jidDigits } from '../util/jid.js'
 import { readGroupMessage, readInboxMessage } from './inbox-message.js'
+import { tagged } from './group-tags.js'
 import { MediaShelf } from './media-shelf.js'
 import type { AppConfig } from '../config.js'
 import type { Logger } from '../logger.js'
@@ -766,6 +767,8 @@ export class ManagedSession {
           name: m.pushName ?? null,
           // The message this one answers, when it was sent as a reply to one.
           quoted: m.message?.extendedTextMessage?.contextInfo?.stanzaId ?? null,
+          // Whom it tags: this number ('me'), only other people ('others'), or nobody (null).
+          tagged: tagged(m.message?.extendedTextMessage?.contextInfo?.mentionedJid, [this.sock?.user?.id, this.sock?.user?.lid]),
           sentAt: new Date(sentAt).toISOString(),
         },
       })

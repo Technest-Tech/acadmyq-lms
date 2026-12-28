@@ -6,6 +6,7 @@ namespace App\Services\Whatsapp;
 
 use App\Models\User;
 use App\Services\Ai\AssistantTools;
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Crm\ActAs;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\Refused;
@@ -204,6 +205,7 @@ final class DeskAgentTools
         if (ChatLookups::scrub($text) !== $text) {
             throw new Refused('No phone numbers, account numbers or links on the group. Say the name instead.');
         }
+        $text = OwnerAutomation::feature($this->academyId, 'voice') ? TeamVoice::tidy($text) : $text;
         if ($this->state['desk'] === Desks::SUPERVISION && preg_match(Handovers::MONEY, $text) === 1) {
             throw new Refused('No amounts of money on the supervision group: that is the payments desk\'s. Leave it out, or hand it over.');
         }

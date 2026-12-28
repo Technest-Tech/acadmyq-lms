@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Crm;
 
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Whatsapp\ChatLookups;
 use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\TeamMessage;
+use App\Services\Whatsapp\TeamVoice;
 use App\Services\Whatsapp\WasenderClient;
 use App\Services\Whatsapp\WhatsAppSender;
 use App\Support\AcademyUrl;
@@ -34,6 +36,13 @@ use Illuminate\Support\Str;
  *             unanswered he hears of in the morning;
  *   again     from then on the group is reminded every half hour, in the daytime, everything still
  *             open in one message.
+ *
+ * Where the owner's academy has the graded follow-up ({@see OwnerAutomation::feature} `ladder`,
+ * Ahmed 2026-12-28) the same request is not said over and over: the reminder after ten minutes asks
+ * who has the matter and what is in the way, and once the owner has heard, the group is reminded
+ * three times at most, an hour, then two, then four apart ({@see LADDER}). After that the matter
+ * stays open on the lists and in the morning's word to the owner until it is dealt with or let go.
+ * One sweep at a time tells: a second worker on the same minute finds the academy's follow-up taken.
  *
  * It ends when the customer is answered (a trial: when its link is sent, or its hour comes; a
  * promise: when a later reading no longer finds it open, or the link it was is sent), or when
@@ -67,6 +76,9 @@ final class UrgentMatters
 
     /** Between two reminders on the group once the owner has been told. */
     private const REPEAT_MINUTES = 30;
+
+    /** With the graded follow-up: minutes between the owner hearing and each later reminder on the group. */
+    private const LADDER = [60, 120, 240];
 
     /** A promise younger than this is still being kept. */
     private const PROMISE_MINUTES = 10;
@@ -110,12 +122,21 @@ final class UrgentMatters
 
     private static bool $ready = false;
 
+    private static bool $counted = false;
+
     public function __construct(private readonly WasenderClient $client, private readonly WhatsAppSender $sender) {}
 
     /** Is its table there? During a deploy the code runs for a few minutes before the migration does. */
     public static function ready(): bool
     {
         return self::$ready = self::$ready || (DeskAgent::scoped() && Schema::hasTable('crm_urgent_matters'));
+    }
+
+    /** Has the table what the graded follow-up counts with? The code is live minutes before the migration. */
+    private static function graded(string $academyId): bool
+    {
+        return OwnerAutomation::feature($academyId, 'ladder')
+            && (self::$counted = self::$counted || Schema::hasColumn('crm_urgent_matters', 'again_count'));
     }
 
     /** Does this academy's sales desk follow urgent matters up? Its assistant does, or nobody. */
@@ -285,10 +306,17 @@ final class UrgentMatters
      *
      * @return bool whether anything was open
      */
-    public static function handled(string $academyId, string $leadId, CarbonImmutable $now): bool
+    public static function handled(string $academyId, string $leadId, CarbonImmutable $now, ?object $said = null): bool
     {
         $ids = self::ready() ? self::open($academyId)->where('lead_id', $leadId)->whereNotNull('told_at')->pluck('id')->all() : [];
         self::close($ids, 'DONE', $now);
+        // What they said is the proof it was closed on: kept with the matter.
+        if ($ids !== [] && $said !== null && self::graded($academyId)) {
+            DB::table('crm_urgent_matters')->whereIn('id', $ids)->update([
+                'closed_ref' => mb_substr((string) ($said->wa_id ?? ''), 0, 120) ?: null,
+                'closed_note' => mb_substr(ChatLookups::scrub((string) ($said->text ?? '')), 0, 500) ?: null,
+            ]);
+        }
 
         return $ids !== [];
     }
@@ -342,6 +370,12 @@ final class UrgentMatters
     public function follow(string $academyId, CarbonImmutable $now): int
     {
         if (! self::ready()) {
+            return 0;
+        }
+        $graded = self::graded($academyId);
+        // Two workers on the same minute: the second leaves it to the first. Held until this
+        // academy's transaction ends, so nothing is said twice.
+        if ($graded && ! DB::selectOne('select pg_try_advisory_xact_lock(hashtext(?)) as ok', ['urgent-follow:'.$academyId])->ok) {
             return 0;
         }
         $states = [];
@@ -414,9 +448,14 @@ final class UrgentMatters
             }
             // From here on every half hour. A number that dropped shows us no answer: it waits.
             if (($m->owner_at !== null || $alone || $at['mode'] === 'DRY') && $m->line_status === 'CONNECTED') {
+                // Graded: a few times, further and further apart, and then it only stays on the lists.
+                $gap = $graded ? (self::LADDER[(int) ($m->again_count ?? 0)] ?? null) : self::REPEAT_MINUTES;
+                if ($gap === null) {
+                    continue;
+                }
                 $past[$at['scope']][] = $m;
                 $last = CarbonImmutable::parse((string) ($m->again_at ?? $m->owner_at ?? $told->addMinutes(self::OWNER_MINUTES)));
-                $due[$at['scope']] = ($due[$at['scope']] ?? false) || $last->lessThanOrEqualTo($now->subMinutes(self::REPEAT_MINUTES));
+                $due[$at['scope']] = ($due[$at['scope']] ?? false) || $last->lessThanOrEqualTo($now->subMinutes($gap));
             }
         }
         $byScope = array_column($states, null, 'scope');
@@ -430,6 +469,15 @@ final class UrgentMatters
             $sent += $this->tell($academyId, $byScope[$scope], $matters, 'FIRST', $now);
         }
         foreach ($byScope as $scope => $state) {
+            if ($graded) {
+                // Two different things to say, so two messages: who has it, and what is still open
+                // after the owner heard.
+                foreach (['ASK' => $remind[$scope] ?? [], 'STILL' => ($due[$scope] ?? false) ? $past[$scope] : []] as $step => $matters) {
+                    $sent += $matters !== [] ? $this->tell($academyId, $state, array_values($matters), $step, $now) : 0;
+                }
+
+                continue;
+            }
             // One message for a group: what is due brings along all it has been reminded of before.
             $matters = array_values(array_column([...($remind[$scope] ?? []), ...(($due[$scope] ?? false) ? $past[$scope] : [])], null, 'id'));
             $sent += $matters !== [] ? $this->tell($academyId, $state, $matters, 'REMINDER', $now) : 0;
@@ -515,15 +563,20 @@ final class UrgentMatters
      *
      * @param  array<string, mixed>  $state
      * @param  list<object>  $matters
-     * @param  'FIRST'|'REMINDER'  $step
+     * @param  'FIRST'|'REMINDER'|'ASK'|'STILL'  $step
      */
     private function tell(string $academyId, array $state, array $matters, string $step, CarbonImmutable $now): int
     {
-        $message = new TeamMessage($step === 'FIRST' ? 'مستعجل: محتاج تصرف دلوقتي' : 'تذكير: مستعجل ولسه مفتوح', [$state['label'] ?? null], $now->setTimezone(Inbox::timezone($academyId)));
-        foreach ($matters as $m) {
-            self::entry($message, $m, $now);
-        }
-        $text = $message->ask('اللي ماسك الرقم دلوقتي يتابع ويرد في الشات نفسه.')->text();
+        $text = in_array($step, ['ASK', 'STILL'], true) || self::graded($academyId)
+            ? self::gradedText($academyId, $state, $matters, $step, $now)
+            : (function () use ($academyId, $state, $matters, $step, $now): string {
+                $message = new TeamMessage($step === 'FIRST' ? 'مستعجل: محتاج تصرف دلوقتي' : 'تذكير: مستعجل ولسه مفتوح', [$state['label'] ?? null], $now->setTimezone(Inbox::timezone($academyId)));
+                foreach ($matters as $m) {
+                    self::entry($message, $m, $now);
+                }
+
+                return $message->ask('اللي ماسك الرقم دلوقتي يتابع ويرد في الشات نفسه.')->text();
+            })();
         $dry = $state['mode'] === 'DRY';
         $sent = $dry ? ['ok' => true] : $this->client->sendMessage((string) $state['token'], (string) $state['group_jid'], $text);
         // A group that cannot be reached is tried again every minute: written down twice an hour.
@@ -532,7 +585,8 @@ final class UrgentMatters
                 'id' => (string) Str::uuid7(), 'academy_id' => $academyId, 'desk' => Desks::SALES, 'scope' => $state['scope'], 'kind' => 'SAY',
                 'status' => $dry ? 'DRY' : ($sent['ok'] ? 'DONE' : 'FAILED'),
                 'lead_ids' => json_encode(array_values(array_filter(array_map(fn (object $m): ?string => $m->live_lead, $matters)))), 'user_ids' => '[]',
-                'payload' => json_encode(['urgent' => $step]), 'text' => $text, 'wa_id' => $sent['message_id'] ?? null, 'created_at' => Inbox::ts($now),
+                'payload' => json_encode(['urgent' => $step === 'FIRST' ? 'FIRST' : 'REMINDER'] + ($step === 'FIRST' || $step === 'REMINDER' ? [] : ['step' => $step])),
+                'text' => $text, 'wa_id' => $sent['message_id'] ?? null, 'created_at' => Inbox::ts($now),
             ]);
         }
         if (! $sent['ok']) {
@@ -541,7 +595,12 @@ final class UrgentMatters
         $ids = array_map(fn (object $m): string => (string) $m->id, $matters);
         $open = fn () => DB::table('crm_urgent_matters')->whereIn('id', $ids);
         if ($step === 'FIRST') {
-            $open()->update(['told_at' => Inbox::ts($now), 'told_jid' => $dry ? null : $state['group_jid'], 'reminded_at' => null, 'again_at' => null]);
+            $open()->update(['told_at' => Inbox::ts($now), 'told_jid' => $dry ? null : $state['group_jid'], 'reminded_at' => null, 'again_at' => null]
+                + (self::graded($academyId) ? ['again_count' => 0] : []));
+        } elseif ($step === 'ASK') {
+            $open()->whereNull('reminded_at')->update(['reminded_at' => Inbox::ts($now)]);
+        } elseif ($step === 'STILL') {
+            $open()->update(['again_at' => Inbox::ts($now), 'again_count' => DB::raw('again_count + 1')]);
         } else {
             $open()->whereNull('reminded_at')->update(['reminded_at' => Inbox::ts($now)]);
             $open()->where('told_at', '<=', Inbox::ts($now->subMinutes(self::OWNER_MINUTES)))->update(['again_at' => Inbox::ts($now)]);
@@ -554,6 +613,48 @@ final class UrgentMatters
         }
 
         return $dry ? 0 : 1;
+    }
+
+    /**
+     * The graded follow-up's words. One matter is a few plain lines, the fact first; several are a
+     * list. Each step says something the one before did not: what is needed, then who has it and
+     * what is in the way, then that the owner knows and what would settle it.
+     *
+     * @param  array<string, mixed>  $state
+     * @param  list<object>  $matters
+     * @param  'FIRST'|'ASK'|'STILL'|'REMINDER'  $step
+     */
+    private static function gradedText(string $academyId, array $state, array $matters, string $step, CarbonImmutable $now): string
+    {
+        $step = $step === 'REMINDER' ? 'ASK' : $step;
+        if (count($matters) === 1) {
+            $m = $matters[0];
+            $who = '*'.TeamMessage::plain((string) ($m->lead_name ?? $m->contact_name ?? $m->contact_phone ?? 'رقم غير معروف')).'*';
+            $what = rtrim(ChatLookups::scrub($m->note ?? self::WHAT[$m->kind]), " .\u{060C}");
+            $since = LeadReminders::since(max(1, (int) CarbonImmutable::parse((string) $m->since)->diffInMinutes($now, true)));
+            $wait = $m->kind === 'TRIAL' ? '' : ($m->kind === self::PROMISE ? " الوعد من {$since}." : " مستني من {$since}.");
+            $about = $m->kind === self::PROMISE ? 'بخصوص' : 'العميل';
+
+            return implode("\n", match ($step) {
+                'FIRST' => ["{$about} {$who}: {$what}.{$wait}", "على رقم {$m->line_name}. المطلوب حد يتابعه دلوقتي ويرد في الشات نفسه."],
+                'ASK' => [TeamVoice::ADDRESS."، {$who} لسه من غير تصرف ظاهر: {$what}.{$wait}", 'مين متابع الحالة؟ ولو فيه حاجة معطلاها اكتبوها هنا.'],
+                default => ["لسه مفتوح: {$who}، {$what}.{$wait}", 'المدير اتبلّغ بالحالة. لو اتحلت من مكان مش ظاهر هنا اكتبوا اتحلت إزاي، ولو لسه قولوا إيه اللي ناقص.'
+                    // The last one says so: after it the matter only stays on the lists.
+                    .((int) ($m->again_count ?? 0) >= count(self::LADDER) - 1 ? ' ده آخر تذكير بيها هنا، وهتفضل في قايمة المدير لحد ما تتقفل.' : '')],
+            });
+        }
+        $message = new TeamMessage(match ($step) {
+            'FIRST' => 'مستعجل: محتاج تصرف دلوقتي', 'ASK' => 'لسه من غير تصرف: مين متابع؟', default => 'لسه مفتوح بعد إبلاغ المدير',
+        }, [$state['label'] ?? null], $now->setTimezone(Inbox::timezone($academyId)));
+        foreach ($matters as $m) {
+            self::entry($message, $m, $now);
+        }
+
+        return $message->ask(match ($step) {
+            'FIRST' => 'حد يتابع كل حالة ويرد في الشات نفسه.',
+            'ASK' => 'اكتبوا هنا مين متابع كل حالة، ولو فيه حاجة معطلاها.',
+            default => 'لو حالة اتحلت من مكان مش ظاهر هنا اكتبوا اتحلت إزاي، ولو لسه قولوا إيه اللي ناقص.',
+        })->text();
     }
 
     /**
