@@ -51,4 +51,13 @@ describe("FamilyXpayCheckout", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("says an NZD total is charged in US dollars, and says it for no other currency", () => {
+    const { unmount } = render(<FamilyXpayCheckout familyToken="famtok" amountMinor={12000} currency="NZD" confirmsReturn={false} />);
+    expect(screen.getByText(/in US dollars, at today's exchange rate/)).toBeInTheDocument();
+    unmount();
+
+    render(<FamilyXpayCheckout familyToken="famtok" amountMinor={12000} currency="CAD" confirmsReturn={false} />);
+    expect(screen.queryByText(/in US dollars/)).not.toBeInTheDocument();
+  });
 });

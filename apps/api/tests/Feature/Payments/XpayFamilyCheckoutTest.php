@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -226,4 +227,33 @@ it('404s an unknown family link', function () {
     Http::fake();
     $this->postJson('/api/f/'.Str::random(48).'/xpay/session')->assertNotFound();
     Http::assertNothingSent();
+});
+
+it('prices a family\'s NZD dues in dollars, and closes each bill in NZD', function () {
+    $this->asAcademy($this->academy);
+    DB::table('invoices')->whereIn('id', [$this->yusufBill, $this->maryamBill])->update(['currency' => 'NZD']);
+    DB::table('lesson_packages')->whereIn('invoice_id', [$this->yusufBill, $this->maryamBill])->update(['currency' => 'NZD']);
+    $this->clearTenantContext();
+
+    Cache::forget('fx_rates_all:EGP');
+    Cache::forget('fx_rates_all:EGP:last');
+    Http::fake([
+        'open.er-api.com/*' => Http::response(['result' => 'success', 'time_last_update_unix' => time(), 'rates' => ['EGP' => 1, 'NZD' => 0.04, 'USD' => 0.02]]),
+        'api.xpay.app/checkout/sessions' => Http::response(
+            famXpaySession('cs_test_famnzd', $this->guardian, $this->academy, 50000, ['status' => 'open', 'paymentStatus' => 'unpaid', 'currency' => 'USD']),
+            201,
+        ),
+    ]);
+
+    $this->postJson("/api/f/{$this->token}/xpay/session", ['currency' => 'NZD'])->assertOk();
+    Http::assertSent(fn ($request) => str_contains($request->url(), 'api.xpay.app')
+        && $request['currency'] === 'USD'
+        && $request['lineItems'][0]['priceData']['unitAmount'] === 50000);
+
+    famXpayWebhook($this, $this->academy, famXpaySession('cs_test_famnzd', $this->guardian, $this->academy, 50000, ['currency' => 'USD']))
+        ->assertOk()->assertJson(['marked_paid' => true]);
+
+    expect(famXpayStatus($this, $this->yusufBill))->toBe('PAID')
+        ->and(famXpayStatus($this, $this->maryamBill))->toBe('PAID')
+        ->and(famXpayStatus($this, $this->otherBill))->toBe('OPEN');
 });
