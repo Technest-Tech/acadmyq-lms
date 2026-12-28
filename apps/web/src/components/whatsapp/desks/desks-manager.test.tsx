@@ -127,6 +127,7 @@ const finding = (over: Partial<api.WatchFinding> = {}): api.WatchFinding => ({
 });
 
 const watchPage = (over: Partial<api.WatchPage> = {}): api.WatchPage => ({
+  closure: null,
   day: "2026-12-26",
   today: "2026-12-26",
   on: [],

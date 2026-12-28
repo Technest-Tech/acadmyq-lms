@@ -6,6 +6,7 @@ use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\Claude;
 use App\Services\Ai\ClaudeReply;
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\LeadReminders;
@@ -2382,6 +2383,7 @@ function ownerAcademy(array $off = []): void
     config()->set('ai.owner.academy', test()->academy);
     config()->set('ai.owner.user', test()->owner->id);
     config()->set('ai.owner.off', $off);
+    OwnerAutomation::forget();
 }
 
 it('gives the owner\'s academy the sales manager\'s voice, and every other academy the instructions it had', function () {
@@ -2774,4 +2776,46 @@ it('gives every late follow-up its turn when there are more than a look can list
     agentWill(['finish', ['summary' => 'x']]);
     agentSweep('2026-11-03 15:36:00');
     expect(end($this->claude->calls)['brief'])->not->toContain('SHOWN IN ITS TURN');
+});
+
+it('shows the owner what is still open and the week\'s figures, and lets him switch a piece off himself', function () {
+    ownerAcademy();
+    config()->set('ai.owner.since', '2026-11-03');
+    urgentDesk();
+    agentChat($this->amal, [['in', 'عايزة أشترك، أدفع إزاي؟', '2026-11-03 13:05:00']]);
+    $this->claude->readings[] = URGENT_SUBSCRIBE;
+    agentWill(['say', ['text' => 'أمل عايزة تشترك دلوقتي', 'leads' => ['@Amal'], 'people' => [], 'why' => 'مستعجل']], ['finish', ['summary' => 'بلّغت']]);
+    agentSweep('2026-11-03 13:07:00');
+    agentSweep('2026-11-03 13:17:00');
+
+    $closure = $this->getJson('/api/whatsapp-desks/watch')->assertOk()->json('closure');
+    expect($closure)->since->toBe('2026-11-03')->week_done->toBeFalse();
+    expect($closure['open'])->toHaveCount(1);
+    expect($closure['open'][0])->toMatchArray(['kind' => 'SUBSCRIBE', 'who' => 'Amal', 'step' => 'ASKED', 'stuck' => 'NO_ANSWER', 'reminders' => 0]);
+    expect($closure['week'])->toMatchArray(['raised' => 1, 'closed_seen' => 0, 'closed_word' => 0, 'let_go' => 0, 'open' => 1, 'median_minutes' => null, 'said_total' => 2, 'repeats' => 0]);
+    expect($closure['week']['said'])->toMatchArray(['FIRST' => 1, 'ASK' => 1, 'STILL' => 0]);
+    expect(collect($closure['features'])->pluck('on', 'name')->all())->toBe(['voice' => true, 'ladder' => true, 'recheck' => true, 'evidence' => true, 'coverage' => true]);
+
+    // He switches the graded reminders off from his screen: the old half-hourly ones are back, at once.
+    $off = $this->putJson('/api/whatsapp-desks/owner-features', ['name' => 'ladder', 'on' => false])->assertOk()->json('closure.features');
+    expect(collect($off)->firstWhere('name', 'ladder'))->toMatchArray(['on' => false, 'locked' => false]);
+    expect(OwnerAutomation::feature($this->academy, 'voice'))->toBeTrue();
+    agentDb(fn () => expect(OwnerAutomation::feature($this->academy, 'ladder'))->toBeFalse());
+    $this->putJson('/api/whatsapp-desks/owner-features', ['name' => 'ladder', 'on' => true])->assertOk();
+    agentDb(fn () => expect(OwnerAutomation::feature($this->academy, 'ladder'))->toBeTrue());
+
+    // What the server's own settings switched off is not his to switch on; and it is nobody else's screen.
+    config()->set('ai.owner.off', ['recheck']);
+    $this->putJson('/api/whatsapp-desks/owner-features', ['name' => 'recheck', 'on' => true])->assertStatus(422);
+    $this->putJson('/api/whatsapp-desks/owner-features', ['name' => 'nothing', 'on' => true])->assertStatus(422);
+    Sanctum::actingAs($this->mai);
+    $this->getJson('/api/whatsapp-desks/watch')->assertForbidden();
+    $this->putJson('/api/whatsapp-desks/owner-features', ['name' => 'ladder', 'on' => false])->assertForbidden();
+
+    // Another academy has neither the figures nor the switches.
+    Sanctum::actingAs($this->owner);
+    config()->set('ai.owner.academy', (string) Str::uuid());
+    OwnerAutomation::forget();
+    expect($this->getJson('/api/whatsapp-desks/watch')->assertOk()->json('closure'))->toBeNull();
+    $this->putJson('/api/whatsapp-desks/owner-features', ['name' => 'ladder', 'on' => false])->assertNotFound();
 });

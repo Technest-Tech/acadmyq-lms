@@ -22,6 +22,8 @@ return [
          * (comma separated): voice, ladder, recheck.
          */
         'off' => array_values(array_filter(array_map('trim', explode(',', (string) env('AI_OWNER_OFF', ''))))),
+        // The day the follow-up to closure went live for that academy (YYYY-MM-DD): its week of measurement starts there.
+        'since' => env('AI_OWNER_SINCE'),
     ],
 
     'api_key' => env('ANTHROPIC_API_KEY'),

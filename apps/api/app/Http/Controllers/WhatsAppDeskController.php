@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers;
 
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Crm\AgentChange;
+use App\Services\Crm\ClosureReport;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\LeadReminders;
@@ -688,7 +690,25 @@ final class WhatsAppDeskController extends Controller
             'open' => $open->map($shape)->all(),
             'open_total' => DB::table('whatsapp_findings')->where('academy_id', $academy)->where('status', 'OPEN')->count(),
             'closed' => $closed->map($shape)->all(),
+            // المتابعة لحد الإغلاق: the owner's academy only; null everywhere else.
+            'closure' => ClosureReport::for($academy, CarbonImmutable::now()),
         ]);
+    }
+
+    /**
+     * PUT /api/whatsapp-desks/owner-features {name, on} — the owner switches one piece of his
+     * assistant's follow-up off, or on again. What the server's own settings switched off stays off.
+     */
+    public function ownerFeature(Request $request): JsonResponse
+    {
+        $academy = $this->academy();
+        abort_unless(OwnerAutomation::enabled($academy), 404);
+        $data = $request->validate(['name' => ['required', Rule::in(OwnerAutomation::FEATURES)], 'on' => ['required', 'boolean']]);
+        abort_if($data['on'] && in_array($data['name'], (array) config('ai.owner.off', []), true), 422, 'FEATURE_LOCKED');
+        OwnerAutomation::switch($academy, $data['name'], (bool) $data['on']);
+        $this->audit('whatsapp_desks.owner_feature', $academy, after: ['name' => $data['name'], 'on' => (bool) $data['on']]);
+
+        return response()->json(['closure' => ClosureReport::for($academy, CarbonImmutable::now())]);
     }
 
     /**

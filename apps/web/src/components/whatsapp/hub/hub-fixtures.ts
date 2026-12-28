@@ -222,6 +222,7 @@ export const hub = (over: Partial<HubHome> = {}): HubHome => ({
 });
 
 export const watch = (over: Partial<WatchPage> = {}): WatchPage => ({
+  closure: null,
   day: "2026-12-27",
   today: "2026-12-27",
   on: ["SUPERVISION"],

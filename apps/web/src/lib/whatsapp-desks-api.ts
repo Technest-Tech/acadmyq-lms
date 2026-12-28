@@ -321,6 +321,51 @@ export interface WatchPage {
   open: WatchFinding[];
   open_total: number;
   closed: WatchFinding[];
+  /** المتابعة لحد الإغلاق: the owner's academy only; null everywhere else. */
+  closure: Closure | null;
+}
+
+/** One urgent matter still open, and how far up the steps it has gone. */
+export interface ClosureMatter {
+  id: string;
+  kind: "SUBSCRIBE" | "CLASS" | "ARRANGING" | "TRIAL" | "PROMISE";
+  who: string;
+  lead_id: string | null;
+  note: string | null;
+  raised_at: string | null;
+  told_at: string | null;
+  step: "WAITING" | "TOLD" | "ASKED" | "OWNER" | "LISTED";
+  reminders: number;
+  stuck: "LINE_DOWN" | "NO_ANSWER" | "NO_LINK" | "NOT_SEEN_DONE";
+}
+
+export interface Closure {
+  /** The day the follow-up went live; null = the figures are the last seven days'. */
+  since: string | null;
+  from: string;
+  to: string;
+  week_done: boolean;
+  features: { name: string; on: boolean; locked: boolean }[];
+  open: ClosureMatter[];
+  settle: { id: string; who: string; text: string; at: string | null }[];
+  week: {
+    raised: number;
+    closed_seen: number;
+    closed_word: number;
+    not_urgent: number;
+    let_go: number;
+    replaced: number;
+    open: number;
+    median_minutes: number | null;
+    said: { FIRST: number; ASK: number; STILL: number; REMINDER: number };
+    said_total: number;
+    repeats: number;
+    notes: { total: number; done: number; wrong: number; open: number };
+    late: { due: number; shown_24h: number | null };
+    coaching: { total: number; by_skill: Record<string, number> };
+    cost: { usd: number; calls: number; plan_calls: number; per_closed_usd: number | null };
+  };
+  coaching: { id: string; at: string | null; skill: string; to: string[]; text: string; evidence: string | null; review_at: string | null }[];
 }
 
 export interface DeskState {
@@ -517,6 +562,11 @@ export function undoAgentAction(id: string): Promise<{ ok: boolean }> {
 /** What the review found, and one day's numbers on every read-only number. */
 export function getWatch(day?: string): Promise<WatchPage> {
   return apiFetch<WatchPage>(`${BASE}/watch${day ? `?day=${day}` : ""}`);
+}
+
+/** The owner switches one piece of the follow-up off, or on again. */
+export function setOwnerFeature(name: string, on: boolean): Promise<{ closure: Closure }> {
+  return apiFetch<{ closure: Closure }>(`${BASE}/owner-features`, json("PUT", { name, on }));
 }
 
 /** The owner's word on a note: dealt with, wrong, or open again. */

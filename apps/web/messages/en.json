@@ -18506,6 +18506,91 @@
       "noReaders": "This desk has no read-only number yet. Add one first, so there is something to review.",
       "nobodyHears": "No destination hears \"Review notes\": the notes will show only in the manager's eye at the top of the page."
     },
+    "closure": {
+      "title": "Follow-up to closure",
+      "lastWeek": "The last seven days.",
+      "weekRunning": "Measurement week: {from} to {to}, still running.",
+      "weekDone": "Measurement week: {from} to {to}. Complete.",
+      "outOf": "of {n}",
+      "minutes": "{n, plural, one {# minute} other {# minutes}}",
+      "saidSplit": "alert {first} · question {ask} · reminder {still}",
+      "perClosed": "${usd} per closed matter",
+      "noName": "No name",
+      "tiles": {
+        "closedSeen": "Closed, with the proof in the chat",
+        "closedWord": "Closed on the team's word",
+        "letGo": "Ran out of time unclosed",
+        "open": "Still open",
+        "median": "Median time to closure",
+        "said": "Urgent messages to the groups",
+        "repeats": "Same message repeated within the hour",
+        "wrongNotes": "Notes you marked not correct",
+        "late": "Late follow-ups shown to the assistant in the last day",
+        "coaching": "Coaching given on the group",
+        "cost": "API cost this week",
+        "planCalls": "Looks on your own plan (cost zero)"
+      },
+      "openTitle": "Open now ({n})",
+      "openEmpty": "No urgent matter is open.",
+      "kind": {
+        "SUBSCRIBE": "Wants to subscribe or pay",
+        "CLASS": "Cannot get into the lesson",
+        "ARRANGING": "Answered while we are arranging",
+        "TRIAL": "Trial soon, no link",
+        "PROMISE": "A promise of ours not kept"
+      },
+      "step": {
+        "WAITING": "The group has not been told yet",
+        "TOLD": "The group was told",
+        "ASKED": "The group was asked who has it",
+        "OWNER": "You were told privately · reminder {n} of 3",
+        "LISTED": "Reminders are over; it stays here until closed"
+      },
+      "stuck": {
+        "LINE_DOWN": "The number is not connected, so an answer cannot be seen.",
+        "NO_ANSWER": "The customer is still waiting for an answer in the chat.",
+        "NO_LINK": "The lesson's link does not show in the chat. It may have gone another way.",
+        "NOT_SEEN_DONE": "Nothing in the chat shows it was done."
+      },
+      "settleTitle": "Records asked to be put right, not yet ({n})",
+      "coachingTitle": "This week's coaching log ({n})",
+      "coachingHint": "Shown to you alone. A name appears only when the message was to that person; the shared number is nobody's.",
+      "coachingEvidence": "The line it rested on: {text}",
+      "wholeTeam": "The whole team",
+      "skill": {
+        "QUESTION": "Unanswered question",
+        "PROMISE": "Promise",
+        "TRIAL": "Trial",
+        "OBJECTION": "Objection",
+        "FOLLOW_UP": "Follow-up",
+        "RECORD": "Record keeping"
+      },
+      "switchesTitle": "Follow-up switches",
+      "switchesHint": "Each switch stops one piece and puts it back as it was before. A change takes under a minute.",
+      "locked": "Switched off in the server's settings; it cannot be switched on from here.",
+      "feature": {
+        "voice": {
+          "title": "The sales manager's voice",
+          "hint": "Short messages with one purpose, and one way of calling the team. Off: the assistant's earlier style."
+        },
+        "ladder": {
+          "title": "Graded urgent reminders",
+          "hint": "An alert, then who has it, then you, then three reminders further apart. Off: a reminder every half hour."
+        },
+        "recheck": {
+          "title": "Read again before speaking",
+          "hint": "Says nothing of a customer whose chat moved since it was read, and files no \"no reply\" where somebody answered."
+        },
+        "evidence": {
+          "title": "Match by the record, not the name",
+          "hint": "A payment or a booking is matched by the record's own link, and one request to put a wrong record right."
+        },
+        "coverage": {
+          "title": "A turn for old follow-ups",
+          "hint": "Eight places a look for the customers unseen the longest, and one list of them."
+        }
+      }
+    },
     "eye": {
       "title": "The manager's eye",
       "hint": "What the review noticed in the desks' conversations, with the conversation's own lines as evidence, and the day's numbers on every read-only number.",

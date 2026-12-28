@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Ai;
 
+use App\Services\Whatsapp\Desks;
 use App\Support\AuthContext;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Throwable;
@@ -31,7 +33,53 @@ final class OwnerAutomation implements Claude
     /** Is this academy the owner's, and is that piece of its assistant left on (`ai.owner.off`)? */
     public static function feature(string $academy, string $name): bool
     {
-        return self::enabled($academy) && in_array($name, self::FEATURES, true) && ! in_array($name, (array) config('ai.owner.off', []), true);
+        return self::enabled($academy) && in_array($name, self::FEATURES, true) && ! in_array($name, (array) config('ai.owner.off', []), true)
+            && ! in_array($name, self::ownerOff($academy), true);
+    }
+
+    /** @var array<string, array{off: list<string>, at: float}> what the owner switched off from his screen, as last read */
+    private static array $owner = [];
+
+    /**
+     * The owner's own switches, kept with the sales desk's choices. Read inside the academy's
+     * context; outside it the row cannot be seen, and what was last read stands.
+     *
+     * @return list<string>
+     */
+    private static function ownerOff(string $academy): array
+    {
+        $known = self::$owner[$academy] ?? null;
+        if ($known !== null && $known['at'] > microtime(true) - 20) {
+            return $known['off'];
+        }
+        try {
+            $raw = DB::table('whatsapp_desks')->where('academy_id', $academy)->where('desk', 'SALES')->value('options');
+        } catch (Throwable) {
+            $raw = null;
+        }
+        if (! is_string($raw)) {
+            return $known['off'] ?? [];
+        }
+        $off = array_values(array_intersect(self::FEATURES, (array) ((json_decode($raw, true) ?: [])['owner_off'] ?? [])));
+        self::$owner[$academy] = ['off' => $off, 'at' => microtime(true)];
+
+        return $off;
+    }
+
+    /** The owner switches one piece off or on again from his screen. Runs inside the academy's context. */
+    public static function switch(string $academy, string $name, bool $on): void
+    {
+        $raw = DB::table('whatsapp_desks')->where('academy_id', $academy)->where('desk', 'SALES')->value('options');
+        $off = array_values(array_intersect(self::FEATURES, (array) ((is_string($raw) ? json_decode($raw, true) : [])['owner_off'] ?? [])));
+        $off = $on ? array_values(array_diff($off, [$name])) : array_values(array_unique([...$off, $name]));
+        Desks::saveOption($academy, 'SALES', 'owner_off', $off);
+        self::$owner = [];
+    }
+
+    /** Forget what was read: a test changes the switches under it. */
+    public static function forget(): void
+    {
+        self::$owner = [];
     }
 
     public static function forTask(Claude $api, string $academy, string $task, ?AuthContext $ctx = null, array $incoming = [], bool $complex = false): Claude
