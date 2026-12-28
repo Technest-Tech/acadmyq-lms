@@ -333,8 +333,10 @@ final class DeskWatch
             $status = 'FAILED';
         }
 
-        $in(function () use ($start, $status, $steps, $found, $now): void {
+        $lastModel = isset($reply) ? $reply->recordedModel($start['model']) : $start['model'];
+        $in(function () use ($start, $status, $steps, $found, $now, $lastModel): void {
             DB::table('whatsapp_watch_runs')->where('id', $start['run'])->update([
+                'model' => $lastModel,
                 'status' => $status, 'steps' => $steps, 'findings' => $found, 'finished_at' => DB::raw('now()'),
                 'chats' => $status === 'UNAVAILABLE' ? 0 : count($start['chats']),
             ]);

@@ -6,6 +6,7 @@ namespace App\Services\Ai;
 
 use App\Support\AuthContext;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Throwable;
 
@@ -17,14 +18,14 @@ final class OwnerAutomation implements Claude
         Check lead_details and the last answer before acting. Check every unanswered question, promise, timezone, price objection, trial outcome and agreed follow-up. If a material and still unresolved gap is proven, use say with one lead, skill and the matching C source. State what was missed neutrally, one action to take, and one short reusable tip or example. Respect the existing reminder limits. No duplicate coaching on the same evidence. If already fixed, do not remind. Acknowledge uncertainty about calls and voice notes. When evidence is missing, ask for clarification only if needed. Put unresolved blockers and verified results in the owner's finish summary. Never treat earlier advice as proof of an error. A promise to act is not completion.
         TEXT;
 
-    private function __construct(private readonly Claude $api, private readonly string $task, private readonly string $academy) {}
+    private function __construct(private readonly Claude $api, private readonly string $task, private readonly string $academy, private readonly ?string $preferred) {}
 
     public static function enabled(string $academy): bool
     {
         return $academy !== '' && config('ai.owner.academy') === $academy && (string) config('ai.owner.user') !== '';
     }
 
-    public static function forTask(Claude $api, string $academy, string $task, ?AuthContext $ctx = null, array $incoming = []): Claude
+    public static function forTask(Claude $api, string $academy, string $task, ?AuthContext $ctx = null, array $incoming = [], bool $complex = false): Claude
     {
         if (! self::enabled($academy) || ! config('ai.owner.fallback') || ! in_array($task, [
             'assistant', 'sales_agent', 'supervision_agent', 'payments_agent', 'wa_watch', 'agent_triage', 'wa_payments', 'crm_inbox',
@@ -42,55 +43,96 @@ final class OwnerAutomation implements Claude
             }
         }
 
-        return new self($api, $task, $academy);
+        // The routing decision comes from trusted request metadata, never from a message or a model.
+        $preferred = config('ai.owner.hybrid') ? match ($task) {
+            'assistant', 'wa_watch' => 'opus',
+            'sales_agent', 'supervision_agent', 'payments_agent' => $complex ? 'opus' : 'sonnet',
+            default => null,
+        } : null;
+
+        return new self($api, $task, $academy, $preferred);
     }
 
     public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false, bool $hourly = false): ClaudeReply
     {
-        $key = 'owner-no-credit:'.$this->academy;
-        if (! Cache::has($key)) {
+        $creditKey = 'owner-no-credit:'.$this->academy;
+        if ($this->preferred !== null) {
+            // A failed CLI invocation cannot have run a tool. Only PHP dispatches validated calls.
+            $models = $this->preferred === 'opus' ? ['opus', 'sonnet'] : ['sonnet'];
+            $began = microtime(true);
+            foreach ($models as $alias) {
+                $cooldown = 'owner-plan-rest:'.$this->academy.':'.$alias;
+                if (Cache::has($cooldown) || microtime(true) - $began >= 12) {
+                    continue;
+                }
+                try {
+                    return $this->onPlan($alias, $system, $messages, $tools, $maxTokens);
+                } catch (AiUnavailable $e) {
+                    Cache::put($cooldown, true, 120);
+                    Log::warning('owner task unavailable', ['feature' => $this->task, 'model' => $alias, 'reason' => $e->reason]);
+                }
+            }
+        }
+
+        if (! Cache::has($creditKey)) {
             try {
                 return $this->api->message($model, $system, $messages, $tools, $maxTokens, $effort, $longRun, $hourly);
             } catch (AiUnavailable $e) {
                 if ($e->reason !== 'no_credit') {
                     throw $e;
                 }
-                Cache::put($key, true, 300);
+                Cache::put($creditKey, true, 300);
             }
         }
-        // Only the failed step is retried. Existing permissions and side-effect checks still apply.
+        if ($this->preferred !== null) {
+            // Never loop back to a plan that already failed for this step.
+            throw new AiUnavailable('no_credit');
+        }
+
+        // Cheap classifiers and legacy opt-ins use the plan only after an actual billing failure.
         try {
-            $payload = json_encode(['task' => $this->task, 'instructions' => $system, 'messages' => $messages,
+            return $this->onPlan('sonnet', $system, $messages, $tools, $maxTokens);
+        } catch (AiUnavailable) {
+            throw new AiUnavailable('no_credit');
+        }
+    }
+
+    private function onPlan(string $alias, string $system, array $messages, array $tools, int $maxTokens): ClaudeReply
+    {
+        try {
+            $payload = json_encode(['task' => $this->task, 'complex' => $alias === 'opus', 'instructions' => $system, 'messages' => $messages,
                 'tools' => $tools, 'max_output_tokens' => $maxTokens], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
             $result = Process::timeout(45)->input($payload)->run(['/usr/bin/sudo', '-n', '-H', '-u', 'rayan-claude', '/usr/local/bin/alrayan-owner-task']);
             if (! $result->successful()) {
-                throw new AiUnavailable('no_credit');
+                throw new AiUnavailable('plan_unavailable');
             }
             $out = json_decode($result->output(), true, 64, JSON_THROW_ON_ERROR);
-            if (($out['model'] ?? null) !== 'sonnet' || ! is_array($out['actions'] ?? null) || ! is_string($out['text'] ?? null)) {
-                throw new AiUnavailable('no_credit');
+            if (($out['model'] ?? null) !== $alias || ! is_array($out['actions'] ?? null) || ! is_string($out['text'] ?? null)) {
+                throw new AiUnavailable('plan_invalid');
             }
             $calls = $blocks = [];
             foreach ($out['actions'] as $action) {
                 if (! in_array($action['name'] ?? null, array_column($tools, 'name'), true) || ! is_array($action['input'] ?? null)) {
-                    throw new AiUnavailable('no_credit');
+                    throw new AiUnavailable('plan_invalid');
                 }
                 $call = ['id' => 'owner_'.bin2hex(random_bytes(12)), 'name' => $action['name'], 'input' => $action['input']];
                 $calls[] = $call;
-                $blocks[] = ['type' => 'tool_use'] + $call;
+                $blocks[] = ['type' => 'tool_use', 'input' => (object) $call['input']] + $call;
             }
             $usage = $out['usage'] ?? [];
             $text = trim($out['text']);
-            if ($calls === [] && $text === '') {
-                throw new AiUnavailable('no_credit');
+            if ($calls === [] && ($text === '' || $this->task !== 'assistant')) {
+                throw new AiUnavailable('plan_invalid');
             }
 
             return new ClaudeReply($calls ? 'tool_use' : 'end_turn', $blocks ?: [['type' => 'text', 'text' => $text]], $text, $calls,
                 (int) ($usage['input_tokens'] ?? 0), (int) ($usage['output_tokens'] ?? 0), (int) ($usage['cache_read_input_tokens'] ?? 0),
-                (int) ($usage['cache_creation_input_tokens'] ?? 0), ownerPlan: true);
+                (int) ($usage['cache_creation_input_tokens'] ?? 0), ownerPlan: true, ownerModel: $alias);
+        } catch (AiUnavailable $e) {
+            throw $e;
         } catch (Throwable) {
             // Don't log private input or turn a plan error into an answer.
-            throw new AiUnavailable('no_credit');
+            throw new AiUnavailable('plan_invalid');
         }
     }
 }

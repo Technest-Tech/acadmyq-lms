@@ -14,6 +14,7 @@ return [
         'academy' => env('AI_OWNER_ACADEMY_ID'),
         'user' => env('AI_OWNER_USER_ID'),
         'acknowledgement' => env('AI_OWNER_APPROVED_ACK', ''),
+        'hybrid' => (bool) env('AI_OWNER_HYBRID', false),
         'fallback' => (bool) env('AI_OWNER_FALLBACK', false),
     ],
 

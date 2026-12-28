@@ -170,7 +170,7 @@ final class AcademyAssistant
                 default => 'FAILED',
             },
             'tools' => json_encode($sources),
-            'model' => $model,
+            'model' => isset($reply) ? $reply->recordedModel($model) : $model,
             'cost_micros' => $cost,
         ]);
 

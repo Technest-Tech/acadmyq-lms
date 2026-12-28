@@ -23,5 +23,11 @@ final class ClaudeReply
         /** The part of `cacheWriteTokens` stored for an hour, which costs more to store. */
         public readonly int $cacheWriteHourTokens = 0,
         public readonly bool $ownerPlan = false,
+        public readonly string $ownerModel = 'sonnet',
     ) {}
+
+    public function recordedModel(string $apiModel): string
+    {
+        return $this->ownerPlan ? 'owner-plan-'.$this->ownerModel : $apiModel;
+    }
 }

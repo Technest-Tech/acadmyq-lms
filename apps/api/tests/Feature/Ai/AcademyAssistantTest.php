@@ -15,6 +15,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
@@ -448,4 +449,26 @@ it('keeps an academy from writing its own model and cap, even straight in the da
     $this->enterAcademyAsSuperAdmin($this->academy);
     expect(DB::table('ai_settings')->where('academy_id', $this->academy)->value('monthly_cap_cents'))->toBe(100);
     $this->clearTenantContext();
+});
+
+it('meters the plan lookup and API continuation separately and never repeats the lookup', function () {
+    config(['ai.owner' => ['academy' => $this->academy, 'user' => (string) $this->owner->id, 'fallback' => true, 'hybrid' => true]]);
+    $process = Process::class;
+    $process::fake(function ($p) use ($process) {
+        $input = json_decode($p->input, true);
+
+        return count($input['messages']) === 1
+            ? $process::result('{"model":"opus","usage":{"input_tokens":999},"text":"","actions":[{"name":"bills","input":{"status":"unpaid"}}]}')
+            : $process::result(exitCode: 1);
+    });
+    $this->claude->says('answer after the lookup');
+    Sanctum::actingAs($this->owner);
+    $this->postJson('/api/assistant/ask', ['question' => 'مين لسه مدفعش؟'])->assertOk()
+        ->assertJsonPath('answer', 'answer after the lookup')->assertJsonPath('sources', ['bills']);
+    $rows = aiRows('ai_usage', $this->academy);
+    expect($rows)->toHaveCount(2)->and($rows[0]->model)->toBe('owner-plan-opus')
+        ->and((int) $rows[0]->cost_micros)->toBe(0)->and((int) $rows[0]->input_tokens)->toBe(999)
+        ->and((int) $rows[1]->cost_micros)->toBeGreaterThan(0)
+        ->and($this->claude->calls)->toHaveCount(1)
+        ->and($this->claude->resultSeenOn(1)['data']['total'])->toBe(1);
 });

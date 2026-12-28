@@ -695,8 +695,11 @@ final class DeskAgent
         $summary = null;
         try {
             $definitions = $tools->definitions();
+            $complex = $trigger === 'FLAG' || $trigger === 'HANDOVER'
+                || ($brief instanceof SalesAgentBrief && ($brief->flagged !== [] || $brief->proposals !== []));
+            $client = OwnerAutomation::forTask($this->claude, $academyId, self::FEATURES[$desk], incoming: $brief->messages, complex: $complex);
             for ($step = 1; $step <= self::STEPS; $step++) {
-                $reply = OwnerAutomation::forTask($this->claude, $academyId, self::FEATURES[$desk], incoming: $brief->messages)->message($model, $system, $messages, $definitions, self::TOKENS, 'medium', longRun: true, hourly: $start['hourly']);
+                $reply = $client->message($model, $system, $messages, $definitions, self::TOKENS, 'medium', longRun: true, hourly: $start['hourly']);
                 $steps = $step;
                 $in(fn () => $this->budget->record($academyId, null, self::FEATURES[$desk], $model, $reply));
                 if ($reply->stopReason !== 'tool_use' || $reply->toolCalls === []) {
@@ -722,8 +725,10 @@ final class DeskAgent
             $status = 'FAILED';
         }
 
-        $in(function () use ($academyId, $desk, $trigger, $start, $brief, $status, $steps, $summary, $tools, $now): void {
+        $lastModel = isset($reply) ? $reply->recordedModel($model) : $model;
+        $in(function () use ($academyId, $desk, $trigger, $start, $brief, $status, $steps, $summary, $tools, $now, $lastModel): void {
             DB::table('crm_agent_runs')->where('id', $start['run'])->update([
+                'model' => $lastModel,
                 'status' => $status, 'steps' => $steps, 'summary' => $tools->summary ?? $summary, 'finished_at' => DB::raw('now()'),
             ]);
             // What the team typed is answered once. A look that could not be had (Claude was not
