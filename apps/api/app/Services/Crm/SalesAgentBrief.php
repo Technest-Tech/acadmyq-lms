@@ -4,13 +4,16 @@ declare(strict_types=1);
 
 namespace App\Services\Crm;
 
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\Handovers;
 use App\Support\LeadWork;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * What the sales desk's assistant ({@see DeskAgent}) is shown each time it looks: the leads that may need somebody, the team,
@@ -59,6 +62,12 @@ final class SalesAgentBrief
     /** @var list<string> what another desk passed to this one, by its crm_agent_actions id */
     public array $handovers = [];
 
+    /** @var list<string> leads shown in their turn, not because anything about them is new */
+    public array $turn = [];
+
+    /** Places of a look kept for the leads it has gone longest without seeing. */
+    public const TURN = 8;
+
     /**
      * A look started by a flag is shown the flagged conversations alone: it is quick, and cheap.
      *
@@ -98,6 +107,12 @@ final class SalesAgentBrief
             ->whereIn('status', $seen)->orderByDesc('created_at')->limit(40)->get();
         $pending = DeskAgent::rows('crm_agent_actions', $academyId, Desks::SALES, $state['scope'])->where('kind', 'PROPOSE')->where('status', 'PENDING')
             ->orderBy('created_at')->limit(15)->get();
+        $evidence = OwnerAutomation::feature($academyId, 'evidence');
+        // A request to put a record right outlives its day on the group: it is watched until the record changes.
+        $unsettled = ! $evidence ? collect() : DeskAgent::rows('crm_agent_actions', $academyId, Desks::SALES, $state['scope'])->where('kind', 'PROPOSE')->where('status', 'EXPIRED')
+            ->whereRaw("payload->>'kind' = 'SETTLE'")->whereRaw("payload->>'closed' is null")->where('created_at', '>=', Inbox::ts($now->subDays(14)))->limit(15)->get();
+        $overtaken = $evidence ? $this->overtaken($pending->concat($unsettled), $dry, $now) : [];
+        $pending = $pending->reject(fn (object $p): bool => isset($overtaken[(string) $p->id]))->values();
         // A look at one conversation leaves the team's messages to the look they start themselves.
         $heard = $narrow ? collect() : DeskAgent::typed($academyId, $state, $now);
         $passed = $narrow ? collect() : Handovers::waiting($academyId, Desks::SALES, $state['scope']);
@@ -125,9 +140,10 @@ final class SalesAgentBrief
         // Leads that anything above talks about are shown whatever their state.
         $must = collect([$today, $pending, $answered->values(), $passed])->flatten(1)
             ->flatMap(fn (object $a): array => json_decode((string) $a->lead_ids, true) ?: [])
-            ->merge(array_keys($check))->unique()->values()->all();
+            ->merge(array_keys($check))->merge(array_column($overtaken, 'lead'))->unique()->values()->all();
+        $closedFor = array_column($overtaken, 'why', 'lead');
 
-        $rows = $this->candidates($academyId, $state, $must);
+        $rows = $this->candidates($academyId, $state, $must, $evidence);
         $mentions = [];
         foreach ($today as $a) {
             if (! in_array($a->kind, ['SAY', 'PROPOSE'], true)) {
@@ -156,7 +172,18 @@ final class SalesAgentBrief
         }
         usort($listed, fn (array $a, array $b): int => $b['score'] <=> $a['score']);
         $more = max(0, count($listed) - self::LEADS);
-        $listed = array_slice($listed, 0, self::LEADS);
+        if ($more > 0 && ! $narrow && self::covering($academyId)) {
+            // Forty a look, the most pressing first: without this an old follow-up waits for ever
+            // behind newer ones. A few places go to the leads this desk has gone longest without seeing.
+            $rest = array_slice($listed, self::LEADS - self::TURN);
+            $shown = DB::table('crm_agent_coverage')->where('academy_id', $academyId)->whereIn('lead_id', array_map(fn (array $r): string => (string) $r['l']->id, $rest))->pluck('shown_at', 'lead_id');
+            usort($rest, fn (array $a, array $b): int => [(string) ($shown[$a['l']->id] ?? ''), -$a['score']] <=> [(string) ($shown[$b['l']->id] ?? ''), -$b['score']]);
+            $rest = array_slice($rest, 0, self::TURN);
+            $this->turn = array_map(fn (array $r): string => (string) $r['l']->id, $rest);
+            $listed = [...array_slice($listed, 0, self::LEADS - self::TURN), ...$rest];
+        } else {
+            $listed = array_slice($listed, 0, self::LEADS);
+        }
 
         // At night nothing is said about a late follow-up, so one growing later is not news.
         $night = $state['hours']['all_day'] && ! InboxAlerts::daytime($local, $state['hours']);
@@ -207,7 +234,20 @@ final class SalesAgentBrief
                 $parts[] = 'A TRIAL SEEMS AGREED IN THE CHAT AND NONE IS BOOKED';
             }
             if ($l->payment_state === 'PENDING') {
-                $parts[] = 'payment link sent, not paid yet';
+                $parts[] = match (true) {
+                    ! $evidence => 'payment link sent, not paid yet',
+                    // Matched by the record's own link, lead → student → their bill. Never by a name or an amount.
+                    ($l->paid_at ?? null) !== null => 'PAYMENT: the sales record still says not paid, but a bill of the student on this very record was paid on '
+                        .CarbonImmutable::parse((string) $l->paid_at)->setTimezone($zone)->format('Y-m-d H:i').'. Do not ask anybody to collect it again; ask the team once to confirm the sales record',
+                    $l->converted_student_id === null => 'payment link sent, not marked paid. No student is linked to this lead, so no bill can be checked from here: a name or an amount is never a match, ask',
+                    default => 'payment link sent; the student on this record has no bill paid since',
+                };
+            }
+            if (isset($closedFor[(string) $l->id])) {
+                $parts[] = $closedFor[(string) $l->id];
+            }
+            if (in_array((string) $l->id, $this->turn, true)) {
+                $parts[] = 'SHOWN IN ITS TURN, nothing about it is new: put its record right if it is wrong; if the team must hear of it, it goes in one list with the others like it, never a message of its own';
             }
             if ($l->no_reply) {
                 $parts[] = 'last call: no answer';
@@ -220,7 +260,8 @@ final class SalesAgentBrief
             }
             $lines[] = '- '.implode(' · ', $parts);
             $prints[] = [$l->id, $l->stage, $l->assignee_id, $l->follow_up_at, $l->follow_up_time, $l->last_in_at, $l->last_out_at, $l->trial_status, $l->trial_at,
-                $f['waiting'] !== null ? intdiv($f['waiting'], $night ? 120 : 30) : null, $f['overdue'] !== null && ! $night ? intdiv($f['overdue'], 60) : null, array_keys($check[$l->id] ?? [])];
+                $f['waiting'] !== null ? intdiv($f['waiting'], $night ? 120 : 30) : null, $f['overdue'] !== null && ! $night ? intdiv($f['overdue'], 60) : null, array_keys($check[$l->id] ?? []),
+                ...($evidence ? [($l->paid_at ?? null) !== null] : [])];
         }
 
         $did = [];
@@ -316,8 +357,16 @@ final class SalesAgentBrief
      * @param  list<string>  $must
      * @return list<object>
      */
-    private function candidates(string $academyId, array $state, array $must): array
+    private function candidates(string $academyId, array $state, array $must, bool $evidence = false): array
     {
+        // What the books say of the student this very lead became: the one match that is trusted.
+        [$paidColumns, $paidJoin] = $evidence ? [', l.converted_student_id, b.paid_at', "
+            left join lateral (
+              select max(a.created_at) as at from crm_lead_activities a where a.lead_id = l.id and a.meta->>'result' = 'PENDING') asked on true
+            left join lateral (
+              select i.paid_at from students s join invoices i on i.academy_id = s.academy_id and (i.student_id = s.id or i.guardian_id = s.guardian_id)
+              where s.id = l.converted_student_id and i.status = 'PAID' and i.paid_at is not null and (asked.at is null or i.paid_at >= asked.at)
+              order by i.paid_at desc limit 1) b on true"] : ['', ''];
         $codes = $state['sections'] !== [] ? $state['sections'] : $state['except'];
         $marks = implode(', ', array_fill(0, count($codes), '?'));
         $within = match (true) {
@@ -334,7 +383,7 @@ final class SalesAgentBrief
                    l.follow_up_at, l.follow_up_time, l.assignee_id, l.department, l.created_at, l.work_version,
                    {$stage} as stage, {$open} as is_open, u.full_name as owner,
                    c.waiting_since, c.last_in_at, c.last_out_at, c.last_at, c.alerted_at, c.stage as chat_stage, c.summary, c.next_step, c.next_on,
-                   t.scheduled_at_utc as trial_at, t.status as trial_status, t.duration_minutes as trial_minutes, t.teacher_name
+                   t.scheduled_at_utc as trial_at, t.status as trial_status, t.duration_minutes as trial_minutes, t.teacher_name{$paidColumns}
             from crm_leads l
             left join users u on u.id = l.assignee_id
             left join lateral (
@@ -345,9 +394,76 @@ final class SalesAgentBrief
               select tr.scheduled_at_utc, tr.status, tr.duration_minutes, te.full_name as teacher_name
               from trials tr left join teachers te on te.id = tr.teacher_id
               where tr.lead_id = l.id and tr.deleted_at is null
-              order by (tr.status = 'CANCELLED') asc, tr.scheduled_at_utc desc limit 1) t on true
+              order by (tr.status = 'CANCELLED') asc, tr.scheduled_at_utc desc limit 1) t on true{$paidJoin}
             where l.academy_id = ? and l.deleted_at is null {$within} and ({$open}".($ids !== null && $ids !== "''" ? " or l.id in ({$ids})" : '').')
             order by l.updated_at desc limit 500', [$academyId, ...$codes]);
+    }
+
+    /** Is the turn-taking on for this academy, and its table there? The code is live minutes before the migration. */
+    private static function covering(string $academyId): bool
+    {
+        static $table = false;
+
+        return OwnerAutomation::feature($academyId, 'coverage') && ($table = $table || Schema::hasTable('crm_agent_coverage'));
+    }
+
+    /**
+     * A real look read this list: remember when each lead was last put in front of it. A trial
+     * run remembers nothing.
+     */
+    public function covered(string $academyId, string $scope, CarbonImmutable $now): void
+    {
+        if ($this->leads === [] || ! self::covering($academyId)) {
+            return;
+        }
+        DB::table('crm_agent_coverage')->upsert(array_map(fn (string $id): array => [
+            'academy_id' => $academyId, 'lead_id' => $id, 'scope' => $scope, 'shown_at' => Inbox::ts($now),
+        ], array_values($this->leads)), ['academy_id', 'lead_id'], ['scope', 'shown_at']);
+    }
+
+    /**
+     * Proposals the record has overtaken while they waited for a yes: a trial was asked for and
+     * somebody booked it; a record was to be put right and somebody did. They are closed with what
+     * closed them, kept, and no longer asked about. Matched by the lead's and the trial's own ids.
+     *
+     * @param  Collection<int, object>  $pending
+     * @return array<string, array{lead: string, why: string}> by proposal id
+     */
+    private function overtaken(Collection $pending, bool $dry, CarbonImmutable $now): array
+    {
+        $out = [];
+        foreach ($pending as $p) {
+            $payload = json_decode((string) $p->payload, true) ?: [];
+            $lead = (string) (json_decode((string) $p->lead_ids, true)[0] ?? '');
+            $kind = $payload['kind'] ?? null;
+            if ($lead === '' || ! in_array($kind, ['TRIAL', 'SETTLE'], true)) {
+                continue;
+            }
+            $closed = null;
+            if ($kind === 'TRIAL') {
+                $trial = DB::table('trials')->where('lead_id', $lead)->whereNull('deleted_at')->where('status', '!=', 'CANCELLED')
+                    ->where('created_at', '>=', $p->created_at)->orderByDesc('created_at')->first(['id']);
+                $closed = $trial === null ? null : ['closed' => 'BOOKED', 'trial_id' => (string) $trial->id,
+                    'why' => 'the trial you proposed is on the record now, booked by the team: your proposal is closed. Do not ask for the booking again; follow its result'];
+            } else {
+                $trial = isset($payload['trial_id']) ? DB::table('trials')->where('id', $payload['trial_id'])->first(['status', 'teacher_id', 'deleted_at']) : null;
+                $changed = $trial === null || $trial->deleted_at !== null || $trial->status !== ($payload['was_status'] ?? null) || (string) $trial->teacher_id !== (string) ($payload['was_teacher'] ?? '');
+                $closed = ! $changed ? null : ['closed' => 'SETTLED',
+                    'why' => 'the record you asked the team to put right has been changed since: your request is closed. Read it before you say anything more about it'];
+            }
+            if ($closed === null) {
+                continue;
+            }
+            $out[(string) $p->id] = ['lead' => $lead, 'why' => $closed['why']];
+            if (! $dry) {
+                DB::table('crm_agent_actions')->where('id', $p->id)->whereIn('status', ['PENDING', 'EXPIRED'])->update([
+                    'status' => 'EXPIRED', 'decided_at' => Inbox::ts($now),
+                    'payload' => json_encode(array_diff_key($closed, ['why' => 1]) + $payload),
+                ]);
+            }
+        }
+
+        return $out;
     }
 
     /**

@@ -707,7 +707,9 @@ final class DeskAgent
         $tools = $brief instanceof SalesAgentBrief
             ? new SalesAgentTools($academyId, $start['run'], $start['state'], $brief, $in, $now, $this->client)
             : new DeskAgentTools($academyId, $start['run'], $start['state'], $brief, $in, $now, $this->client, $this->lookups, $start['owner']);
-        $system = $desk === Desks::SALES ? SalesAgent::instructions(OwnerAutomation::feature($academyId, 'voice')) : DeskAgentPrompt::instructions($desk);
+        $system = $desk === Desks::SALES
+            ? SalesAgent::instructions(OwnerAutomation::feature($academyId, 'voice'), OwnerAutomation::feature($academyId, 'evidence'))
+            : DeskAgentPrompt::instructions($desk);
         if ($desk === Desks::SALES && OwnerAutomation::enabled($academyId)) {
             $system .= "\n".OwnerAutomation::COACHING;
         }
@@ -783,6 +785,10 @@ final class DeskAgent
             // Something urgent it read about and did not tell is not urgent. What it could not deliver is.
             if ($status === 'OK' && $brief instanceof SalesAgentBrief && $tools instanceof SalesAgentTools && ! $tools->undelivered()) {
                 UrgentMatters::judged($academyId, array_keys(array_filter($brief->flagged, fn (array $f): bool => array_key_exists(UrgentMatters::FLAG, $f['kinds']))), $now);
+            }
+            // The list was read: each lead on it has had its turn.
+            if ($status === 'OK' && $steps > 0 && $brief instanceof SalesAgentBrief && $start['state']['mode'] === 'LIVE' && $trigger !== 'FLAG') {
+                $brief->covered($academyId, (string) $start['state']['scope'], $now);
             }
         });
 

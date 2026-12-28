@@ -2601,3 +2601,177 @@ it('has no other way of calling the team anywhere the desks write from: instruct
     }
     expect($strays)->toBe([]);
 });
+
+/** A trial on a lead's record, as the team books it from the page. */
+function agentTrial(string $leadId, string $at, array $over = []): string
+{
+    return agentDb(function () use ($leadId, $at, $over): string {
+        $id = (string) Str::uuid7();
+        DB::table('trials')->insert($over + [
+            'id' => $id, 'academy_id' => test()->academy, 'teacher_id' => test()->teacher, 'lead_id' => $leadId, 'timezone' => 'Africa/Cairo',
+            'scheduled_at_utc' => $at.'+00', 'duration_minutes' => 30, 'status' => 'SCHEDULED', 'created_at' => now()->toIso8601String(),
+        ]);
+
+        return $id;
+    });
+}
+
+it('matches a payment by the record\'s own link, never by a name or an amount', function () {
+    ownerAcademy();
+    agentSet();
+    // Two families, the same name and the same quote. One became a student whose bill was paid; the other never did.
+    $guardian = $this->createGuardian($this->academy, ['full_name' => 'Um Sama']);
+    $student = $this->createStudent($this->academy, $guardian, ['full_name' => 'Sama']);
+    $this->createInvoice($this->academy, $guardian, ['status' => 'PAID', 'paid_at' => '2026-11-03 10:00:00+00', 'total_minor' => 3200, 'currency' => 'EUR']);
+    $this->createInvoice($this->academy, null, ['status' => 'PAID', 'paid_at' => '2026-11-03 11:00:00+00', 'total_minor' => 3200, 'currency' => 'EUR']);
+    $paid = agentLead('Um Sama', '+33611111111', ['payment_state' => 'PENDING', 'quote_minor' => 3200, 'quote_currency' => 'EUR', 'converted_student_id' => $student, 'follow_up_at' => '2026-11-02']);
+    $other = agentLead('Um Sama', '+33622222222', ['payment_state' => 'PENDING', 'quote_minor' => 3200, 'quote_currency' => 'EUR', 'follow_up_at' => '2026-11-02']);
+    agentWill(['finish', ['summary' => 'x']]);
+    agentSweep();
+
+    $brief = $this->claude->calls[0]['brief'];
+    $lines = collect(explode("\n", $brief))->filter(fn (string $l): bool => str_contains($l, 'Um Sama'))->values();
+    expect($lines)->toHaveCount(2);
+    expect($lines->filter(fn (string $l): bool => str_contains($l, 'a bill of the student on this very record was paid on 2026-11-03 12:00') && str_contains($l, 'Do not ask anybody to collect it again')))->toHaveCount(1);
+    expect($lines->filter(fn (string $l): bool => str_contains($l, 'No student is linked to this lead') && str_contains($l, 'a name or an amount is never a match')))->toHaveCount(1);
+    expect($this->claude->calls[0]['system'])->toContain('WHEN TWO RECORDS DO NOT AGREE', 'the bill being paid does not settle it');
+
+    // A bill paid before the link was sent is not this payment.
+    agentDb(fn () => DB::table('crm_lead_activities')->insert(['id' => (string) Str::uuid7(), 'academy_id' => $this->academy, 'lead_id' => $paid, 'type' => 'NOTE',
+        'meta' => json_encode(['event' => 'CONTACT', 'result' => 'PENDING']), 'created_by' => $this->owner->id, 'created_at' => '2026-11-03 10:30:00+00']));
+    agentWill(['finish', ['summary' => 'x']]);
+    agentSweep('2026-11-03 13:32:00');
+    expect(end($this->claude->calls)['brief'])->toContain('the student on this record has no bill paid since')->not->toContain('was paid on');
+
+    // Switched off, it is the line it always was; and another academy never had it.
+    ownerAcademy(['evidence']);
+    agentWill(['finish', ['summary' => 'x']]);
+    agentSweep('2026-11-03 14:03:00');
+    expect(end($this->claude->calls)['brief'])->toContain('payment link sent, not paid yet')->not->toContain('No student is linked');
+    expect(end($this->claude->calls)['system'])->not->toContain('WHEN TWO RECORDS DO NOT AGREE');
+    expect($other)->not->toBe($paid);
+});
+
+it('closes its proposal of a trial once the team booked it, and does not ask for the booking again', function () {
+    ownerAcademy();
+    agentSet();
+    agentChat($this->amal, [['in', 'أي وقت بالليل يوم الخميس', '2026-11-03 09:00:00']]);
+    $ask = ['kind' => 'TRIAL', 'lead' => '@Amal', 'text' => 'أحجز لأمل؟', 'when' => '2026-11-05T20:00', 'clock' => 'Africa/Cairo', 'customer_zone' => 'Asia/Riyadh', 'teacher' => 'T1', 'why' => 'مس نور فاضية'];
+    agentWill(['teachers', []]);
+    agentWill(['propose', $ask]);
+    agentSweep();
+    expect(agentDid('PROPOSE')->status)->toBe('PENDING');
+
+    // The team books it from the page, without answering on the group.
+    Carbon::setTestNow('2026-11-03 13:30:00');
+    $trial = agentTrial($this->amal, '2026-11-05 18:00:00');
+    agentWill(['teachers', []]);
+    agentWill(['propose', $ask]);
+    agentSweep('2026-11-03 13:31:00');
+
+    $brief = end($this->claude->calls)['brief'];
+    expect($brief)->toContain('the trial you proposed is on the record now, booked by the team: your proposal is closed', "YOUR PROPOSALS STILL WAITING FOR A YES:\n- none");
+    $proposal = agentDid('PROPOSE');
+    expect($proposal->status)->toBe('EXPIRED');
+    expect(json_decode($proposal->payload, true))->toMatchArray(['closed' => 'BOOKED', 'trial_id' => $trial, 'kind' => 'TRIAL']);
+    expect(agentResults()[0])->isError->toBeTrue()->content->toContain('A trial is already booked on this lead\'s record', 'follow its result');
+    expect(agentRows('trials'))->toHaveCount(1);
+    expect($this->sent)->toHaveCount(1);
+});
+
+it('asks once for a record that does not match what happened to be put right, and changes no booking on a note', function () {
+    ownerAcademy();
+    agentSet();
+    // The trial is over, the record still says scheduled, and a note says another teacher gave it.
+    $trial = agentTrial($this->amal, '2026-11-03 10:00:00');
+    agentChat($this->amal, [['in', 'شكرا على الحصة', '2026-11-03 11:00:00']]);
+    $ask = ['kind' => 'SETTLE', 'lead' => '@Amal', 'text' => "تجريبية *أمل* خلصت والسجل لسه «مجدولة» مع Ms Noor، ومكتوب في الملاحظات إن معلمة تانية اللي ادتها.\nمحتاجين حد يأكد مين ادّى الحصة ويظبط السجل من الصفحة.", 'why' => 'السجل مش مطابق للي حصل'];
+    agentWill(['propose', $ask], ['propose', $ask]);
+    agentSweep();
+
+    expect(collect(agentResults())->pluck('isError')->all())->toBe([false, true]);
+    expect(agentResults()[1]['content'])->toContain('You already asked');
+    expect($this->sent)->toHaveCount(1);
+    $proposal = agentDid('PROPOSE');
+    expect(json_decode($proposal->payload, true))->toMatchArray(['kind' => 'SETTLE', 'trial_id' => $trial, 'was_status' => 'SCHEDULED', 'was_teacher' => $this->teacher]);
+    expect(agentRows('trials')->sole())->status->toBe('SCHEDULED')->teacher_id->toBe($this->teacher);
+    expect($this->claude->calls[0]['system'])->toContain('never say the booking was changed', 'propose with kind SETTLE, once');
+
+    // Nobody answers for a day: it is not asked again, the record being as it was.
+    agentWill(['propose', $ask]);
+    agentSweep('2026-11-04 14:00:00');
+    expect(agentResults()[0])->isError->toBeTrue()->content->toContain('It is on the owner\'s list: do not ask again');
+    expect($this->sent)->toHaveCount(1);
+
+    // The team marks it done from the page: the next look is told, and nothing is left waiting.
+    expect(agentDid('PROPOSE')->status)->toBe('EXPIRED');
+    agentDb(fn () => DB::table('trials')->where('id', $trial)->update(['status' => 'COMPLETED']));
+    agentWill(['finish', ['summary' => 'x']]);
+    agentSweep('2026-11-04 14:31:00');
+    expect(end($this->claude->calls)['brief'])->toContain('the record you asked the team to put right has been changed since: your request is closed');
+    expect(json_decode(agentDid('PROPOSE')->payload, true))->toMatchArray(['closed' => 'SETTLED']);
+
+    // Without the switch there is no such request.
+    ownerAcademy(['evidence']);
+    agentDb(fn () => DB::table('crm_leads')->where('id', $this->amal)->update(['follow_up_at' => '2026-11-03']));
+    agentWill(['propose', $ask]);
+    agentSweep('2026-11-04 15:05:00');
+    expect(agentResults()[0])->isError->toBeTrue()->content->toContain('kind must be LOST, REASSIGN or TRIAL.');
+});
+
+it('gives every late follow-up its turn when there are more than a look can list, and one list for the old ones', function () {
+    ownerAcademy();
+    agentSet();
+    // Sixty leads with a follow-up that is late, the older the later: more than the forty a look lists.
+    $ids = [];
+    foreach (range(1, 60) as $i) {
+        $ids[] = agentLead(sprintf('Lead %02d', $i), '+2010000'.sprintf('%05d', $i), ['follow_up_at' => CarbonImmutable::parse('2026-11-02')->subDays($i)->toDateString(), 'created_at' => '2026-10-01 08:00:00+00']);
+    }
+    $listed = function (): array {
+        preg_match_all('/\] (Lead \d\d)/', end(test()->claude->calls)['brief'], $m);
+
+        return $m[1];
+    };
+    $seen = [];
+    foreach (['13:01', '13:32', '14:03', '14:34'] as $n => $at) {
+        // Something new each time, so the look is not skipped as the same picture.
+        agentDb(fn () => DB::table('crm_leads')->where('id', $ids[0])->update(['next_action' => $n % 2 ? 'CALL' : 'REPLY', 'follow_up_time' => sprintf('0%d:00', $n + 1)]));
+        agentWill(['finish', ['summary' => 'x']]);
+        agentSweep("2026-11-03 {$at}:00");
+        $now = $listed();
+        expect(count($now))->toBeLessThanOrEqual(40);
+        $seen = array_unique([...$seen, ...$now]);
+    }
+    // Forty a look; in four looks every one of the sixty-one was in front of it.
+    expect(count($seen))->toBeGreaterThanOrEqual(60);
+    expect(end($this->claude->calls)['brief'])->toContain('SHOWN IN ITS TURN, nothing about it is new', 'more with something due are not listed');
+    expect(agentDb(fn () => DB::table('crm_agent_coverage')->where('academy_id', $this->academy)->count()))->toBeGreaterThanOrEqual(60);
+
+    // The old ones go out in one list a look, not a message each.
+    agentDb(fn () => DB::table('crm_leads')->where('id', $ids[0])->update(['follow_up_time' => '09:30']));
+    $base = count($this->claude->calls);
+    agentWill(['find_leads', ['query' => 'Lead 01']]);
+    // What it says rests on the list this very look was shown.
+    $this->claude->between = function (int $n) use ($base): void {
+        if ($n === $base + 1) {
+            preg_match_all('/\[(L\d+)\] [^\n]*SHOWN IN ITS TURN/', test()->claude->calls[$base]['brief'], $m);
+            test()->claude->turns[] = [
+                ['say', ['text' => "*متابعات قديمة محتاجة مراجعة*\n1. Lead\n2. Lead", 'leads' => [$m[1][0], $m[1][1]], 'people' => [], 'why' => 'دورهم']],
+                ['say', ['text' => 'Lead تالت محتاج متابعة.', 'leads' => [$m[1][2]], 'people' => [], 'why' => 'دوره']],
+            ];
+        }
+    };
+    $before = count($this->sent);
+    agentSweep('2026-11-03 15:05:00');
+    $this->claude->between = null;
+    expect(collect(agentResults())->pluck('isError')->all())->toBe([false, true]);
+    expect(agentResults()[1]['content'])->toContain('one list of older follow-ups');
+    expect(count($this->sent) - $before)->toBe(1);
+
+    // Switched off, it is the forty most pressing and nothing more; a trial run remembers nothing.
+    ownerAcademy(['coverage']);
+    agentDb(fn () => DB::table('crm_leads')->where('id', $ids[0])->update(['follow_up_time' => '09:45']));
+    agentWill(['finish', ['summary' => 'x']]);
+    agentSweep('2026-11-03 15:36:00');
+    expect(end($this->claude->calls)['brief'])->not->toContain('SHOWN IN ITS TURN');
+});

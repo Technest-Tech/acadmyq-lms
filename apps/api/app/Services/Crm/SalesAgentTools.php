@@ -90,6 +90,9 @@ final class SalesAgentTools
     /** @var array<string, string> lead → the last moment of its conversations when it was read in this look */
     private array $read = [];
 
+    /** Has this look sent its one list of the leads shown in their turn? */
+    private bool $turnSaid = false;
+
     /**
      * @param  array{desk: string, scope: string, sections: list<string>, except: list<string>, mode: string, acts: bool, per_day: int, per_person_daily: int,
      *     token: ?string, group_jid: ?string}  $state
@@ -129,6 +132,7 @@ final class SalesAgentTools
         $customerClock = ['type' => 'string', 'description' => 'The IANA zone of where the customer lives, from what they said or their number\'s country. A country with several zones (USA, Canada, Australia…) is not enough: ask for the city.'];
         $teacher = ['type' => 'string', 'description' => 'A teacher handle (T1…) from the teachers tool.'];
         $minutes = ['type' => 'integer', 'description' => 'The trial\'s length; 30 when nobody said.'];
+        $settles = OwnerAutomation::feature($this->academyId, 'evidence');
         $tool = fn (string $name, string $description, array $properties, array $required): array => [
             'name' => $name, 'description' => $description,
             'inputSchema' => ['type' => 'object', 'properties' => $properties === [] ? (object) [] : $properties, 'required' => $required],
@@ -188,14 +192,15 @@ final class SalesAgentTools
                 'teacher_from' => ['type' => 'string', 'description' => 'The handle (C… or M…) of the message that names this teacher.'],
                 'minutes' => $minutes, 'evidence' => ['type' => 'string', 'description' => 'The handle of the message in which the CUSTOMER agreed to the time (C…), or a team member said they did (M…).'], 'why' => $why,
             ], ['lead', 'when', 'clock', 'customer_zone', 'teacher', 'teacher_from', 'evidence', 'why']),
-            $tool('propose', 'Ask the team on the group for a yes: LOST (close a lead who never refused), REASSIGN (move it to another person), TRIAL (a trial with a teacher or an hour you are suggesting). Nothing changes until somebody answers. For a TRIAL the day, the hour on both clocks and the teacher are added under your text, so do not repeat them. To ask for one missing thing, use say.', [
-                'kind' => ['type' => 'string', 'enum' => self::PROPOSALS], 'lead' => $lead,
-                'text' => ['type' => 'string', 'description' => 'The question as it is posted on the group.'],
-                'to' => ['type' => 'string', 'description' => 'REASSIGN: the handle (U2…) of the person to give it to.'],
-                'reason' => ['type' => 'string', 'description' => 'LOST: the reason, as it will be saved on the lead.'],
-                'when' => $when, 'clock' => $clock, 'customer_zone' => $customerClock, 'teacher' => $teacher, 'minutes' => $minutes,
-                'why' => ['type' => 'string'],
-            ], ['kind', 'lead', 'text', 'why']),
+            $tool('propose', 'Ask the team on the group for a yes: LOST (close a lead who never refused), REASSIGN (move it to another person), TRIAL (a trial with a teacher or an hour you are suggesting). Nothing changes until somebody answers. For a TRIAL the day, the hour on both clocks and the teacher are added under your text, so do not repeat them. To ask for one missing thing, use say.'
+                .($settles ? ' SETTLE: a trial\'s record does not match what happened (it is over and still scheduled, or somebody says another teacher gave it). You change nothing and nobody\'s yes changes it: the team puts the record right from the page, and it stays on the owner\'s list until they do. One request for one record.' : ''), [
+                    'kind' => ['type' => 'string', 'enum' => [...self::PROPOSALS, ...($settles ? ['SETTLE'] : [])]], 'lead' => $lead,
+                    'text' => ['type' => 'string', 'description' => 'The question as it is posted on the group.'],
+                    'to' => ['type' => 'string', 'description' => 'REASSIGN: the handle (U2…) of the person to give it to.'],
+                    'reason' => ['type' => 'string', 'description' => 'LOST: the reason, as it will be saved on the lead.'],
+                    'when' => $when, 'clock' => $clock, 'customer_zone' => $customerClock, 'teacher' => $teacher, 'minutes' => $minutes,
+                    'why' => ['type' => 'string'],
+                ], ['kind', 'lead', 'text', 'why']),
             $tool('act_for', 'Do a LOST / REASSIGN / TRIAL change because somebody on the group said so: their yes to one of your proposals, or their own request. It is recorded with who said it. A yes to a TRIAL proposal needs nothing more than the proposal\'s handle.', [
                 'message' => ['type' => 'string', 'description' => 'The handle (M1…) of the team message that says to do it.'],
                 'kind' => ['type' => 'string', 'enum' => self::PROPOSALS], 'lead' => $lead,
@@ -422,6 +427,11 @@ final class SalesAgentTools
         $people = array_values(array_unique(array_map(fn (mixed $h): string => $this->person($h), (array) ($in['people'] ?? []))));
         $reply = isset($in['reply_to']) && $in['reply_to'] !== '' ? $this->message($in['reply_to']) : null;
         $this->stillTrue($leads);
+        // Leads shown in their turn are not news: one list a look for all of them, not a message each.
+        $turn = $reply === null ? array_values(array_intersect($leads, $this->brief->turn)) : [];
+        if ($turn !== [] && $this->turnSaid) {
+            throw new Refused('You already sent this look\'s one list of older follow-ups. The rest wait for their turn; put their records right and say nothing more about them now.');
+        }
         $this->mayPost($leads, $people, $reply !== null);
 
         $payload = ['reply_to' => $reply?->wa_id];
@@ -436,19 +446,43 @@ final class SalesAgentTools
             $payload['review_at'] = $this->now->addDay()->toIso8601String();
         }
 
-        return $this->post('SAY', $text, $leads, $people, $payload, (string) ($in['why'] ?? ''), 'DONE');
+        $sent = $this->post('SAY', $text, $leads, $people, $payload, (string) ($in['why'] ?? ''), 'DONE');
+        $this->turnSaid = $this->turnSaid || ($turn !== [] && $sent !== '');
+
+        return $sent;
     }
 
     /** @param array<string, mixed> $in */
     private function propose(array $in): string
     {
-        $kind = in_array($in['kind'] ?? null, self::PROPOSALS, true) ? (string) $in['kind'] : throw new Refused('kind must be LOST, REASSIGN or TRIAL.');
+        $settles = OwnerAutomation::feature($this->academyId, 'evidence');
+        $kind = in_array($in['kind'] ?? null, [...self::PROPOSALS, ...($settles ? ['SETTLE'] : [])], true) ? (string) $in['kind']
+            : throw new Refused('kind must be LOST, REASSIGN or TRIAL'.($settles ? ', or SETTLE' : '').'.');
         $this->mayAct();
         $lead = $this->lead($in['lead'] ?? null);
         $text = $this->voiced($this->text($in['text'] ?? null));
         $payload = ['kind' => $kind];
         $people = [];
         $this->stillTrue([$lead]);
+        $trial = ! $settles ? null : DB::table('trials')->where('lead_id', $lead)->whereNull('deleted_at')->where('status', '!=', 'CANCELLED')
+            ->orderByDesc('scheduled_at_utc')->first(['id', 'status', 'teacher_id', 'scheduled_at_utc']);
+        if ($kind === 'SETTLE') {
+            if ($trial === null) {
+                throw new Refused('There is no trial on this lead\'s record to put right. Say on the group what you cannot see, and ask.');
+            }
+            // One request for one record: asked once, it is on the owner's list until somebody settles it.
+            $asked = DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES)->where('kind', 'PROPOSE')->whereIn('status', ['PENDING', 'APPROVED', 'DECLINED', 'EXPIRED'])
+                ->whereRaw("payload->>'kind' = 'SETTLE'")->whereRaw("payload->>'trial_id' = ?", [(string) $trial->id])
+                ->whereRaw("payload->>'was_status' = ?", [(string) $trial->status])->whereRaw("coalesce(payload->>'was_teacher', '') = ?", [(string) $trial->teacher_id])->exists();
+            if ($asked) {
+                throw new Refused('You already asked the team to put this record right, and it has not changed since. It is on the owner\'s list: do not ask again.');
+            }
+            $payload += ['trial_id' => (string) $trial->id, 'was_status' => (string) $trial->status, 'was_teacher' => $trial->teacher_id !== null ? (string) $trial->teacher_id : null];
+        }
+        if ($kind === 'TRIAL' && $trial !== null && $trial->status === 'SCHEDULED' && CarbonImmutable::parse((string) $trial->scheduled_at_utc)->greaterThan($this->now)) {
+            throw new Refused('A trial is already booked on this lead\'s record for '.CarbonImmutable::parse((string) $trial->scheduled_at_utc)->setTimezone(Inbox::timezone($this->academyId))->format('Y-m-d H:i')
+                .'. Do not ask for the booking again; follow its result. If that booking looks wrong, say what does not match and ask.');
+        }
         if ($kind === 'REASSIGN' && OwnerAutomation::enabled($this->academyId)) {
             throw new Refused('Assignment is disabled for this academy.');
         }
@@ -460,9 +494,9 @@ final class SalesAgentTools
             $payload['reason'] = mb_substr(trim((string) ($in['reason'] ?? '')), 0, 500) ?: null;
         }
         if ($kind === 'TRIAL') {
-            $trial = $this->trialParams($lead, $in, []);
-            $payload += $trial;
-            $text .= "\n".$this->trialLine($trial);
+            $wanted = $this->trialParams($lead, $in, []);
+            $payload += $wanted;
+            $text .= "\n".$this->trialLine($wanted);
         }
         if (DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES)->where('kind', 'PROPOSE')->where('status', 'PENDING')
             ->whereRaw('lead_ids @> ?::jsonb', [json_encode([$lead])])->whereRaw("payload->>'kind' = ?", [$kind])->exists()) {

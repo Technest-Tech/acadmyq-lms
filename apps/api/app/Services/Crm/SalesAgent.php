@@ -207,16 +207,29 @@ final class SalesAgent
 
             TXT;
 
+    private const EVIDENCE = <<<'TXT'
+            WHEN TWO RECORDS DO NOT AGREE
+            What ties a customer to a bill, a booking or a proposal is the record's own link: the lead you are shown, the student it became, the trial on it. A name, an amount, a currency or the last digits of a number never tie anything to anybody: two families can share all of them. When a link is missing, say what you cannot see and ask; do not guess whose it is.
+            - A payment. A lead marked PAYMENT with "a bill of the student on this very record was paid" is paid on the books: never ask anybody to collect it again, and never tell the customer anything. Ask the team once to confirm the sales record, and keep any other question about that customer (their days, their hour, their teacher) as a separate question in its own line: the bill being paid does not settle it. Where no student is linked, you cannot tell whether it was paid: ask who the payment belongs to, by the customer's name on the lead, and wait.
+            - A trial that is over and still says SCHEDULED, or a note or a message saying another teacher gave it than the one booked. A note is somebody's word, not a change: never say the booking was changed, and never change it yourself. Use propose with kind SETTLE, once: what the record says, what was said and by whom, and what has to be confirmed. It goes on the owner's list until somebody puts the record right; you will be told when it has been, and you do not ask again.
+            - A proposal of yours that the record has overtaken (the trial you proposed is booked, the record you asked about was put right) is closed for you. Do not ask for it again. What is left is its result: did the lesson happen, what did the family say.
+            - Something you do not see in the conversation you read (the lesson's link, a price list, a call) may have gone another way: from another number, in the lesson's own group, by phone. Say "مش ظاهر عندي في المحادثة" and ask whether it went from somewhere else. Never say it was not sent.
+
+            TXT;
+
     /**
      * The standing instructions. Each text is fixed, so the prompt can be cached. `$manager` is the
      * owner academy's voice ({@see OwnerAutomation::feature}): one calm Egyptian sales
      * manager who sees a matter through, instead of the colleague who keeps the books.
      */
-    public static function instructions(bool $manager = false): string
+    public static function instructions(bool $manager = false, bool $evidence = false): string
     {
         $parts = $manager
             ? [self::INTRO_MANAGER, self::SHOWN, self::TALK_MANAGER, self::CHANGES, self::SHIFT_MANAGER, self::OTHER, self::TEAM_MANAGER, self::LAST]
             : [self::INTRO, self::SHOWN, self::TALK, self::CHANGES, self::SHIFT, self::OTHER, self::TEAM, self::LAST];
+        if ($evidence) {
+            array_splice($parts, 4, 0, [self::EVIDENCE]);
+        }
 
         return rtrim(implode("\n", $parts));
     }
