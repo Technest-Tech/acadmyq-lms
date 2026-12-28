@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Controllers\People\Concerns\InteractsWithPeople;
 use App\Support\Audit;
 use App\Support\DataTable;
+use App\Support\Entitlement;
 use App\Support\PayoutDestination;
 use App\Support\PermissionCatalog;
 use App\Support\PermissionResolver;
@@ -53,6 +54,8 @@ final class StaffController extends Controller
             DB::raw('(select ur.role from user_roles ur where ur.user_id = staff.user_id order by ur.created_at limit 1) as login_role'),
         ]);
 
+        // Deleted for good (`roster_archive`): in no list, the archive included.
+        $query->whereNull('removed_at');
         $this->applyActiveScope($query, $request);
 
         $result = DataTable::paginate($query, $request, [
@@ -379,7 +382,7 @@ final class StaffController extends Controller
     {
         Gate::authorize('staff.update');
 
-        $member = DB::table('staff')->where('id', $id)->whereNotNull('deleted_at')->first();
+        $member = DB::table('staff')->where('id', $id)->whereNotNull('deleted_at')->whereNull('removed_at')->first();
         if ($member === null) {
             abort(404, 'Staff member not found or already active.');
         }
@@ -399,6 +402,40 @@ final class StaffController extends Controller
             'is_active' => true,
             'login_restored' => $member->user_id !== null,
         ]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * DELETE /api/staff/{id} — deleted for good (`roster_archive`, 2026-12-26): off the archive
+     * too and signed out. The row stays, because the salaries paid and the audit trail name it.
+     */
+    public function destroy(string $id): JsonResponse
+    {
+        Gate::authorize('staff.deactivate');
+        abort_unless(Entitlement::hasCapability($this->currentAcademyId(), 'roster_archive'), 403, 'Deleting for good is not available for this academy.');
+
+        $member = DB::table('staff')->where('id', $id)->whereNull('removed_at')->first();
+        if ($member === null) {
+            abort(404, 'Staff member not found.');
+        }
+        if ($member->user_id !== null && (string) $member->user_id === $this->ctx()->userId) {
+            throw ValidationException::withMessages(['staff' => ['You cannot delete your own account. / لا يمكنك حذف حسابك.']]);
+        }
+
+        $email = DB::transaction(function () use ($id, $member): ?string {
+            DB::table('staff')->where('id', $id)->update([
+                'is_active' => false,
+                'deleted_at' => $member->deleted_at ?? now(),
+                'removed_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return $member->user_id !== null ? $this->closeLoginForGood((string) $member->user_id) : null;
+        });
+        Audit::log('staff.remove', 'staff', $id, $this->currentAcademyId(), $this->ctx()->userId, $this->ctx()->role,
+            after: ['removed_at' => now()->toIso8601String(), 'login_disabled' => $member->user_id !== null],
+            before: ['full_name' => $member->full_name, 'archived' => $member->deleted_at !== null, 'email' => $email]);
 
         return response()->json(['ok' => true]);
     }

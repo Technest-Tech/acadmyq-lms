@@ -33,7 +33,7 @@ import { TeacherSalary } from "@/components/teachers/teacher-salary";
 import { HeroBadge, PageHero } from "@/components/ui/page-hero";
 import { FactCard } from "@/components/ui/profile-card";
 import { getTeacher, type TeacherRow, type TeacherStudent } from "@/lib/api";
-import { useCapability, useOnlineLessons } from "@/lib/capabilities";
+import { useCapability, useOnlineLessons, useRosterArchive } from "@/lib/capabilities";
 import { useLevelsOn } from "@/lib/levels";
 import { cn } from "@/lib/utils";
 
@@ -63,6 +63,8 @@ function weeklyHours(windows: { start_local: string; end_local: string }[]): num
  */
 export function TeacherWorkspace({ teacherId }: { teacherId: string }) {
   const t = useTranslations("teachers");
+  const tArchive = useTranslations("rosterArchive");
+  const archive = useRosterArchive();
   const router = useRouter();
   const { can } = useAuth();
   // The groups a teacher teaches (docs/groups) get a tab of their own at a centre; nothing changes elsewhere.
@@ -140,7 +142,7 @@ export function TeacherWorkspace({ teacherId }: { teacherId: string }) {
                   isActive ? "animate-pulse bg-emerald-300" : "bg-white/50",
                 )}
               />
-              {isActive ? t("stat.active") : t("stat.inactive")}
+              {isActive ? t("stat.active") : archive ? tArchive("archived") : t("stat.inactive")}
             </HeroBadge>
             {teacher.specialization && (
               <HeroBadge tone="gold">

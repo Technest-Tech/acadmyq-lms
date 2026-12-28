@@ -20,6 +20,7 @@ import { Modal } from "@/components/ui/modal";
 import { HeroPill, PageHero } from "@/components/ui/page-hero";
 import { SegmentTile } from "@/components/ui/segment-tile";
 import { ApiError, deactivateTeacher, deleteTeacher, listTeachers } from "@/lib/api";
+import { useRosterArchive } from "@/lib/capabilities";
 import { formatMoney } from "@/lib/money";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -69,6 +70,8 @@ interface Stats {
 /** The teachers container: roster, stats & modal flows, inside the authenticated shell. */
 export function TeacherManager() {
   const t = useTranslations("teachers");
+  const tArchive = useTranslations("rosterArchive");
+  const archive = useRosterArchive();
   const locale = useLocale();
   const { can } = useAuth();
   const router = useRouter();
@@ -265,8 +268,8 @@ export function TeacherManager() {
           <SegmentTile
             testKey="inactive"
             icon={UserX}
-            label={t("stat.inactive")}
-            hint={t("stat.inactiveSub")}
+            label={archive ? tArchive("tile") : t("stat.inactive")}
+            hint={archive ? tArchive("tileSub") : t("stat.inactiveSub")}
             value={stats?.inactive ?? null}
             share={pct(stats?.inactive ?? null)}
             tone="slate"
@@ -297,6 +300,10 @@ export function TeacherManager() {
         onNew={() => setModal({ kind: "new" })}
         onOpen={(id) => openTeacher(id)}
         onDelete={(id, name) => setModal({ kind: "delete", id, name })}
+        onRosterChanged={(_, message) => {
+          refresh();
+          showAlert("success", message);
+        }}
       />
 
       {/* ── Create teacher modal ────────────────────────────────────────────── */}

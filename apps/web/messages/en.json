@@ -1354,6 +1354,61 @@
       "saved": "The family is now on {currency}{packages, plural, =0 {.} one { — # unpaid package moved.} other { — # unpaid packages moved.}}"
     }
   },
+  "rosterArchive": {
+    "archived": "Archived",
+    "tile": "Archive",
+    "tileSub": "Can come back any time",
+    "filter": "Archive only",
+    "button": {
+      "archive": "Archive",
+      "restore": "Bring back",
+      "remove": "Delete for good"
+    },
+    "archive": {
+      "title": "Archive {name}?",
+      "yes": "Yes, archive",
+      "body": {
+        "teacher": "The teacher moves to the archive and their login closes. Their lessons and pay stay as they are, and you can bring them back any time.",
+        "staff": "The employee moves to the archive and their login closes. Their salaries stay as they are, and you can bring them back any time."
+      }
+    },
+    "restore": {
+      "title": "Bring {name} back from the archive?",
+      "yes": "Yes, bring back",
+      "body": {
+        "teacher": "The teacher returns to the list and their login opens. Their old students and groups don't come back by themselves: assign them again.",
+        "staff": "The employee returns to the list and their login opens."
+      }
+    },
+    "remove": {
+      "title": "Delete {name} for good?",
+      "yes": "Yes, delete for good",
+      "body": {
+        "teacher": "The teacher leaves every list and the archive, their login closes, and you won't be able to bring them back. The lessons they taught and their past pay stay, because the families' accounts stand on them. If you may need them later, archive instead.",
+        "staff": "The employee leaves every list and the archive, their login closes, and you won't be able to bring them back. Their past salaries stay in the accounts. If you may need them later, archive instead."
+      }
+    },
+    "done": {
+      "archive": "{name} is archived.",
+      "restore": "{name} is back on the list.",
+      "remove": "{name} is deleted for good."
+    },
+    "still": {
+      "title": "Not yet. This teacher still has:",
+      "groups": "{count, plural, one {# active group} other {# active groups}}",
+      "students": "{count, plural, one {# assigned student} other {# assigned students}}",
+      "upcoming": "{count, plural, one {# lesson to come} other {# lessons to come}}",
+      "hint": "Move them to another teacher first, then try again."
+    },
+    "card": {
+      "title": "Archive or delete",
+      "hint": "An archive can be undone any time. A delete is final, and the past money records stay.",
+      "archivedHint": "This person is in the archive now. Bring them back to the list, or delete them for good."
+    },
+    "failed": "That didn't work. Please try again.",
+    "cancel": "Cancel",
+    "close": "Close"
+  },
   "teachers": {
     "title": "Teachers",
     "new": "New teacher",
@@ -4989,6 +5044,8 @@
     },
     "rangeBlockGroup": "Group",
     "rangeBlockPrivate": "Private lessons",
+    "adjustmentDate": "Date",
+    "adjustmentDateHint": "A day inside this statement's month. It shows only in the salary window that holds it.",
     "salaryRewardAdd": "Add a reward or deduction to {name}’s salary",
     "colPayout": "Transfer number",
     "teamTitle": "Team salaries",
@@ -5146,7 +5203,8 @@
       "lesson40_price": "A fixed 40-minute price — an hourly teacher may carry their own price for a 40-minute lesson instead of two thirds of the hour",
       "group_pay_backdate": "Group pay on past lessons — changing what a group pays its teacher asks: new lessons only, or the lessons already paid too",
       "group_subscription_lessons": "Group lessons on the student’s page — each of the student’s subscriptions in a group shows its own lessons, like a private one, without opening the group",
-      "salary_rewards": "Rewards from the salary table — a “+” beside each teacher’s rewards adds to the salary being built, with no month to pick",
+      "salary_rewards": "Rewards by date — every reward or deduction has its day, and a salary window shows only those dated inside it, with a “+” beside each teacher’s rewards on the salary table",
+      "roster_archive": "Archive and delete for good — a teacher or an employee is archived and can come back, or is deleted from every list with their past lessons kept for the families' accounts",
       "term_break": "Term break — the office sets the term’s last day and the resume day: no lessons and no new charges between them, and a month the term’s end cuts short is charged for its remaining lessons only",
       "manual_lessons": "Lessons by hand — timetables stop producing lessons: none is created ahead, planned lessons not yet started are removed, and the office or the teacher adds every lesson by hand",
       "profit_draws": "Draws from the profit (owner only) — the owner takes money out of an account against a month's profit, not as an expense, and reads the month: income, expenses, profit and how it was spent"
@@ -10383,7 +10441,14 @@
       "offHint": "Turn it on to discount teachers who don't mark their lessons in time.",
       "thisMonth": "{count, plural, one {# this month} other {# this month}}"
     },
+    "redate": {
+      "button": "Change the date",
+      "title": "Change the date",
+      "save": "Save the date",
+      "hint": "It counts only in the salary window that holds this day. If the day is in another month, the amount moves to that month's statement."
+    },
     "table": {
+      "countsOn": "Counts on {date}",
       "teacher": "Teacher",
       "type": "Type",
       "source": "Added by",
@@ -10399,8 +10464,9 @@
       "pickTeacher": "Choose a teacher…",
       "amount": "Amount",
       "period": "Month",
-      "salary": "With the salary",
-      "salaryWindow": "Goes on the salary for {from} → {to}, not tied to a month.",
+      "date": "Date",
+      "dateWindow": "For the salary of {from} → {to}: pick a day inside it.",
+      "datedDescription": "Goes on the teacher's pay on the day you pick, and shows only in the salary window that holds that day.",
       "month": "Month",
       "year": "Year",
       "reason": "Reason",
@@ -10436,6 +10502,7 @@
       "hint": "Anything your academy adds to or takes from your pay shows here, with the reason. Automatic discounts say so — ask your academy if one looks wrong."
     },
     "alerts": {
+      "redated": "Date changed.",
       "rewarded": "Award added to the teacher's pay.",
       "deducted": "Discount taken off the teacher's pay.",
       "deleted": "Entry deleted.",

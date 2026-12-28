@@ -22,6 +22,7 @@ import { AvailabilityEditor } from "@/components/teachers/availability-editor";
 import { usePaySummary } from "@/components/teachers/teacher-pay-editor";
 import { TeacherLoginSection } from "@/components/teachers/teacher-login-section";
 import { PersonGroupCard } from "@/components/lesson-reminders/person-group-card";
+import { RosterArchiveCard } from "@/components/team/roster-actions";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -47,7 +48,7 @@ import {
 import { COUNTRIES } from "@/lib/countries";
 import { useAcademyDefaults } from "@/lib/academy-defaults";
 import { cn } from "@/lib/utils";
-import { useOnlineLessons } from "@/lib/capabilities";
+import { useOnlineLessons, useRosterArchive } from "@/lib/capabilities";
 import { useLevelsOn, useLevelWord } from "@/lib/levels";
 
 const dialOptions: ComboboxOption[] = COUNTRIES.map((c) => ({
@@ -139,6 +140,8 @@ export function TeacherDetail({
 }) {
   const t = useTranslations("teachers");
   const tLevels = useTranslations("levels");
+  const tArchive = useTranslations("rosterArchive");
+  const archive = useRosterArchive();
   const { can } = useAuth();
   // Hidden, not cleared: the link saved on the teacher stays with them for when the switch comes back.
   const onlineLessons = useOnlineLessons();
@@ -271,7 +274,7 @@ export function TeacherDetail({
             icon={isActive ? BadgeCheck : ShieldAlert}
             label={t("filter.status")}
             tone={isActive ? "emerald" : "slate"}
-            value={isActive ? t("stat.active") : t("stat.inactive")}
+            value={isActive ? t("stat.active") : archive ? tArchive("archived") : t("stat.inactive")}
             sub={
               levelsOn && (teacher.levels ?? []).length > 0 ? (
                 <span className="inline-flex flex-wrap items-center gap-1">
@@ -618,7 +621,19 @@ export function TeacherDetail({
       </ProfileCard>
 
       {/* ── Danger zone ──────────────────────────────────────────────── */}
-      {can("teacher.deactivate") && isActive && (
+      {archive && can("teacher.deactivate") && (
+        <RosterArchiveCard
+          kind="teacher"
+          id={teacherId}
+          name={teacher.full_name}
+          archived={!isActive}
+          onChanged={() => {
+            onDeactivated?.();
+            onBack();
+          }}
+        />
+      )}
+      {!archive && can("teacher.deactivate") && isActive && (
         <DangerZone
           teacherId={teacherId}
           studentCount={students.length}

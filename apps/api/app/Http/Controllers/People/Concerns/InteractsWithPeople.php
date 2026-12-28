@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\People\Concerns;
 
 use App\Support\AuthContext;
+use App\Support\ClientDeleted;
 use App\Support\Entitlement;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
@@ -61,6 +62,23 @@ trait InteractsWithPeople
             'all' => null,
             default => $query->whereNull($column),
         };
+    }
+
+    /**
+     * Close the sign-in of somebody deleted for good (`roster_archive`) and free its email, so the same
+     * person can be added again one day. The old email goes in the audit row, where the Super Admin's
+     * restore reads it back ({@see ClientDeleted}).
+     */
+    protected function closeLoginForGood(string $userId): ?string
+    {
+        $email = DB::table('users')->where('id', $userId)->value('email');
+        DB::table('users')->where('id', $userId)->update([
+            'is_active' => false,
+            'email' => ClientDeleted::freedEmail($userId),
+            'updated_at' => now(),
+        ]);
+
+        return $email !== null ? (string) $email : null;
     }
 
     /**

@@ -136,6 +136,8 @@ final class TeacherAdjustmentController extends Controller
             'details' => ['nullable', 'string', 'max:2000'],
             'period_year' => ['nullable', 'integer', 'min:2000', 'max:2100'],
             'period_month' => ['nullable', 'integer', 'min:1', 'max:12'],
+            // The day it is for (`salary_rewards`): it decides the statement too, so no month beside it.
+            'effective_on' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
         $academyId = $this->currentAcademyId();
@@ -145,9 +147,15 @@ final class TeacherAdjustmentController extends Controller
             abort(404, 'Teacher not found.');
         }
 
+        $effectiveOn = $data['effective_on'] ?? null;
+        $this->payroll->guardRewardDate($academyId, $effectiveOn);
+
         $now = Carbon::now($this->academyTimezone($academyId));
         $year = isset($data['period_year']) ? (int) $data['period_year'] : (int) $now->year;
         $month = isset($data['period_month']) ? (int) $data['period_month'] : (int) $now->month;
+        if ($effectiveOn !== null) {
+            [$year, $month] = array_map('intval', explode('-', $effectiveOn));
+        }
 
         $payoutId = $this->payroll->ensureOpenPayoutFor($academyId, $id, $year, $month);
         if ($payoutId === null) {
@@ -166,12 +174,44 @@ final class TeacherAdjustmentController extends Controller
             details: $data['details'] ?? null,
             actorUserId: (string) $ctx->userId,
             actorRole: $ctx->role,
+            effectiveOn: $effectiveOn,
         ));
 
         return response()->json([
             'adjustmentId' => $adjustmentId,
             'payoutId' => $payoutId,
         ], 201);
+    }
+
+    /**
+     * PATCH /api/quality/adjustments/{id} { effective_on } — change the day a hand-typed reward or
+     * deduction is for (`salary_rewards`). A reward typed after its salary window closed counted in the
+     * next one; this puts it back where it belongs without deleting and typing it again.
+     *
+     * Only a plain MANUAL row: a system row's day is its lesson's or its report's, a waiver goes with
+     * the deduction it cancels, and a carried difference belongs to the statement it came from.
+     */
+    public function update(Request $request, string $id): JsonResponse
+    {
+        Gate::authorize('payout.adjust');
+
+        $data = $request->validate(['effective_on' => ['required', 'date_format:Y-m-d']]);
+        $academyId = $this->currentAcademyId();
+        $this->payroll->guardRewardDate($academyId, $data['effective_on']);
+
+        $adjustment = DB::table('payout_adjustments')->where('id', $id)->first();
+        if ($adjustment === null) {
+            abort(404, 'Adjustment not found.');
+        }
+        if ($adjustment->source !== 'MANUAL' || $adjustment->session_id !== null || $adjustment->repriced_payout_id !== null) {
+            throw ValidationException::withMessages([
+                'effective_on' => ['The system set this one\'s date. / تاريخ هذا البند يحدده النظام.'],
+            ]);
+        }
+
+        $newId = $this->payroll->redateAdjustment($id, $academyId, $data['effective_on'], (string) $this->ctx()->userId, $this->ctx()->role);
+
+        return response()->json(['ok' => true, 'adjustmentId' => $newId]);
     }
 
     /**
@@ -398,13 +438,16 @@ final class TeacherAdjustmentController extends Controller
             ->leftJoin('teachers as te', 'te.id', '=', 'p.teacher_id')
             ->leftJoin('users as u', 'u.id', '=', 'pa.created_by')
             ->leftJoin('sessions as se', 'se.id', '=', 'pa.session_id')
+            ->leftJoin('academies as a', 'a.id', '=', 'pa.academy_id')
             ->select([
                 'pa.id', 'pa.type', 'pa.source', 'pa.amount_minor', 'pa.currency',
-                'pa.reason', 'pa.details', 'pa.session_id', 'pa.quality_report_id', 'pa.created_at',
+                'pa.reason', 'pa.details', 'pa.session_id', 'pa.quality_report_id', 'pa.created_at', 'pa.repriced_payout_id',
                 'p.id as payout_id', 'p.teacher_id', 'p.period_year', 'p.period_month', 'p.finalized_at',
                 'te.full_name as teacher_name',
                 'u.full_name as author_name',
                 'se.scheduled_at_utc',
+                // The day it counts on in a salary window.
+                DB::raw(str_replace('adj.', 'pa.', Payroll::ADJUSTMENT_DAY_SQL).'::text as counts_on'),
             ]);
     }
 
@@ -427,7 +470,10 @@ final class TeacherAdjustmentController extends Controller
             ? Carbon::parse($r->scheduled_at_utc)->setTimezone($timezone)->format('Y-m-d H:i')
             : null;
 
-        unset($r->finalized_at, $r->scheduled_at_utc);
+        // Whether the office may change its day ({@see update()}).
+        $r->datable = $r->source === 'MANUAL' && $r->session_id === null && $r->repriced_payout_id === null;
+
+        unset($r->finalized_at, $r->scheduled_at_utc, $r->repriced_payout_id);
 
         return $r;
     }

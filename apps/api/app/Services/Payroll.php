@@ -39,6 +39,27 @@ use Illuminate\Validation\ValidationException;
  */
 final class Payroll implements PayoutHook
 {
+    /** Rewards and deductions carry the day they are for, picked by the office. */
+    public const REWARD_DATES_CAPABILITY = 'salary_rewards';
+
+    /**
+     * The academy-local day a reward or deduction counts on, over `payout_adjustments as adj`,
+     * `payouts as p`, `academies as a` and the lesson `sessions as se`:
+     *
+     *   1. the lesson it is about (the unmarked-lesson sweep, a substitute paid by hand);
+     *   2. the day the office gave it — empty everywhere but where `salary_rewards` is on;
+     *   3. the day it was typed, held inside the month of the statement it sits on: November's bonuses
+     *      typed on 3 December are November's (support #12/#13).
+     */
+    public const ADJUSTMENT_DAY_SQL = "coalesce(
+        (se.scheduled_at_utc at time zone a.timezone)::date,
+        adj.effective_on,
+        least(
+            greatest((adj.created_at at time zone a.timezone)::date, make_date(p.period_year, p.period_month, 1)),
+            (make_date(p.period_year, p.period_month, 1) + interval '1 month - 1 day')::date
+        )
+    )";
+
     /** What a correction meets on a sealed statement: every other one lifts its seal ({@see correcting()}). */
     private const PAID_OUT_MESSAGE = 'This statement was paid out from the treasury: void that payment first. / هذا الكشف مصروف من الخزنة: ألغِ الصرف أولًا.';
 
@@ -540,6 +561,7 @@ final class Payroll implements PayoutHook
         string $actorUserId,
         string $actorRole,
         ?string $repricedPayoutId = null,
+        ?string $effectiveOn = null,
     ): string {
         $type = strtoupper($type);
 
@@ -577,6 +599,7 @@ final class Payroll implements PayoutHook
             'reason' => $reason,
             'details' => $details,
             'repriced_payout_id' => $repricedPayoutId,
+            'effective_on' => $effectiveOn,
             'created_by' => $actorUserId,
             'created_at' => now(),
             'updated_at' => now(),
@@ -605,10 +628,99 @@ final class Payroll implements PayoutHook
                 'type' => $type,
                 'amount_minor' => $amountMinor,
                 'reason' => $reason,
-            ],
+            ] + ($effectiveOn !== null ? ['effective_on' => $effectiveOn] : []),
         );
 
         return $id;
+    }
+
+    /**
+     * Change the day a hand-typed reward or deduction is for (`salary_rewards`). Inside the same month
+     * only the day moves; a day in another month moves the money to that month's statement as well,
+     * both in one transaction. A statement paid from the treasury refuses, as it does everywhere.
+     *
+     * @return string the adjustment's id: a new one when it changed statements
+     *
+     * @throws ValidationException
+     */
+    public function redateAdjustment(string $adjustmentId, string $academyId, string $effectiveOn, string $actorUserId, string $actorRole): string
+    {
+        return DB::transaction(function () use ($adjustmentId, $academyId, $effectiveOn, $actorUserId, $actorRole): string {
+            $row = DB::table('payout_adjustments as adj')
+                ->join('payouts as p', 'p.id', '=', 'adj.payout_id')
+                ->where('adj.id', $adjustmentId)
+                ->where('adj.academy_id', $academyId)
+                ->first(['adj.*', 'p.teacher_id', 'p.period_year', 'p.period_month']);
+            if ($row === null) {
+                throw ValidationException::withMessages(['effective_on' => ['Adjustment not found.']]);
+            }
+
+            [$year, $month] = array_map('intval', explode('-', $effectiveOn));
+            $from = (string) $row->payout_id;
+
+            if ($year === (int) $row->period_year && $month === (int) $row->period_month) {
+                $this->correcting($from, function () use ($from, $adjustmentId, $effectiveOn): void {
+                    $this->refuseSealed($from);
+                    DB::table('payout_adjustments')->where('id', $adjustmentId)->update(['effective_on' => $effectiveOn, 'updated_at' => now()]);
+                });
+                $id = $adjustmentId;
+            } else {
+                $this->correcting($from, fn () => $this->removeAdjustment($adjustmentId, $academyId, $actorUserId, $actorRole));
+                $to = $this->ensureOpenPayoutFor($academyId, (string) $row->teacher_id, $year, $month);
+                if ($to === null) {
+                    throw ValidationException::withMessages(['effective_on' => ['Teacher not found.']]);
+                }
+                $id = $this->correcting($to, fn (): string => $this->addAdjustment(
+                    payoutId: $to,
+                    academyId: $academyId,
+                    type: (string) $row->type,
+                    amountMinor: (int) $row->amount_minor,
+                    reason: (string) $row->reason,
+                    details: $row->details,
+                    actorUserId: $actorUserId,
+                    actorRole: $actorRole,
+                    effectiveOn: $effectiveOn,
+                ));
+            }
+
+            Audit::log('payout.adjustment_redated', 'payout', $from, $academyId, $actorUserId, $actorRole,
+                after: ['adjustment_id' => $id, 'effective_on' => $effectiveOn],
+                before: ['adjustment_id' => $adjustmentId, 'effective_on' => $row->effective_on, 'created_at' => (string) $row->created_at]);
+
+            return $id;
+        });
+    }
+
+    /**
+     * A day on a reward is for the academies with `salary_rewards` only: anywhere else it is refused
+     * rather than stored unseen. On a statement already chosen it must fall inside that month, or the
+     * money would sit on one month and count in another.
+     *
+     * @throws ValidationException
+     */
+    public function guardRewardDate(string $academyId, ?string $effectiveOn, ?string $payoutId = null): void
+    {
+        if ($effectiveOn === null) {
+            return;
+        }
+        if (! Entitlement::hasCapability($academyId, self::REWARD_DATES_CAPABILITY)) {
+            throw ValidationException::withMessages([
+                'effective_on' => ['A date on a reward is not available for this academy. / تاريخ المكافأة غير متاح لهذه الأكاديمية.'],
+            ]);
+        }
+        $payout = $payoutId !== null ? DB::table('payouts')->where('id', $payoutId)->first(['period_year', 'period_month']) : null;
+        if ($payout !== null && substr($effectiveOn, 0, 7) !== sprintf('%04d-%02d', $payout->period_year, $payout->period_month)) {
+            throw ValidationException::withMessages([
+                'effective_on' => ['Pick a day inside this statement\'s month. / اختر يومًا داخل شهر هذا الكشف.'],
+            ]);
+        }
+    }
+
+    private function refuseSealed(string $payoutId): void
+    {
+        if (DB::table('payouts')->where('id', $payoutId)->whereNotNull('finalized_at')->exists()) {
+            throw ValidationException::withMessages(['payout' => [self::PAID_OUT_MESSAGE]]);
+        }
     }
 
     /**

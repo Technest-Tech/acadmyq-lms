@@ -14,6 +14,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
 import { Octagram } from "@/components/ornaments";
+import { type RosterAction, RosterActions } from "@/components/team/roster-actions";
 import { Button } from "@/components/ui/button";
 import {
   type ColumnDef,
@@ -26,6 +27,7 @@ import {
   type StaffDepartment,
   type StaffRow,
 } from "@/lib/api";
+import { useRosterArchive } from "@/lib/capabilities";
 import { type ExcelColumn } from "@/lib/export-excel";
 import { formatMoney } from "@/lib/money";
 import { roleLabel } from "@/lib/roles";
@@ -74,6 +76,8 @@ function shortDate(iso: string | null, locale: string): string | null {
 
 function StatusBadge({ active }: { active: boolean }) {
   const t = useTranslations("staff");
+  const tArchive = useTranslations("rosterArchive");
+  const archive = useRosterArchive();
   return active ? (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
       <span className="size-1.5 rounded-full bg-emerald-500" />
@@ -82,7 +86,7 @@ function StatusBadge({ active }: { active: boolean }) {
   ) : (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500 dark:bg-slate-800/40 dark:text-slate-400">
       <span className="size-1.5 rounded-full bg-slate-400" />
-      {t("stat.inactive")}
+      {archive ? tArchive("archived") : t("stat.inactive")}
     </span>
   );
 }
@@ -93,6 +97,7 @@ export function StaffList({
   onNew,
   onOpen,
   onDeactivate,
+  onRosterChanged,
   refreshToken,
   filterPreset,
   pendingRowId,
@@ -101,6 +106,8 @@ export function StaffList({
   onNew: () => void;
   onOpen: (id: string, name: string) => void;
   onDeactivate?: (id: string, name: string) => void;
+  /** Archived, brought back or deleted from the row (`roster_archive`), with the line to show. */
+  onRosterChanged?: (action: RosterAction, message: string) => void;
   refreshToken?: number;
   /** Set by the segment tiles above the table — see `staff-manager`. */
   filterPreset?: { values: Record<string, string>; token: number };
@@ -111,6 +118,8 @@ export function StaffList({
 }) {
   const t = useTranslations("staff");
   const tRoles = useTranslations("roles");
+  const tArchive = useTranslations("rosterArchive");
+  const archive = useRosterArchive();
   const locale = useLocale();
   const { can } = useAuth();
   const canSalary = can("staff.set_salary");
@@ -241,7 +250,7 @@ export function StaffList({
         label: t("filter.status"),
         options: [
           { value: "active",   label: t("filter.active") },
-          { value: "inactive", label: t("filter.inactive") },
+          { value: "inactive", label: archive ? tArchive("filter") : t("filter.inactive") },
           { value: "all",      label: t("filter.all") },
         ],
       },
@@ -251,7 +260,7 @@ export function StaffList({
         options: departments.map((d) => ({ value: d.name, label: d.name })),
       },
     ],
-    [t, departments],
+    [t, tArchive, archive, departments],
   );
 
   const exportColumns = useMemo<ExcelColumn<StaffRow>[]>(
@@ -363,7 +372,17 @@ export function StaffList({
                 <Pencil className="size-3" />
                 {t("edit")}
               </Button>
-              {onDeactivate && can("staff.deactivate") && r.deleted_at == null && (
+              {archive && (
+                <RosterActions
+                  kind="staff"
+                  id={r.id}
+                  name={r.full_name}
+                  archived={r.deleted_at != null}
+                  compact
+                  onChanged={(action, message) => onRosterChanged?.(action, message)}
+                />
+              )}
+              {!archive && onDeactivate && can("staff.deactivate") && r.deleted_at == null && (
                 <Button
                   type="button"
                   variant="ghost"

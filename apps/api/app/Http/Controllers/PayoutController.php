@@ -268,6 +268,7 @@ final class PayoutController extends Controller
                 'session_id',
                 'quality_report_id',
                 'created_at',
+                'effective_on',
             ])
             ->get();
 
@@ -291,11 +292,13 @@ final class PayoutController extends Controller
             'amount_minor' => ['required', 'integer', 'min:1'],
             'reason' => ['required', 'string', 'max:200'],
             'details' => ['nullable', 'string', 'max:2000'],
+            'effective_on' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
         $ctx = app(AuthContext::class);
 
         $payroll = app(Payroll::class);
+        $payroll->guardRewardDate((string) $ctx->academyId, $validated['effective_on'] ?? null, $id);
         $adjustmentId = $payroll->correcting($id, fn () => $payroll->addAdjustment(
             $id,
             (string) $ctx->academyId,
@@ -305,6 +308,7 @@ final class PayoutController extends Controller
             $validated['details'] ?? null,
             (string) $ctx->userId,
             $ctx->role,
+            effectiveOn: $validated['effective_on'] ?? null,
         ));
 
         return response()->json(['ok' => true, 'id' => $adjustmentId], 201);
@@ -713,7 +717,8 @@ final class PayoutController extends Controller
      *
      *   • Adjustments have no lesson to sit on, so they are anchored on the date they REFER to:
      *     the lesson's own date for the unmarked-lesson sweep (which is about one specific
-     *     session), and otherwise the date the reward or deduction was recorded, held inside the
+     *     session), the day it was given where the academy dates its rewards (`salary_rewards`), and
+     *     otherwise the date the reward or deduction was recorded, held inside the
      *     month of the statement it sits on (a November bonus typed in December is November's). A window
      *     therefore reports "adjustments recorded in this window", which is a fact you can point
      *     at — as opposed to pro-rating a month's adjustments across days, which would invent
@@ -764,19 +769,7 @@ final class PayoutController extends Controller
             ->join('payouts as p', 'p.id', '=', 'adj.payout_id')
             ->join('academies as a', 'a.id', '=', 'adj.academy_id')
             ->leftJoin('sessions as se', 'se.id', '=', 'adj.session_id')
-            ->whereRaw(
-                // A hand-typed reward or deduction belongs to the month of the statement it was
-                // put on: November's bonuses typed on 3 December are November's (أنا مسلم, support
-                // #12/#13). So its recorded date is held inside that month.
-                'coalesce(
-                    (se.scheduled_at_utc at time zone a.timezone)::date,
-                    least(
-                        greatest((adj.created_at at time zone a.timezone)::date, make_date(p.period_year, p.period_month, 1)),
-                        (make_date(p.period_year, p.period_month, 1) + interval \'1 month - 1 day\')::date
-                    )
-                ) between ?::date and ?::date',
-                [$from, $to],
-            )
+            ->whereRaw(Payroll::ADJUSTMENT_DAY_SQL.' between ?::date and ?::date', [$from, $to])
             ->groupBy('p.teacher_id', 'adj.currency', 'adj.type')
             ->select([
                 'p.teacher_id',

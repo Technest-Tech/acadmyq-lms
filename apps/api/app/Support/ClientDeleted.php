@@ -6,6 +6,7 @@ namespace App\Support;
 
 use App\Services\GroupLessonGenerator;
 use App\Services\StudentRestore;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -184,19 +185,46 @@ final class ClientDeleted
         return ['done' => $done, 'skipped' => $skipped];
     }
 
-    /** A deactivated teacher or employee: back on the roster, sign-in back on. */
+    /** A deactivated teacher or employee, or one deleted for good (`roster_archive`): back on the roster, sign-in back on. */
     private static function restorePerson(string $table, string $key, string $academyId, string $id, ?string $actorUserId): array
     {
         $row = self::deletedOrFail($table, $academyId, $id);
-        DB::table($table)->where('id', $id)->update(['is_active' => true, 'deleted_at' => null, 'updated_at' => now()]);
+        DB::table($table)->where('id', $id)->update(['is_active' => true, 'deleted_at' => null, 'removed_at' => null, 'updated_at' => now()]);
         $done = [['key' => $key, 'label' => (string) $row->full_name]];
         if ($row->user_id !== null) {
             DB::table('users')->where('id', $row->user_id)->update(['is_active' => true, 'updated_at' => now()]);
+            if ($row->removed_at !== null) {
+                self::giveEmailBack($key, $academyId, $id, (string) $row->user_id);
+            }
             $done[] = ['key' => 'login'];
         }
         Audit::log($key.'.reactivate', $key, $id, $academyId, $actorUserId, 'SUPER_ADMIN', after: ['is_active' => true, 'login_restored' => $row->user_id !== null]);
 
         return ['done' => $done, 'skipped' => []];
+    }
+
+    /** What a login deleted for good carries instead of its email, which is free to be used again. */
+    public static function freedEmail(string $userId): string
+    {
+        return "removed-{$userId}@removed.invalid";
+    }
+
+    /** The email a delete for good had freed, unless somebody else signs in with it now. */
+    private static function giveEmailBack(string $key, string $academyId, string $id, string $userId): void
+    {
+        $before = DB::table('audit_log')->where('academy_id', $academyId)->where('action', $key.'.remove')
+            ->where('entity_id', $id)->orderByDesc('created_at')->value('before');
+        $email = json_decode((string) $before, true)['email'] ?? null;
+        if ($email === null) {
+            return;
+        }
+        try {
+            // A savepoint: a taken email leaves the rest of the restore standing.
+            DB::transaction(fn () => DB::table('users')->where('id', $userId)
+                ->where('email', self::freedEmail($userId))->update(['email' => $email]));
+        } catch (UniqueConstraintViolationException) {
+            // Taken since: the office types a new one on the person's page.
+        }
     }
 
     private static function restoreRow(string $table, string $key, string $academyId, string $id, ?string $actorUserId, callable $label): array
@@ -260,13 +288,15 @@ final class ClientDeleted
             return [];
         }
         $rows = DB::table('audit_log as l')->leftJoin('users as u', 'u.id', '=', 'l.actor_user_id')
-            ->where('l.academy_id', $academyId)->whereIn('l.action', array_values(self::KINDS))
+            ->where('l.academy_id', $academyId)->whereIn('l.action', [...array_values(self::KINDS), 'teacher.remove', 'staff.remove'])
             ->whereIn('l.entity_id', array_column($items, 'id'))
             ->orderBy('l.created_at')
             ->get(['l.action', 'l.entity_id', 'l.actor_role', 'u.full_name']);
         $by = [];
         foreach ($rows as $r) {
-            $by[$r->action.'|'.$r->entity_id] = $r->full_name ?? ($r->actor_role === 'SUPER_ADMIN' ? 'Super Admin' : null);
+            // Deleted for good (`roster_archive`) is the later delete of the two.
+            $action = ['teacher.remove' => 'teacher.deactivate', 'staff.remove' => 'staff.deactivate'][$r->action] ?? $r->action;
+            $by[$action.'|'.$r->entity_id] = $r->full_name ?? ($r->actor_role === 'SUPER_ADMIN' ? 'Super Admin' : null);
         }
         foreach ($items as &$item) {
             $item['deleted_by'] = $by[self::KINDS[$item['kind']].'|'.$item['id']] ?? null;

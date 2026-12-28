@@ -15,6 +15,7 @@ import { Modal } from "@/components/ui/modal";
 import { HeroPill, PageHero } from "@/components/ui/page-hero";
 import { SegmentTile } from "@/components/ui/segment-tile";
 import { ApiError, deactivateStaff, listStaff } from "@/lib/api";
+import { useRosterArchive } from "@/lib/capabilities";
 import { cn } from "@/lib/utils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -54,6 +55,8 @@ type TeamTab = "members" | "roles";
  */
 export function StaffManager() {
   const t = useTranslations("staff");
+  const tArchive = useTranslations("rosterArchive");
+  const archive = useRosterArchive();
   const { can } = useAuth();
   const router = useRouter();
   // Optional-chained: useSearchParams() is null outside the app router (tests, previews).
@@ -262,8 +265,8 @@ export function StaffManager() {
               <SegmentTile
                 testKey="inactive"
                 icon={UserX}
-                label={t("stat.inactive")}
-                hint={t("stat.inactiveSub")}
+                label={archive ? tArchive("tile") : t("stat.inactive")}
+                hint={archive ? tArchive("tileSub") : t("stat.inactiveSub")}
                 value={stats?.inactive ?? null}
                 share={pct(stats?.inactive ?? null)}
                 tone="slate"
@@ -294,6 +297,10 @@ export function StaffManager() {
             onNew={() => setModal({ kind: "new" })}
             onOpen={(id) => openStaff(id)}
             onDeactivate={(id, name) => setModal({ kind: "delete", id, name })}
+            onRosterChanged={(_, message) => {
+              refresh();
+              showAlert("success", message);
+            }}
           />
         </>
       )}

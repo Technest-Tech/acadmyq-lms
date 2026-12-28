@@ -2554,6 +2554,11 @@ export function deleteTeacher(id: string): Promise<{ ok: boolean }> {
   return apiFetch(`/api/teachers/${id}`, { method: "DELETE" });
 }
 
+/** Back from the archive, sign-in included (`roster_archive`). */
+export function reactivateTeacher(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/teachers/${id}/reactivate`, { method: "POST" });
+}
+
 // ── Staff departments (platform catalog) ─────────────────────────────────────
 
 export interface StaffDepartment {
@@ -2749,6 +2754,11 @@ export function deactivateStaff(id: string): Promise<{ ok: boolean }> {
 
 export function reactivateStaff(id: string): Promise<{ ok: boolean }> {
   return apiFetch(`/api/staff/${id}/reactivate`, { method: "POST" });
+}
+
+/** Deleted for good: off the archive too, the salaries paid kept (`roster_archive`). */
+export function removeStaff(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/api/staff/${id}`, { method: "DELETE" });
 }
 
 // ── Academy roles (custom RBAC) ──────────────────────────────────────────────
@@ -5839,6 +5849,8 @@ export interface PayoutAdjustment {
   session_id: string | null;
   quality_report_id: string | null;
   created_at: string;
+  /** The day it is for, where the academy dates its rewards (`salary_rewards`). */
+  effective_on?: string | null;
 }
 
 export interface PayoutDetail extends PayoutRow {
@@ -5869,6 +5881,7 @@ export function addPayoutAdjustment(
     amount_minor: number;
     reason: string;
     details?: string;
+    effective_on?: string;
   },
 ): Promise<{ ok: boolean; id: string }> {
   return apiFetch(`/api/payouts/${payoutId}/adjustments`, {
@@ -10267,6 +10280,10 @@ export interface TeacherAdjustmentRow {
   /** Finalized statements are frozen — no add, no remove, no waive. */
   finalized: boolean;
   created_at: string;
+  /** The day it counts on in a salary window ("YYYY-MM-DD"). */
+  counts_on?: string;
+  /** Typed by hand, so its day may be changed (`salary_rewards`). */
+  datable?: boolean;
 }
 
 export interface AdjustmentSummary {
@@ -10317,6 +10334,8 @@ export function addTeacherAdjustment(
     details?: string | null;
     period_year?: number;
     period_month?: number;
+    /** The day it is for (`salary_rewards`): it decides the month too. */
+    effective_on?: string;
   },
 ): Promise<{ adjustmentId: string; payoutId: string }> {
   return apiFetch(`/api/quality/teachers/${teacherId}/adjustments`, {
@@ -10328,6 +10347,17 @@ export function addTeacherAdjustment(
 /** Remove a hand-typed award/discount. Rejected (422) for derived rows. */
 export function deleteTeacherAdjustment(id: string): Promise<{ ok: boolean }> {
   return apiFetch(`/api/quality/adjustments/${id}`, { method: "DELETE" });
+}
+
+/** Change the day a hand-typed reward or deduction is for (`salary_rewards`). */
+export function redateTeacherAdjustment(
+  id: string,
+  effectiveOn: string,
+): Promise<{ ok: boolean; adjustmentId: string }> {
+  return apiFetch(`/api/quality/adjustments/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify({ effective_on: effectiveOn }),
+  });
 }
 
 /**

@@ -15,6 +15,7 @@ import { useAuth } from "@/components/auth-provider";
 import { LevelChips } from "@/components/levels/level-multi-select";
 import { Octagram } from "@/components/ornaments";
 import { addedByFilter, DoneByCell, useTeamActors } from "@/components/team/done-by";
+import { type RosterAction, RosterActions } from "@/components/team/roster-actions";
 import { usePaySummary } from "@/components/teachers/teacher-pay-editor";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { PayoutHandle } from "@/components/ui/payout-handle";
@@ -28,6 +29,7 @@ import {
   listTeachers,
   type TeacherRow,
 } from "@/lib/api";
+import { useRosterArchive } from "@/lib/capabilities";
 import { type ExcelColumn } from "@/lib/export-excel";
 import { useLevelsOn, useLevelWord } from "@/lib/levels";
 import { type Level, listLevels } from "@/lib/levels-api";
@@ -100,6 +102,8 @@ function TeacherAvatar({ name }: { name: string }) {
 
 function StatusBadge({ active }: { active: boolean }) {
   const t = useTranslations("teachers");
+  const tArchive = useTranslations("rosterArchive");
+  const archive = useRosterArchive();
   return active ? (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
       <span className="size-1.5 rounded-full bg-emerald-500" />
@@ -108,7 +112,7 @@ function StatusBadge({ active }: { active: boolean }) {
   ) : (
     <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-500 dark:bg-slate-800/40 dark:text-slate-400">
       <span className="size-1.5 rounded-full bg-slate-400" />
-      {t("stat.inactive")}
+      {archive ? tArchive("archived") : t("stat.inactive")}
     </span>
   );
 }
@@ -120,6 +124,7 @@ export function TeachersList({
   onNew,
   onOpen,
   onDelete,
+  onRosterChanged,
   refreshToken,
   filterPreset,
   pendingRowId,
@@ -128,6 +133,8 @@ export function TeachersList({
   onNew: () => void;
   onOpen: (id: string, name: string) => void;
   onDelete?: (id: string, name: string) => void;
+  /** Archived, brought back or deleted from the row (`roster_archive`), with the line to show. */
+  onRosterChanged?: (action: RosterAction, message: string) => void;
   refreshToken?: number;
   /** Set by the segment tiles above the table — see `teacher-manager`. */
   filterPreset?: { values: Record<string, string>; token: number };
@@ -138,6 +145,8 @@ export function TeachersList({
 }) {
   const t = useTranslations("teachers");
   const tDone = useTranslations("doneBy");
+  const tArchive = useTranslations("rosterArchive");
+  const archive = useRosterArchive();
   const paySummary = usePaySummary();
   const { can } = useAuth();
   const actors = useTeamActors();
@@ -276,7 +285,7 @@ export function TeachersList({
         label: t("filter.status"),
         options: [
           { value: "active", label: t("filter.active") },
-          { value: "inactive", label: t("filter.inactive") },
+          { value: "inactive", label: archive ? tArchive("filter") : t("filter.inactive") },
           { value: "all", label: t("filter.all") },
         ],
       },
@@ -286,7 +295,7 @@ export function TeachersList({
         : []),
       ...addedByFilter(actors, tDone),
     ],
-    [t, tDone, tLevels, levelWord, actors, levelsOn, levels],
+    [t, tDone, tLevels, tArchive, archive, levelWord, actors, levelsOn, levels],
   );
 
   const exportColumns = useMemo<ExcelColumn<TeacherRow>[]>(
@@ -417,7 +426,17 @@ export function TeachersList({
                 <Pencil className="size-3" />
                 {t("edit")}
               </Button>
-              {onDelete && can("teacher.deactivate") && r.deleted_at == null && (
+              {archive && (
+                <RosterActions
+                  kind="teacher"
+                  id={r.id}
+                  name={r.full_name}
+                  archived={r.deleted_at != null}
+                  compact
+                  onChanged={(action, message) => onRosterChanged?.(action, message)}
+                />
+              )}
+              {!archive && onDelete && can("teacher.deactivate") && r.deleted_at == null && (
                 <Button
                   type="button"
                   variant="ghost"

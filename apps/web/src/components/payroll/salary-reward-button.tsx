@@ -5,15 +5,14 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { AdjustmentComposer } from "@/components/adjustments/adjustment-composer";
 import { useAuth } from "@/components/auth-provider";
-import { academyToday } from "@/lib/academy-clock";
 import type { PayrollRangeTeacher } from "@/lib/api";
 import { useSalaryRewards } from "@/lib/capabilities";
 
 /**
- * "+" beside a teacher's rewards on the salary table: a reward or a deduction added to the salary
- * being built, with no month to pick (`salary_rewards`, Lingo 2026-11-29 — their salary runs over
- * a window, the 21st to the 20th, not a calendar month). Only on the window that holds today: that
- * is the salary a reward recorded now lands in, since a window reads rewards by the day recorded.
+ * "+" beside a teacher's rewards on the salary table: a reward or a deduction added to the salary on
+ * screen (`salary_rewards`, 2026-11-29 — their salary runs over a window, the 21st to the 20th,
+ * not a calendar month). On every window, a closed one too: they pay the window that ended on the
+ * 20th days later, and the day typed keeps the reward in it.
  */
 export function SalaryRewardButton({
   row,
@@ -29,10 +28,7 @@ export function SalaryRewardButton({
   const on = useSalaryRewards();
   const [open, setOpen] = useState(false);
 
-  const today = academyToday();
-  if (!on || !can("payout.adjust") || salaryWindow === null || today < salaryWindow.from || today > salaryWindow.to) {
-    return null;
-  }
+  if (!on || !can("payout.adjust") || salaryWindow === null) return null;
 
   return (
     <>

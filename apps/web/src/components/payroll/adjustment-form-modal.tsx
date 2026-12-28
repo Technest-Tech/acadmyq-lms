@@ -7,6 +7,8 @@ import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { addPayoutAdjustment, ApiError, type AdjustmentType } from "@/lib/api";
+import { academyToday } from "@/lib/academy-clock";
+import { useSalaryRewards } from "@/lib/capabilities";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -14,6 +16,8 @@ export interface AdjustmentFormModalProps {
   open: boolean;
   payoutId: string | null;
   currency: string;
+  /** The statement's month: a dated reward stays inside it (`salary_rewards`). */
+  period?: { year: number; month: number } | null;
   /** Pre-select reward vs deduction when opened from a specific CTA. */
   defaultType?: AdjustmentType;
   onClose: () => void;
@@ -29,13 +33,19 @@ export function AdjustmentFormModal({
   open,
   payoutId,
   currency,
+  period = null,
   defaultType = "REWARD",
   onClose,
   onSuccess,
 }: AdjustmentFormModalProps) {
   const t = useTranslations("payroll");
   const locale = useLocale();
+  const dated = useSalaryRewards() && period !== null;
+  const days = period === null ? null : monthDays(period);
+  const first = days?.first ?? "";
+  const last = days?.last ?? "";
 
+  const [date, setDate] = useState("");
   const [type, setType] = useState<AdjustmentType>(defaultType);
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -51,11 +61,13 @@ export function AdjustmentFormModal({
       setReason("");
       setDetails("");
       setError(null);
+      const today = academyToday();
+      setDate(today < first ? first : today > last ? last : today);
     }
-  }, [open, defaultType]);
+  }, [open, defaultType, first, last]);
 
   const amountMinor = Math.round((parseFloat(amount) || 0) * 100);
-  const valid = amountMinor > 0 && reason.trim().length > 0;
+  const valid = amountMinor > 0 && reason.trim().length > 0 && (!dated || (date >= first && date <= last));
 
   async function handleSubmit() {
     if (!payoutId || !valid) return;
@@ -67,6 +79,7 @@ export function AdjustmentFormModal({
         amount_minor: amountMinor,
         reason: reason.trim(),
         details: details.trim() || undefined,
+        ...(dated ? { effective_on: date } : {}),
       });
       onSuccess();
     } catch (err) {
@@ -188,6 +201,27 @@ export function AdjustmentFormModal({
           )}
         </div>
 
+        {/* The day it is for, inside this statement's month */}
+        {dated && (
+          <div>
+            <label htmlFor="adj-date" className={labelClass}>
+              {t("adjustmentDate")}
+            </label>
+            <input
+              id="adj-date"
+              type="date"
+              min={first}
+              max={last}
+              value={date}
+              disabled={submitting}
+              onChange={(e) => setDate(e.target.value)}
+              className={cn(inputClass, "tabular-nums")}
+              data-testid="adj-date"
+            />
+            <p className="text-muted-foreground mt-1.5 text-xs">{t("adjustmentDateHint")}</p>
+          </div>
+        )}
+
         {/* Reason (required) */}
         <div>
           <label htmlFor="adj-reason" className={labelClass}>
@@ -238,6 +272,13 @@ export function AdjustmentFormModal({
       </div>
     </Modal>
   );
+}
+
+/** The first and last day of a statement's month, as a date field reads them. */
+function monthDays({ year, month }: { year: number; month: number }): { first: string; last: string } {
+  const start = `${year}-${String(month).padStart(2, "0")}`;
+  const count = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return { first: `${start}-01`, last: `${start}-${count}` };
 }
 
 function TypeCard({

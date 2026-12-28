@@ -52,7 +52,8 @@ final class FeatureCatalog
         'payroll_by_group' => 'Salary by group — a teacher\'s salary lessons read group by group (and student by student), not as one list by date',
         'lesson40_price' => 'A fixed 40-minute price — an hourly teacher may carry their own price for a 40-minute lesson, paid instead of two thirds of the hour',
         'group_pay_backdate' => 'Group pay on past lessons — changing what a group pays its teacher asks whether the lessons already paid follow the new price too, or only the lessons from now',
-        'salary_rewards' => 'Rewards from the salary table — a "+" beside each teacher\'s rewards adds a reward or deduction to the salary being built, with no month to pick',
+        'salary_rewards' => 'Rewards by date — every reward or deduction carries the day it is for, and a salary window shows only those dated inside it; a "+" beside each teacher\'s rewards adds one from the salary table',
+        'roster_archive' => 'Archive and delete for good — a teacher or an employee can be archived and brought back, or deleted for good: off every list, with the lessons they gave kept for the families\' accounts',
         'group_subscription_lessons' => 'Group lessons on the student\'s page — each of the student\'s subscriptions in a group shows its own lessons, like a private one, without opening the group',
         'term_break' => 'Term break — the office types the term\'s last day and the day work resumes: no lessons and no new charges between them, and a month the term\'s end cuts short is charged for its lessons before it only',
         'profit_draws' => 'Draws from the profit (owner only) — the owner takes money out of an account against a month\'s profit, not as an expense, and reads the month: income, expenses, profit and how it was spent',
@@ -209,6 +210,7 @@ final class FeatureCatalog
             'lesson40_price',
             'group_pay_backdate',
             'salary_rewards',
+            'roster_archive',
             'group_subscription_lessons',
             'profit_draws',
             'term_break',
@@ -269,8 +271,11 @@ final class FeatureCatalog
         // A group's new teacher price may reach the lessons already paid, when the office says so
         // (Lingo, 2026-11-26) — kept to that client like the two above.
         'group_pay_backdate',
-        // Rewards added from the salary row, to the salary being built (Lingo, 2026-11-29).
+        // Rewards added from the salary row, each with the day it is for (2026-11-29 and 12-26).
         'salary_rewards',
+        // A teacher or an employee archived and brought back, or deleted for good with their history
+        // kept (2026-12-24 and 12-26).
+        'roster_archive',
         // Each of a student's subscriptions in a group with its lessons, on the student's own page
         // (Lingo, 2026-12-19).
         'group_subscription_lessons',

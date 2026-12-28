@@ -39,6 +39,9 @@ final class TeacherController extends Controller
 {
     use InteractsWithPeople;
 
+    /** A teacher can be archived and brought back, or deleted for good with their history kept. */
+    private const ARCHIVE_CAPABILITY = 'roster_archive';
+
     /** How a teacher is paid. Kept short on purpose — a bank transfer is not a thing anyone here does. */
     private const PAYOUT_METHODS = ['INSTAPAY', 'WALLET'];
 
@@ -114,6 +117,8 @@ final class TeacherController extends Controller
             'payout_method', 'payout_handle', 'meeting_url', 'meeting_url_2',
             'is_active', 'deleted_at', 'created_at',
         ]);
+        // Deleted for good (`roster_archive`): in no list, the archive included.
+        $query->whereNull('teachers.removed_at');
         // The levels each teacher takes, in the academy's order (the roster's chips).
         $query->selectSub(self::levelsJson('teachers.id'), 'levels');
         // Who added each teacher — the list's "Done by" column and its filter.
@@ -555,6 +560,11 @@ final class TeacherController extends Controller
             abort(404, 'Teacher not found.');
         }
 
+        // With the archive on, the refusal also counts groups and lessons to come, and says how many.
+        if ($this->archives() && ($refused = $this->stillTeaching($id)) !== null) {
+            return $refused;
+        }
+
         $activeStudents = DB::table('student_teacher_assignments as a')
             ->join('students as s', 's.id', '=', 'a.student_id')
             ->where('a.teacher_id', $id)
@@ -585,6 +595,96 @@ final class TeacherController extends Controller
         return response()->json(['ok' => true]);
     }
 
+    /** Archive and delete for good, kept apart (`roster_archive`, 2026-12-24 and 12-26). */
+    private function archives(): bool
+    {
+        return Entitlement::hasCapability($this->currentAcademyId(), self::ARCHIVE_CAPABILITY);
+    }
+
+    /**
+     * What a teacher still has ahead of them, as a refusal in words: running groups in their name and
+     * lessons to come. Taking them off the list under those would leave a group with nobody to teach it.
+     */
+    private function stillTeaching(string $id): ?JsonResponse
+    {
+        $groups = DB::table('class_groups')->where('teacher_id', $id)->where('status', 'ACTIVE')->count();
+        $upcoming = DB::table('sessions')->where('teacher_id', $id)->where('status', 'SCHEDULED')
+            ->whereNull('hidden_at')->where('scheduled_at_utc', '>', now())->count()
+            + DB::table('class_group_lessons')->where('teacher_id', $id)->where('status', 'SCHEDULED')
+                ->where('scheduled_at_utc', '>', now())->count();
+        $students = DB::table('student_teacher_assignments as a')->join('students as s', 's.id', '=', 'a.student_id')
+            ->where('a.teacher_id', $id)->whereNull('a.ended_at')->whereNull('s.deleted_at')->count();
+
+        return $groups + $upcoming + $students === 0 ? null : response()->json([
+            'message' => 'This teacher still has groups, students or lessons to come. Move them to another teacher first.',
+            'code' => 'teacher_still_teaching',
+            'groups' => $groups,
+            'students' => $students,
+            'upcoming' => $upcoming,
+        ], 422);
+    }
+
+    /**
+     * POST /api/teachers/{id}/reactivate — back from the archive, sign-in included. Their old students
+     * and groups are not handed back: somebody else teaches them now.
+     */
+    public function reactivate(string $id): JsonResponse
+    {
+        Gate::authorize('teacher.deactivate');
+        abort_unless($this->archives(), 403, 'The archive is not available for this academy.');
+
+        $teacher = DB::table('teachers')->where('id', $id)->whereNotNull('deleted_at')->whereNull('removed_at')->first();
+        if ($teacher === null) {
+            abort(404, 'Teacher not found in the archive.');
+        }
+        $this->enforceLimit($this->currentAcademyId(), 'teachers', 'maxTeachers', 'teachers');
+
+        DB::transaction(function () use ($id, $teacher): void {
+            DB::table('teachers')->where('id', $id)->update(['is_active' => true, 'deleted_at' => null, 'updated_at' => now()]);
+            if ($teacher->user_id !== null) {
+                DB::table('users')->where('id', $teacher->user_id)->update(['is_active' => true, 'updated_at' => now()]);
+            }
+        });
+        Audit::log('teacher.reactivate', 'teacher', $id, $this->currentAcademyId(), $this->ctx()->userId, $this->ctx()->role, after: [
+            'is_active' => true,
+            'login_restored' => $teacher->user_id !== null,
+        ]);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Deleted for good where the archive is on: off every list and signed out, with the row and what
+     * they taught kept — those lessons are the families' bills and the salaries already paid. One added
+     * by mistake, with nothing behind it, goes entirely through the old path.
+     */
+    private function removeForGood(object $teacher): JsonResponse
+    {
+        $id = (string) $teacher->id;
+        if ($teacher->removed_at !== null) {
+            abort(404, 'Teacher not found.');
+        }
+        if (($refused = $this->stillTeaching($id)) !== null) {
+            return $refused;
+        }
+
+        $email = DB::transaction(function () use ($id, $teacher): ?string {
+            DB::table('teachers')->where('id', $id)->update([
+                'is_active' => false,
+                'deleted_at' => $teacher->deleted_at ?? now(),
+                'removed_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            return $teacher->user_id !== null ? $this->closeLoginForGood((string) $teacher->user_id) : null;
+        });
+        Audit::log('teacher.remove', 'teacher', $id, $this->currentAcademyId(), $this->ctx()->userId, $this->ctx()->role,
+            after: ['removed_at' => now()->toIso8601String(), 'login_disabled' => $teacher->user_id !== null],
+            before: ['full_name' => $teacher->full_name, 'archived' => $teacher->deleted_at !== null, 'email' => $email]);
+
+        return response()->json(['ok' => true, 'kept' => true]);
+    }
+
     /**
      * DELETE /api/teachers/{id} — PERMANENT hard delete. Removes the teacher and ALL of their
      * history in one cascade: schedule, sessions + lesson reports, payroll (payouts and their
@@ -607,6 +707,10 @@ final class TeacherController extends Controller
         $teacher = DB::table('teachers')->where('id', $id)->first();
         if ($teacher === null) {
             abort(404, 'Teacher not found.');
+        }
+
+        if ($this->archives() && $this->hasHistory($id)) {
+            return $this->removeForGood($teacher);
         }
 
         $leads = DB::table('class_groups')->where('teacher_id', $id)->where('status', 'ACTIVE')->count();
@@ -692,6 +796,9 @@ final class TeacherController extends Controller
             if ((string) $e->getCode() !== '23503') {
                 throw $e;
             }
+            if ($this->archives()) {
+                return $this->removeForGood($teacher);
+            }
 
             return response()->json([
                 'message' => 'Other records still depend on this teacher. Take them off the list instead.',
@@ -706,6 +813,18 @@ final class TeacherController extends Controller
         ]);
 
         return response()->json(['ok' => true]);
+    }
+
+    /** Whether anything at all is on file for this teacher: a lesson, a group, a student or a salary. */
+    private function hasHistory(string $id): bool
+    {
+        return DB::table('sessions')->where('teacher_id', $id)->orWhere('original_teacher_id', $id)->exists()
+            || DB::table('class_groups')->where('teacher_id', $id)->exists()
+            || DB::table('class_group_lessons')->where('teacher_id', $id)->orWhere('original_teacher_id', $id)->exists()
+            || DB::table('student_teacher_assignments')->where('teacher_id', $id)->exists()
+            || DB::table('schedules')->where('teacher_id', $id)->exists()
+            || DB::table('payouts')->where('teacher_id', $id)->exists()
+            || DB::table('teacher_reports')->where('teacher_id', $id)->exists();
     }
 
     /**

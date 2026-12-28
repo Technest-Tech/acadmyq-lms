@@ -1027,6 +1027,8 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::patch('/staff/{id}/login', [StaffController::class, 'updateLogin']);
         Route::post('/staff/{id}/deactivate', [StaffController::class, 'deactivate']);
         Route::post('/staff/{id}/reactivate', [StaffController::class, 'reactivate']);
+        // Deleted for good: off the archive too, the record kept (`roster_archive`).
+        Route::delete('/staff/{id}', [StaffController::class, 'destroy'])->whereUuid('id');
         // The team's salaries on the salaries page, and the month's "transferred" tick (2026-11-30).
         Route::get('/staff-salaries', [StaffSalaryController::class, 'index']);
         Route::patch('/staff-salaries/{id}/transfer', [StaffSalaryController::class, 'transfer'])->whereUuid('id');
@@ -1043,6 +1045,8 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
     Route::patch('/teachers/{id}/login', [TeacherController::class, 'updateLogin']);
     Route::post('/teachers/{id}/deactivate', [TeacherController::class, 'deactivate']);
     Route::delete('/teachers/{id}', [TeacherController::class, 'destroy']);
+    // Back from the archive (`roster_archive`).
+    Route::post('/teachers/{id}/reactivate', [TeacherController::class, 'reactivate'])->whereUuid('id');
 
     // Internal performance reports written ABOUT a teacher (owner/support; teacher_report.manage).
     Route::get('/teachers/{id}/reports', [TeacherReportController::class, 'index']);
@@ -2020,6 +2024,7 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
             Route::get('/quality/adjustments/summary', [TeacherAdjustmentController::class, 'summary']);
             Route::get('/quality/adjustments', [TeacherAdjustmentController::class, 'index']);
             Route::post('/quality/adjustments/{id}/waive', [TeacherAdjustmentController::class, 'waive']);
+            Route::patch('/quality/adjustments/{id}', [TeacherAdjustmentController::class, 'update'])->whereUuid('id');
             Route::delete('/quality/adjustments/{id}', [TeacherAdjustmentController::class, 'destroy']);
             Route::post('/quality/teachers/{id}/adjustments', [TeacherAdjustmentController::class, 'store']);
             Route::get('/me/adjustments', [TeacherAdjustmentController::class, 'mine']);

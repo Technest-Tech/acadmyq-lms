@@ -60,12 +60,21 @@ export function useGroupPayBackdate(): boolean {
 }
 
 /**
- * A reward or deduction added from the salary table's row, to the salary being built, with no
- * month to pick (`salary_rewards`, Lingo 2026-11-29). Strict: only a session that lists it.
+ * Every reward or deduction carries the day it is for, and is added from the salary table's row too
+ * (`salary_rewards`, 2026-11-29 and 12-26). Strict: only a session that lists it.
  */
 export function useSalaryRewards(): boolean {
   const { session } = useAuth();
   return session?.capabilities?.includes("salary_rewards") ?? false;
+}
+
+/**
+ * A teacher or an employee is archived and brought back, or deleted for good with what they taught
+ * kept (`roster_archive`, 2026-12-24 and 12-26). Strict: only a session that lists it.
+ */
+export function useRosterArchive(): boolean {
+  const { session } = useAuth();
+  return session?.capabilities?.includes("roster_archive") ?? false;
 }
 
 /**

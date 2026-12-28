@@ -16,6 +16,7 @@ import {
   UserCircle2,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/components/auth-provider";
@@ -23,6 +24,7 @@ import { KhatamLattice } from "@/components/ornaments";
 import { StaffForm } from "@/components/staff/staff-form";
 import { StaffHandoverCard } from "@/components/staff/staff-handover-card";
 import { StaffLoginSection } from "@/components/staff/staff-login-section";
+import { RosterArchiveCard } from "@/components/team/roster-actions";
 import { AlertBanner } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -37,6 +39,7 @@ import {
   type StaffLogin,
   type StaffRow,
 } from "@/lib/api";
+import { useRosterArchive } from "@/lib/capabilities";
 import { formatMoney } from "@/lib/money";
 import { roleLabel } from "@/lib/roles";
 import { cn } from "@/lib/utils";
@@ -47,6 +50,9 @@ export function StaffDetail({ id }: { id: string }) {
   const t = useTranslations("staff");
   const locale = useLocale();
   const tRoles = useTranslations("roles");
+  const tArchive = useTranslations("rosterArchive");
+  const archive = useRosterArchive();
+  const router = useRouter();
   const { can, session } = useAuth();
 
   const [member, setMember] = useState<StaffRow | null>(null);
@@ -163,7 +169,7 @@ export function StaffDetail({ id }: { id: string }) {
                   isActive ? "animate-pulse bg-emerald-300" : "bg-white/50",
                 )}
               />
-              {isActive ? t("stat.active") : t("stat.inactive")}
+              {isActive ? t("stat.active") : archive ? tArchive("archived") : t("stat.inactive")}
             </HeroBadge>
             <HeroBadge tone="gold">
               <Building2 className="size-3" aria-hidden />
@@ -204,7 +210,7 @@ export function StaffDetail({ id }: { id: string }) {
                 {t("edit")}
               </Button>
             )}
-            {can("staff.update") && !isActive && (
+            {!archive && can("staff.update") && !isActive && (
               <Button
                 type="button"
                 size="lg"
@@ -379,7 +385,23 @@ export function StaffDetail({ id }: { id: string }) {
       {/* ── Danger zone ───────────────────────────────────────────────────
           One deactivate control, not two. The old page offered it in the header AND again in a
           danger panel — the same irreversible-looking action twice on one screen. */}
-      {can("staff.deactivate") && isActive && (
+      {archive && (can("staff.deactivate") || (can("staff.update") && !isActive)) && (
+        <RosterArchiveCard
+          kind="staff"
+          id={member.id}
+          name={member.full_name}
+          archived={!isActive}
+          onChanged={(action, message) => {
+            if (action === "remove") {
+              router.push("/staff");
+              return;
+            }
+            showAlert("success", message);
+            void load();
+          }}
+        />
+      )}
+      {!archive && can("staff.deactivate") && isActive && (
         <ProfileCard
           icon={ShieldAlert}
           title={t("detail.deactivate")}

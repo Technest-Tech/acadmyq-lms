@@ -594,7 +594,7 @@ export function PayoutDetailModal({
                       key={adj.id}
                       adj={adj}
                       locale={locale}
-                      dateLabel={dateFmt.format(new Date(adj.created_at))}
+                      dateLabel={dateFmt.format(new Date(adj.effective_on ? `${adj.effective_on}T12:00:00` : adj.created_at))}
                       // Only hand-typed rows can be removed here. A QUALITY row is owned by its
                       // report (withdraw the report to undo it) and an AUTO_UNREPORTED one would
                       // be rewritten by the next hourly sweep — the Discounts & Awards page waives
@@ -713,6 +713,7 @@ export function PayoutDetailModal({
         open={adjOpen}
         payoutId={payoutId}
         currency={payout?.currency ?? ""}
+        period={payout ? { year: payout.period_year, month: payout.period_month } : null}
         defaultType={adjType}
         onClose={() => setAdjOpen(false)}
         onSuccess={() => {

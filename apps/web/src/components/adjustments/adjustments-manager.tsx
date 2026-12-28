@@ -2,6 +2,7 @@
 
 import {
   Bot,
+  CalendarClock,
   CalendarRange,
   Lock,
   Scale,
@@ -13,7 +14,8 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { useCallback, useEffect, useState } from "react";
-import { AdjustmentComposer } from "@/components/adjustments/adjustment-composer";
+import { AdjustmentComposer, dayMonth } from "@/components/adjustments/adjustment-composer";
+import { AdjustmentDateModal } from "@/components/adjustments/adjustment-date-modal";
 import { AutoDeductSettingsModal } from "@/components/adjustments/auto-deduct-settings-modal";
 import {
   AdjustmentReason,
@@ -39,6 +41,7 @@ import {
   type TeacherAdjustmentRow,
   type TeacherRow,
 } from "@/lib/api";
+import { useSalaryRewards } from "@/lib/capabilities";
 import { fetchRoster } from "@/lib/roster";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -60,6 +63,8 @@ export function AdjustmentsManager() {
   const { can } = useAuth();
 
   const canAdjust = can("payout.adjust");
+  // Rewards carry the day they are for (`salary_rewards`): the list says it and lets it be changed.
+  const dated = useSalaryRewards();
   const canManagePolicy = can("teacher_quality.manage");
 
   const now = new Date();
@@ -70,6 +75,7 @@ export function AdjustmentsManager() {
   const [summary, setSummary] = useState<AdjustmentSummary | null>(null);
   const [settings, setSettings] = useState<QualitySettings | null>(null);
   const [composer, setComposer] = useState<AdjustmentType | null>(null);
+  const [redating, setRedating] = useState<TeacherAdjustmentRow | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [alert, setAlert] = useState<{ variant: "success" | "error"; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -148,6 +154,11 @@ export function AdjustmentsManager() {
           <p className="text-muted-foreground text-xs tabular-nums">
             {String(row.period_month).padStart(2, "0")}/{row.period_year}
           </p>
+          {dated && row.counts_on && (
+            <p className="text-muted-foreground text-xs tabular-nums" data-testid="adjustment-counts-on">
+              {t("table.countsOn", { date: dayMonth(row.counts_on) })}
+            </p>
+          )}
         </div>
       ),
     },
@@ -324,8 +335,24 @@ export function AdjustmentsManager() {
         rowActions={
           canAdjust
             ? (row) => {
+                // A sealed statement's day can still be corrected; the API refuses one paid from the
+                // treasury, in words.
+                const redate =
+                  dated && row.datable ? (
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => setRedating(row)}
+                      aria-label={t("redate.button")}
+                      title={t("redate.button")}
+                      data-testid="adjustment-redate"
+                    >
+                      <CalendarClock className="size-3.5" aria-hidden />
+                    </Button>
+                  ) : null;
                 // A finalized statement is money already paid — nothing here can move it.
-                if (row.finalized) return null;
+                if (row.finalized) return redate;
                 // An automatic row can't be deleted: the sweep would write it back within the
                 // hour. Waiving posts a matching award instead, so both calls stay on record.
                 if (row.source === "AUTO_UNREPORTED") {
@@ -345,16 +372,19 @@ export function AdjustmentsManager() {
                 // A quality row belongs to its report — withdraw the report to undo it.
                 if (row.source === "QUALITY") return null;
                 return (
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => void remove(row)}
-                    aria-label={t("delete")}
-                    data-testid="adjustment-delete"
-                  >
-                    <Trash2 className="size-3.5" aria-hidden />
-                  </Button>
+                  <span className="inline-flex items-center gap-1">
+                    {redate}
+                    <Button
+                      size="icon-xs"
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => void remove(row)}
+                      aria-label={t("delete")}
+                      data-testid="adjustment-delete"
+                    >
+                      <Trash2 className="size-3.5" aria-hidden />
+                    </Button>
+                  </span>
                 );
               }
             : undefined
@@ -369,6 +399,16 @@ export function AdjustmentsManager() {
         onCreated={(type) => {
           refresh();
           showAlert("success", type === "REWARD" ? t("alerts.rewarded") : t("alerts.deducted"));
+        }}
+      />
+
+      <AdjustmentDateModal
+        row={redating}
+        onClose={() => setRedating(null)}
+        onSaved={() => {
+          setRedating(null);
+          refresh();
+          showAlert("success", t("alerts.redated"));
         }}
       />
 

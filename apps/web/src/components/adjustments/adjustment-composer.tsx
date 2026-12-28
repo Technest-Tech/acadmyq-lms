@@ -11,6 +11,8 @@ import {
   type AdjustmentType,
   type TeacherRow,
 } from "@/lib/api";
+import { academyToday } from "@/lib/academy-clock";
+import { useSalaryRewards } from "@/lib/capabilities";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -28,10 +30,9 @@ const YEARS = Array.from({ length: 3 }, (_, i) => new Date().getFullYear() - i);
  * API opens their statement on demand. That is the whole reason this form exists separately: a
  * student's thank-you shouldn't be un-payable because payroll hasn't accrued yet.
  *
- * Opened from a salary row (`salaryWindow`, `salary_rewards`) it asks no month: the reward goes
- * with the salary being built, the window that holds today (Lingo 2026-11-29: "مش عاوزه اربطها
- * بشهر معين … تكون مرتبطة بالقبض أو الراتب القادم"). The API files it on this month's statement,
- * and a window reads a reward by the day it was recorded.
+ * Where rewards are dated (`salary_rewards`) it asks for the day instead of a month, and a
+ * salary window counts only the ones dated inside it. Opened from a salary row (`salaryWindow`) the
+ * day is held inside that window, so a reward typed after the window closed cannot fall in the next.
  */
 export function AdjustmentComposer({
   open,
@@ -46,13 +47,14 @@ export function AdjustmentComposer({
   teachers: Pick<TeacherRow, "id" | "full_name" | "currency">[];
   presetType?: AdjustmentType;
   presetTeacherId?: string | null;
-  /** The salary window this is added to, from its row: no month to pick. */
+  /** The salary window this is added to, from its row: the day stays inside it. */
   salaryWindow?: { from: string; to: string };
   onClose: () => void;
   onCreated: (type: AdjustmentType) => void;
 }) {
   const t = useTranslations("adjustments");
   const locale = useLocale();
+  const dated = useSalaryRewards();
   const now = new Date();
 
   const [type, setType] = useState<AdjustmentType>(presetType ?? "REWARD");
@@ -62,18 +64,22 @@ export function AdjustmentComposer({
   const [details, setDetails] = useState("");
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
+  const [date, setDate] = useState(() => dayWithin(salaryWindow));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const from = salaryWindow?.from;
+  const to = salaryWindow?.to;
 
   useEffect(() => {
     if (!open) return;
+    setDate(dayWithin(from !== undefined && to !== undefined ? { from, to } : undefined));
     setType(presetType ?? "REWARD");
     setTeacherId(presetTeacherId ?? "");
     setAmount("");
     setReason("");
     setDetails("");
     setError(null);
-  }, [open, presetType, presetTeacherId]);
+  }, [open, presetType, presetTeacherId, from, to]);
 
   const teacher = useMemo(
     () => teachers.find((row) => row.id === teacherId) ?? null,
@@ -83,7 +89,9 @@ export function AdjustmentComposer({
   // Major → minor at the input boundary, matching the payroll adjustment form. The API is the
   // authority on the arithmetic; this only converts what was typed into the unit it expects.
   const amountMinor = Math.round((Number.parseFloat(amount) || 0) * 100);
-  const ready = teacherId !== "" && amountMinor > 0 && reason.trim() !== "";
+  // The browser lets a day outside min/max be typed, so the window is checked here too.
+  const dateOk = !dated || (date !== "" && (!salaryWindow || (date >= salaryWindow.from && date <= salaryWindow.to)));
+  const ready = teacherId !== "" && amountMinor > 0 && reason.trim() !== "" && dateOk;
 
   async function save() {
     if (!ready) return;
@@ -95,8 +103,8 @@ export function AdjustmentComposer({
         amount_minor: amountMinor,
         reason: reason.trim(),
         details: details.trim() || null,
-        // With a salary: no month, so the API files it on this month's statement.
-        ...(salaryWindow ? {} : { period_year: year, period_month: month }),
+        // A day decides its month by itself.
+        ...(dated ? { effective_on: date } : { period_year: year, period_month: month }),
       });
       onCreated(type);
       onClose();
@@ -114,7 +122,7 @@ export function AdjustmentComposer({
       open={open}
       onClose={onClose}
       title={t("composer.title")}
-      description={t("composer.description")}
+      description={dated ? t("composer.datedDescription") : t("composer.description")}
       size="md"
       footer={
         <div className="flex w-full items-center justify-between gap-3">
@@ -211,11 +219,26 @@ export function AdjustmentComposer({
             </div>
           </Field>
 
-          {salaryWindow ? (
-            <Field label={t("composer.salary")}>
-              <p className="bg-muted/40 rounded-xl border px-3 py-2 text-sm tabular-nums" data-testid="adjustment-salary-window">
-                {t("composer.salaryWindow", { from: dayMonth(salaryWindow.from), to: dayMonth(salaryWindow.to) })}
-              </p>
+          {dated ? (
+            <Field label={t("composer.date")}>
+              <input
+                type="date"
+                value={date}
+                min={salaryWindow?.from}
+                max={salaryWindow?.to}
+                onChange={(e) => setDate(e.target.value)}
+                aria-label={t("composer.date")}
+                className={cn(inputBase, "px-3 py-2 tabular-nums")}
+                data-testid="adjustment-date"
+              />
+              {salaryWindow && (
+                <p
+                  className={cn("text-xs tabular-nums", dateOk ? "text-muted-foreground/70" : "text-destructive font-medium")}
+                  data-testid="adjustment-salary-window"
+                >
+                  {t("composer.dateWindow", { from: dayMonth(salaryWindow.from), to: dayMonth(salaryWindow.to) })}
+                </p>
+              )}
             </Field>
           ) : (
           <Field label={t("composer.period")}>
@@ -277,8 +300,15 @@ export function AdjustmentComposer({
   );
 }
 
+/** Today, or the window's nearest day when today is outside it. */
+function dayWithin(window?: { from: string; to: string }): string {
+  const today = academyToday();
+  if (!window) return today;
+  return today < window.from ? window.from : today > window.to ? window.to : today;
+}
+
 /** "2026-11-21" → "21/11/2026", the way the payroll window reads. */
-function dayMonth(iso: string): string {
+export function dayMonth(iso: string): string {
   return iso.split("-").reverse().join("/");
 }
 
