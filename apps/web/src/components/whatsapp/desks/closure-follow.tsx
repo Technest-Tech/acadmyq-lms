@@ -129,7 +129,7 @@ export function ClosureFollow({ closure, onChange }: { closure: Closure; onChang
       )}
 
       {closure.coaching.length > 0 && (
-        <details className="rounded-xl border p-3" data-testid="closure-coaching">
+        <details className="rounded-xl border p-3" data-testid="closure-coaching-log">
           <summary className="cursor-pointer text-sm font-semibold select-none">{t("coachingTitle", { n: closure.coaching.length })}</summary>
           <p className="text-muted-foreground mt-1 text-xs">{t("coachingHint")}</p>
           <ul className="mt-2 space-y-2">
