@@ -103,7 +103,7 @@ final class AcademyAssistant
             $steps = (int) config('ai.assistant.max_steps', 10);
             $began = microtime(true);
             for ($step = 1; $step <= $steps; $step++) {
-                $reply = $this->claude->message(
+                $reply = OwnerAutomation::forTask($this->claude, $academyId, self::FEATURE, $ctx)->message(
                     $model,
                     $instructions,
                     $messages,

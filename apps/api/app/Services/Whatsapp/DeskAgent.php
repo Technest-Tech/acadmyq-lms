@@ -9,6 +9,7 @@ use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\AssistantTools;
 use App\Services\Ai\Claude;
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\SalesAgent;
@@ -684,6 +685,9 @@ final class DeskAgent
             ? new SalesAgentTools($academyId, $start['run'], $start['state'], $brief, $in, $now, $this->client)
             : new DeskAgentTools($academyId, $start['run'], $start['state'], $brief, $in, $now, $this->client, $this->lookups, $start['owner']);
         $system = $desk === Desks::SALES ? SalesAgent::instructions() : DeskAgentPrompt::instructions($desk);
+        if ($desk === Desks::SALES && OwnerAutomation::enabled($academyId)) {
+            $system .= "\n".OwnerAutomation::COACHING;
+        }
         $model = $start['model'] ?? AiBudget::cheapestModel();
         $messages = [['role' => 'user', 'content' => $brief->text]];
         $status = 'OK';
@@ -692,7 +696,7 @@ final class DeskAgent
         try {
             $definitions = $tools->definitions();
             for ($step = 1; $step <= self::STEPS; $step++) {
-                $reply = $this->claude->message($model, $system, $messages, $definitions, self::TOKENS, 'medium', longRun: true, hourly: $start['hourly']);
+                $reply = OwnerAutomation::forTask($this->claude, $academyId, self::FEATURES[$desk], incoming: $brief->messages)->message($model, $system, $messages, $definitions, self::TOKENS, 'medium', longRun: true, hourly: $start['hourly']);
                 $steps = $step;
                 $in(fn () => $this->budget->record($academyId, null, self::FEATURES[$desk], $model, $reply));
                 if ($reply->stopReason !== 'tool_use' || $reply->toolCalls === []) {

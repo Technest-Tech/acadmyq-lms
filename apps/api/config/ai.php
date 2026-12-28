@@ -10,6 +10,13 @@ declare(strict_types=1);
  * monthly cap (`ai_settings`, set per client in Super Admin; the defaults below when unset).
  */
 return [
+    'owner' => [
+        'academy' => env('AI_OWNER_ACADEMY_ID'),
+        'user' => env('AI_OWNER_USER_ID'),
+        'acknowledgement' => env('AI_OWNER_APPROVED_ACK', ''),
+        'fallback' => (bool) env('AI_OWNER_FALLBACK', false),
+    ],
+
     'api_key' => env('ANTHROPIC_API_KEY'),
 
     /** Seconds one call to Claude may take before it is given up (it is tried once more). */

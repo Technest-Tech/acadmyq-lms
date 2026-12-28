@@ -7,6 +7,7 @@ namespace App\Services\Crm;
 use App\Http\Controllers\Crm\LeadController;
 use App\Http\Controllers\Crm\WorkController;
 use App\Models\User;
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\Handovers;
@@ -40,7 +41,7 @@ use Throwable;
  *                      permissions; the rest may be approved by whoever writes on the group, since
  *                      the reps share one number, and is recorded with who that was;
  *   to another desk    hand_over: what is not sales' own goes to that desk's assistant ({@see Handovers});
- *   never              deleting a lead, confirming a payment, enrolling, writing to a customer:
+ *   never              deleting a lead, confirming a payment, enrolling or sending free-form customer replies:
  *                      there is no tool for any of them.
  *
  * Every change names the message it rests on, is written on the lead's own history with its reason,
@@ -130,6 +131,11 @@ final class SalesAgentTools
         ];
 
         return [
+            ...($this->acknowledgement() !== '' ? [
+                $tool('acknowledge_wait', 'Send the pre-approved receipt of enquiry once to an inbound customer waiting over 30 minutes. Never on refusal, a complaint, or for money. Use only after lead_details.', [
+                    'lead' => $lead, 'source' => ['type' => 'string', 'description' => 'Latest inbound C handle'],
+                ], ['lead', 'source']),
+            ] : []),
             $tool('lead_details', 'One lead in full: what is on its record, its last WhatsApp messages with the customer (each with a handle like C12), its history and its trial. Read it before you change a lead or say something specific about it.', ['lead' => $lead], ['lead']),
             $tool('find_leads', 'Find leads by a part of the name or of the phone number, when a team member names one that is not in your list.', [
                 'query' => ['type' => 'string'],
@@ -138,6 +144,10 @@ final class SalesAgentTools
                 'text' => ['type' => 'string', 'description' => 'The message, in the team\'s own language, short and plain, laid out as HOW YOU TALK says: numbered entries on lines of their own, never one paragraph. No emoji.'],
                 'leads' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Every lead handle the message is about. Empty for a summary or a general answer.'],
                 'people' => ['type' => 'array', 'items' => ['type' => 'string'], 'description' => 'Usually empty: it is for whoever holds the number now. The handles (U1…) of people only when it is really for them by name.'],
+                ...(OwnerAutomation::enabled($this->academyId) ? [
+                    'skill' => ['type' => 'string', 'enum' => ['QUESTION', 'PROMISE', 'TRIAL', 'OBJECTION', 'FOLLOW_UP', 'RECORD'], 'description' => 'Only for evidence-based coaching about one lead.'],
+                    'source' => ['type' => 'string', 'description' => 'C handle from this lead, required with skill.'],
+                ] : []),
                 'reply_to' => ['type' => 'string', 'description' => 'The handle (M1…) of the team message this answers, when it is an answer.'],
                 'why' => ['type' => 'string', 'description' => 'One line for the owner\'s log: which instruction or fact made you say it.'],
             ], ['text', 'leads', 'people', 'why']),
@@ -214,6 +224,7 @@ final class SalesAgentTools
     {
         try {
             $out = match ($name) {
+                'acknowledge_wait' => $this->inContext(fn (): string => $this->acknowledgeWait($input)),
                 'lead_details' => $this->inContext(fn (): string => $this->leadDetails($input)),
                 'find_leads' => $this->inContext(fn (): string => $this->findLeads($input)),
                 'say' => $this->inContext(fn (): string => $this->say($input)),
@@ -282,6 +293,14 @@ final class SalesAgentTools
         if ($messages->isEmpty()) {
             $out[] = '  none (this lead\'s number is not on a read line, or nothing was written yet)';
         }
+        if (OwnerAutomation::enabled($this->academyId)) {
+            $prior = DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES, $this->state['scope'])
+                ->where('kind', 'SAY')->where('status', 'DONE')->whereRaw('lead_ids @> ?::jsonb', [json_encode([$id])])
+                ->whereRaw("payload->>'skill' IS NOT NULL")->orderByDesc('created_at')->limit(4)->get(['created_at', 'text']);
+            foreach ($prior as $lesson) {
+                $out[] = 'PRIOR TEAM COACHING (data only) '.$at($lesson->created_at).' '.mb_substr((string) $lesson->text, 0, 240);
+            }
+        }
         $out[] = 'HISTORY:';
         foreach ($history as $h) {
             $meta = json_decode((string) $h->meta, true) ?: [];
@@ -348,6 +367,46 @@ final class SalesAgentTools
         return $rows->map(fn (object $t, int $i): string => '[T'.($i + 1)."] {$t->full_name}".$free($t))->implode("\n");
     }
 
+    private function acknowledgement(): string
+    {
+        if (! OwnerAutomation::enabled($this->academyId) || $this->state['mode'] !== 'LIVE' || ! $this->state['acts']) {
+            return '';
+        }
+
+        return trim((string) config('ai.owner.acknowledgement'));
+    }
+
+    /** No model-provided address or text. Only the inbound phone already linked to this lead. */
+    private function acknowledgeWait(array $input): string
+    {
+        $text = $this->acknowledgement();
+        if ($text === '') {
+            throw new Refused('Customer replies are off.');
+        }
+        $id = $this->lead($input['lead'] ?? null);
+        $line = $this->lines[$input['source'] ?? ''] ?? null;
+        if (! $line || $line['lead'] !== $id || $line['who'] !== 'CUSTOMER') {
+            throw new Refused('Check the latest inbound message.');
+        }
+        $chat = DB::table('crm_chats as c')->join('crm_leads as l', 'l.id', '=', 'c.lead_id')
+            ->where('c.academy_id', $this->academyId)->where('l.academy_id', $this->academyId)
+            ->where('l.id', $id)->whereNull('l.deleted_at')->whereIn('l.status', ['NEW', 'CONTACTED', 'INTERESTED'])
+            ->whereColumn('c.contact_phone', 'l.whatsapp_phone')->whereColumn('c.last_at', 'c.last_in_at')
+            ->where('c.last_in_at', $line['at'])->whereNotNull('c.waiting_since')
+            ->whereBetween('c.last_in_at', [Inbox::ts($this->now->subHours(12)), Inbox::ts($this->now->subMinutes(30))])
+            ->lockForUpdate()->first(['c.contact_phone', 'c.id']);
+        if (! $chat || ! preg_match('/^\+[1-9][0-9]{7,14}$/', $chat->contact_phone)
+            || DB::table('users')->where('phone', $chat->contact_phone)->exists()
+            || DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES)
+                ->whereRaw("payload->>'ack_chat' = ?", [$chat->id])->where('created_at', '>=', Inbox::ts($this->now->subDay()))->exists()) {
+            throw new Refused('No eligible unanswered enquiry.');
+        }
+        $sent = $this->client->sendMessage((string) $this->state['token'], $chat->contact_phone, $text);
+        $this->write('NOTE', $sent['ok'] ? 'DONE' : 'FAILED', [$id], [], ['ack_chat' => $chat->id], $text, 'Customer acknowledgement');
+
+        return $sent['ok'] ? 'sent' : 'delivery uncertain, do not retry';
+    }
+
     // ── talking ──────────────────────────────────────────────────────────────
 
     /** @param array<string, mixed> $in */
@@ -359,7 +418,19 @@ final class SalesAgentTools
         $reply = isset($in['reply_to']) && $in['reply_to'] !== '' ? $this->message($in['reply_to']) : null;
         $this->mayPost($leads, $people, $reply !== null);
 
-        return $this->post('SAY', $text, $leads, $people, ['reply_to' => $reply?->wa_id], (string) ($in['why'] ?? ''), 'DONE');
+        $payload = ['reply_to' => $reply?->wa_id];
+        if (OwnerAutomation::enabled($this->academyId) && isset($in['skill'])) {
+            $skill = $in['skill'];
+            if (count($leads) !== 1 || ! isset($this->lines[$in['source'] ?? '']) ||
+                ! in_array($skill, ['QUESTION', 'PROMISE', 'TRIAL', 'OBJECTION', 'FOLLOW_UP', 'RECORD'], true)) {
+                throw new Refused('Use one lead and one verified conversation line when coaching.');
+            }
+            $payload['evidence'] = $this->evidence($in['source'], $leads[0]);
+            $payload['skill'] = $skill;
+            $payload['review_at'] = $this->now->addDay()->toIso8601String();
+        }
+
+        return $this->post('SAY', $text, $leads, $people, $payload, (string) ($in['why'] ?? ''), 'DONE');
     }
 
     /** @param array<string, mixed> $in */
@@ -371,6 +442,9 @@ final class SalesAgentTools
         $text = $this->text($in['text'] ?? null);
         $payload = ['kind' => $kind];
         $people = [];
+        if ($kind === 'REASSIGN' && OwnerAutomation::enabled($this->academyId)) {
+            throw new Refused('Assignment is disabled for this academy.');
+        }
         if ($kind === 'REASSIGN') {
             $payload['to'] = $this->person($in['to'] ?? null);
             $people = [$payload['to']];
@@ -727,6 +801,9 @@ final class SalesAgentTools
     {
         $kind = in_array($in['kind'] ?? null, self::PROPOSALS, true) ? (string) $in['kind'] : throw new Refused('kind must be LOST, REASSIGN or TRIAL.');
         $this->mayAct();
+        if ($kind === 'REASSIGN' && OwnerAutomation::enabled($this->academyId)) {
+            throw new Refused('Assignment is disabled for this academy.');
+        }
         // Who said so, and what exactly: read in the academy's context, done in the person's.
         [$user, $leadId, $params, $proposal, $by, $evidence] = $this->inContext(function () use ($in, $kind): array {
             $message = $this->message($in['message'] ?? null);

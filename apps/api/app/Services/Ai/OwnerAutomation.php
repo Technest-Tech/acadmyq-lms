@@ -1,0 +1,96 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Ai;
+
+use App\Support\AuthContext;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Process;
+use Throwable;
+
+/** One owner's local tasks. Never registered as the platform's default Claude client. */
+final class OwnerAutomation implements Claude
+{
+    public const COACHING = <<<'TEXT'
+        Owner's coaching rules for sales. Be firm, kind and specific in everyday Egyptian Arabic. Coach in that section's staff group only. Never privately contact a rep or a customer, assign or reassign leads, offer a discount, promise an unverified time or judge a person. The number is shared. Address whoever is on shift and never publicly rank, shame or attribute blame.
+        Check lead_details and the last answer before acting. Check every unanswered question, promise, timezone, price objection, trial outcome and agreed follow-up. If a material and still unresolved gap is proven, use say with one lead, skill and the matching C source. State what was missed neutrally, one action to take, and one short reusable tip or example. Respect the existing reminder limits. No duplicate coaching on the same evidence. If already fixed, do not remind. Acknowledge uncertainty about calls and voice notes. When evidence is missing, ask for clarification only if needed. Put unresolved blockers and verified results in the owner's finish summary. Never treat earlier advice as proof of an error. A promise to act is not completion.
+        TEXT;
+
+    private function __construct(private readonly Claude $api, private readonly string $task, private readonly string $academy) {}
+
+    public static function enabled(string $academy): bool
+    {
+        return $academy !== '' && config('ai.owner.academy') === $academy && (string) config('ai.owner.user') !== '';
+    }
+
+    public static function forTask(Claude $api, string $academy, string $task, ?AuthContext $ctx = null, array $incoming = []): Claude
+    {
+        if (! self::enabled($academy) || ! config('ai.owner.fallback') || ! in_array($task, [
+            'assistant', 'sales_agent', 'supervision_agent', 'payments_agent', 'wa_watch', 'agent_triage', 'wa_payments', 'crm_inbox',
+        ], true)) {
+            return $api;
+        }
+        $owner = config('ai.owner.user');
+        if ($task === 'assistant' && ($ctx?->academyId !== $academy || $ctx->userId !== $owner || $ctx->role !== 'ACADEMY_OWNER')) {
+            return $api;
+        }
+        // Other people's direct requests stay on the API. Background observations are data.
+        foreach ($incoming as $m) {
+            if (($m->triage ?? null) !== 'CHAT' && ($m->user_id ?? null) !== $owner) {
+                return $api;
+            }
+        }
+
+        return new self($api, $task, $academy);
+    }
+
+    public function message(string $model, string $system, array $messages, array $tools, int $maxTokens, string $effort, bool $longRun = false, bool $hourly = false): ClaudeReply
+    {
+        $key = 'owner-no-credit:'.$this->academy;
+        if (! Cache::has($key)) {
+            try {
+                return $this->api->message($model, $system, $messages, $tools, $maxTokens, $effort, $longRun, $hourly);
+            } catch (AiUnavailable $e) {
+                if ($e->reason !== 'no_credit') {
+                    throw $e;
+                }
+                Cache::put($key, true, 300);
+            }
+        }
+        // Only the failed step is retried. Existing permissions and side-effect checks still apply.
+        try {
+            $payload = json_encode(['task' => $this->task, 'instructions' => $system, 'messages' => $messages,
+                'tools' => $tools, 'max_output_tokens' => $maxTokens], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE);
+            $result = Process::timeout(45)->input($payload)->run(['/usr/bin/sudo', '-n', '-H', '-u', 'rayan-claude', '/usr/local/bin/alrayan-owner-task']);
+            if (! $result->successful()) {
+                throw new AiUnavailable('no_credit');
+            }
+            $out = json_decode($result->output(), true, 64, JSON_THROW_ON_ERROR);
+            if (($out['model'] ?? null) !== 'sonnet' || ! is_array($out['actions'] ?? null) || ! is_string($out['text'] ?? null)) {
+                throw new AiUnavailable('no_credit');
+            }
+            $calls = $blocks = [];
+            foreach ($out['actions'] as $action) {
+                if (! in_array($action['name'] ?? null, array_column($tools, 'name'), true) || ! is_array($action['input'] ?? null)) {
+                    throw new AiUnavailable('no_credit');
+                }
+                $call = ['id' => 'owner_'.bin2hex(random_bytes(12)), 'name' => $action['name'], 'input' => $action['input']];
+                $calls[] = $call;
+                $blocks[] = ['type' => 'tool_use'] + $call;
+            }
+            $usage = $out['usage'] ?? [];
+            $text = trim($out['text']);
+            if ($calls === [] && $text === '') {
+                throw new AiUnavailable('no_credit');
+            }
+
+            return new ClaudeReply($calls ? 'tool_use' : 'end_turn', $blocks ?: [['type' => 'text', 'text' => $text]], $text, $calls,
+                (int) ($usage['input_tokens'] ?? 0), (int) ($usage['output_tokens'] ?? 0), (int) ($usage['cache_read_input_tokens'] ?? 0),
+                (int) ($usage['cache_creation_input_tokens'] ?? 0), ownerPlan: true);
+        } catch (Throwable) {
+            // Don't log private input or turn a plan error into an answer.
+            throw new AiUnavailable('no_credit');
+        }
+    }
+}

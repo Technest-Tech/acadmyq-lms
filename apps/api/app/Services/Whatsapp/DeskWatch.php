@@ -9,6 +9,7 @@ use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\AssistantTools;
 use App\Services\Ai\Claude;
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Crm\ActAs;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
@@ -295,7 +296,7 @@ final class DeskWatch
         $done = false;
         try {
             for ($step = 1; $step <= self::STEPS && ! $done; $step++) {
-                $reply = $this->claude->message($start['model'], self::instructions(), $messages, $tools, 3000, 'medium');
+                $reply = OwnerAutomation::forTask($this->claude, $academyId, self::FEATURE)->message($start['model'], self::instructions(), $messages, $tools, 3000, 'medium');
                 $steps = $step;
                 $in(fn () => $this->budget->record($academyId, null, self::FEATURE, $start['model'], $reply));
                 if ($reply->stopReason !== 'tool_use' || $reply->toolCalls === []) {

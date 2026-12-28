@@ -104,7 +104,10 @@ final class AiBudget
     /** Write one call to the meter and return what it cost, in micros. */
     public function record(string $academyId, ?string $userId, string $feature, string $model, ClaudeReply $reply): int
     {
-        $cost = self::cost($model, $reply->inputTokens, $reply->outputTokens, $reply->cacheReadTokens, $reply->cacheWriteTokens, $reply->cacheWriteHourTokens);
+        if ($reply->ownerPlan) {
+            $model = 'owner-plan-sonnet';
+        }
+        $cost = $reply->ownerPlan ? 0 : self::cost($model, $reply->inputTokens, $reply->outputTokens, $reply->cacheReadTokens, $reply->cacheWriteTokens, $reply->cacheWriteHourTokens);
 
         DB::table('ai_usage')->insert([
             'academy_id' => $academyId,

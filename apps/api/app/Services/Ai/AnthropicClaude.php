@@ -44,7 +44,9 @@ final class AnthropicClaude implements Claude
             throw new AiUnavailable('key_refused', $e);
         } catch (APIStatusException $e) {
             // An account out of credit answers 400/402 with a billing error type.
-            throw new AiUnavailable(str_contains((string) $e->getType(), 'billing') ? 'no_credit' : 'error', $e);
+            $empty = ($e->status === 402 && $e->getType() === 'billing_error' && $e->getErrorCode() === null)
+                || (in_array($e->status, [400, 402], true) && preg_match('/credit balance is too low|insufficient credits|out of credits/i', (string) $e->getAPIMessage()));
+            throw new AiUnavailable($empty ? 'no_credit' : 'error', $e);
         } catch (APIConnectionException $e) {
             throw new AiUnavailable('unreachable', $e);
         }

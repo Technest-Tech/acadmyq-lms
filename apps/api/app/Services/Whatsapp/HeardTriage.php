@@ -7,6 +7,7 @@ namespace App\Services\Whatsapp;
 use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\Claude;
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Crm\Inbox;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -159,7 +160,7 @@ final class HeardTriage
         ]);
         $model = AiBudget::cheapestModel();
         try {
-            $reply = $this->claude->message($model, self::instructions(), [['role' => 'user', 'content' => $prompt]], [self::tool()], 1500, 'low');
+            $reply = OwnerAutomation::forTask($this->claude, $academyId, self::FEATURE)->message($model, self::instructions(), [['role' => 'user', 'content' => $prompt]], [self::tool()], 1500, 'low');
         } catch (AiUnavailable $e) {
             Log::warning('desk agent: Claude unavailable for sorting', ['academy' => $academyId, 'reason' => $e->reason]);
 

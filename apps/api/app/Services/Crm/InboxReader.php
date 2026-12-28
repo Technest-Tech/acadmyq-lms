@@ -7,6 +7,7 @@ namespace App\Services\Crm;
 use App\Services\Ai\AiBudget;
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\Claude;
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Whatsapp\ChatLookups;
 use App\Services\Whatsapp\Handovers;
 use App\Support\LeadTimeline;
@@ -111,7 +112,7 @@ final class InboxReader
         // the conversation would stay unread until somebody writes in it again.
         foreach (['low', 'medium'] as $effort) {
             try {
-                $reply = $this->claude->message($model, self::instructions($follows), [['role' => 'user', 'content' => $prompt]], [self::tool($follows)], $follows ? self::ROOM : 1500, $effort);
+                $reply = OwnerAutomation::forTask($this->claude, $academyId, self::FEATURE)->message($model, self::instructions($follows), [['role' => 'user', 'content' => $prompt]], [self::tool($follows)], $follows ? self::ROOM : 1500, $effort);
             } catch (AiUnavailable $e) {
                 Log::warning('crm inbox: Claude unavailable', ['academy' => $academyId, 'reason' => $e->reason]);
 

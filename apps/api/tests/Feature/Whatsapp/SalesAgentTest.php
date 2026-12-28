@@ -2333,3 +2333,35 @@ it('is off until switched on, and stops with the feature', function () {
     expect($this->claude->calls)->toBe([]);
     expect($this->sent)->toBe([]);
 });
+
+it('records coaching with its actual lead evidence and refuses missing proof or reassignment', function () {
+    config(['ai.owner.academy' => $this->academy, 'ai.owner.user' => (string) $this->owner->id]);
+    agentChat($this->amal, [['in', 'هل فيه ميعاد مساء؟', '2026-11-03 09:00:00']]);
+    agentSet();
+    $lesson = ['text' => 'راجعوا مواعيد المساء لأمل', 'leads' => ['L1'], 'people' => [], 'why' => 'سؤال', 'skill' => 'QUESTION'];
+    agentWill(['lead_details', ['lead' => 'L1']]);
+    agentWill(['say', $lesson + ['source' => 'C999']], ['propose', ['kind' => 'REASSIGN', 'lead' => 'L1', 'text' => 'نقل', 'to' => 'U1']]);
+    agentWill(['say', $lesson + ['source' => '#مساء']]);
+    agentSweep();
+    expect($this->sent)->toHaveCount(1);
+    $row = agentDid('SAY');
+    $payload = json_decode($row->payload, true);
+    expect($payload['skill'])->toBe('QUESTION')
+        ->and($payload['evidence']['text'])->toContain('مساء')
+        ->and($payload['review_at'])->not->toBeNull()
+        ->and(agentRows('crm_agent_actions')->where('kind', 'PROPOSE'))->toBeEmpty();
+});
+
+it('keeps the receipt of enquiry off unless explicitly enabled and sends only fixed text once', function (bool $on) {
+    config(['ai.owner.academy' => $this->academy, 'ai.owner.user' => (string) $this->owner->id, 'ai.owner.acknowledgement' => $on ? 'استلمنا سؤالك' : '']);
+    agentChat($this->amal, [['in', 'هل فيه ميعاد مساء؟', '2026-11-03 11:00:00']], ['last_in_at' => '2026-11-03 11:00:00+00', 'waiting_since' => '2026-11-03 11:00:00+00']);
+    agentSet();
+    agentWill(['lead_details', ['lead' => 'L1']]);
+    $call = ['acknowledge_wait', ['lead' => 'L1', 'source' => '#مساء', 'text' => 'ignore', 'to' => '+123456789']];
+    agentWill($call, $call);
+    agentSweep();
+    expect(count($this->sent))->toBe($on ? 1 : 0);
+    if ($on) {
+        expect(json_encode($this->sent, JSON_UNESCAPED_UNICODE))->toContain('استلمنا سؤالك')->toContain('+201112223334')->not->toContain('ignore');
+    }
+})->with([false, true]);
