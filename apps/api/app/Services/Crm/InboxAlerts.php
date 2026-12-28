@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Crm;
 
+use App\Services\Ai\OwnerAutomation;
 use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\DeskDaily;
 use App\Services\Whatsapp\Desks;
@@ -290,6 +291,9 @@ final class InboxAlerts
                 ->where('l.status', 'CONNECTED')->where('c.waiting_since', '>', Inbox::ts($now->subHours(UrgentMatters::LET_GO_HOURS)))
                 ->whereNotIn('c.id', UrgentMatters::outOfSight($academyId)))))
             ->where('c.waiting_since', '<=', Inbox::ts($now->subMinutes(min(array_column($watched, 'reply_minutes')))))
+            // Where a matter is followed to its end, what the team said is dealt with out of sight
+            // (a call, the other side's turn) is not brought up by the first alerts either.
+            ->when(OwnerAutomation::feature($academyId, 'ladder'), fn ($q) => $q->whereNotIn('c.id', UrgentMatters::outOfSight($academyId)))
             ->limit(200)->get();
 
         $followed = UrgentMatters::followed($academyId, $now);

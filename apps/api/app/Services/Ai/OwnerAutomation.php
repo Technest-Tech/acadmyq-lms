@@ -25,6 +25,15 @@ final class OwnerAutomation implements Claude
         return $academy !== '' && config('ai.owner.academy') === $academy && (string) config('ai.owner.user') !== '';
     }
 
+    /** What the owner's academy has on top of the rest; each can be switched off alone. */
+    public const FEATURES = ['voice', 'ladder', 'recheck'];
+
+    /** Is this academy the owner's, and is that piece of its assistant left on (`ai.owner.off`)? */
+    public static function feature(string $academy, string $name): bool
+    {
+        return self::enabled($academy) && in_array($name, self::FEATURES, true) && ! in_array($name, (array) config('ai.owner.off', []), true);
+    }
+
     public static function forTask(Claude $api, string $academy, string $task, ?AuthContext $ctx = null, array $incoming = [], bool $complex = false): Claude
     {
         if (! self::enabled($academy) || ! config('ai.owner.fallback') || ! in_array($task, [

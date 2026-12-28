@@ -531,6 +531,7 @@ final class DeskWatch
                     'detail' => ['type' => 'string', 'description' => 'Two or three lines in Egyptian Arabic: what happened, and for a MISMATCH what the system shows.'],
                     'evidence' => ['type' => 'string', 'description' => 'The lines of the conversation it rests on, copied word for word with their times.'],
                     'advice' => ['type' => 'string', 'description' => 'One line in Egyptian Arabic: what should be done now.'],
+                    'still_open' => ['type' => 'boolean', 'description' => 'Only after a NO_REPLY note was refused because something was written after the question: true when you have read those later lines and they do not answer it.'],
                 ]],
             ],
             [
@@ -562,6 +563,14 @@ final class DeskWatch
         if ($title === null || $evidence === null) {
             return $refuse('A note needs a title and the lines it rests on.');
         }
+        // "Nobody answered" is checked against the conversation as it stands this second, not as it
+        // was read: an answer may be a line further down, or have come while the review was thinking.
+        if ($in['kind'] === 'NO_REPLY' && ($in['still_open'] ?? false) !== true && OwnerAutomation::feature($academyId, 'recheck')) {
+            $after = self::answeredSince($academyId, $chat);
+            if ($after !== null) {
+                return $refuse("Our side wrote in this conversation after their last message:\n{$after}\nIf that answers the question, note nothing: a greeting followed by the answer is an answer. If the question is really still open, call note again with still_open true and say in detail why those lines do not answer it.");
+            }
+        }
         $inserted = DB::table('whatsapp_findings')->insertOrIgnore([
             'academy_id' => $academyId, 'desk' => $desk, 'run_id' => $start['run'], 'source' => $chat['source'], 'chat_id' => $chat['id'],
             'line_id' => $chat['line_id'], 'user_id' => $chat['user_id'], 'kind' => $in['kind'], 'severity' => $in['severity'],
@@ -573,6 +582,31 @@ final class DeskWatch
         return $inserted === 0
             ? $refuse('This was already noted today for this conversation. Do not note it again.')
             : ['ok' => true, 'content' => 'noted'];
+    }
+
+    /**
+     * What the academy's side wrote in a conversation after the other side's last word, read this
+     * second; null when the other side still has the last word. In a group the academy's side is
+     * the number itself, the staff and the teacher: a parent's question the teacher answered there
+     * is answered, although the group still counts as waiting for the office.
+     *
+     * @param  array<string, mixed>  $chat
+     */
+    private static function answeredSince(string $academyId, array $chat): ?string
+    {
+        $group = $chat['source'] === 'GROUP';
+        $messages = fn () => DB::table($group ? 'whatsapp_group_messages' : 'crm_chat_messages')->where('academy_id', $academyId)->where('chat_id', $chat['id']);
+        $ours = $group ? "(from_me or known_as in ('STAFF', 'TEACHER'))" : 'from_me';
+        $asked = $messages()->whereRaw("not {$ours}")->orderByDesc('sent_at')->orderByDesc('id')->first(['sent_at']);
+        $after = $messages()->whereRaw($ours)->when($asked !== null, fn ($q) => $q->where('sent_at', '>=', $asked->sent_at))
+            ->orderBy('sent_at')->orderBy('id')->limit(6)->get();
+        if ($asked === null || $after->isEmpty()) {
+            return null;
+        }
+        $zone = Inbox::timezone($academyId);
+
+        return $after->map(fn (object $m): string => '  '.CarbonImmutable::parse((string) $m->sent_at)->setTimezone($zone)->format('H:i:s').' '
+            .($m->from_me ? 'US' : (string) ($m->known_as ?? 'US')).': '.mb_substr(ChatLookups::scrub((string) ($m->body ?? '')), 0, 200))->implode("\n");
     }
 
     // ── telling the owner ────────────────────────────────────────────────────

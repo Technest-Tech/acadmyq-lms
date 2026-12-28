@@ -11,6 +11,7 @@ use App\Services\Ai\OwnerAutomation;
 use App\Services\Whatsapp\DeskAgent;
 use App\Services\Whatsapp\Desks;
 use App\Services\Whatsapp\Handovers;
+use App\Services\Whatsapp\TeamVoice;
 use App\Services\Whatsapp\WasenderClient;
 use App\Support\Audit;
 use App\Support\LeadTimeline;
@@ -85,6 +86,9 @@ final class SalesAgentTools
 
     /** @var array<string, true> leads with something urgent the group was not told of yet: no limit holds it back */
     private array $urgent = [];
+
+    /** @var array<string, string> lead → the last moment of its conversations when it was read in this look */
+    private array $read = [];
 
     /**
      * @param  array{desk: string, scope: string, sections: list<string>, except: list<string>, mode: string, acts: bool, per_day: int, per_person_daily: int,
@@ -203,7 +207,7 @@ final class SalesAgentTools
             $tool('decline', 'Somebody on the group said no to one of your proposals.', [
                 'proposal' => ['type' => 'string'], 'message' => ['type' => 'string'],
             ], ['proposal', 'message']),
-            $tool('urgent_handled', 'Somebody on the group said, in a new message, that something URGENT you told them about is dealt with where you cannot see it: they called the customer, or sent the link in the lesson\'s own group. The reminders then stop. Not for "ok", "I will" or a bare "done": an answer in the customer\'s chat ends it by itself.', [
+            $tool('urgent_handled', 'Somebody on the group said, in a new message, that something URGENT you told them about is dealt with where you cannot see it (they called the customer, or sent the link in the lesson\'s own group), or that a promise of ours is no longer ours to keep now: we are waiting for the customer\'s, the parent\'s or the teacher\'s answer, or the matter changed. The reminders then stop. Not for "ok", "I will" or a bare "done": an answer in the customer\'s chat ends it by itself.', [
                 'lead' => $lead, 'message' => ['type' => 'string', 'description' => 'The handle (M1…) of that team message.'],
             ], ['lead', 'message']),
             $tool('teachers', 'The academy\'s teachers, for a trial. Give a time to see who is free then.', [
@@ -265,6 +269,7 @@ final class SalesAgentTools
     private function leadDetails(array $in): string
     {
         $id = $this->lead($in['lead'] ?? null);
+        $this->read[$id] = (string) (DB::table('crm_chats')->where('lead_id', $id)->max('last_at') ?? '');
         $zone = Inbox::timezone($this->academyId);
         $at = fn (mixed $ts): string => CarbonImmutable::parse((string) $ts)->setTimezone($zone)->format('m-d H:i');
         $l = DB::table('crm_leads as l')->where('l.id', $id)->selectRaw('l.*, '.LeadWork::stage().' as stage')->first();
@@ -412,10 +417,11 @@ final class SalesAgentTools
     /** @param array<string, mixed> $in */
     private function say(array $in): string
     {
-        $text = $this->text($in['text'] ?? null);
+        $text = $this->voiced($this->text($in['text'] ?? null));
         $leads = array_values(array_unique(array_map(fn (mixed $h): string => $this->lead($h), (array) ($in['leads'] ?? []))));
         $people = array_values(array_unique(array_map(fn (mixed $h): string => $this->person($h), (array) ($in['people'] ?? []))));
         $reply = isset($in['reply_to']) && $in['reply_to'] !== '' ? $this->message($in['reply_to']) : null;
+        $this->stillTrue($leads);
         $this->mayPost($leads, $people, $reply !== null);
 
         $payload = ['reply_to' => $reply?->wa_id];
@@ -439,9 +445,10 @@ final class SalesAgentTools
         $kind = in_array($in['kind'] ?? null, self::PROPOSALS, true) ? (string) $in['kind'] : throw new Refused('kind must be LOST, REASSIGN or TRIAL.');
         $this->mayAct();
         $lead = $this->lead($in['lead'] ?? null);
-        $text = $this->text($in['text'] ?? null);
+        $text = $this->voiced($this->text($in['text'] ?? null));
         $payload = ['kind' => $kind];
         $people = [];
+        $this->stillTrue([$lead]);
         if ($kind === 'REASSIGN' && OwnerAutomation::enabled($this->academyId)) {
             throw new Refused('Assignment is disabled for this academy.');
         }
@@ -464,6 +471,35 @@ final class SalesAgentTools
         $this->mayPost([$lead], $people, false);
 
         return $this->post('PROPOSE', $text, [$lead], $people, $payload, (string) ($in['why'] ?? ''), 'PENDING');
+    }
+
+    /** What goes to the group calls the team the one way the owner chose ({@see TeamVoice}). */
+    private function voiced(string $text): string
+    {
+        return OwnerAutomation::feature($this->academyId, 'voice') ? TeamVoice::tidy($text) : $text;
+    }
+
+    /**
+     * Before anything is said of a customer: has something been written in their conversation
+     * since this look read it? Somebody may have answered them while the message was being thought
+     * out, and it would then be said of something already dealt with. Read again first.
+     *
+     * @param  list<string>  $leads
+     */
+    private function stillTrue(array $leads): void
+    {
+        if ($leads === [] || ! OwnerAutomation::feature($this->academyId, 'recheck')) {
+            return;
+        }
+        $last = DB::table('crm_chats')->whereIn('lead_id', $leads)->whereNotNull('last_at')->groupBy('lead_id')->selectRaw('lead_id, max(last_at) as at')->pluck('at', 'lead_id');
+        foreach ($leads as $id) {
+            $at = isset($last[$id]) ? CarbonImmutable::parse((string) $last[$id]) : null;
+            $seen = ($this->read[$id] ?? '') !== '' ? CarbonImmutable::parse($this->read[$id]) : $this->now;
+            if ($at !== null && $at->greaterThan($seen->max($this->now))) {
+                $handle = array_search($id, $this->brief->leads, true);
+                throw new Refused("{$handle}: something was written in this customer's conversation at ".$at->setTimezone(Inbox::timezone($this->academyId))->format('H:i').', after you read it. Read lead_details again and say only what is still true; if it is dealt with, say nothing.');
+            }
+        }
     }
 
     /**
@@ -917,8 +953,8 @@ final class SalesAgentTools
     private function urgentHandled(array $in): string
     {
         $leadId = $this->lead($in['lead'] ?? null);
-        $this->message($in['message'] ?? null);
-        if (! UrgentMatters::handled($this->academyId, $leadId, $this->now)) {
+        $said = $this->message($in['message'] ?? null);
+        if (! UrgentMatters::handled($this->academyId, $leadId, $this->now, $said)) {
             throw new Refused('Nothing urgent is open on that lead.');
         }
 

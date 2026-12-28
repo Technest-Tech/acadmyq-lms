@@ -16,6 +16,12 @@ return [
         'acknowledgement' => env('AI_OWNER_APPROVED_ACK', ''),
         'hybrid' => (bool) env('AI_OWNER_HYBRID', false),
         'fallback' => (bool) env('AI_OWNER_FALLBACK', false),
+        /**
+         * The owner's academy gets the sales manager's voice, the graded follow-up of what cannot
+         * wait and the re-check before a message goes out. Each is switched off by naming it here
+         * (comma separated): voice, ladder, recheck.
+         */
+        'off' => array_values(array_filter(array_map('trim', explode(',', (string) env('AI_OWNER_OFF', ''))))),
     ],
 
     'api_key' => env('ANTHROPIC_API_KEY'),
