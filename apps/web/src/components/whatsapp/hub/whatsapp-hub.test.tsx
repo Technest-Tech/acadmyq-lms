@@ -300,6 +300,30 @@ describe("A desk", () => {
     expect(log[1]).toHaveTextContent(h.log.status.FAILED);
   });
 
+  it("shows payments the numbers its transfers are read off, with no number of its own to add", async () => {
+    vi.mocked(api.getDesks).mockResolvedValue(
+      home({ numbers: [sendNumber(), readNumber({ id: "r-sales", name: "Sales phone", desk: "SALES" }), readNumber({ id: "r-sup", name: "Supervision phone", desk: "SUPERVISION" })] }),
+    );
+    await open("PAYMENTS");
+    expect(screen.getByTestId("hub-reader-r-sales")).toHaveTextContent(`Sales phone${d.desk.SALES.title}`);
+    expect(screen.getByTestId("hub-reader-r-sup")).toHaveTextContent(`Supervision phone${d.desk.SUPERVISION.title}`);
+    expect(screen.getByTestId("hub-readers-shared")).toHaveTextContent(h.route.sharedReaders);
+    expect(screen.queryByTestId("hub-add-reader")).not.toBeInTheDocument();
+
+    // The other desks still show only their own numbers, and can add one.
+    await userEvent.click(screen.getByTestId("hub-tab-SUPERVISION"));
+    expect(screen.getByTestId("hub-reader-r-sup")).toBeInTheDocument();
+    expect(screen.queryByTestId("hub-reader-r-sales")).not.toBeInTheDocument();
+    expect(screen.getByTestId("hub-add-reader")).toBeInTheDocument();
+  });
+
+  it("tells payments to link a sales or supervision number when nothing is read yet", async () => {
+    vi.mocked(api.getDesks).mockResolvedValue(home({ numbers: [sendNumber()] }));
+    await open("PAYMENTS");
+    expect(screen.getByTestId("hub-desk-PAYMENTS")).toHaveTextContent(h.route.noReadersPayments);
+    expect(screen.queryByTestId("hub-add-reader")).not.toBeInTheDocument();
+  });
+
   it("switches a job, and says why when the desk has no group", async () => {
     vi.mocked(api.updateDeskJob).mockResolvedValueOnce({ jobs: hub().jobs });
     await open("PAYMENTS");

@@ -51,6 +51,10 @@ export function DeskTab({ desk, data }: { desk: DeskState; data: HubData }) {
 
   const jobs = hub.jobs[desk.desk] ?? {};
   const readers = home.numbers.filter((n) => n.kind === "READ" && n.desk === desk.desk);
+  // Payments has no number of its own: customers send their receipts to the sales and supervision
+  // numbers, and a transfer is read off whichever read number it arrives on.
+  const borrows = desk.desk === "PAYMENTS";
+  const readFrom = borrows ? home.numbers.filter((n) => n.kind === "READ") : readers;
   const senders = home.numbers.filter((n) => n.kind === "SEND");
   const sender = senders.find((n) => n.id === desk.send_line_id) ?? null;
   const canSend = sender !== null ? sender.status === "CONNECTED" || ownLinked(home) : ownLinked(home);
@@ -202,21 +206,30 @@ export function DeskTab({ desk, data }: { desk: DeskState; data: HubData }) {
         <div>
           <h2>{t("route.reads")}</h2>
           <ul>
-            {readers.length === 0 && <li>{t("route.noReaders")}</li>}
-            {readers.map((n) => (
-              <li key={n.id}>
+            {readFrom.length === 0 && <li>{t(borrows ? "route.noReadersPayments" : "route.noReaders")}</li>}
+            {readFrom.map((n) => (
+              <li key={n.id} data-testid={`hub-reader-${n.id}`}>
                 <span className={cn(css.dot, n.status !== "CONNECTED" && css.bad)} />
                 <div>
                   <b>{n.name}</b>
-                  <small>{n.status === "CONNECTED" ? t("route.readOk") : d(`status.${n.status}`)}</small>
+                  <small>
+                    {borrows && n.kind === "READ" && n.desk !== desk.desk ? `${d(`desk.${n.desk}.title`)} · ` : ""}
+                    {n.status === "CONNECTED" ? t("route.readOk") : d(`status.${n.status}`)}
+                  </small>
                 </div>
               </li>
             ))}
           </ul>
-          <button type="button" className={cn(css.btn, css.plain)} onClick={() => data.addNumber("READ", desk.desk)} data-testid="hub-add-reader">
-            <Plus className={css.ico} aria-hidden />
-            {t("route.addReader")}
-          </button>
+          {borrows ? (
+            <p className={css.hint} data-testid="hub-readers-shared">
+              {t("route.sharedReaders")}
+            </p>
+          ) : (
+            <button type="button" className={cn(css.btn, css.plain)} onClick={() => data.addNumber("READ", desk.desk)} data-testid="hub-add-reader">
+              <Plus className={css.ico} aria-hidden />
+              {t("route.addReader")}
+            </button>
+          )}
         </div>
         <div>
           <span className={css.arr}>

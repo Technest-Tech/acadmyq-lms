@@ -51,7 +51,9 @@ export function DeskCard({ desk, home, onChanged }: { desk: DeskState; home: Des
   const [error, setError] = useState("");
 
   const senders = home.numbers.filter((n) => n.kind === "SEND");
-  const readers = home.numbers.filter((n) => n.kind === "READ" && n.desk === desk.desk);
+  // Payments has no number of its own: a transfer is read off whichever read number it arrives on.
+  const borrows = desk.desk === "PAYMENTS";
+  const readers = home.numbers.filter((n) => n.kind === "READ" && (borrows || n.desk === desk.desk));
   const sender = senders.find((n) => n.id === desk.send_line_id) ?? null;
   const senderDown = sender !== null && sender.status !== "CONNECTED";
   const ownDown = sender === null && !(home.own.linked && home.own.state === "CONNECTED");
@@ -140,17 +142,23 @@ export function DeskCard({ desk, home, onChanged }: { desk: DeskState; home: Des
         <section className="space-y-2">
           <h4 className="text-sm font-semibold">{t("readers.title")}</h4>
           {readers.length === 0 ? (
-            <p className="text-muted-foreground text-xs">{t("readers.none")}</p>
+            <p className="text-muted-foreground text-xs">{t(borrows ? "readers.nonePayments" : "readers.none")}</p>
           ) : (
             <ul className="flex flex-wrap gap-2">
               {readers.map((n) => (
                 <li key={n.id} className="flex items-center gap-2 rounded-xl border px-2.5 py-1.5 text-sm">
                   <span className="font-medium">{n.name}</span>
+                  {borrows && n.kind === "READ" && n.desk !== desk.desk && <span className="text-muted-foreground text-xs">{t(`desk.${n.desk}.title`)}</span>}
                   {n.kind === "READ" && n.waiting > 0 && <span className="text-xs text-amber-700 dark:text-amber-400">{t("numbers.waiting", { n: n.waiting })}</span>}
                   <StatusBadge status={n.status} />
                 </li>
               ))}
             </ul>
+          )}
+          {borrows && readers.length > 0 && (
+            <p className="text-muted-foreground text-xs" data-testid="desk-readers-shared">
+              {t("readers.shared")}
+            </p>
           )}
         </section>
 

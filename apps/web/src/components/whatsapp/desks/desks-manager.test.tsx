@@ -282,6 +282,18 @@ describe("WhatsAppDesksManager", () => {
     expect(api.createDeskNumber).toHaveBeenCalledWith("READ", { name: "Asmaa's phone", desk: "PAYMENTS", user_id: "u1" });
   });
 
+  it("lists the numbers payments reads its transfers off: it has none of its own", async () => {
+    vi.mocked(api.getDesks).mockResolvedValue(home({ numbers: [readNumber] }));
+    renderManager();
+
+    const card = await screen.findByTestId("desk-PAYMENTS");
+    expect(within(card).getByText("Supervision phone")).toBeInTheDocument();
+    expect(within(card).getByTestId("desk-readers-shared")).toHaveTextContent(m.readers.shared);
+    expect(within(card).queryByText(m.readers.none)).not.toBeInTheDocument();
+    // Sales has no number of its own here, and is still told so.
+    expect(within(screen.getByTestId("desk-SALES")).getByText(m.readers.none)).toBeInTheDocument();
+  });
+
   it("lists a read number under its desk with who is waiting, and saves the late-answer wait", async () => {
     const waiting = [{ id: "c1", name: "Omar's mother", phone: "+201999999999", known_as: "GUARDIAN" as const, line_name: "Supervision phone", waiting_since: new Date(Date.now() - 25 * 60000).toISOString() }];
     vi.mocked(api.getDesks).mockResolvedValue(home({ numbers: [readNumber], desks: [desk("SALES"), desk("SUPERVISION", { waiting }), desk("PAYMENTS")] }));

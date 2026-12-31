@@ -18105,7 +18105,9 @@
     },
     "readers": {
       "title": "Read-only numbers",
-      "none": "This desk has no read-only number. Add one on the Numbers card."
+      "none": "This desk has no read-only number. Add one on the Numbers card.",
+      "nonePayments": "No read-only number is linked yet. Payments reads the sales and supervision numbers: add one on the Numbers card.",
+      "shared": "Payments has no number of its own: transfer receipts are read off these numbers."
     },
     "targets": {
       "title": "Where the alerts go",
@@ -18792,6 +18794,8 @@
       "claude": "Claude follows",
       "to": "And the result goes to",
       "noReaders": "No read-only number yet",
+      "noReadersPayments": "No read-only number is linked yet. Link the sales or supervision number from its tab.",
+      "sharedReaders": "Payments has no number of its own: transfer receipts are read off the sales and supervision numbers.",
       "readOk": "Linked, only read",
       "addReader": "Read-only number",
       "nothingOn": "Nothing is on yet",
