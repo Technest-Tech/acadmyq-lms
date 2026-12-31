@@ -702,3 +702,41 @@ export function deskErrorCode(body: unknown, message: string): string {
   const code = (body as { code?: unknown } | undefined)?.code;
   return typeof code === "string" && code !== "" ? code : message;
 }
+
+/** One message the automatic follow-up decided on. In a trial run (`DRY`) it was only written down. */
+export interface AutoFollowRow {
+  id: string;
+  lead_id: string;
+  who: string;
+  kind: "UNANSWERED" | "SILENT" | "DUE" | "FORM";
+  step: number;
+  lang: "ar" | "en" | "fr";
+  text: string;
+  status: "DRY" | "QUEUED" | "SENT" | "FAILED";
+  line: string | null;
+  at: string;
+}
+
+/** المتابعة التلقائية: the customers the sales desk forgot, and what they would be written. */
+export interface AutoFollow {
+  enabled: boolean;
+  mode: "DRY";
+  /** The most a number is given in a day. */
+  cap: number;
+  /** The most a lead ever gets, and the days between the two. */
+  most: number;
+  gap_days: number;
+  /** The customer's own daytime. */
+  hours: { from: number; to: number };
+  today: number;
+  week: { total: number; by_kind: Record<string, number>; by_lang: Record<string, number> };
+  rows: AutoFollowRow[];
+}
+
+export function getAutoFollowUps(): Promise<AutoFollow> {
+  return apiFetch<AutoFollow>(`${BASE}/auto-followups`);
+}
+
+export function setAutoFollowUps(enabled: boolean, cap?: number): Promise<AutoFollow> {
+  return apiFetch<AutoFollow>(`${BASE}/auto-followups`, json("PUT", cap === undefined ? { enabled } : { enabled, cap }));
+}

@@ -1167,6 +1167,8 @@ Route::middleware(['auth:sanctum', 'tenant.context'])->group(function () {
         Route::post('/whatsapp-desks/agent/actions/{id}/undo', [WhatsAppDeskController::class, 'undoAction'])->whereUuid('id');
         Route::get('/whatsapp-desks/watch', [WhatsAppDeskController::class, 'watch']);
         Route::put('/whatsapp-desks/owner-features', [WhatsAppDeskController::class, 'ownerFeature']);
+        Route::get('/whatsapp-desks/auto-followups', [WhatsAppDeskController::class, 'autoFollowUps']);
+        Route::put('/whatsapp-desks/auto-followups', [WhatsAppDeskController::class, 'updateAutoFollowUps']);
         Route::post('/whatsapp-desks/findings/{id}/decide', [WhatsAppDeskController::class, 'decideFinding'])->whereUuid('id');
         Route::post('/whatsapp-desks/{desk}/watch/run', [WhatsAppDeskController::class, 'runWatch'])->whereIn('desk', ['SALES', 'SUPERVISION', 'PAYMENTS'])->middleware('throttle:6,1');
         Route::get('/whatsapp-desks/claims/{id}/proof', [WhatsAppDeskController::class, 'claimProof'])->whereUuid('id');

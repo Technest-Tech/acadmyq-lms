@@ -18506,6 +18506,28 @@
       "noReaders": "This desk has no read-only number yet. Add one first, so there is something to review.",
       "nobodyHears": "No destination hears \"Review notes\": the notes will show only in the manager's eye at the top of the page."
     },
+    "auto": {
+      "title": "Automatic follow-up of forgotten customers",
+      "dry": "Trial run: nothing is sent",
+      "hint": "A customer nobody answered for a day, one who went silent for two, one whose follow-up day passed, and one who signed up on the site and never wrote. This list is who would be written to, and in which language.",
+      "rules": "At most {cap} a day for each number, and {most} messages for a customer, {gap} days apart, from {from}:00 to {to}:00 on the customer's clock.",
+      "counts": "Today {today} of {cap} · last 7 days {week}",
+      "empty": "Nobody on the list yet. It is refreshed every 10 minutes.",
+      "off": "Switched off. Switch it on to see who would be written to.",
+      "noName": "No name",
+      "last": "Last follow-up",
+      "kind": {
+        "UNANSWERED": "Nobody answered",
+        "SILENT": "Silent after our reply",
+        "DUE": "Follow-up day passed",
+        "FORM": "Signed up, never wrote"
+      },
+      "lang": {
+        "ar": "Arabic",
+        "en": "English",
+        "fr": "French"
+      }
+    },
     "closure": {
       "title": "Follow-up to closure",
       "lastWeek": "The last seven days.",

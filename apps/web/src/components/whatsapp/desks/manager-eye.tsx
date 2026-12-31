@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { decideFinding, getWatch, type FindingSeverity, type FindingStatus, type WatchFinding, type WatchPage } from "@/lib/whatsapp-desks-api";
 import { cn } from "@/lib/utils";
+import { AutoFollow } from "./auto-follow";
 import { ClosureFollow } from "./closure-follow";
 import { inputClass, useDeskError, useSince } from "./shared";
 
@@ -131,6 +132,8 @@ export function ManagerEye({ version = 0 }: { version?: number }) {
       )}
 
       {page.closure && <ClosureFollow closure={page.closure} onChange={(closure) => setPage((p) => (p === null ? p : { ...p, closure }))} />}
+
+      <AutoFollow />
 
       <div className="space-y-2">
         <h4 className="text-sm font-semibold">{t("eye.openTitle", { n: page.open_total })}</h4>

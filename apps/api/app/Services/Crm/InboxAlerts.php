@@ -128,6 +128,15 @@ final class InboxAlerts
                 }
                 $paid = $this->payments($academyId, $in, $now);
                 $urgent = $this->followUrgent($academyId, $in, $now);
+                // The customers the desk forgot, six times an hour. Its trouble is its own.
+                $auto = 0;
+                if ($now->minute % 10 === 4) {
+                    try {
+                        $auto = (int) $in(fn (): int => AutoFollowUps::sweep($academyId, $now));
+                    } catch (Throwable $e) {
+                        Log::error('crm auto follow-ups failed', ['academy' => $academyId, 'err' => $e->getMessage()]);
+                    }
+                }
                 $out = $in(function () use ($academyId, $now): array {
                     $settings = Inbox::settings($academyId);
                     if ($now->minute === 17) {
@@ -144,8 +153,8 @@ final class InboxAlerts
                         'report' => $this->report($academyId, $settings, $now) + $this->daily->run($academyId, $now),
                     ];
                 });
-                if ($read + $out['alerts'] + $out['report'] + $paid + $urgent > 0) {
-                    $done[$academyId] = ['read' => $read, 'payments' => $paid] + $out + ($urgent > 0 ? ['urgent' => $urgent] : []);
+                if ($read + $out['alerts'] + $out['report'] + $paid + $urgent + $auto > 0) {
+                    $done[$academyId] = ['read' => $read, 'payments' => $paid] + $out + ($urgent > 0 ? ['urgent' => $urgent] : []) + ($auto > 0 ? ['auto' => $auto] : []);
                 }
             } catch (Throwable $e) {
                 // One academy's trouble never stops the others'.

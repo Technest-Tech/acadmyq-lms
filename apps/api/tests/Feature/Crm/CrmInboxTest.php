@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Services\Ai\AiUnavailable;
 use App\Services\Ai\Claude;
 use App\Services\Ai\ClaudeReply;
+use App\Services\Crm\AutoFollowUps;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
 use App\Services\ModuleBilling;
@@ -634,4 +635,160 @@ it('is closed, and deaf, for an academy that was not switched on', function () {
     expect(inboxRows('crm_chats'))->toHaveCount(0);
     expect(inboxRows('crm_leads'))->toHaveCount(0);
     expect(inboxSweep('12:00'))->toBe([]);
+});
+
+// ── the customers the desk forgot ────────────────────────────────────────────
+
+/** One pass of the automatic follow-up at an hour of a day (Cairo time); returns what it wrote, the oldest first. */
+function autoSweep(string $day, string $at): Collection
+{
+    $now = CarbonImmutable::parse($day.' '.$at, 'Africa/Cairo')->utc();
+    Carbon::setTestNow($now->toDateTimeString());
+    test()->asAcademy(test()->academy);
+    AutoFollowUps::sweep(test()->academy, $now);
+    $rows = DB::table('crm_auto_followups')->where('academy_id', test()->academy)->orderBy('created_at')->orderBy('id')->get();
+    test()->clearTenantContext();
+
+    return $rows;
+}
+
+function autoOn(array $more = []): void
+{
+    test()->asAcademy(test()->academy);
+    AutoFollowUps::save(test()->academy, ['enabled' => true] + $more);
+    test()->clearTenantContext();
+}
+
+it('lists a customer nobody answered for a day, in the language they wrote in, and sends nothing', function () {
+    autoOn(['names' => ['ar' => 'أكاديمية النور']]);
+    inboxSay('+201055550001', 'in', '11:00', 'السلام عليكم، عايزة أعرف أسعار التحفيظ');
+    inboxSay('+33612345678', 'in', '11:01', 'Bonjour, je voudrais des cours pour ma fille de 8 ans', ['name' => 'Nadia']);
+    inboxSay('+447911123456', 'in', '11:02', 'Hello, how much are the classes for my son?', ['name' => 'Sarah']);
+    $sentBefore = count($this->sent);
+
+    // Not yet a day.
+    expect(autoSweep('2026-05-15', '18:00'))->toHaveCount(0);
+
+    $rows = autoSweep('2026-05-16', '13:00');
+    expect($rows)->toHaveCount(3);
+    expect($rows->pluck('kind')->unique()->all())->toBe(['UNANSWERED']);
+    expect($rows->pluck('status')->unique()->all())->toBe(['DRY']);
+    expect($rows->pluck('lang')->sort()->values()->all())->toBe(['ar', 'en', 'fr']);
+    expect($rows->firstWhere('lang', 'ar')->body)->toContain('أكاديمية النور')->toContain('السلام عليكم');
+    expect($rows->firstWhere('lang', 'fr')->body)->toContain('Assalamou alaykoum');
+    expect($rows->firstWhere('lang', 'en')->body)->toContain('Sorry for the late reply');
+    expect(count($this->sent))->toBe($sentBefore);
+
+    // The same day again: nobody is listed twice.
+    expect(autoSweep('2026-05-16', '15:00'))->toHaveCount(3);
+});
+
+it('follows a customer who went silent twice at most, three days apart, and then leaves them', function () {
+    autoOn();
+    inboxSay('+201055550002', 'in', '11:00', 'عايز أعرف تفاصيل الحفظ');
+    inboxSay('+201055550002', 'out', '11:05', 'أهلا بيك، الحصة التجريبية مجانية');
+    $this->asAcademy($this->academy);
+    DB::table('crm_leads')->where('academy_id', $this->academy)->update(['follow_up_at' => null, 'follow_up_time' => null]);
+    $this->clearTenantContext();
+
+    expect(autoSweep('2026-05-16', '13:00'))->toHaveCount(0);
+
+    $rows = autoSweep('2026-05-17', '13:00');
+    expect($rows)->toHaveCount(1);
+    expect($rows[0])->kind->toBe('SILENT')->step->toBe(1)->lang->toBe('ar');
+    expect($rows[0]->body)->toContain('للحصة التجريبية المجانية');
+
+    expect(autoSweep('2026-05-19', '13:00'))->toHaveCount(1);
+
+    $rows = autoSweep('2026-05-21', '13:00');
+    expect($rows)->toHaveCount(2);
+    expect($rows[1])->kind->toBe('SILENT')->step->toBe(2);
+    expect($rows[1]->body)->toContain('آخر متابعة');
+
+    expect(autoSweep('2026-05-26', '13:00'))->toHaveCount(2);
+});
+
+it('leaves alone whoever is not its to write to', function () {
+    autoOn();
+    // Not interested; lost; a colleague's number; a customer asleep; one with a day somebody set.
+    inboxSay('+201055550003', 'in', '11:00', 'مش مهتم شكرا', ['name' => 'Refused']);
+    inboxSay('+201055550004', 'in', '11:01', 'عايز أشترك', ['name' => 'Lost']);
+    inboxSay('+201055550005', 'in', '11:02', 'عايز أشترك', ['name' => 'Colleague']);
+    inboxSay('+12125550006', 'in', '11:03', 'I want to join', ['name' => 'Asleep']);
+    inboxSay('+201055550007', 'in', '11:04', 'عايز أعرف الأسعار', ['name' => 'Planned']);
+    inboxSay('+201055550007', 'out', '11:06', 'هبعتلك التفاصيل');
+    $this->asAcademy($this->academy);
+    DB::table('crm_chats')->where('academy_id', $this->academy)->where('contact_phone', '+201055550003')->update(['stage' => 'NOT_INTERESTED']);
+    DB::table('crm_leads')->where('academy_id', $this->academy)->where('whatsapp_phone', '+201055550004')->update(['status' => 'LOST', 'lost_reason' => 'PRICE']);
+    DB::table('users')->where('id', $this->english->id)->update(['phone' => '+201055550005']);
+    DB::table('crm_leads')->where('academy_id', $this->academy)->where('whatsapp_phone', '+201055550007')->update(['follow_up_at' => '2026-05-30']);
+    $this->clearTenantContext();
+
+    // 13:00 in Cairo is 06:00 in New York: not the customer's daytime.
+    expect(autoSweep('2026-05-18', '13:00'))->toHaveCount(0);
+
+    // Switched off, nothing is even listed.
+    $this->asAcademy($this->academy);
+    AutoFollowUps::save($this->academy, ['enabled' => false]);
+    $this->clearTenantContext();
+    expect(autoSweep('2026-05-18', '19:00'))->toHaveCount(0);
+
+    autoOn();
+    $rows = autoSweep('2026-05-18', '19:00');
+    expect($rows)->toHaveCount(1);
+    expect($rows[0])->kind->toBe('UNANSWERED')->lang->toBe('en');
+});
+
+it('writes to a lead that came from a form and never wrote, from its section\'s number, a few a day', function () {
+    autoOn(['cap' => 2]);
+    $this->asAcademy($this->academy);
+    $lead = fn (string $name, string $phone, string $section, ?string $lang, string $status = 'NEW'): array => [
+        'id' => (string) Str::uuid7(), 'academy_id' => $this->academy, 'full_name' => $name, 'whatsapp_phone' => $phone, 'source' => 'WEBSITE',
+        'status' => $status, 'department' => $section, 'intake' => json_encode(array_filter(['lang' => $lang, 'country' => 'FR'])),
+        'created_at' => '2026-05-15 06:00:00+00', 'updated_at' => '2026-05-15 06:00:00+00',
+    ];
+    DB::table('crm_leads')->insert([
+        $lead('Form One', '+33611110001', 'fr', 'fr'),
+        $lead('Form Two', '+33611110002', 'fr', 'ar'),
+        $lead('Form Three', '+33611110003', 'fr', null),
+        // A section with no linked number: nobody to write from.
+        $lead('Form English', '+33611110004', 'en', 'en'),
+    ]);
+    $this->clearTenantContext();
+
+    $rows = autoSweep('2026-05-15', '13:00');
+    expect($rows)->toHaveCount(2);
+    expect($rows->pluck('kind')->unique()->all())->toBe(['FORM']);
+    expect($rows->pluck('line_id')->unique()->all())->toBe([$this->line]);
+    expect($rows->pluck('chat_id')->filter()->all())->toBe([]);
+
+    // The day's two are used up; the third waits for tomorrow, and the English one for a number.
+    expect(autoSweep('2026-05-15', '16:00'))->toHaveCount(2);
+    $rows = autoSweep('2026-05-16', '13:00');
+    expect($rows)->toHaveCount(3);
+    expect($rows->pluck('lang')->sort()->values()->all())->toBe(['ar', 'fr', 'fr']);
+    expect(inboxRows('crm_auto_followups')->pluck('lead_id')->unique())->toHaveCount(3);
+});
+
+it('shows the owner the list and lets him switch the trial run on and off', function () {
+    $this->createModuleSubscription($this->academy, 'WHATSAPP', ['currency' => 'EGP']);
+    test()->enterAcademyAsSuperAdmin($this->academy);
+    app(ModuleBilling::class)->setDisabledFeatures($this->academy, 'WHATSAPP', [], ['whatsapp.desks']);
+    test()->clearTenantContext();
+    Sanctum::actingAs($this->owner);
+
+    $this->getJson('/api/whatsapp-desks/auto-followups')->assertOk()->assertJsonPath('enabled', false)->assertJsonPath('mode', 'DRY')->assertJsonPath('rows', []);
+    $this->putJson('/api/whatsapp-desks/auto-followups', ['enabled' => true, 'cap' => 7])->assertOk()->assertJsonPath('enabled', true)->assertJsonPath('cap', 7);
+
+    inboxSay('+201055550009', 'in', '11:00', 'السلام عليكم، عايزة أسجل بنتي', ['name' => 'أم سلمى']);
+    autoSweep('2026-05-16', '13:00');
+
+    Sanctum::actingAs($this->owner);
+    $page = $this->getJson('/api/whatsapp-desks/auto-followups')->assertOk()->json();
+    expect($page['rows'])->toHaveCount(1);
+    expect($page['rows'][0])->toMatchArray(['who' => 'أم سلمى', 'kind' => 'UNANSWERED', 'lang' => 'ar', 'status' => 'DRY', 'step' => 1]);
+    expect($page['week'])->toMatchArray(['total' => 1, 'by_kind' => ['UNANSWERED' => 1], 'by_lang' => ['ar' => 1]]);
+
+    Sanctum::actingAs($this->french);
+    $this->getJson('/api/whatsapp-desks/auto-followups')->assertForbidden();
 });

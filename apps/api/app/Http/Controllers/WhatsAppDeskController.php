@@ -6,6 +6,7 @@ namespace App\Http\Controllers;
 
 use App\Services\Ai\OwnerAutomation;
 use App\Services\Crm\AgentChange;
+use App\Services\Crm\AutoFollowUps;
 use App\Services\Crm\ClosureReport;
 use App\Services\Crm\Inbox;
 use App\Services\Crm\InboxAlerts;
@@ -709,6 +710,27 @@ final class WhatsAppDeskController extends Controller
         $this->audit('whatsapp_desks.owner_feature', $academy, after: ['name' => $data['name'], 'on' => (bool) $data['on']]);
 
         return response()->json(['closure' => ClosureReport::for($academy, CarbonImmutable::now())]);
+    }
+
+    /** GET /api/whatsapp-desks/auto-followups — the forgotten customers' follow-up: its switch and its latest list. */
+    public function autoFollowUps(): JsonResponse
+    {
+        return response()->json(AutoFollowUps::page($this->academy(), CarbonImmutable::now()));
+    }
+
+    /**
+     * PUT /api/whatsapp-desks/auto-followups {enabled, cap} — switch the follow-up's trial run on or
+     * off, and set how many a number may be given in a day. It sends nothing either way.
+     */
+    public function updateAutoFollowUps(Request $request): JsonResponse
+    {
+        $academy = $this->academy();
+        abort_unless(Inbox::enabled($academy) && AutoFollowUps::ready(), 422, 'NOT_AVAILABLE');
+        $data = $request->validate(['enabled' => ['required', 'boolean'], 'cap' => ['sometimes', 'integer', 'min:1', 'max:60']]);
+        AutoFollowUps::save($academy, ['enabled' => (bool) $data['enabled']] + (isset($data['cap']) ? ['cap' => (int) $data['cap']] : []));
+        $this->audit('whatsapp_desks.auto_followups', $academy, after: $data);
+
+        return response()->json(AutoFollowUps::page($academy, CarbonImmutable::now()));
     }
 
     /**
