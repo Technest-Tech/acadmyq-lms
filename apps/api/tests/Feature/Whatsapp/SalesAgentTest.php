@@ -535,7 +535,7 @@ it('will not nag: the same lead again too soon, one person too often, or more th
 
     $results = collect(end($this->claude->calls)['results']);
     expect($results->pluck('isError')->all())->toBe([false, true, false, true, false, true, false]);
-    expect($results[1]['content'])->toContain('less than 45 minutes');
+    expect($results[1]['content'])->toContain('less than 120 minutes');
     expect($results[3]['content'])->toContain('Mai')->toContain('limit');
     expect($results[5]['content'])->toContain("day's limit");
     expect(array_column($this->sent, 'text'))->toBe(['مي: أمل', 'مي: بسمة', 'أسماء: كارلا']);
@@ -1138,7 +1138,7 @@ it('does not say again after midnight what it said just before it, and starts a 
     agentWill(['finish', ['summary' => 'x']]);
     agentSweep('2026-11-03 22:15:00');
     expect(end($this->claude->calls)['brief'])->toContain('yesterday 23:45 SAY')->toContain('أمل مستنية رد');
-    expect(agentResults()[0])->toMatchArray(['isError' => true])->and(agentResults()[0]['content'])->toContain('less than 45 minutes');
+    expect(agentResults()[0])->toMatchArray(['isError' => true])->and(agentResults()[0]['content'])->toContain('less than 120 minutes');
     expect($this->sent)->toHaveCount(1);
 
     // Yesterday's one message a day is spent; today's is not.
@@ -2818,4 +2818,69 @@ it('shows the owner what is still open and the week\'s figures, and lets him swi
     OwnerAutomation::forget();
     expect($this->getJson('/api/whatsapp-desks/watch')->assertOk()->json('closure'))->toBeNull();
     $this->putJson('/api/whatsapp-desks/owner-features', ['name' => 'ladder', 'on' => false])->assertNotFound();
+});
+
+// ── short, and not too often ─────────────────────────────────────────────────
+
+it('keeps a message about one customer to two or three lines, and leaves an answer its length', function () {
+    agentSet();
+    $long = 'أمل كتبت إنها عايزة تبدأ. '.str_repeat('قاعدة تنفع دايما: نجاوب السؤال الأول وبعده نعرض التجريبية. ', 6);
+    expect(mb_strlen($long))->toBeGreaterThan(320);
+    agentWill(
+        ['say', ['text' => $long, 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']],
+        ['say', ['text' => "أمل كتبت إنها عايزة تبدأ.\nالمطلوب: ميعاد التجريبية النهارده.", 'leads' => ['@Amal'], 'people' => [], 'why' => 'x']],
+    );
+    agentWill(['finish', ['summary' => 'x']]);
+    agentSweep();
+    expect(collect(agentResults())->pluck('isError')->all())->toBe([true, false]);
+    expect(agentResults()[0]['content'])->toContain('Too long for a message about one customer', 'No example');
+    expect($this->sent)->toHaveCount(1);
+
+    // What somebody asked for is as long as the answer needs, and is not held back by the two hours.
+    agentTeamSays('ابعتلي كل اللي حصل مع أمل', 'T-1');
+    agentWill(['say', ['text' => $long, 'leads' => ['L1'], 'people' => [], 'reply_to' => 'M1', 'why' => 'رد']]);
+    agentWill(['finish', ['summary' => 'x']]);
+    expect(agentSweep('2026-11-03 13:11:00'))->toMatchArray(['agent' => 'REPLY']);
+    expect(agentResults()[0])->toMatchArray(['isError' => false]);
+    expect($this->sent)->toHaveCount(2);
+});
+
+it('sends the group one list a day, and another only to somebody who asks', function () {
+    agentSet(['per_day' => 10]);
+    foreach (['Basma', 'Carla', 'Dalia', 'Eman', 'Farah', 'Ghada'] as $i => $name) {
+        agentLead($name, '+20111222100'.$i, ['assignee_id' => $this->mai->id]);
+    }
+    $list = fn (string ...$names): array => ['say', ['text' => "*متابعات فات ميعادها*\n\n".implode("\n\n", array_map(fn (string $n): string => "العميل: *{$n}*", $names)),
+        'leads' => array_map(fn (string $n): string => '@'.$n, $names), 'people' => [], 'why' => 'x']];
+    agentWill($list('Amal', 'Basma', 'Carla'), $list('Dalia', 'Eman', 'Farah'), $list('Dalia', 'Eman'));
+    agentWill(['finish', ['summary' => 'x']]);
+    agentSweep();
+    // The day's list went; a second is refused; two customers with the same need are not a list.
+    expect(collect(agentResults())->pluck('isError')->all())->toBe([false, true, false]);
+    expect(agentResults()[1]['content'])->toContain('one list has already gone to this group');
+    expect(agentRows('crm_agent_actions', ['kind' => 'SAY'])->filter(fn (object $a): bool => (json_decode((string) $a->payload, true)['list'] ?? false) === true))->toHaveCount(1);
+    expect($this->sent)->toHaveCount(2);
+
+    // Somebody asks for the rest: that is an answer, not the day's list.
+    agentTeamSays('ابعت باقي المتابعات', 'T-1');
+    agentWill(['say', ['text' => "*باقي المتابعات*\n\nالعميل: *Farah*\n\nالعميل: *Ghada*\n\nالعميل: *Carla*", 'leads' => ['@Farah', '@Ghada', '@Carla'], 'people' => [], 'reply_to' => 'M1', 'why' => 'رد']]);
+    agentWill(['finish', ['summary' => 'x']]);
+    expect(agentSweep('2026-11-03 13:11:00'))->toMatchArray(['agent' => 'REPLY']);
+    expect(agentResults()[0])->toMatchArray(['isError' => false]);
+    expect($this->sent)->toHaveCount(3);
+
+    // Tomorrow has a list of its own.
+    agentDb(fn () => DB::table('crm_leads')->where('id', $this->amal)->update(['next_action' => 'CALL', 'follow_up_at' => '2026-11-04']));
+    agentWill($list('Dalia', 'Eman', 'Ghada'));
+    agentWill(['finish', ['summary' => 'x']]);
+    agentSweep('2026-11-04 13:01:00');
+    expect(agentResults()[0])->toMatchArray(['isError' => false]);
+    expect($this->sent)->toHaveCount(4);
+});
+
+it('tells the owner\'s sales manager to be brief: no example, no advice and no thanks in a message', function () {
+    $manager = SalesAgent::instructions(true, true);
+    expect($manager)->toContain('never more than 300 characters', 'no example of what to write to the customer', 'ONE message with a numbered entry each', 'one list a day', 'needs no answer either')
+        ->not->toContain('two to four short lines')->not->toContain('one line of thanks');
+    expect(OwnerAutomation::COACHING)->toContain('No tip, no example wording', 'last line of the end-of-day summary')->not->toContain('reusable tip');
 });

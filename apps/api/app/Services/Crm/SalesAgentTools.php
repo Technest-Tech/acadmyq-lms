@@ -56,9 +56,15 @@ final class SalesAgentTools
     public const PROPOSALS = ['LOST', 'REASSIGN', 'TRIAL'];
 
     /** The same lead is not brought up again sooner than this, nor more often than this a day. */
-    private const LEAD_GAP_MINUTES = 45;
+    private const LEAD_GAP_MINUTES = 120;
 
     private const LEAD_A_DAY = 3;
+
+    /** A message of its own about one customer is two or three lines: longer than this is a lecture. */
+    private const SOLO_MAX = 320;
+
+    /** From this many customers on, a message nobody asked for is a list: one a day for each group. */
+    private const LIST_FROM = 3;
 
     private const TEXT_MAX = 1200;
 
@@ -432,9 +438,19 @@ final class SalesAgentTools
         if ($turn !== [] && $this->turnSaid) {
             throw new Refused('You already sent this look\'s one list of older follow-ups. The rest wait for their turn; put their records right and say nothing more about them now.');
         }
+        $pressing = $leads !== [] && array_diff_key(array_flip($leads), $this->urgent) === [];
+        if ($reply === null && count($leads) === 1 && mb_strlen($text) > self::SOLO_MAX) {
+            throw new Refused('Too long for a message about one customer: '.mb_strlen($text).' characters, and the most is '.self::SOLO_MAX
+                .'. Say it in two or three short lines: who it is and what happened, then the one thing needed now. No example of what to write, no advice, no rule for next time.');
+        }
+        // What nobody asked for and is about several customers is a list, and the group gets one a day.
+        $list = $reply === null && ! $pressing && ($turn !== [] || count($leads) >= self::LIST_FROM);
+        if ($list && $this->listed()) {
+            throw new Refused('Today\'s one list has already gone to this group. Keep these records right and say nothing more about them now: they wait for tomorrow\'s list, or for somebody who starts a shift or asks for them. What cannot wait for one customer is a short message of its own.');
+        }
         $this->mayPost($leads, $people, $reply !== null);
 
-        $payload = ['reply_to' => $reply?->wa_id];
+        $payload = ['reply_to' => $reply?->wa_id] + ($list ? ['list' => true] : []);
         if (OwnerAutomation::enabled($this->academyId) && isset($in['skill'])) {
             $skill = $in['skill'];
             if (count($leads) !== 1 || ! isset($this->lines[$in['source'] ?? '']) ||
@@ -450,6 +466,16 @@ final class SalesAgentTools
         $this->turnSaid = $this->turnSaid || ($turn !== [] && $sent !== '');
 
         return $sent;
+    }
+
+    /** Has this group had its list today? Only what really went out counts, and a dry run counts its own. */
+    private function listed(): bool
+    {
+        $local = $this->now->setTimezone(Inbox::timezone($this->academyId));
+
+        return DeskAgent::rows('crm_agent_actions', $this->academyId, Desks::SALES, $this->state['scope'])->where('kind', 'SAY')
+            ->where('status', $this->state['mode'] === 'DRY' ? 'DRY' : 'DONE')->whereRaw("payload->>'list' = 'true'")
+            ->where('created_at', '>=', Inbox::ts($local->startOfDay()))->exists();
     }
 
     /** @param array<string, mixed> $in */
