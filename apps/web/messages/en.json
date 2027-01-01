@@ -18359,6 +18359,7 @@
       },
       "group": "The team group it talks to",
       "noGroup": "Not chosen",
+      "deaf": "No team group is chosen: the assistant does not hear what the team writes and cannot answer. Choose it under the team group field.",
       "sectionGroup": "Group of {section}",
       "sameGroup": "The same team group",
       "sectionsHint": "Does a sales section have a team of its own? Choose its group: the assistant follows up that section's leads there and never mentions them on another group. A section without a group, and leads in no section yet, are followed up on the team group.",
@@ -18413,7 +18414,8 @@
         "DETAILS": "The lead's details",
         "CLOSE": "Closed the lead",
         "TRIAL": "Booked a trial lesson",
-        "HANDOVER": "Passed to another desk"
+        "HANDOVER": "Passed to another desk",
+        "NO_ANSWER": "Conversation needing no answer"
       },
       "result": {
         "CONTACTED": "Contacted",

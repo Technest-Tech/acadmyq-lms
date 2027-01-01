@@ -69,6 +69,9 @@ final class DeskAgentBrief
     /** @var list<string> what the team said to each other, not to the assistant */
     private array $among = [];
 
+    /** @var list<string> the names of the desk's own read-only numbers */
+    private array $numbers = [];
+
     /** @var array<string, array{n: int, at: string}> what was brought up lately, by its key */
     private array $mentions = [];
 
@@ -137,8 +140,9 @@ final class DeskAgentBrief
     /** @return list<string> */
     private function team(): array
     {
-        $numbers = DB::table('crm_inbox_lines')->where('academy_id', $this->academyId)->whereNull('deleted_at')->where('desk', $this->desk)
-            ->whereNotNull('user_id')->get(['user_id', 'name'])->groupBy('user_id');
+        $all = DB::table('crm_inbox_lines')->where('academy_id', $this->academyId)->whereNull('deleted_at')->where('desk', $this->desk)->get(['user_id', 'name']);
+        $this->numbers = $all->pluck('name')->map(fn ($n): string => (string) $n)->all();
+        $numbers = $all->whereNotNull('user_id')->groupBy('user_id');
         $lines = [];
         foreach (DoneBy::team($this->academyId)->where('is_active', true)->values() as $i => $u) {
             $handle = 'U'.($i + 1);
@@ -204,21 +208,38 @@ final class DeskAgentBrief
         $quoted = $rows->pluck('quoted_wa_id')->filter()->unique()->values();
         $answered = $quoted->isEmpty() ? collect()
             : DeskAgent::rows('crm_agent_actions', $this->academyId, $this->desk)->whereIn('wa_id', $quoted->all())->get()->keyBy('wa_id');
+        // An answer to something else on the group, most often one of the desk's own alerts ("رسائل
+        // مستنية رد"): what it said is what "this one" means. Known where a read-only number is in the group.
+        $others = $quoted->diff($answered->keys());
+        $alerts = $others->isEmpty() ? collect()
+            : DB::table('whatsapp_group_messages as m')->join('whatsapp_group_chats as c', 'c.id', '=', 'm.chat_id')
+                ->where('m.academy_id', $this->academyId)->where('c.jid', (string) $state['group_jid'])
+                ->whereIn('m.wa_id', $others->all())->whereNotNull('m.body')->pluck('m.body', 'm.wa_id');
         $out = [];
         foreach ($rows->values() as $i => $m) {
             $handle = 'M'.($i + 1);
             $this->messages[$handle] = $m;
-            $who = $m->user_id !== null && isset($this->names[$m->user_id])
-                ? $this->names[$m->user_id].' ('.array_search($m->user_id, $this->people, true).')'
-                : trim(($m->from_name ?? '') !== '' ? ChatLookups::scrub((string) $m->from_name) : 'somebody').' (NOT a team member on file)';
+            $who = match (true) {
+                $m->user_id !== null && isset($this->names[$m->user_id]) => $this->names[$m->user_id].' ('.array_search($m->user_id, $this->people, true).')',
+                $this->onOwnNumber($m) => 'the team, on the desk\'s own number "'.ChatLookups::scrub((string) $m->from_name).'"',
+                default => trim(($m->from_name ?? '') !== '' ? ChatLookups::scrub((string) $m->from_name) : 'somebody').' (NOT a team member on file)',
+            };
             $a = $m->quoted_wa_id !== null ? ($answered[$m->quoted_wa_id] ?? null) : null;
+            $alert = $a === null && $m->quoted_wa_id !== null ? ($alerts[$m->quoted_wa_id] ?? null) : null;
             $line = "- [{$handle}] ".CarbonImmutable::parse((string) $m->sent_at)->setTimezone($this->zone)->format('H:i')." {$who}"
                 .($a !== null ? ' (replying to your message: "'.mb_substr((string) $a->text, 0, 120).'")' : '')
+                .($alert !== null ? ' (replying to this message on the group: "'.ChatLookups::scrub(mb_substr(preg_replace('/\s+/u', ' ', (string) $alert) ?? '', 0, 400)).'")' : '')
                 .': "'.ChatLookups::scrub(mb_substr((string) $m->text, 0, 600)).'"';
             ($m->triage ?? null) === 'CHAT' ? $this->among[] = $line : $out[] = $line;
         }
 
         return [$rows, $out];
+    }
+
+    /** Typed on one of the desk's own read-only phones: by whoever of the team carries it. */
+    private function onOwnNumber(object $m): bool
+    {
+        return $m->user_id === null && $m->from_phone === null && ($m->from_name ?? '') !== '' && in_array((string) $m->from_name, $this->numbers, true);
     }
 
     // ── both desks: who is waiting ───────────────────────────────────────────
@@ -245,7 +266,7 @@ final class DeskAgentBrief
                     'GUARDIAN' => 'parent', 'STUDENT' => 'student', 'TEACHER' => 'teacher', default => 'not on file',
                 },
                 $this->on((string) $c->line_name, $names[$c->line_id] ?? null),
-            ])), $this->firstWords('crm_chat_messages', (string) $c->id, (string) $c->waiting_since));
+            ])), $this->firstWords('crm_chat_messages', (string) $c->id, (string) $c->waiting_since), (string) $c->waiting_since);
         }
 
         $groups = DB::table('whatsapp_group_chats as c')->join('crm_inbox_lines as l', 'l.id', '=', 'c.line_id')
@@ -257,7 +278,7 @@ final class DeskAgentBrief
             ->unique('jid')->values(); // two of the desk's numbers in one group see the same wait
         foreach ($groups->take(self::LISTED) as $g) {
             $lines[] = $this->chatLine((string) $g->id, 'GROUP', ChatLookups::name($this->academyId, $g), $minutes($g->waiting_since),
-                'group · '.$this->on((string) $g->line_name, $names[$g->line_id] ?? null), $this->firstWords('whatsapp_group_messages', (string) $g->id, (string) $g->waiting_since));
+                'group · '.$this->on((string) $g->line_name, $names[$g->line_id] ?? null), $this->firstWords('whatsapp_group_messages', (string) $g->id, (string) $g->waiting_since), (string) $g->waiting_since);
         }
 
         $more = max(0, $chats->count() - self::LISTED) + max(0, $groups->count() - self::LISTED);
@@ -266,10 +287,11 @@ final class DeskAgentBrief
             $lines !== [] ? implode("\n", $lines) : '- none', ...($more > 0 ? ["- and {$more} more"] : []), ''];
     }
 
-    private function chatLine(string $id, string $kind, string $name, int $wait, string $where, string $words): string
+    private function chatLine(string $id, string $kind, string $name, int $wait, string $where, string $words, string $since): string
     {
         $handle = $this->chat($id, $kind, $name);
-        $this->prints[] = [$id, intdiv($wait, 30)];
+        // Since when, too: the same person waiting again after an answer is a new thing to read.
+        $this->prints[] = [$id, $since, intdiv($wait, 30)];
 
         return "- [{$handle}] {$name} · {$where} · waiting ".SalesAgentBrief::span($wait).($words !== '' ? " · \"{$words}\"" : '').$this->mentioned($handle);
     }

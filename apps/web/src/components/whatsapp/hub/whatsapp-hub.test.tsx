@@ -394,9 +394,10 @@ describe("A desk", () => {
     const mine = d.agent.forDesk.SUPERVISION;
     expect(screen.getByRole("switch", { name: mine.title })).toHaveAttribute("aria-checked", "false");
     await userEvent.click(screen.getByTestId("hub-switch-agent"));
+    // Switched on with no group chosen, it takes the desk's one team group: without one it hears nobody.
     expect(api.updateDesk).toHaveBeenLastCalledWith("SUPERVISION", {
       send_line_id: "s1",
-      agent: { enabled: true, mode: "DRY", acts: false, every_minutes: 60, group_id: null, per_day: 25, per_person_daily: 6 },
+      agent: { enabled: true, mode: "DRY", acts: false, every_minutes: 60, group_id: "t-SUPERVISION", per_day: 25, per_person_daily: 6 },
     });
 
     await userEvent.click(screen.getByTestId("hub-edit-agent"));
@@ -412,6 +413,46 @@ describe("A desk", () => {
     await userEvent.click(screen.getByTestId("hub-tab-SALES"));
     await userEvent.click(screen.getByTestId("hub-edit-agent"));
     expect(within(screen.getByTestId("hub-form-agent")).getByText(d.agent.acts)).toBeInTheDocument();
+  });
+
+  it("does not guess the team's group when the desk has two", async () => {
+    vi.mocked(api.updateDesk).mockResolvedValue(ok);
+    const targets = [target({ id: "g1", name: "Supervision team" }), target({ id: "g2", jid: "201-2@g.us", name: "Night shift" })];
+    vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES"), desk("SUPERVISION", { targets }), desk("PAYMENTS")] }));
+    await open("SUPERVISION");
+    await userEvent.click(screen.getByTestId("hub-switch-agent"));
+    expect(vi.mocked(api.updateDesk).mock.lastCall?.[1].agent).toMatchObject({ enabled: true, group_id: null });
+  });
+
+  it("says an assistant that is on with no group hears nobody, in a trial run too", async () => {
+    const on = { ...desk("SUPERVISION").agent!, enabled: true };
+    vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES"), desk("SUPERVISION", { agent: on }), desk("PAYMENTS")] }));
+    await open("SUPERVISION");
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(screen.getByTestId("hub-agent-deaf")).toHaveTextContent(d.agent.deaf);
+    // Switched off, there is nothing to say.
+    await userEvent.click(screen.getByTestId("hub-tab-PAYMENTS"));
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    expect(screen.queryByTestId("hub-agent-deaf")).not.toBeInTheDocument();
+  });
+
+  it("lists a conversation the assistant took off the waiting list, and lets the owner put it back", async () => {
+    vi.mocked(api.undoAgentAction).mockResolvedValue(ok);
+    const closed: api.AgentAction = {
+      id: "n1", kind: "NO_ANSWER", status: "DONE", text: "آمين يارب", reason: "She closed with a prayer.", at: minutesAgo(8), proposal: null, result: null, due: null,
+      leads: [], people: [], about: [{ kind: "CHAT", name: "Asmaa" }], answers: null, undoable: true,
+    };
+    const agent = { ...desk("SUPERVISION").agent!, enabled: true, mode: "LIVE" as const, group_id: "t-SUPERVISION", log: [closed] };
+    vi.mocked(api.getDesks).mockResolvedValue(home({ desks: [desk("SALES"), desk("SUPERVISION", { agent }), desk("PAYMENTS")] }));
+    await open("SUPERVISION");
+    await userEvent.click(screen.getByTestId("hub-edit-agent"));
+    const row = screen.getByTestId("hub-agent-row-n1");
+    expect(row).toHaveTextContent(d.agent.kind.NO_ANSWER);
+    expect(row).toHaveTextContent("About: Asmaa's message");
+    expect(row).toHaveTextContent("آمين يارب");
+    expect(row).toHaveTextContent("She closed with a prayer.");
+    await userEvent.click(screen.getByTestId("hub-agent-undo-n1"));
+    expect(api.undoAgentAction).toHaveBeenCalledWith("n1");
   });
 
   it("asks that desk's assistant to look, and says what stops it from running live", async () => {

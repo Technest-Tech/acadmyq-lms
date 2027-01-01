@@ -9,6 +9,7 @@ use App\Services\Ai\AssistantTools;
 use App\Services\Ai\OwnerAutomation;
 use App\Services\Crm\ActAs;
 use App\Services\Crm\Inbox;
+use App\Services\Crm\InboxAlerts;
 use App\Services\Crm\Refused;
 use App\Services\Crm\SalesAgentTools;
 use App\Support\AuthContext;
@@ -29,7 +30,12 @@ use Throwable;
  *   the panel's look-ups the few of {@see AssistantTools} its desk works with, read with the owner's
  *                        login cut down to those pages: what it reads it may repeat on a group, so
  *                        the lessons desk sees no price and neither sees a salary or a total;
- *   hand_over            what is another desk's work goes to that desk's assistant ({@see Handovers}).
+ *   hand_over            what is another desk's work goes to that desk's assistant ({@see Handovers});
+ *   needs_no_answer      a private conversation whose last word is only a closing ("آمين", "شكراً"),
+ *                        or that a team member says needs no answer, stops counting as waiting, so
+ *                        the desk's alerts do not bring it up. The owner can put it back from the
+ *                        log, and whatever they write next is a new wait. In a dry run it is only
+ *                        written in the log.
  *
  * There is no tool that changes a lesson, a student, a bill or a payment, and none that writes to
  * a customer. The sales desk's assistant has tools of its own: {@see SalesAgentTools}.
@@ -54,6 +60,14 @@ final class DeskAgentTools
 
     private const MESSAGES = 25;
 
+    /** Waits it may end in one look: a list of closings this long is not a list of closings. */
+    private const NO_ANSWERS = 8;
+
+    /** Its own reading of "only a closing" is not taken for a message longer than this. */
+    private const CLOSING_MAX = 160;
+
+    public const NO_ANSWER = 'NO_ANSWER';
+
     public ?string $summary = null;
 
     /** Set when a message could not be sent: its line stays in the log, and the model is told. */
@@ -61,6 +75,8 @@ final class DeskAgentTools
 
     /** @var list<string> the panel look-ups offered in this look */
     private array $known = [];
+
+    private int $noAnswers = 0;
 
     /**
      * @param  array{desk: string, scope: string, mode: string, per_day: int, per_person_daily: int, token: ?string, group_jid: ?string}  $state
@@ -110,6 +126,11 @@ final class DeskAgentTools
                 'why' => ['type' => 'string', 'description' => 'One line for the owner\'s log, in Egyptian Arabic: which instruction or fact made you say it.'],
             ], ['text', 'about', 'people', 'why']),
             Handovers::tool(),
+            $tool('needs_no_answer', 'End the wait of ONE private conversation from your list (C) because nobody is owed an answer in it: its last word is only a closing (thanks, a prayer or a good wish like "آمين", "ok"/"تمام" to what we told them, a goodbye), or a team member says on the group that it needs no answer or was answered where you cannot see. The team is then not reminded of it; whatever they write next is a new wait. Read the conversation first. Never for a question, a request, a complaint, or a picture, voice note or file you cannot read, unless a team member says so.', [
+                'chat' => ['type' => 'string', 'description' => 'The conversation\'s handle, like C3.'],
+                'said_by' => ['type' => 'string', 'description' => 'The handle (M1…) of the team message that says it needs no answer, when that is why. Leave it out when you judge it from the conversation yourself.'],
+                'why' => ['type' => 'string', 'description' => 'One line for the owner\'s log, in Egyptian Arabic: what their last word was and why nobody has to answer it.'],
+            ], ['chat', 'why']),
             $tool('finish', 'End this look. Call it last, always.', [
                 'summary' => ['type' => 'string', 'description' => 'One or two lines for the owner, in Egyptian Arabic: what you saw and what you said.'],
             ], ['summary']),
@@ -131,6 +152,7 @@ final class DeskAgentTools
                 'find_conversations' => $this->inContext(fn (): string => $this->findConversations($input)),
                 'say' => $this->inContext(fn (): string => $this->say($input)),
                 'hand_over' => $this->inContext(fn (): string => $this->handOver($input)),
+                'needs_no_answer' => $this->inContext(fn (): string => $this->needsNoAnswer($input)),
                 'finish' => $this->finish($input),
                 default => throw new Refused('There is no such tool.'),
             };
@@ -305,6 +327,73 @@ final class DeskAgentTools
         }
 
         return Handovers::fromTool($this->academyId, $this->runId, $this->state, $in, $about['key'] ?? null, null, $this->now);
+    }
+
+    /**
+     * One private conversation off the waiting list. Its own reading is taken only for a short text
+     * with no question in it; anything else needs a team member's word on the group.
+     *
+     * @param  array<string, mixed>  $in
+     */
+    private function needsNoAnswer(array $in): string
+    {
+        $handle = (string) ($in['chat'] ?? '');
+        $id = $this->brief->chats[$handle] ?? throw new Refused("There is no conversation {$handle} in this look. Use a handle from the list, or find_conversations.");
+        $about = $this->brief->about[$handle];
+        if ($about['kind'] !== 'CHAT') {
+            throw new Refused('Only a private conversation\'s wait can be ended. A group is not on the desk\'s waiting alerts: leave it.');
+        }
+        $by = null;
+        if (isset($in['said_by']) && $in['said_by'] !== '') {
+            // Whoever writes on the desk's own team group is of the team for this: the wait comes back
+            // with the person's next word, and the owner can put it back from the log.
+            $by = $this->brief->messages[(string) $in['said_by']] ?? throw new Refused("There is no team message {$in['said_by']} in this look.");
+        }
+        if ($this->noAnswers >= self::NO_ANSWERS) {
+            throw new Refused('Enough waits were ended in this look. Leave the rest waiting.');
+        }
+        // On this desk's numbers, and still waiting: a team member's word does not reach another desk's.
+        if (! InboxAlerts::waiting($this->academyId, $this->state['desk'])->where('c.id', $id)->exists()) {
+            return 'It is not waiting any more: nothing to do.';
+        }
+        $chat = DB::table('crm_chats')->where('id', $id)->lockForUpdate()->first();
+        $words = DB::table('crm_chat_messages')->where('chat_id', $id)->where('from_me', false)
+            ->where('sent_at', '>=', $chat->waiting_since)->orderBy('sent_at')->limit(20)->get(['kind', 'body']);
+        $text = trim($words->pluck('body')->filter()->implode(' '));
+        if ($by === null) {
+            if ($words->contains(fn (object $m): bool => $m->kind !== 'text')) {
+                throw new Refused('Their last message is a picture, a voice note or a file you cannot read. It stays waiting unless a team member says it needs no answer.');
+            }
+            if ($text === '' || mb_strlen($text) > self::CLOSING_MAX || preg_match('/[?؟]/u', $text) === 1) {
+                throw new Refused('That reads like more than a closing word. It stays waiting unless a team member says it needs no answer.');
+            }
+        }
+        $row = [
+            'id' => (string) Str::uuid7(), 'academy_id' => $this->academyId, 'desk' => $this->state['desk'], 'run_id' => $this->runId, 'kind' => self::NO_ANSWER,
+            'lead_ids' => '[]', 'user_ids' => json_encode($by !== null && $by->user_id !== null ? [(string) $by->user_id] : []),
+            'text' => ChatLookups::scrub(mb_substr($text, 0, 300)) ?: null,
+            'reason' => mb_substr(trim((string) ($in['why'] ?? '')), 0, 500) ?: null, 'created_at' => Inbox::ts($this->now),
+        ];
+        $payload = ['about' => [$about], 'answers' => $by !== null ? mb_substr((string) $by->text, 0, 300) : null];
+        $this->noAnswers++;
+        if ($this->state['mode'] !== 'LIVE') {
+            // A dry run changes nothing, and says of the same wait once what it would have done.
+            $logged = DeskAgent::rows('crm_agent_actions', $this->academyId, $this->state['desk'])->where('kind', self::NO_ANSWER)->where('status', 'DRY')
+                ->whereRaw("payload->>'chat' = ?", [$id])->whereRaw("payload->>'since' = ?", [(string) $chat->waiting_since])->exists();
+            if (! $logged) {
+                DB::table('crm_agent_actions')->insert($row + ['status' => 'DRY', 'payload' => json_encode($payload + ['chat' => $id, 'since' => (string) $chat->waiting_since])]);
+            }
+
+            return 'ok (dry run: logged, the wait goes on)';
+        }
+        Inbox::noAnswerNeeded($this->academyId, $chat, Inbox::SYSTEM_USER_ID);
+        DB::table('crm_agent_actions')->insert($row + ['status' => 'DONE', 'payload' => json_encode($payload + [
+            'chat' => $id, 'since' => (string) $chat->waiting_since,
+            // What puts it back: where the conversation stood, and where this left it.
+            'undo' => ['chat' => $id, 'before' => $chat->settled_at, 'at' => DB::table('crm_chats')->where('id', $id)->value('settled_at')],
+        ])]);
+
+        return 'ok: the wait is ended and the team will not be reminded of it. Say nothing about it on the group.';
     }
 
     /** @param array<string, mixed> $in */

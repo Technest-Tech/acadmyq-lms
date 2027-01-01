@@ -306,6 +306,7 @@ final class InboxAlerts
             ->limit(200)->get();
 
         $followed = UrgentMatters::followed($academyId, $now);
+        $readers = DeskAgent::readers($academyId);
         $byTarget = $again = $due = [];
         foreach ($waiting as $chat) {
             if (array_key_exists((string) $chat->id, $followed) && $followed[(string) $chat->id] === null) {
@@ -317,6 +318,14 @@ final class InboxAlerts
             }
             $since = self::counted(CarbonImmutable::parse((string) $chat->waiting_since)->setTimezone($tz), $settings);
             $minutes = $since->greaterThan($now) ? 0 : (int) $since->diffInMinutes($now, true);
+            // Where the desk's assistant reads its waits, the first word waits for its look: a closing
+            // "thanks" is taken off the list there and never announced. Not for long, so that an
+            // assistant that cannot look hides nobody.
+            $desk = Inbox::deskOf($chat);
+            if ((int) $chat->alerts === 0 && array_key_exists($desk, $readers) && $minutes < DeskAgent::HOLD_MINUTES
+                && ($readers[$desk] === null || $readers[$desk]->lessThan(CarbonImmutable::parse((string) $chat->last_at)))) {
+                continue;
+            }
             $repeat = (int) $chat->alerts >= 2;
             $level = match (true) {
                 $repeat,

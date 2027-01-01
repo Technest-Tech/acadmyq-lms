@@ -288,7 +288,7 @@ it('shows the supervision assistant who is waiting, what nobody marked and who k
         ->not->toContain('01001112223')->not->toContain('201001112223');
     // Money is not this desk's business.
     expect($brief)->not->toContain('MONEY')->and($this->claude->calls[0]['tools'])
-        ->toEqualCanonicalizing(['lessons', 'students', 'student_file', 'teachers', 'conversation', 'find_conversations', 'say', 'hand_over', 'finish']);
+        ->toEqualCanonicalizing(['lessons', 'students', 'student_file', 'teachers', 'conversation', 'find_conversations', 'say', 'hand_over', 'needs_no_answer', 'finish']);
     expect($this->claude->calls[0]['system'])->toBe(DeskAgentPrompt::instructions('SUPERVISION'));
 });
 
@@ -506,7 +506,7 @@ it('shows the payments assistant the transfers to check and the families with mo
         ->toContain('[F1] Um Yusuf · bill 2026-10 500 EGP, late 2d · chat C1, last written by us 2d ago')
         ->toContain('1 bills or packages have been late for more than 90 days')
         ->not->toContain('777')->not->toContain('Old Debt')->not->toContain('LESSONS NOT MARKED')->not->toContain('201001112223');
-    expect($this->claude->calls[0]['tools'])->toEqualCanonicalizing(['lessons', 'bills', 'students', 'student_file', 'conversation', 'find_conversations', 'say', 'hand_over', 'finish']);
+    expect($this->claude->calls[0]['tools'])->toEqualCanonicalizing(['lessons', 'bills', 'students', 'student_file', 'conversation', 'find_conversations', 'say', 'hand_over', 'needs_no_answer', 'finish']);
     $results = $this->claude->calls[1]['results'];
     expect(array_column($results, 'isError'))->toBe([false, true, false]);
     expect($results[0]['content'])->toContain('500.00');
@@ -593,6 +593,188 @@ it('stops at the month\'s cap and rests when Claude cannot be reached, and keeps
     teamSweep('2026-11-03 13:35:00');
     expect($this->claude->calls)->toHaveCount($asked);
     expect(teamRows('crm_agent_runs')->last()->status)->toBe('UNAVAILABLE');
+});
+
+// ── «مش محتاجة رد» ────────────────────────────────────────────────────────────
+
+/** The desk's coded alert «رسائل مستنية رد» goes to its team group, after 15 minutes and again after an hour. */
+function teamAlerts(string $desk = 'SUPERVISION'): void
+{
+    test()->enterAcademyAsSuperAdmin(test()->academy);
+    DB::table('crm_settings')->where('academy_id', test()->academy)->update(['inbox' => json_encode(['ai' => false, 'alerts' => true, 'report' => false])]);
+    DB::table('whatsapp_groups')->where('id', test()->groups[$desk])->update(['desk_events' => json_encode(['WAITING'])]);
+    test()->clearTenantContext();
+    Sanctum::actingAs(test()->owner);
+}
+
+/** The parent asks, the supervision phone answers, and the parent closes with a prayer at 13:05. */
+function teamClosing(string $last = 'آمين يارب، جزاكم الله خيرا'): void
+{
+    teamChat('+201001112223', 'الحصة بكرة الساعة كام لو سمحت', 'W-1', '2026-11-03T13:02:00Z');
+    teamChat('+201001112223', 'الحصة بكرة 5 م إن شاء الله، ربنا يبارك في يوسف', 'W-2', '2026-11-03T13:03:00Z', ours: true);
+    teamChat('+201001112223', $last, 'W-3', '2026-11-03T13:05:00Z');
+}
+
+function teamAlertsSent(): array
+{
+    return collect(test()->sent)->filter(fn (array $m): bool => str_contains($m['text'], 'رسائل مستنية رد'))->values()->all();
+}
+
+it('takes a closing word off the waiting list once live, before the team is told somebody is waiting, and the owner can put it back', function () {
+    teamAlerts();
+    teamAgent('SUPERVISION', ['mode' => 'LIVE']);
+    teamSweep('2026-11-03 13:01:00');
+    teamClosing();
+
+    // Seven minutes in: too early to read it, and far too early to tell anybody.
+    expect(teamSweep('2026-11-03 13:12:00'))->not->toHaveKey('agent');
+    // Ten minutes in, five before the alert: it is read, although the half-hourly look is not due.
+    teamWill(['conversation', ['chat' => 'C1']]);
+    teamWill(['needs_no_answer', ['chat' => 'C1', 'why' => 'قالت آمين بعد ما اترد عليها']]);
+    teamWill(['finish', ['summary' => 'قفلت رسالة أم يوسف: ختام']]);
+    expect(teamSweep('2026-11-03 13:16:00'))->toMatchArray(['agent' => 'PASS', 'agent_desk' => 'SUPERVISION']);
+    expect(end($this->claude->calls)['results'][0])->toMatchArray(['isError' => false])
+        ->and(end($this->claude->calls)['results'][0]['content'])->toContain('the wait is ended');
+    expect(teamRows('crm_chats')->sole()->waiting_since)->toBeNull();
+
+    // Nobody is told, at a quarter of an hour or at an hour.
+    teamSweep('2026-11-03 13:21:00');
+    teamSweep('2026-11-03 14:10:00');
+    expect(teamAlertsSent())->toBe([]);
+
+    $row = collect(teamScreen()['log'])->firstWhere('kind', 'NO_ANSWER');
+    expect($row)->toMatchArray(['status' => 'DONE', 'text' => 'آمين يارب، جزاكم الله خيرا', 'reason' => 'قالت آمين بعد ما اترد عليها', 'undoable' => true])
+        ->and($row['about'])->toBe([['kind' => 'CHAT', 'name' => 'Um Yusuf']]);
+
+    // The owner reads it differently: it waits again since she wrote, and the team is told.
+    $this->postJson("/api/whatsapp-desks/agent/actions/{$row['id']}/undo")->assertOk();
+    expect(teamRows('crm_chats')->sole()->waiting_since)->not->toBeNull();
+    expect(collect(teamScreen()['log'])->firstWhere('kind', 'NO_ANSWER'))->toMatchArray(['status' => 'UNDONE', 'undoable' => false]);
+    $this->postJson("/api/whatsapp-desks/agent/actions/{$row['id']}/undo")->assertNotFound();
+    teamSweep('2026-11-03 14:12:00');
+    expect(teamAlertsSent())->toHaveCount(1)->and(teamAlertsSent()[0]['text'])->toContain('آمين يارب، جزاكم الله خيرا');
+});
+
+it('starts a new wait when the same person writes again, and does not put back a wait that has moved on', function () {
+    teamAlerts();
+    teamAgent('SUPERVISION', ['mode' => 'LIVE']);
+    teamSweep('2026-11-03 13:01:00');
+    teamClosing();
+    teamWill(['needs_no_answer', ['chat' => 'C1', 'why' => 'ختام']], ['finish', ['summary' => '-']]);
+    teamSweep('2026-11-03 13:16:00');
+    $id = teamRows('crm_agent_actions', ['kind' => 'NO_ANSWER'])->sole()->id;
+
+    teamChat('+201001112223', 'معلش سؤال كمان: ينفع نغير الميعاد؟', 'W-4', '2026-11-03T13:40:00Z');
+    expect(teamRows('crm_chats')->sole()->waiting_since)->not->toBeNull();
+    $this->postJson("/api/whatsapp-desks/agent/actions/{$id}/undo")->assertStatus(409);
+
+    // The question is read, left waiting, and announced at its quarter of an hour.
+    teamWill(['finish', ['summary' => 'سؤال حقيقي، سبته مستني']]);
+    expect(teamSweep('2026-11-03 13:51:00'))->toMatchArray(['agent' => 'PASS']);
+    expect(teamAlertsSent())->toBe([]);
+    teamSweep('2026-11-03 13:56:00');
+    expect(teamAlertsSent())->toHaveCount(1);
+});
+
+it('holds the first alert for its look half an hour at most, so an assistant that cannot look hides nobody', function () {
+    teamAlerts();
+    teamAgent('SUPERVISION', ['mode' => 'LIVE']);
+    teamSweep('2026-11-03 13:01:00');
+    teamChat('+201001112223', 'ينفع نأجل حصة بكرة؟', 'W-1', '2026-11-03T13:05:00Z');
+
+    $this->claude->turns[] = new AiUnavailable('unreachable');
+    teamSweep('2026-11-03 13:16:00');
+    expect(teamRows('crm_agent_runs')->last()->status)->toBe('UNAVAILABLE');
+    $this->claude->turns[] = new AiUnavailable('unreachable');
+    teamSweep('2026-11-03 13:22:00');
+    expect(teamAlertsSent())->toBe([]);
+
+    $this->claude->turns[] = new AiUnavailable('unreachable');
+    teamSweep('2026-11-03 13:36:00');
+    expect(teamAlertsSent())->toHaveCount(1);
+});
+
+it('changes nothing in a dry run: the closing is logged once, the wait goes on, and the alert goes as it always did', function () {
+    teamAlerts();
+    teamAgent();
+    teamSweep('2026-11-03 13:01:00');
+    teamClosing();
+
+    // No early look in a dry run, and the alert at its quarter of an hour.
+    expect(teamSweep('2026-11-03 13:16:00'))->not->toHaveKey('agent');
+    teamSweep('2026-11-03 13:21:00');
+    expect(teamAlertsSent())->toHaveCount(1);
+
+    foreach (['2026-11-03 13:32:00', '2026-11-03 14:03:00'] as $at) {
+        teamWill(['needs_no_answer', ['chat' => 'C1', 'why' => 'ختام']]);
+        teamWill(['finish', ['summary' => '-']]);
+        teamSweep($at);
+    }
+    expect(end($this->claude->calls)['results'][0]['content'])->toContain('dry run');
+    expect(teamRows('crm_chats')->sole()->waiting_since)->not->toBeNull();
+    expect(teamRows('crm_agent_actions', ['kind' => 'NO_ANSWER']))->toHaveCount(1)
+        ->and(collect(teamScreen()['log'])->firstWhere('kind', 'NO_ANSWER'))->toMatchArray(['status' => 'DRY', 'undoable' => false]);
+});
+
+it('ends a wait on its own reading only for a short closing: a question, a picture or a group stays unless the team says so', function () {
+    teamAgent('SUPERVISION', ['mode' => 'LIVE']);
+    teamChat('+201001112223', 'تمام، بس ينفع نغير ميعاد الحصة؟', 'W-1', '2026-11-03T12:00:00Z');
+    teamHook('chat.message', ['lineId' => $this->line, 'msgId' => 'W-2', 'fromMe' => false, 'phone' => '+201000000077', 'lid' => null, 'name' => 'Noor', 'kind' => 'image', 'text' => '', 'sentAt' => '2026-11-03T12:10:00Z'], $this->session);
+    teamGroup('+201001112223', 'شكرا', 'L-1', '2026-11-03T12:20:00Z', '900-9@g.us');
+    // Live, it hears its group on the number it talks from: somebody we do not know, then Hana.
+    teamClock('2026-11-03T12:51:00Z');
+    teamHook('message.inbound', ['msgId' => 'G-1', 'group' => '300-3@g.us', 'text' => 'دي مش محتاجة رد', 'from' => '201999999999', 'name' => 'Somebody', 'sentAt' => '2026-11-03T12:50:00Z'], '');
+    teamHook('message.inbound', ['msgId' => 'G-2', 'group' => '300-3@g.us', 'text' => 'رسالة أم يوسف مش محتاجة رد، كلمتها', 'from' => '201222222222', 'name' => 'Hana', 'sentAt' => '2026-11-03T12:51:00Z'], '');
+
+    teamWill(
+        ['needs_no_answer', ['chat' => 'C1', 'why' => 'ختام']],
+        ['needs_no_answer', ['chat' => 'C2', 'why' => 'ختام']],
+        ['needs_no_answer', ['chat' => 'C3', 'why' => 'ختام']],
+        ['needs_no_answer', ['chat' => 'C9', 'why' => 'ختام']],
+        ['needs_no_answer', ['chat' => 'C1', 'said_by' => 'M7', 'why' => 'قالوا كده']],
+        ['needs_no_answer', ['chat' => 'C2', 'said_by' => 'M1', 'why' => 'اتقال على الجروب إنها مش محتاجة رد']],
+        ['needs_no_answer', ['chat' => 'C1', 'said_by' => 'M2', 'why' => 'هنا قالت إنها كلمتها']],
+    );
+    teamWill(['finish', ['summary' => '-']]);
+    teamSweep('2026-11-03 13:01:00');
+
+    $brief = $this->claude->calls[0]['brief'];
+    expect($brief)->toContain('[C1] Um Yusuf')->toContain('[C2] Ms Noor · teacher')->toContain('[C3] ')
+        ->toContain('[M1] 14:50 Somebody (NOT a team member on file)')->toContain('[M2] 14:51 Hana (U2)');
+    $results = $this->claude->calls[1]['results'];
+    expect(array_column($results, 'isError'))->toBe([true, true, true, true, true, false, false]);
+    expect($results[0]['content'])->toContain('more than a closing word')
+        ->and($results[1]['content'])->toContain('a picture, a voice note or a file')
+        ->and($results[2]['content'])->toContain('Only a private conversation')
+        ->and($results[3]['content'])->toContain('There is no conversation C9')
+        ->and($results[4]['content'])->toContain('There is no team message M7');
+    // A word on the team's own group ends the wait it names, a picture's too, whoever typed it there.
+    expect(teamRows('crm_chats')->pluck('waiting_since')->filter()->all())->toBe([]);
+    $log = collect(teamScreen()['log'])->where('kind', 'NO_ANSWER')->sortBy('id')->values();
+    expect($log)->toHaveCount(2)
+        ->and($log[0])->toMatchArray(['answers' => 'دي مش محتاجة رد', 'people' => [], 'text' => null])
+        ->and($log[1])->toMatchArray(['answers' => 'رسالة أم يوسف مش محتاجة رد، كلمتها', 'people' => ['Hana']]);
+});
+
+it('shows which of the desk\'s alerts a team member is answering, and knows a word typed on the desk\'s own phone', function () {
+    teamAgent();
+    [$second, $session] = teamReads('SUPERVISION', 'موبايل المناوبة');
+    // The desk's alert as the read-only number in the group saw it, then two answers to it.
+    teamGroup('+201555000111', "*رسائل مستنية رد*\nالإشراف · رقم موبايل الإشراف\n\n1. الاسم: *Um Yusuf*\nآخر رسالة: «آمين يارب»\nالتفاصيل: https://x.test/whatsapp", 'ALERT-1', '2026-11-03T12:45:00Z');
+    teamGroup('+201222222222', 'دي مش محتاجة رد، قالت آمين وقفلت', 'G-1', '2026-11-03T12:50:00Z', quoted: 'ALERT-1');
+    teamClock('2026-11-03T12:52:00Z');
+    teamHook('group.message', ['lineId' => $second, 'msgId' => 'G-2', 'group' => '300-3@g.us', 'groupName' => 'جروب', 'fromMe' => true, 'phone' => null,
+        'name' => null, 'kind' => 'text', 'text' => 'مش محتاج رد خلاص', 'quoted' => 'ALERT-1', 'sentAt' => '2026-11-03T12:52:00Z'], $session);
+
+    teamWill(['finish', ['summary' => '-']]);
+    teamSweep();
+    $brief = $this->claude->calls[0]['brief'];
+    expect($brief)->toContain('Hana (U2) (replying to this message on the group: "*رسائل مستنية رد* الإشراف · رقم موبايل الإشراف 1. الاسم: *Um Yusuf* آخر رسالة: «آمين يارب»')
+        ->toContain('the team, on the desk\'s own number "موبايل المناوبة" (replying to this message on the group:')
+        ->not->toContain('x.test');
+    expect($this->claude->calls[0]['system'])->toContain('WHEN NOBODY IS OWED AN ANSWER');
+    expect(DeskAgentPrompt::defaultInstructions('SUPERVISION'))->toContain('مش محتاجة رد')
+        ->and(DeskAgentPrompt::defaultInstructions('PAYMENTS'))->toContain('مش محتاجة رد');
 });
 
 it('is asked on its own model when one is set', function () {

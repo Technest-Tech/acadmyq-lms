@@ -335,6 +335,11 @@ export function AgentForm({ desk, data }: { desk: DeskState; data: HubData }) {
       }
     >
       {saved.blocked && draft.mode === "LIVE" && <p className={css.note}>{saved.blocked === "NO_NUMBER" ? words.noNumber : d("agent.blocked.NO_GROUP")}</p>}
+      {saved.enabled && draft.group_id === null && !(saved.blocked && draft.mode === "LIVE") && (
+        <p className={css.note} data-testid="hub-agent-deaf">
+          {d("agent.deaf")}
+        </p>
+      )}
       <Field label={d("agent.mode.label")}>
         {(id) => (
           <select id={id} className={css.inp} value={draft.mode} onChange={(e) => set("mode", e.target.value as AgentMode)} data-testid="hub-agent-mode">

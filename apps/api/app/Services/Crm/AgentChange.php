@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Crm;
 
+use App\Services\Whatsapp\DeskAgentTools;
 use App\Support\Audit;
 use App\Support\LeadTimeline;
 use Carbon\CarbonImmutable;
@@ -86,6 +87,9 @@ final class AgentChange
     public static function undo(string $academyId, object $action, ?string $userId, ?string $role): bool
     {
         $undo = (json_decode((string) $action->payload, true) ?: [])['undo'] ?? [];
+        if ($action->kind === DeskAgentTools::NO_ANSWER) {
+            return self::waitAgain($academyId, $action, $undo, $userId);
+        }
         $leadId = (string) (json_decode((string) $action->lead_ids, true)[0] ?? '');
         $lead = DB::table('crm_leads')->where('id', $leadId)->where('academy_id', $academyId)->whereNull('deleted_at')->lockForUpdate()->first();
         if ($lead === null) {
@@ -136,6 +140,24 @@ final class AgentChange
         }
         LeadTimeline::log($academyId, $leadId, LeadTimeline::NOTE, $action->text !== null ? mb_substr((string) $action->text, 0, 500) : null,
             ['event' => 'AGENT_UNDONE', 'agent_action' => (string) $action->id], $userId);
+        DB::table('crm_agent_actions')->where('id', $action->id)->update(['status' => 'UNDONE', 'decided_by' => $userId, 'decided_at' => now()]);
+
+        return true;
+    }
+
+    /**
+     * A conversation a desk's assistant took off the waiting list waits again, since when it did.
+     * Not once the person has written again, or somebody settled it since: that is how it stands now.
+     *
+     * @param  array<string, mixed>  $undo
+     */
+    private static function waitAgain(string $academyId, object $action, array $undo, ?string $userId): bool
+    {
+        $chat = DB::table('crm_chats')->where('id', (string) ($undo['chat'] ?? ''))->where('academy_id', $academyId)->lockForUpdate()->first();
+        if ($chat === null || $chat->waiting_since !== null || $chat->settled_at === null || (string) $chat->settled_at !== (string) ($undo['at'] ?? '')) {
+            return false;
+        }
+        Inbox::waitAgain($academyId, (string) $chat->id, $undo['before'] ?? null, $userId ?? Inbox::SYSTEM_USER_ID);
         DB::table('crm_agent_actions')->where('id', $action->id)->update(['status' => 'UNDONE', 'decided_by' => $userId, 'decided_at' => now()]);
 
         return true;

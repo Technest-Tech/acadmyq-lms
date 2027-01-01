@@ -81,6 +81,10 @@ export function DeskTab({ desk, data }: { desk: DeskState; data: HubData }) {
   // Claude in this desk
   if (desk.agent) {
     const a = desk.agent;
+    // Switched on with no group chosen, a supervision or payments assistant hears nobody. Where the
+    // desk has one team group, that is the one it is for.
+    const teamGroups = desk.targets.filter((x) => x.type === "group" && x.is_active);
+    const onlyGroup = desk.desk !== "SALES" && teamGroups.length === 1 ? (teamGroups[0]?.id ?? null) : null;
     rows.push({
       id: "agent",
       group: "ai",
@@ -91,7 +95,7 @@ export function DeskTab({ desk, data }: { desk: DeskState; data: HubData }) {
       toggle: (on) =>
         updateDesk(desk.desk, {
           send_line_id: desk.send_line_id,
-          agent: { enabled: on, mode: a.mode, acts: a.acts, every_minutes: a.every_minutes, group_id: a.group_id, per_day: a.per_day, per_person_daily: a.per_person_daily },
+          agent: { enabled: on, mode: a.mode, acts: a.acts, every_minutes: a.every_minutes, group_id: a.group_id ?? (on ? onlyGroup : null), per_day: a.per_day, per_person_daily: a.per_person_daily },
         }),
       form: () => <AgentForm key={JSON.stringify([a.enabled, a.mode, a.every_minutes, a.group_id, a.per_day, a.per_person_daily, a.acts, a.instructions, a.sections])} desk={desk} data={data} />,
     });

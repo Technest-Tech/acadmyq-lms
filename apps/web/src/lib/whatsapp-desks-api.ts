@@ -168,7 +168,7 @@ export type AgentSubject = "CHAT" | "GROUP" | "LESSONS" | "REQUEST" | "ABSENCE" 
  */
 export interface AgentAction {
   id: string;
-  kind: "SAY" | "NOTE" | "PLAN" | "RESULT" | "DETAILS" | "CLOSE" | "TRIAL" | "PROPOSE" | "HANDOVER";
+  kind: "SAY" | "NOTE" | "PLAN" | "RESULT" | "DETAILS" | "CLOSE" | "TRIAL" | "PROPOSE" | "HANDOVER" | "NO_ANSWER";
   status: "DONE" | "DRY" | "REFUSED" | "FAILED" | "PENDING" | "APPROVED" | "DECLINED" | "EXPIRED" | "UNDONE";
   text: string | null;
   /** Why it did it, in its own words. */

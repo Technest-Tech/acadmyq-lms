@@ -342,6 +342,64 @@ final class DeskAgent
             && ($state['mode'] === 'LIVE' || $state['desk'] !== Desks::SALES);
     }
 
+    // ── who is waiting ───────────────────────────────────────────────────────
+
+    /** A wait is read this long before the desk's first alert would go, and never sooner than two minutes in. */
+    private const READ_AHEAD_MINUTES = 5;
+
+    /** A look for a fresh wait follows the last look no sooner than this. */
+    private const READ_REST_MINUTES = 10;
+
+    /** The first alert is held for the look this long at most: an assistant that is down hides nobody. */
+    public const HOLD_MINUTES = 30;
+
+    /**
+     * Does this assistant read who is waiting before the desk's alerts tell the team? The supervision
+     * and the payments ones, once live: they take a closing "thanks" off the waiting list
+     * ({@see DeskAgentTools}). A dry run changes nothing, so the alerts go as they always did.
+     *
+     * @param  array{desk: string, mode: string, blocked: ?string}  $state
+     */
+    public static function reads(array $state): bool
+    {
+        return $state['desk'] !== Desks::SALES && $state['mode'] === 'LIVE' && $state['blocked'] === null && self::scoped();
+    }
+
+    /** Is there a wait on the desk's numbers that no look has read, and that the team is about to be told of? */
+    private static function unread(string $academyId, string $desk, CarbonImmutable $looked, CarbonImmutable $now): bool
+    {
+        if ($looked->greaterThan($now->subMinutes(self::READ_REST_MINUTES))) {
+            return false;
+        }
+        $reply = Desks::replyRules($academyId, Inbox::settings($academyId))[$desk]['reply_minutes'];
+
+        return InboxAlerts::waiting($academyId, $desk)->where('c.alerts', 0)
+            ->where('c.waiting_since', '<=', Inbox::ts($now->subMinutes(max(2, $reply - self::READ_AHEAD_MINUTES))))
+            // They write in bursts: read once they have finished.
+            ->where('c.last_at', '<=', Inbox::ts($now->subMinutes(2)))->where('c.last_at', '>', Inbox::ts($looked))->exists();
+    }
+
+    /**
+     * For each desk whose assistant reads its waits ({@see reads}): when its last finished look began,
+     * or null when it never looked. Runs inside the academy's context.
+     *
+     * @return array<string, ?CarbonImmutable>
+     */
+    public static function readers(string $academyId): array
+    {
+        $out = [];
+        foreach ([Desks::SUPERVISION, Desks::PAYMENTS] as $desk) {
+            $state = self::ready() && Desks::on($academyId) ? self::state($academyId, $desk) : null;
+            if ($state === null || ! self::reads($state)) {
+                continue;
+            }
+            $at = self::rows('crm_agent_runs', $academyId, $desk)->where('status', 'OK')->max('started_at');
+            $out[$desk] = $at !== null ? CarbonImmutable::parse((string) $at) : null;
+        }
+
+        return $out;
+    }
+
     // ── what the team types ──────────────────────────────────────────────────
 
     /**
@@ -558,6 +616,11 @@ final class DeskAgent
         // A look at one conversation does not stand in for the look at the whole desk.
         $wide = self::rows('crm_agent_runs', $academyId, $desk, $scope)->when($desk === Desks::SALES, fn ($q) => $q->where('trigger', '!=', 'FLAG'))->max('started_at');
         if ($wide === null || CarbonImmutable::parse((string) $wide)->lessThanOrEqualTo($now->subMinutes($state['every_minutes']))) {
+            return 'PASS';
+        }
+        // Somebody wrote on the desk's number and no look has read it: it is read before the team would
+        // be told they are waiting, so a closing "thanks" is not announced as a wait ({@see reads}).
+        if ($rested && self::reads($state) && self::unread($academyId, $desk, CarbonImmutable::parse((string) $wide), $now)) {
             return 'PASS';
         }
         // A customer who wants to pay, or cannot get into a lesson, does not wait for the rest between two looks.
