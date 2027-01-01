@@ -50,7 +50,7 @@ import {
   type TeacherRow,
 } from "@/lib/api";
 import { fetchRoster } from "@/lib/roster";
-import { COUNTRIES, CURRENCIES } from "@/lib/countries";
+import { COUNTRIES, CURRENCIES, dialNumber } from "@/lib/countries";
 import { hoursText, monthLessons } from "@/components/groups/group-format";
 import { filterGroups, GroupSearchBox } from "@/components/groups/group-search";
 import { addGroupMembers, listGroups, type GroupRow } from "@/lib/groups-api";
@@ -539,9 +539,7 @@ export function StudentForm({
   }
 
   function buildPhone(): string | null {
-    if (!localNumber) return null;
-    const dialEntry = COUNTRIES.find((c) => c.code === dialCountry);
-    return dialEntry ? dialEntry.dialCode + localNumber : localNumber;
+    return dialNumber(COUNTRIES.find((c) => c.code === dialCountry)?.dialCode ?? "", localNumber);
   }
 
   function validate(): boolean {

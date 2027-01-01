@@ -30,7 +30,7 @@ import {
   type Specialization,
   type TeacherInput,
 } from "@/lib/api";
-import { COUNTRIES } from "@/lib/countries";
+import { COUNTRIES, dialNumber } from "@/lib/countries";
 import { useAcademyDefaults } from "@/lib/academy-defaults";
 import { cn } from "@/lib/utils";
 import { useLesson40Price, useOnlineLessons } from "@/lib/capabilities";
@@ -110,9 +110,7 @@ export function TeacherForm({
   const [specs, setSpecs] = useState<Specialization[]>([]);
 
   function buildPhone(): string | null {
-    if (!localNumber) return null;
-    const dialEntry = COUNTRIES.find((c) => c.code === dialCountry);
-    return dialEntry ? dialEntry.dialCode + localNumber : localNumber;
+    return dialNumber(COUNTRIES.find((c) => c.code === dialCountry)?.dialCode ?? "", localNumber);
   }
 
   useEffect(() => {

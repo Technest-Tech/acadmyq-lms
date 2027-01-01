@@ -35,7 +35,7 @@ import {
   updateStaff,
   type StaffRow,
 } from "@/lib/api";
-import { COUNTRIES, CURRENCIES } from "@/lib/countries";
+import { COUNTRIES, CURRENCIES, dialNumber } from "@/lib/countries";
 import { STAFF_ROLES } from "@/lib/roles";
 import { useAcademyDefaults } from "@/lib/academy-defaults";
 import { cn } from "@/lib/utils";
@@ -215,9 +215,7 @@ export function StaffForm({
   }, [roles, can]);
 
   function buildPhone(): string | null {
-    if (!localNumber) return null;
-    const entry = COUNTRIES.find((c) => c.code === dialCountry);
-    return entry ? entry.dialCode + localNumber : localNumber;
+    return dialNumber(COUNTRIES.find((c) => c.code === dialCountry)?.dialCode ?? "", localNumber);
   }
 
   async function submit(event: React.FormEvent) {

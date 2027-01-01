@@ -4,7 +4,7 @@ import { CalendarDays, Check, Clock, Languages, Lock, NotebookPen, Phone, Send, 
 import { useState } from "react";
 import { KhatamLattice } from "@/components/ornaments";
 import { apiBase } from "@/lib/api-base";
-import { COUNTRIES } from "@/lib/countries";
+import { COUNTRIES, dialNumber } from "@/lib/countries";
 import type { PublicEnrolmentPayload, PublicEnrolmentSubmit } from "@/lib/enrolment-api";
 import { COPY, ENROL_LANG_COOKIE, type Lang, WEEK_ORDER } from "./copy";
 
@@ -88,10 +88,7 @@ export function EnrolForm({ token, data, initialLang }: { token: string; data: P
 
   /** The dial code and the digits, with a typed trunk zero dropped ("010…" must not become "+20010…"). */
   function phone(): string | null {
-    const digits = localNumber.replace(/^0+/, "");
-    if (!digits) return null;
-    const dial = COUNTRIES.find((c) => c.code === dialCountry)?.dialCode ?? "";
-    return dial + digits;
+    return dialNumber(COUNTRIES.find((c) => c.code === dialCountry)?.dialCode ?? "", localNumber);
   }
 
   function toggleDay(d: number) {

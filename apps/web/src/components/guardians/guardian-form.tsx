@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Combobox, DialCodePicker, type ComboboxOption } from "@/components/ui/combobox";
 import { joinPhone, PhoneInput, type PhoneParts } from "@/components/ui/phone-input";
 import { ApiError, createGuardian, type GuardianInput } from "@/lib/api";
-import { COUNTRIES, CURRENCIES } from "@/lib/countries";
+import { COUNTRIES, CURRENCIES, dialNumber } from "@/lib/countries";
 import { useAcademyDefaults } from "@/lib/academy-defaults";
 import { cn } from "@/lib/utils";
 
@@ -107,10 +107,8 @@ export function GuardianForm({
     setError(null);
     setBusy(true);
     try {
-      const dialEntry = COUNTRIES.find((c) => c.code === dialCountry);
-      const whatsapp_phone = dialEntry
-        ? dialEntry.dialCode + localNumber
-        : localNumber;
+      const whatsapp_phone =
+        dialNumber(COUNTRIES.find((c) => c.code === dialCountry)?.dialCode ?? "", localNumber) ?? "";
 
       const input: GuardianInput = {
         full_name: fullName,

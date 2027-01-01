@@ -24,7 +24,7 @@ import {
   type LeadSource,
   type SalesWorkspace,
 } from "@/lib/api";
-import { COUNTRIES } from "@/lib/countries";
+import { COUNTRIES, dialNumber } from "@/lib/countries";
 import { useAcademyDefaults } from "@/lib/academy-defaults";
 import { academyInput, academyTimeZone } from "@/lib/academy-clock";
 import { cn } from "@/lib/utils";
@@ -141,9 +141,7 @@ export function LeadForm({
   }, []);
 
   function buildPhone(): string | null {
-    if (!localNumber) return null;
-    const dialEntry = COUNTRIES.find((c) => c.code === dialCountry);
-    return dialEntry ? dialEntry.dialCode + localNumber : localNumber;
+    return dialNumber(COUNTRIES.find((c) => c.code === dialCountry)?.dialCode ?? "", localNumber);
   }
 
   async function save() {

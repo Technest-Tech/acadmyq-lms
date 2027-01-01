@@ -1,7 +1,7 @@
 "use client";
 
 import { DialCodePicker, type ComboboxOption } from "@/components/ui/combobox";
-import { COUNTRIES } from "@/lib/countries";
+import { COUNTRIES, dialNumber } from "@/lib/countries";
 import { cn } from "@/lib/utils";
 
 const dialOptions: ComboboxOption[] = COUNTRIES.map((c) => ({
@@ -19,9 +19,7 @@ export interface PhoneParts {
 
 /** The parts → the E.164 string the API stores; null when no number was typed. */
 export function joinPhone({ dialCountry, localNumber }: PhoneParts): string | null {
-  if (!localNumber) return null;
-  const dial = COUNTRIES.find((c) => c.code === dialCountry);
-  return dial ? dial.dialCode + localNumber : localNumber;
+  return dialNumber(COUNTRIES.find((c) => c.code === dialCountry)?.dialCode ?? "", localNumber);
 }
 
 /**

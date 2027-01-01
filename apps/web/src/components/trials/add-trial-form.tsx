@@ -16,7 +16,7 @@ import {
   type StudentRow,
 } from "@/lib/api";
 import { fetchRoster } from "@/lib/roster";
-import { COUNTRIES } from "@/lib/countries";
+import { COUNTRIES, dialNumber } from "@/lib/countries";
 import { useAcademyDefaults } from "@/lib/academy-defaults";
 import { academyInstant } from "@/lib/academy-clock";
 import { cn } from "@/lib/utils";
@@ -147,10 +147,7 @@ export function AddTrialForm({
 
   function phone(): string | null {
     // A local number typed with its trunk zero ("010…") must not become "+20010…".
-    const digits = localNumber.replace(/^0+/, "");
-    if (!digits) return null;
-    const dial = COUNTRIES.find((c) => c.code === dialCountry)?.dialCode ?? "";
-    return dial + digits;
+    return dialNumber(COUNTRIES.find((c) => c.code === dialCountry)?.dialCode ?? "", localNumber);
   }
 
   async function submit() {

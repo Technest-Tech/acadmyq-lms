@@ -82,6 +82,27 @@ export const COUNTRIES: readonly Country[] = [
   { code: "NZ", name: "New Zealand",            dialCode: "+64",  flag: "🇳🇿", currency: "NZD" },
 ] as const;
 
+/**
+ * A dial code and what was typed beside it → the E.164 number.
+ *
+ * The box takes the LOCAL number, but people paste the whole thing: "00447700900123",
+ * "447700900123", "07700900123". Gluing the code in front of that stored "+44447700900123", a
+ * number WhatsApp does not know (71 parents of one academy, found when its bills would not send).
+ * So a typed trunk zero goes, and so does the country's own code typed a second time — only when
+ * at least eight digits are left, so a local number that merely begins with those digits stays.
+ * Italy keeps its zero: it is part of the number there.
+ */
+export function dialNumber(dialCode: string, typed: string): string | null {
+  const code = dialCode.replace(/\D/g, "");
+  const trunk = (d: string) => (code === "39" ? d.replace(/^00+/, "") : d.replace(/^0+/, ""));
+  let digits = trunk(typed.replace(/\D/g, ""));
+  if (code && digits.startsWith(code) && trunk(digits.slice(code.length)).length >= 8) {
+    digits = trunk(digits.slice(code.length));
+  }
+  if (!digits) return null;
+  return code ? `+${code}${digits}` : digits;
+}
+
 export interface Currency {
   code: string;
   name: string;
